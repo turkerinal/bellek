@@ -18,7 +18,7 @@ from pathlib import Path
 
 from . import audit
 from . import constants as C
-from . import index, kisaid, projects, recall, schema, textnorm, vault
+from . import extra, index, kisaid, projects, recall, schema, textnorm, vault
 
 # S-73: bağlama giren metin İngilizce ve nettir (kayıt içerikleri kullanıcının dilinde kalır, veridir).
 # Üstbilgi "veri" der ama kartın tercih/kural bölümlerinin UYGULANMASINI açıkça ister: zayıf modeller
@@ -769,6 +769,11 @@ def prompt_context(root: Path, prompt: str, scope: str, *, now: str, session: st
     # Elle `bellek recall` bu kapıdan geçmez (kullanıcı açıkça arıyor).
     if textnorm.is_ack_only(prompt):
         return "", {"query": "", "reason": "ack_only", "returned": 0, "chars": 0}
+    # S-116: ek paket keşfi — yalnız yerel katalog notu okunur (ağ YOK), her hata yutulur.
+    try:
+        etext, enames = extra.hint(root, prompt, session)
+    except Exception:  # noqa: BLE001 — keşif asla turu düşürmez
+        etext, enames = "", []
     if short_ids is None:
         short_ids = short_ids_enabled(root)
     conn = index.connect(root)
@@ -805,12 +810,19 @@ def prompt_context(root: Path, prompt: str, scope: str, *, now: str, session: st
         stats["topics"] = sorted({r["topic"] for r in topical if r["id"] in t_texts})
         stats["topics_omitted"] = t_omitted
         if not res.hits and not t_items and not t_omitted:
+            if etext:
+                stats["extra"] = enames
+                stats["chars"] = len(etext)
+                return etext, stats
             return "", stats
         h_labels = kisaid.labels([h.id for h in res.hits if h.kind != "doc"], univ) if short_ids else {}
         lines = [h.render(h_labels.get(h.id)) for h in res.hits]
         om = res.omitted_budget + t_omitted
         tail = f"\n(+{om} more related records not shown; search: `./bellek recall \"<words>\"`)" if om else ""
         text = _PROMPT_HEADER + "\n".join([ln for _, ln in t_items] + lines) + tail
+        if etext:
+            text = text + "\n\n" + etext
+            stats["extra"] = enames
         record_injection(conn, now, session, turn_id, t_items + [(h.id, ln) for h, ln in zip(res.hits, lines)],
                          {**t_texts, **{h.id: h.text for h in res.hits}})
         stats["chars"] = len(text)

@@ -112,6 +112,7 @@ Open the vault folder as a project; the `.opencode/plugins/bellek.js` plugin loa
 
 - **Cache, keep-warm and compaction (including hosted providers):** recommended settings and measurements in [docs/cache.md](docs/cache.md).
 - **Read aloud (Turkish, optional):** `./bellek ses kur` installs a local EMA Lightning voice; see [docs/voice.md](docs/voice.md).
+- **Extra packages (optional):** `./bellek extra liste` shows packages from a separate catalog repository; `goster`/`kur` show and copy one. A matching trigger phrase in your message adds a one-line hint (never into the session card, never with network access). See [docs/extra.md](docs/extra.md).
 
 ## Narrow sudo permission (`bellek yetki`)
 

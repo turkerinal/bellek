@@ -30,6 +30,7 @@ IGNORES = (
     ".index/", ".locks/", "__pycache__/", "*.tmp", "*.bak.*",
     ".bellek/kaynak/", ".bellek/motor.prev/", ".bellek/motor.bad/", ".bellek/serve-token",
     ".bellek/live.json",  # S-72: canlı proje satırının HEAD sha'sına göre önbelleği (türetilmiş)
+    ".bellek/extra/",  # S-116: ek paket klonu ve katalog notu (türetilmiş; vault git'ine girmez)
 )
 TIMEOUT = 20
 FALLBACK_ID = ("-c", "user.name=bellek", "-c", "user.email=bellek@localhost")

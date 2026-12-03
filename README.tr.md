@@ -112,6 +112,7 @@ Vault klasörünü proje olarak açmak yeter; `.opencode/plugins/bellek.js` ekle
 
 - **Önbellek, sıcak tutma ve sıkıştırma (barındırılan sağlayıcılar dahil):** önerilen ayarlar ve ölçümler [docs/cache.tr.md](docs/cache.tr.md)'de.
 - **Sesli okuma (Türkçe, isteğe bağlı):** `./bellek ses kur` yerel EMA Lightning sesini kurar; bkz. [docs/voice.tr.md](docs/voice.tr.md).
+- **Ek paketler (isteğe bağlı):** `./bellek extra liste` ayrı katalog deposundaki paketleri gösterir; `goster`/`kur` birini gösterir ve kopyalar. Mesajında bir tetik sözcüğü eşleşirse tek satırlık ipucu eklenir (oturum kartına girmez, ağ kullanmaz). Bkz. [docs/extra.tr.md](docs/extra.tr.md).
 
 ## Dar sudo yetkisi (`bellek yetki`)
 

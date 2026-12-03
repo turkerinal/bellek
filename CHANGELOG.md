@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+## 0.53.0 — 2026-12-04
+
+- **Extra packages (`bellek extra`, S-116).** Optional packages now live in a separate catalog repository
+  (default `https://github.com/turkerinal/bellek-extra.git`, override with `BELLEK_EXTRA_KAYNAK`). The engine
+  stays generic: it contains no package names or catalog content.
+  - `bellek extra guncelle | liste | ara | goster | kur`: clone/update the catalog into
+    `<vault>/.bellek/extra/`, validate it (version 1, name regex, safe relative paths, bilingual summaries,
+    trigger lists), list/search/details, and copy a package into the projects folder or `--hedef`.
+  - `kur` refuses an existing target unless `--guncelle`; it only overwrites files that come from the package,
+    never deletes user files, never copies `.git`, and never executes anything from the package.
+  - Discovery: a trigger phrase in the user's message adds one short English hint to the turn context (at most
+    once per session; latest 200 sessions tracked under `.bellek/extra/`). The hint never enters the session
+    card or recall index, works even when there are no record hits, is skipped for ack-only prompts, and
+    **never touches the network** — it only reads the local catalog note.
+  - The catalog clone and notes are ignored by the vault's git; errors are short Turkish messages, never a
+    traceback.
+  - The catalog note is refreshed at most once a day by the existing detached background update check
+    (`bellek guncelleme kontrol`); same opt-outs (disable update checks or `BELLEK_EXTRA=0`). Hooks never use
+    the network.
+  - Docs: `docs/extra.md`, `docs/extra.tr.md`; tests: `tests/test_extra.py`.
+
 ## 0.52.0 — 2026-12-03
 
 - **Privacy clean-up of the public repository (S-115).** The public history was replaced by a single clean snapshot; older tags were removed.

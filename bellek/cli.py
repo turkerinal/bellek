@@ -13,7 +13,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, audit, doctor, gate, index, inject, night, projects, recall, schema, session, skill, textnorm, vault
+from . import __version__, audit, doctor, extra, gate, index, inject, night, projects, recall, schema, session, skill, textnorm, vault
 from .locking import LockBusy
 
 EXIT_REJECTED = 3
@@ -443,6 +443,77 @@ def _print_forget_runbook(root: Path, rel: str) -> None:
 4) Yedekler: eski `bellek backup` arşivleri metni hâlâ taşır. Hepsini sil ve yeniden üret (`bellek backup`).
 5) Bu makinede `.index` türetilmiş kopyayı taşır: `bellek index rebuild` (recall telemetrisi sıfırlanır).
 """.format(rel=rel, branch=branch).rstrip())
+
+
+def cmd_extra(args) -> int:
+    """İsteğe bağlı ek paketler: guncelle | liste | ara | goster | kur (ağ yalnız burada)."""
+    root = find_vault(args.vault)
+    now = utcnow()
+    try:
+        if args.op == "guncelle":
+            res = extra.guncelle(root, now)
+            for w in res["uyarilar"]:
+                print(f"bellek extra: {w}", file=sys.stderr)
+            _out(args, res["katalog"], f"{len(res['paketler'])} paket · katalog güncellendi ({res['kaynak']})")
+            return 0
+        if args.op == "liste":
+            if extra.katalog(root) is None:
+                res = extra.guncelle(root, now)
+                for w in res["uyarilar"]:
+                    print(f"bellek extra: {w}", file=sys.stderr)
+            k = extra.katalog(root) or {"paketler": []}
+            paketler = k.get("paketler") or []
+            lang = extra.dil()
+            _out(args, paketler, "\n".join(
+                f"{p.get('ad')} ({p.get('surum', '-')}) — {extra.ozet(p, lang)}" for p in paketler)
+                or "(paket yok)")
+            return 0
+        if args.op == "ara":
+            words = " ".join(([args.ad] if args.ad else []) + list(args.words or [])).strip()
+            if not words:
+                print("bellek: kullanım: bellek extra ara <sözcük...>", file=sys.stderr)
+                return 2
+            k = extra._katalog_gerekli(root, now)
+            hits = extra.ara(k.get("paketler") or [], words)
+            lang = extra.dil()
+            _out(args, hits, "\n".join(
+                f"{p.get('ad')} ({p.get('surum', '-')}) — {extra.ozet(p, lang)}" for p in hits)
+                or "eşleşen paket yok")
+            return 0
+        if args.op == "goster":
+            if not args.ad:
+                print("bellek: kullanım: bellek extra goster <ad>", file=sys.stderr)
+                return 2
+            k = extra._katalog_gerekli(root, now)
+            p = extra.bul(k.get("paketler") or [], args.ad)
+            if p is None:
+                print(f"bellek: bilinmeyen paket: {args.ad}", file=sys.stderr)
+                return 2
+            lang = extra.dil()
+            ger = p.get("gerekenler") or []
+            lines = [f"{p.get('ad')} ({p.get('surum', '-')})", extra.ozet(p, lang), "",
+                     extra.aciklama(p, lang), "",
+                     "gerekenler: " + (", ".join(ger) if ger else "-"),
+                     f"kurulum: {p.get('kurulum') or '-'}",
+                     f"kaynak: {k.get('depo') or extra.kaynak()}"]
+            _out(args, {**p, "depo": k.get("depo") or extra.kaynak()}, "\n".join(lines))
+            return 0
+        # kur
+        if not args.ad:
+            print("bellek: kullanım: bellek extra kur <ad> [--hedef DIR]", file=sys.stderr)
+            return 2
+        hedef = Path(args.hedef).expanduser() if args.hedef else None
+        res = extra.kur(root, args.ad, hedef, guncelle_var=args.guncelle,
+                        proj_dir=projects_dir(root), now=now)
+        lines = [f"paket kuruldu: {res['hedef']}"]
+        if res["kurulum"]:
+            lines.append(f"Sonraki adım (ajan): {res['hedef']}/{res['kurulum']} dosyasını oku ve kullanıcının "
+                         "onayıyla adımlarını uygula; kullanıcı istemeden kurulum adımı çalıştırma.")
+        _out(args, res, "\n".join(lines))
+        return 0
+    except extra.ExtraError as e:
+        print(f"bellek extra: {e}", file=sys.stderr)
+        return e.code
 
 
 def cmd_task(args) -> int:
@@ -2061,6 +2132,12 @@ def cmd_guncelleme(args) -> int:
         return 0 if res["tamam"] else 1
     if args.op == "kontrol":
         res = guncelleme.kontrol(now)
+        if guncelleme.ayar()["kontrol"] and os.environ.get("BELLEK_EXTRA", "").strip() != "0":
+            # S-116: ek paket katalog notu günde en çok bir kez tazelenir; ayrık süreçte, en iyi çaba.
+            try:
+                res = {**res, "extra": extra.tazele_gerekirse(find_vault(args.vault), now)}
+            except Exception:  # noqa: BLE001 — arka plan işi komutun çıkışını değiştirmez
+                pass
         _out(args, res, f"kontrol: {res}")
         return 0
     d = guncelleme.durum(now)
@@ -2440,6 +2517,13 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("op", nargs="?", choices=("oner", "ata"))
     s.add_argument("ids", nargs="*")
     s.add_argument("--konu")
+
+    s = p("extra", cmd_extra, "isteğe bağlı ek paketler: guncelle | liste | ara <sözcük...> | goster <ad> | kur <ad>")
+    s.add_argument("op", choices=("guncelle", "liste", "ara", "goster", "kur"))
+    s.add_argument("ad", nargs="?")
+    s.add_argument("words", nargs="*")
+    s.add_argument("--hedef", help="kur: kopyalanacak klasör (varsayılan: projeler klasörü/<ad>)")
+    s.add_argument("--guncelle", action="store_true", help="kur: var olan hedefin üzerine paket dosyalarını yaz")
 
     s = p("task", cmd_task, "işler: add | set <id> --state | done <id> | list")
     s.add_argument("op", choices=("add", "done", "set", "list"))

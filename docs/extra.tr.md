@@ -1,0 +1,72 @@
+# Ek paketler (`bellek extra`)
+
+Bazı isteğe bağlı özellikler motorun dışında, ayrı bir katalog deposunda yaşar (varsayılan:
+`https://github.com/turkerinal/bellek-extra.git`). bellek kaynağında hiçbir paket adı ya da katalog içeriği
+yoktur; motor yalnız katalog biçimini bilir. Katalog **senin** vault'una çekilir ve orada kalır.
+
+## Ek paket nedir?
+
+Ek paket, bir ajanın senin için kurabileceği küçük bir klasördür (örneğin OpenChamber için bir arayüz
+uzantısı). Kendiliğinden **kurulmaz**. `bellek extra kur` paket klasörünü projeler klasörüne kopyalar;
+paketten hiçbir şeyi çalıştırmaz.
+
+Katalog (depo kökündeki `katalog.json`) paketleri ad, sürüm, yol, Türkçe ve İngilizce kısa özet ve uzun
+açıklama, tetik sözcükleri, gerekenler ve kurulum dosyasıyla (genellikle `AGENTS.md`) listeler.
+
+## Komutlar
+
+Bütün komutlar `--vault <dir>` ve `--json` kabul eder.
+
+| Komut | Ne yapar |
+| --- | --- |
+| `bellek extra guncelle` | Katalog deposunu klonlar/günceller, katalogu doğrular ve `<vault>/.bellek/extra/katalog.json` dosyasına yazar. Ağa çıkan tek komut grubu budur. |
+| `bellek extra liste` | Paketleri `ad (sürüm) — özet` biçiminde listeler. Özet, `LANG` `tr` ile başlıyorsa Türkçe, değilse İngilizce (hangisi varsa ona düşer). Katalog notu yoksa önce `guncelle` çalışır. |
+| `bellek extra ara <sözcük...>` | Ad, tetik sözcükleri, özetler ve açıklamalarda arar (Türkçe katlamalı, büyük/küçük harf duyarsız). Eşleşmeleri `liste` gibi basar; eşleşmemek hata değildir. |
+| `bellek extra goster <ad>` | Ayrıntıların tamamını gösterir: özet, açıklama, gerekenler, kurulum dosyası ve kaynak depo. |
+| `bellek extra kur <ad> [--hedef DIR]` | Katalogu günceller, sonra paketi `DIR`'e (varsayılan: projeler klasörü + paket adı) kopyalar. Hedef varsa `--guncelle` verilmeden reddeder; verilince yalnız paketten gelen dosyaların üzerine yazar, senin dosyaların kalır. `.git` asla kopyalanmaz. Nereye kopyalandığını ve ajanın sonraki adımını basar. |
+
+`kur` sonrası ajana (Türkçe) `<hedef>/<kurulum dosyası>`nı okuması ve adımlarını **senin onayınla**
+uygulaması, istemediğin bir kurulum adımını çalıştırmaması söylenir. Paketin kendisi hiç çalıştırılmaz.
+
+Kaynak değiştirme: `BELLEK_EXTRA_KAYNAK` bir git URL'si ya da yerel klasör alır. Sınama ve özel katalog
+için kullanışlıdır:
+
+```bash
+BELLEK_EXTRA_KAYNAK=/yol/bellek-extra ./bellek extra liste
+```
+
+## Keşif ipucu (tur bağlamı)
+
+Normal bir turda bellek istem bağlamına tek, kısa bir İngilizce blok ekleyebilir — yalnız yazdığın
+sözcükler bir paketin tetik sözcükleriyle eşleşirse:
+
+```
+bellek extra: an optional package in the bellek extras repo may fit this request (not installed; offer it only if relevant and install only if the user wants):
+- demo-paket: <İngilizce özet> — details: `./bellek extra goster demo-paket`, install: `./bellek extra kur demo-paket`
+```
+
+Kurallar:
+
+- Oturum kartına ya da recall indeksine asla girmez; yalnız `.bellek/extra/` altında yaşar.
+- Kurulu paket önerilmez: `bellek extra kur` ile kopyalanan (klasörü durdukça `.bellek/extra/kurulu.json` kaydında) ya da varsayılan projeler klasöründe aynı adlı klasörü olan paket.
+- Bir paket oturumda en çok bir kez gösterilir (`<vault>/.bellek/extra/gosterilen.json`; yalnız son 200
+  oturum tutulur).
+- Mesajında kayıt isabeti yoksa ipucu yine tek başına bir blok olarak döner (normal ilgili-kayıtlar
+  başlığı olmadan).
+- Yalnız onay/devam mesajlarında ("tamam", "ok, go on") ipucu verilmez.
+- Katalog okunurken her hata yutulur (fail-open); tur asla yavaşlamaz ya da engellenmez.
+
+Katalog notu, mevcut arka plan güncelleme kontrolüyle (`bellek guncelleme kontrol`, ayrık süreç) **günde en
+çok bir kez** tazelenir. Aynı kapatma yolları burada da geçerlidir: güncelleme kontrolünü kapatmak
+(`bellek guncelleme kapat` ya da `BELLEK_GUNCELLEME=0`) veya `BELLEK_EXTRA=0`. Böylece taze kurulumda not
+bir gün içinde kendiliğinden oluşur, terminal açmak gerekmez — kancalar yine ağa hiç çıkmaz.
+
+## Gizlilik
+
+- Keşif **ağa hiç çıkmaz**. Yalnız daha önce açık bir `bellek extra` komutunun yazdığı yerel katalog notunu
+  okur.
+- Katalog deposu yalnız açık `extra` komutlarıyla (ve not yokken `liste` ile) çekilir; 60 saniye zaman
+  aşımı vardır ve etkileşimli kimlik sormaz.
+- Klon ve bütün notlar `<vault>/.bellek/extra/` altındadır; vault'un git'i bunları izlemez.
+- Üçüncü taraf katalogu güvenilmez metin say: `kur` yalnız dosya kopyalar. Adımlarını onaylamadan önce
+  kurulum dosyasını oku.

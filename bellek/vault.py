@@ -21,7 +21,7 @@ from .locking import LockBusy, WriteLock
 
 DIRS = ("notes", "projects", "proposals", "proposals/.expired", "log", "skills", "assets")
 
-GITIGNORE = ".index/\n.locks/\n.bellek/live.json\n"
+GITIGNORE = ".index/\n.locks/\n.bellek/live.json\n.bellek/extra/\n"
 
 # S-73: aşağıdaki üç kural metni ve AGENTS bloğu MODELE giren metindir: İngilizce, kısa buyruk cümleleri, tam komutlar.
 # Dil kuralı genel (kullanıcıya özel içerik yok): kayıt metni kullanıcının dilinde yazılır, çünkü arama sözcükseldir.
