@@ -1,0 +1,145 @@
+"""Append-only denetim günlüğü ve sayaçlar (D8, D9).
+
+- `log/YYYY-MM-DD.jsonl`: her yazma/karar satırı; zorunlu altı alan nullable değil.
+- `log/counters.jsonl`: `{ts, name, value, labels}`; tanımsız sayaç adı istisnadır.
+
+Sayaç yazımı başarısız olursa işlem durmaz ama stderr'e AÇIK hata basılır.
+Bu modül YAPMAZ: kayıt doğrulamaz, indekse dokunmaz.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+COUNTERS = {
+    "stale_oran": "doctor kaynak taraması; stale+missing / file-kaynaklı",
+    "omitted_total": "bütçeye sığmayan öğe",
+    "failopen_total": "turu durdurmayan her arıza",
+    "inject_fail": "enjeksiyon adaptörü hatası",
+    "lock_conflict": "kilit yarışını kaybeden yazma",
+    "lock_recovered": "ölü sahibin kilidi devralındı",
+    "index_lag_seconds": "indeks geride kalması",
+    "index_fail": "yazma sonrası indeks güncellemesi başarısız",
+    "proposals_open": "açık öneri sayısı",
+    "gate_blocked": "kapı reddi",
+    "recall_p95_ms": "recall süresi",
+    "injection_echo": "enjekte metnin geri yazılma denemesi",
+    "echo_override": "kullanıcı yazımıyla geçen yankı",
+    "write_rejected": "doğrulama reddi",
+    "write_noop": "aynı içerik, dosya üretilmedi",
+    "llm_judged": "LLM gece denetimi bir çifti değerlendirdi (S-67)",
+    "kart_judged": "kart bakımı bir kaydı değerlendirdi (S-86)",
+    "write_similar": "yazılan kayda yakın aktif kayıt uyarısı verildi (S-66)",
+    "stop_gate_block": "Stop kancası hafıza kaydı istedi",
+    "dev_mode_on": "geliştirme modu bir depoda açıldı (S-96)",
+    "decision_gate_on": "ayar dosyası düzenlenince karar kapısı notu verildi (S-113)",
+    "dev_test_gate": "kod son testten sonra değişti, tur sonunda test hatırlatıldı (S-96)",
+    "auto_episode": "oturum sonu otomatik episode",
+    "session_end": "SessionEnd kancası çalıştı",
+    "session_idle": "SessionIdle (oturum açık, uzun süre boşta) kancası çalıştı",
+    "views_fail": "tur sonu görünüm üretimi başarısız (tur durmadı)",
+    "manual_interventions": "elle müdahale",
+    "self_healed": "otomatik onarım",
+    "private_stripped": "<private> blok çıkarıldı",
+    "git_fail": "vault git commit'i başarısız (iş durmadı)",
+    "tamper_detected": "authored kayıt ya da korumalı yapılandırma kapı dışından değişmiş; commit'e alınmadı",
+    "secret_blocked": "gizli bilgi taşıyan ya da taranamayan dosya tur sonu commit'ine alınmadı",
+    "lock_timeout": "oturum kilidi süresinde alınamadı; kanca kilitsiz çalıştı (durum kaydedilmedi)",
+    "commit_deferred": "kanca bütçesi commit'e yetmedi; sonraki tura/SessionEnd'e ertelendi",
+    "auto_sync_spawn": "otomatik senkron için ayrık süreç başlatıldı (S-61)",
+    "baslangic_cekim": "oturum başında uzak değişiklikler kart kurulmadan çekildi (S-69; etiket: sonuç)",
+    "github_kur": "GitHub kurulumu/otomatik senkron onayı sonucu (onaylandı/reddedildi/hata)",
+}
+
+LOG_REQUIRED = ("turn_id", "op", "id", "path", "content_hash", "policy_sha256")
+
+
+def log_path(vault: Path, p: str) -> str:
+    """Günlük satırındaki yol: vault içindeyse vault'a göreli, ev dizinindeyse `~/…`, değilse olduğu
+    gibi. Günlük git ile izlenir ve push edilebilir; mutlak ev yolu kullanıcı adını ve düzeni sızdırır.
+    Göreli yollar köken doğrulamasını (`index.provenance_problem`) değiştirmez: o zaten göreli yol arar."""
+    if not isinstance(p, str) or not p or p == "-" or not os.path.isabs(p):
+        return p
+    norm = os.path.normpath(p)
+    home = os.path.expanduser("~")
+    bases = [(os.path.abspath(str(vault)), "")]
+    if os.path.isabs(home):
+        bases.append((home, "~/"))
+    for base, prefix in bases:
+        try:
+            rel = os.path.relpath(norm, base)
+        except (OSError, ValueError):
+            continue
+        if rel == os.curdir:
+            return prefix.rstrip("/") or "."
+        if rel != os.pardir and not rel.startswith(os.pardir + os.sep):
+            return prefix + Path(rel).as_posix()
+    return p
+
+
+def _append_line(path: Path, obj: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    line = (json.dumps(obj, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8")
+    # 0600: günlük oturum kimliklerini, yolları ve sayaç etiketlerini taşır. İzin yalnız YENİ dosyaya uygulanır;
+    # var olan gevşek dosyayı doctor bildirir, `--fix-safe` sıkılaştırır (git yalnız çalıştırma bitini saklar).
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    try:
+        os.write(fd, line)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def log_event(vault: Path, ts: str, record: dict) -> None:
+    missing = [k for k in LOG_REQUIRED if record.get(k) in (None, "")]
+    if missing:
+        raise ValueError(f"log satırı eksik alan: {missing}")
+    row = dict(record)
+    if isinstance(row.get("path"), str):
+        row["path"] = log_path(vault, row["path"])
+    _append_line(Path(vault) / "log" / f"{ts[:10]}.jsonl", {"ts": ts, **row})
+
+
+def count(vault: Path, ts: str, name: str, value: float = 1, **labels) -> None:
+    if name not in COUNTERS:
+        raise KeyError(f"tanımsız sayaç: {name}")
+    try:
+        _append_line(Path(vault) / "log" / "counters.jsonl",
+                     {"ts": ts, "name": name, "value": value, "labels": labels})
+    except OSError as e:
+        print(f"bellek: sayaç yazılamadı ({name}): {e}", file=sys.stderr)
+
+
+def read_counters(vault: Path) -> list[dict]:
+    p = Path(vault) / "log" / "counters.jsonl"
+    if not p.exists():
+        return []
+    out = []
+    for n, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            out.append(json.loads(line))
+        except json.JSONDecodeError:
+            print(f"bellek: counters.jsonl:{n} bozuk satır atlandı", file=sys.stderr)
+    return out
+
+
+def iter_log(vault: Path, since: str | None = None):
+    """`since` (ISO zaman ya da tarih): yalnız o günden itibaren adlandırılmış dosyalar okunur. Satır
+    `log/<ts[:10]>.jsonl` dosyasına yazıldığı için `ts >= since` olan her satır bu dosyalardadır."""
+    d = Path(vault) / "log"
+    if not d.is_dir():
+        return
+    for p in sorted(d.glob("????-??-??.jsonl")):
+        if since and p.stem < since[:10]:
+            continue
+        for n, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            if line.strip():
+                try:
+                    yield json.loads(line)
+                except json.JSONDecodeError:
+                    print(f"bellek: {p.name}:{n} bozuk satır atlandı", file=sys.stderr)

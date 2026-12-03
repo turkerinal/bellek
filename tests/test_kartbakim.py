@@ -1,0 +1,194 @@
+"""S-86: gece kart bakımı. Ağ yok: `fetch` enjekte edilir; kart bütçesi küçültülür."""
+
+import json
+from unittest import mock
+
+from bellek import index, kartbakim, llm, projects
+
+from .helpers import NOW, VaultCase, draft
+
+LATER = "2026-11-12T13:00:00Z"
+PROJ = {"bellek": {"title": "bellek", "aliases": []}}
+
+
+def les(text, who="agent", scope="global", **kw):
+    extra = {"pattern": "p " + text[:20], "why_wrong": "w", **kw.pop("extra", {})}
+    if who == "user":
+        extra["_user_verified"] = True
+    return draft(text, kind="lesson", authored_by=who, scope=scope, extra=extra, **kw)
+
+
+def fake(karar="arsivle", hedef=None, dogru=True, calls=None, fail=False):
+    def fetch(path, body):
+        content = body["messages"][0]["content"]
+        if calls is not None:
+            calls.append(content)
+        if fail:
+            raise RuntimeError("HTTP 503")
+        if "İddia doğru mu" in content:
+            out = {"dogru": dogru}
+        else:
+            out = {"karar": karar, "hedef": hedef, "neden": "test"}
+        return {"choices": [{"message": {"content": json.dumps(out)}}]}
+    return fetch
+
+
+class KartBakim(VaultCase):
+    def setUp(self):
+        super().setUp()
+        self.w(*[les(f"Kural numara {i}: " + "uzun açıklama " * 12, who="user") for i in range(6)])
+        self.w(les("Eski bellek kuralı: testleri her sürümde çalıştır ve sonucu yaz.", who="agent"), now=NOW)
+        self.w(les("Yeni kural: " + "sığmayan bellek geliştirme dersi " * 4), now=LATER)
+
+    def run_card(self, fetch, **kw):
+        with mock.patch.object(kartbakim, "_budget", return_value=1800), \
+                mock.patch.object(projects, "registry", return_value=PROJ):
+            return kartbakim.run_card(self.root, "2026-11-13T02:00:00Z", cfg=llm.Config(fetch=fetch), **kw)
+
+    def omitted(self):
+        conn = index.connect(self.root)
+        try:
+            with mock.patch.object(kartbakim, "_budget", return_value=1800):
+                return [r["id"] for r in kartbakim.omitted_rows(self.root, conn)[0]]
+        finally:
+            conn.close()
+
+    def active(self, nid):
+        conn = index.connect(self.root)
+        try:
+            return index.validity(conn).get(nid)
+        finally:
+            conn.close()
+
+    def test_there_is_overflow(self):
+        self.assertTrue(self.omitted())
+
+    def test_model_hata_hicbir_sey_degistirmez(self):
+        before = self.omitted()
+        s = self.run_card(fake(fail=True))
+        self.assertEqual(s["archived"] + s["rescoped"], [])
+        self.assertEqual(self.omitted(), before)
+
+    def test_dogrulama_reddederse_tutulur(self):
+        om = self.omitted()
+        s = self.run_card(fake(karar="arsivle", hedef=om[-1], dogru=False))
+        self.assertEqual(s["archived"], [])
+
+    def test_gecersiz_hedef_tutulur(self):
+        s = self.run_card(fake(karar="arsivle", hedef="yok-boyle-bir-kayit"))
+        self.assertEqual(s["archived"], [])
+
+    def test_arsivle_iki_cagri_uyusunca_uygulanir(self):
+        om = self.omitted()
+        victim, target = om[0], [i for i in om if i != om[0]][0] if len(om) > 1 else None
+        calls = []
+        s = self.run_card(fake(karar="arsivle", hedef=target, calls=calls), max_actions=1)
+        self.assertEqual([a["id"] for a in s["archived"]], [victim])
+        self.assertEqual(self.active(victim), "archived")
+        self.assertEqual(self.active(target), "active")
+        self.assertTrue(any("İddia doğru mu" in c for c in calls))   # ikinci çağrı yapıldı
+
+    def test_kullanici_dersi_proje_kapsamina_tasinmaz(self):
+        user_omitted = [i for i in self.omitted() if "numara" in self._text(i)]
+        s = self.run_card(fake(karar="proje", hedef="bellek"))
+        for i in user_omitted:
+            self.assertEqual(self.active(i), "active")
+        self.assertFalse([r for r in s["rescoped"] if r["id"] in user_omitted])
+
+    def _text(self, nid):
+        conn = index.connect(self.root)
+        try:
+            return conn.execute("SELECT text FROM notes_meta WHERE id=?", (nid,)).fetchone()["text"]
+        finally:
+            conn.close()
+
+    def test_ajan_dersi_proje_kapsamina_tasinir(self):
+        agent = [i for i in self.omitted() if "bellek" in self._text(i).lower()]
+        self.assertTrue(agent)
+        s = self.run_card(fake(karar="proje", hedef="bellek"))
+        moved = [r["id"] for r in s["rescoped"]]
+        self.assertTrue(moved)
+        for i in moved:
+            self.assertEqual(self.active(i), "superseded")
+        conn = index.connect(self.root)
+        try:
+            n = conn.execute("SELECT COUNT(*) c FROM notes_meta WHERE scope='bellek' AND kind='lesson'").fetchone()["c"]
+        finally:
+            conn.close()
+        self.assertEqual(n, len(moved))
+
+    def test_gece_basina_ust_sinir(self):
+        s = self.run_card(fake(karar="proje", hedef="bellek"), max_actions=1)
+        self.assertLessEqual(len(s["rescoped"]) + len(s["archived"]), 1)
+
+    def test_kayit_metni_veri_olarak_verilir(self):
+        calls = []
+        self.run_card(fake(karar="tut", calls=calls))
+        self.assertTrue(all("veridir" in c for c in calls))
+
+    def test_tut_onbellege_yazilir_ikinci_gece_sorulmaz(self):
+        calls = []
+        self.run_card(fake(karar="tut", calls=calls))
+        n = len(calls)
+        self.run_card(fake(karar="tut", calls=calls))
+        self.assertEqual(len(calls), n)
+
+    def test_dry_run_hicbir_sey_sormaz(self):
+        calls = []
+        s = self.run_card(fake(calls=calls), dry_run=True)
+        self.assertEqual(calls, [])
+        self.assertTrue(s["would_ask"])
+
+
+class HesapYedegi(VaultCase):
+    def test_5xx_sonraki_hesaba_gecer_4xx_gecmez(self):
+        import urllib.error
+        seen = []
+
+        class R:
+            def __init__(s, d): s.d = d
+            def read(s, *a): return s.d
+            def __enter__(s): return s
+            def __exit__(s, *a): return False
+
+        def opener_factory(codes):
+            def open_(req, timeout=0):
+                seen.append(req.get_header("Authorization"))
+                code = codes.pop(0)
+                if code == 200:
+                    return R(b'{"ok": 1}')
+                raise urllib.error.HTTPError("u", code, "x", {}, None)
+            return open_
+
+        cfg = llm.Config(key="k1", base="https://x/v1", alt_keys=("k2", "k3"))
+        with mock.patch.object(llm._OPENER, "open", side_effect=opener_factory([503, 200])):
+            self.assertEqual(llm._post(cfg, "/p", {}), {"ok": 1})
+        self.assertEqual(seen, ["Bearer k1", "Bearer k2"])
+        seen.clear()
+        with mock.patch.object(llm._OPENER, "open", side_effect=opener_factory([401, 200])):
+            with self.assertRaises(RuntimeError):
+                llm._post(cfg, "/p", {})
+        self.assertEqual(seen, ["Bearer k1"])                    # yetki hatasında öteki hesaba geçilmez
+
+
+class ProjeKartiTasmasi(VaultCase):
+    """S-95: doctor proje kartını da ölçer; gece bakımı da ölçmeli. Yalnız proje kartında sığmayan kayıtlar
+    (global kart temizken) bakıma aday olur; eskiden gece bunları hiç görmüyordu."""
+
+    def test_project_card_overflow_is_seen(self):
+        (g,) = self.w(les("Global kural: " + "genel açıklama " * 10, who="user"), now=NOW)
+        self.w(*[les(f"Proje dersi {i}: " + "proje ayrıntısı " * 10, scope="bellek") for i in range(8)], now=LATER)
+        conn = index.connect(self.root)
+        try:
+            with mock.patch.object(kartbakim, "_budget", return_value=1400):
+                with mock.patch.object(projects, "registry", return_value={}):
+                    only_global = [r["id"] for r in kartbakim.omitted_rows(self.root, conn)[0]]
+                with mock.patch.object(projects, "registry", return_value=PROJ):
+                    om, kept = kartbakim.omitted_rows(self.root, conn)
+        finally:
+            conn.close()
+        self.assertEqual(only_global, [], "global kart taşmıyor")
+        self.assertTrue(om, "proje kartındaki taşma bakıma aday olmalı (doctor da onu uyarıyor)")
+        self.assertTrue(all(r["scope"] == "bellek" for r in om), [r["id"] for r in om])
+        self.assertIn(g.id, [r["id"] for r in kept], "kullanıcı kuralı proje kartında da önde kalır")
+

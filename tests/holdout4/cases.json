@@ -1,0 +1,868 @@
+{
+ "version": 1,
+ "cases": [
+  {
+   "id": "d001",
+   "band": "keyword",
+   "query": "Kafein Kültür",
+   "expected": [
+    "kahve-cekirdek"
+   ]
+  },
+  {
+   "id": "d002",
+   "band": "keyword",
+   "query": "Pentax K1000",
+   "expected": [
+    "fotograf-analog"
+   ]
+  },
+  {
+   "id": "d003",
+   "band": "keyword",
+   "query": "Bozcaada",
+   "expected": [
+    "tatil-bozcaada"
+   ]
+  },
+  {
+   "id": "d004",
+   "band": "keyword",
+   "query": "budesonid",
+   "expected": [
+    "astim-ilac"
+   ]
+  },
+  {
+   "id": "d005",
+   "band": "keyword",
+   "query": "HHKB",
+   "expected": [
+    "klavye-hhkb"
+   ]
+  },
+  {
+   "id": "d006",
+   "band": "keyword",
+   "query": "Logseq",
+   "expected": [
+    "not-logseq"
+   ]
+  },
+  {
+   "id": "d007",
+   "band": "keyword",
+   "query": "Allianz",
+   "expected": [
+    "kasko-allianz"
+   ]
+  },
+  {
+   "id": "d008",
+   "band": "keyword",
+   "query": "QNAP",
+   "expected": [
+    "nas-qnap"
+   ]
+  },
+  {
+   "id": "d009",
+   "band": "inflection",
+   "query": "zeytin ağaçlarının sulanması",
+   "expected": [
+    "ev-bahce"
+   ]
+  },
+  {
+   "id": "d010",
+   "band": "inflection",
+   "query": "Aras'ın kano antrenmanı",
+   "expected": [
+    "oglu-aras"
+   ]
+  },
+  {
+   "id": "d011",
+   "band": "inflection",
+   "query": "kredinin son taksiti",
+   "expected": [
+    "konut-kredisi"
+   ]
+  },
+  {
+   "id": "d012",
+   "band": "inflection",
+   "query": "okuduğu bilimkurgu romanı",
+   "expected": [
+    "kitap-bilimkurgu"
+   ]
+  },
+  {
+   "id": "d013",
+   "band": "inflection",
+   "query": "kürek kulübündeki sabah antrenmanları",
+   "expected": [
+    "kurek-spor"
+   ]
+  },
+  {
+   "id": "d014",
+   "band": "inflection",
+   "query": "diş kontrollerinin sıklığı",
+   "expected": [
+    "dis-kontrol"
+   ]
+  },
+  {
+   "id": "d015",
+   "band": "inflection",
+   "query": "günlük attığı adımlar",
+   "expected": [
+    "adim-sayisi"
+   ]
+  },
+  {
+   "id": "d016",
+   "band": "inflection",
+   "query": "annesini ziyaret ettiği pazar",
+   "expected": [
+    "anne-trabzon"
+   ]
+  },
+  {
+   "id": "d017",
+   "band": "inflection",
+   "query": "kasko poliçesinin yenilendiği ay",
+   "expected": [
+    "kasko-allianz"
+   ]
+  },
+  {
+   "id": "d018",
+   "band": "inflection",
+   "query": "seramik kursunun günü",
+   "expected": [
+    "seramik-kursu"
+   ]
+  },
+  {
+   "id": "d019",
+   "band": "diacritic",
+   "query": "datca liman tas ev",
+   "expected": [
+    "sehir-datca"
+   ]
+  },
+  {
+   "id": "d020",
+   "band": "diacritic",
+   "query": "KOPEK FINDIK EKLEM ILACI",
+   "expected": [
+    "kopek-findik"
+   ]
+  },
+  {
+   "id": "d021",
+   "band": "diacritic",
+   "query": "cay demli sekerli",
+   "expected": [
+    "cay-tercihi"
+   ]
+  },
+  {
+   "id": "d022",
+   "band": "diacritic",
+   "query": "gozluk hipermetrop",
+   "expected": [
+    "goz-numarasi"
+   ]
+  },
+  {
+   "id": "d023",
+   "band": "diacritic",
+   "query": "BOZCAADA BAG EVI",
+   "expected": [
+    "tatil-bozcaada"
+   ]
+  },
+  {
+   "id": "d024",
+   "band": "diacritic",
+   "query": "kurek kulubu",
+   "expected": [
+    "kurek-spor"
+   ]
+  },
+  {
+   "id": "d025",
+   "band": "diacritic",
+   "query": "TUM PAROLALARIM",
+   "expected": [
+    "sifre-bitwarden"
+   ]
+  },
+  {
+   "id": "d026",
+   "band": "diacritic",
+   "query": "CAMLIHEMSIN YAYLA",
+   "expected": [
+    "memleket-rize"
+   ]
+  },
+  {
+   "id": "d027",
+   "band": "english_term",
+   "query": "Jellyfin",
+   "expected": [
+    "ev-sunucu"
+   ]
+  },
+  {
+   "id": "d028",
+   "band": "english_term",
+   "query": "WireGuard",
+   "expected": [
+    "vpn-wireguard"
+   ]
+  },
+  {
+   "id": "d029",
+   "band": "english_term",
+   "query": "Fastmail",
+   "expected": [
+    "mail-fastmail"
+   ]
+  },
+  {
+   "id": "d030",
+   "band": "english_term",
+   "query": "MacBook Air",
+   "expected": [
+    "laptop-macbook"
+   ]
+  },
+  {
+   "id": "d031",
+   "band": "english_term",
+   "query": "Nothing Phone 2",
+   "expected": [
+    "telefon-yeni"
+   ]
+  },
+  {
+   "id": "d032",
+   "band": "english_term",
+   "query": "Prometheus",
+   "expected": [
+    "izleme-yeni"
+   ]
+  },
+  {
+   "id": "d033",
+   "band": "english_term",
+   "query": "Borg",
+   "expected": [
+    "yedek-borg"
+   ]
+  },
+  {
+   "id": "d034",
+   "band": "english_term",
+   "query": "LXC",
+   "expected": [
+    "konteyner-tercihi"
+   ]
+  },
+  {
+   "id": "d035",
+   "band": "phrase",
+   "query": "limana bakan taş ev",
+   "expected": [
+    "sehir-datca"
+   ]
+  },
+  {
+   "id": "d036",
+   "band": "phrase",
+   "query": "su altı fotoğrafçısı",
+   "expected": [
+    "es-mert"
+   ]
+  },
+  {
+   "id": "d037",
+   "band": "phrase",
+   "query": "gemi acentesi",
+   "expected": [
+    "kardes-cem"
+   ]
+  },
+  {
+   "id": "d038",
+   "band": "phrase",
+   "query": "damla sulama",
+   "expected": [
+    "ev-bahce"
+   ]
+  },
+  {
+   "id": "d039",
+   "band": "phrase",
+   "query": "HEPA filtreli süpürge",
+   "expected": [
+    "toz-alerjisi"
+   ]
+  },
+  {
+   "id": "d040",
+   "band": "phrase",
+   "query": "katlanır bisiklet",
+   "expected": [
+    "bisiklet-is"
+   ]
+  },
+  {
+   "id": "d041",
+   "band": "phrase",
+   "query": "bağ evi",
+   "expected": [
+    "tatil-bozcaada"
+   ]
+  },
+  {
+   "id": "d042",
+   "band": "phrase",
+   "query": "siyah beyaz film",
+   "expected": [
+    "fotograf-analog"
+   ]
+  },
+  {
+   "id": "d043",
+   "band": "paraphrase",
+   "query": "ikametgâhının bulunduğu yarımada",
+   "expected": [
+    "sehir-datca"
+   ]
+  },
+  {
+   "id": "d044",
+   "band": "paraphrase",
+   "query": "toprağa dikili meyve veren bitkiler",
+   "expected": [
+    "ev-bahce"
+   ]
+  },
+  {
+   "id": "d045",
+   "band": "paraphrase",
+   "query": "hayat arkadaşının gündüz mesleği",
+   "expected": [
+    "es-mert"
+   ]
+  },
+  {
+   "id": "d046",
+   "band": "paraphrase",
+   "query": "çocuğunun hafta sonu sporu",
+   "expected": [
+    "oglu-aras"
+   ]
+  },
+  {
+   "id": "d047",
+   "band": "paraphrase",
+   "query": "evcil hayvanının sağlık durumu",
+   "expected": [
+    "kopek-findik"
+   ]
+  },
+  {
+   "id": "d048",
+   "band": "paraphrase",
+   "query": "akraba ziyaretlerini ne sıklıkla yapıyor",
+   "expected": [
+    "anne-trabzon"
+   ]
+  },
+  {
+   "id": "d049",
+   "band": "paraphrase",
+   "query": "erkek kardeşinin çalıştığı yer",
+   "expected": [
+    "kardes-cem"
+   ]
+  },
+  {
+   "id": "d050",
+   "band": "paraphrase",
+   "query": "kimlik kartındaki tarih",
+   "expected": [
+    "dogum-bilgi"
+   ]
+  },
+  {
+   "id": "d051",
+   "band": "paraphrase",
+   "query": "nefes darlığına karşı sabah akşam sıktığı ilaç",
+   "expected": [
+    "astim-ilac"
+   ]
+  },
+  {
+   "id": "d052",
+   "band": "paraphrase",
+   "query": "yatak odasında temizlik için seçtiği cihaz",
+   "expected": [
+    "toz-alerjisi"
+   ]
+  },
+  {
+   "id": "d053",
+   "band": "paraphrase",
+   "query": "yakındaki yazıları seçememe sorunu",
+   "expected": [
+    "goz-numarasi"
+   ]
+  },
+  {
+   "id": "d054",
+   "band": "paraphrase",
+   "query": "garajdaki aracın yakıt cinsi",
+   "expected": [
+    "araba-clio"
+   ]
+  },
+  {
+   "id": "d055",
+   "band": "paraphrase",
+   "query": "maddi hasar güvencesinin tazelenme vakti",
+   "expected": [
+    "kasko-allianz"
+   ]
+  },
+  {
+   "id": "d056",
+   "band": "paraphrase",
+   "query": "işe giderken pedal çeviriyor mu",
+   "expected": [
+    "bisiklet-is"
+   ]
+  },
+  {
+   "id": "d057",
+   "band": "paraphrase",
+   "query": "gayrimenkul borcunun bittiği yıl",
+   "expected": [
+    "konut-kredisi"
+   ]
+  },
+  {
+   "id": "d058",
+   "band": "paraphrase",
+   "query": "tasarrufunu nerede değerlendiriyor",
+   "expected": [
+    "birikim-fon"
+   ]
+  },
+  {
+   "id": "d059",
+   "band": "paraphrase",
+   "query": "faturalar kendiliğinden ödeniyor mu",
+   "expected": [
+    "fatura-otomatik"
+   ]
+  },
+  {
+   "id": "d060",
+   "band": "paraphrase",
+   "query": "düzenli geliri hangi kuruma yatıyor",
+   "expected": [
+    "banka-is"
+   ]
+  },
+  {
+   "id": "d061",
+   "band": "paraphrase",
+   "query": "yaz sonundaki kaçamak için nerede kalacak",
+   "expected": [
+    "tatil-bozcaada"
+   ]
+  },
+  {
+   "id": "d062",
+   "band": "paraphrase",
+   "query": "sonbaharda hangi ülkeye gidecek",
+   "expected": [
+    "yurtdisi-portekiz"
+   ]
+  },
+  {
+   "id": "d063",
+   "band": "paraphrase",
+   "query": "elindeki kitabın kategorisi",
+   "expected": [
+    "kitap-bilimkurgu"
+   ]
+  },
+  {
+   "id": "d064",
+   "band": "paraphrase",
+   "query": "odaklanırken kulağına hangi tür müzik takıyor",
+   "expected": [
+    "muzik-caz"
+   ]
+  },
+  {
+   "id": "d065",
+   "band": "paraphrase",
+   "query": "haftada bir çamurla uğraştığı atölye",
+   "expected": [
+    "seramik-kursu"
+   ]
+  },
+  {
+   "id": "d066",
+   "band": "paraphrase",
+   "query": "eski tip makineyle kare yakalıyor",
+   "expected": [
+    "fotograf-analog"
+   ]
+  },
+  {
+   "id": "d067",
+   "band": "paraphrase",
+   "query": "sabahları tek başına yaptığı su sporunun kulübü",
+   "expected": [
+    "kurek-spor"
+   ]
+  },
+  {
+   "id": "d068",
+   "band": "paraphrase",
+   "query": "gece yatmadan önce ekranı nerede bırakıyor",
+   "expected": [
+    "uyku-duzeni"
+   ]
+  },
+  {
+   "id": "d069",
+   "band": "paraphrase",
+   "query": "fincanına kaç kesme şeker atıyor",
+   "expected": [
+    "cay-tercihi"
+   ]
+  },
+  {
+   "id": "d070",
+   "band": "paraphrase",
+   "query": "ailesinin kökü hangi ilçeye dayanıyor",
+   "expected": [
+    "memleket-rize"
+   ]
+  },
+  {
+   "id": "d071",
+   "band": "paraphrase",
+   "query": "kişisel yazılım işlerinde hangi dili seçti",
+   "expected": [
+    "dil-karari"
+   ]
+  },
+  {
+   "id": "d072",
+   "band": "paraphrase",
+   "query": "sunucuda makineleri mi yoksa hafif kutuları mı yeğliyor",
+   "expected": [
+    "konteyner-tercihi"
+   ]
+  },
+  {
+   "id": "d073",
+   "band": "scope_leak",
+   "query": "yerel geliştirme portu kaç",
+   "expected": [
+    "dere-port"
+   ],
+   "scope": "dere-mobil",
+   "forbidden": [
+    "kavak-port",
+    "liman-metrik-port"
+   ]
+  },
+  {
+   "id": "d074",
+   "band": "scope_leak",
+   "query": "hangi portu dinliyor",
+   "expected": [
+    "kavak-port"
+   ],
+   "scope": "kavak-crm",
+   "forbidden": [
+    "dere-port",
+    "liman-metrik-port"
+   ]
+  },
+  {
+   "id": "d075",
+   "band": "scope_leak",
+   "query": "metrikler hangi porttan açılıyor",
+   "expected": [
+    "liman-metrik-port"
+   ],
+   "scope": "liman-analitik",
+   "forbidden": [
+    "kavak-port",
+    "dere-port"
+   ]
+  },
+  {
+   "id": "d076",
+   "band": "scope_leak",
+   "query": "dağıtım nerede yapılıyor",
+   "expected": [
+    "dere-deploy"
+   ],
+   "scope": "dere-mobil",
+   "forbidden": [
+    "kavak-deploy-yeni",
+    "liman-deploy"
+   ]
+  },
+  {
+   "id": "d077",
+   "band": "scope_leak",
+   "query": "canlıya nereye çıkıyor",
+   "expected": [
+    "kavak-deploy-yeni"
+   ],
+   "scope": "kavak-crm",
+   "forbidden": [
+    "dere-deploy",
+    "liman-deploy"
+   ]
+  },
+  {
+   "id": "d078",
+   "band": "scope_leak",
+   "query": "kümeye nasıl kuruluyor",
+   "expected": [
+    "liman-deploy"
+   ],
+   "scope": "liman-analitik",
+   "forbidden": [
+    "kavak-deploy-yeni",
+    "dere-deploy"
+   ]
+  },
+  {
+   "id": "d079",
+   "band": "scope_leak",
+   "query": "testler nasıl koşturuluyor",
+   "expected": [
+    "kavak-test"
+   ],
+   "scope": "kavak-crm",
+   "forbidden": [
+    "liman-test",
+    "dere-e2e"
+   ]
+  },
+  {
+   "id": "d080",
+   "band": "scope_leak",
+   "query": "veri ambarı ne kullanılıyor",
+   "expected": [
+    "liman-ambar"
+   ],
+   "scope": "liman-analitik",
+   "forbidden": [
+    "kavak-db"
+   ]
+  },
+  {
+   "id": "d081",
+   "band": "scope_leak",
+   "query": "iş kayıtları nereye yazılıyor",
+   "expected": [
+    "liman-log"
+   ],
+   "scope": "liman-analitik",
+   "forbidden": [
+    "kavak-log"
+   ]
+  },
+  {
+   "id": "d082",
+   "band": "scope_leak",
+   "query": "loglar nerede toplanıyor",
+   "expected": [
+    "kavak-log"
+   ],
+   "scope": "kavak-crm",
+   "forbidden": [
+    "liman-log"
+   ]
+  },
+  {
+   "id": "d083",
+   "band": "superseded",
+   "query": "şu an metinleri hangi programda yazıyor",
+   "expected": [
+    "editor-yeni"
+   ],
+   "forbidden": [
+    "editor-eski"
+   ]
+  },
+  {
+   "id": "d084",
+   "band": "superseded",
+   "query": "kabuğu ne",
+   "expected": [
+    "kabuk-yeni"
+   ],
+   "forbidden": [
+    "kabuk-eski"
+   ]
+  },
+  {
+   "id": "d085",
+   "band": "superseded",
+   "query": "terminalde hangi yazı tipi var",
+   "expected": [
+    "font-yeni"
+   ],
+   "forbidden": [
+    "font-eski"
+   ]
+  },
+  {
+   "id": "d086",
+   "band": "superseded",
+   "query": "sabahları şu sıralar ne içiyor",
+   "expected": [
+    "icecek-yeni"
+   ],
+   "forbidden": [
+    "icecek-eski"
+   ]
+  },
+  {
+   "id": "d087",
+   "band": "superseded",
+   "query": "hangi telefonu kullanıyor",
+   "expected": [
+    "telefon-yeni"
+   ],
+   "forbidden": [
+    "telefon-eski"
+   ]
+  },
+  {
+   "id": "d088",
+   "band": "superseded",
+   "query": "sunucuları neyle izliyor",
+   "expected": [
+    "izleme-yeni"
+   ],
+   "forbidden": [
+    "izleme-eski"
+   ]
+  },
+  {
+   "id": "d089",
+   "band": "superseded",
+   "query": "kavak nereye deploy ediliyor",
+   "expected": [
+    "kavak-deploy-yeni"
+   ],
+   "scope": "kavak-crm",
+   "forbidden": [
+    "kavak-deploy-eski"
+   ]
+  },
+  {
+   "id": "d090",
+   "band": "superseded",
+   "query": "hangi paket yöneticisi kullanılıyor",
+   "expected": [
+    "dere-paket-yeni"
+   ],
+   "scope": "dere-mobil",
+   "forbidden": [
+    "dere-paket-eski"
+   ]
+  },
+  {
+   "id": "d091",
+   "band": "abstention",
+   "query": "at biniciliği yapıyor mu",
+   "expected": [],
+   "negative": true
+  },
+  {
+   "id": "d092",
+   "band": "abstention",
+   "query": "piyano dersi alıyor mu",
+   "expected": [],
+   "negative": true
+  },
+  {
+   "id": "d093",
+   "band": "abstention",
+   "query": "Kapadokya balon turu",
+   "expected": [],
+   "negative": true
+  },
+  {
+   "id": "d094",
+   "band": "abstention",
+   "query": "basketbol maçı bileti",
+   "expected": [],
+   "negative": true
+  },
+  {
+   "id": "d095",
+   "band": "abstention",
+   "query": "İtalyanca kursuna gidiyor mu",
+   "expected": [],
+   "negative": true
+  },
+  {
+   "id": "d096",
+   "band": "abstention",
+   "query": "yoga dersi",
+   "expected": [],
+   "negative": true
+  },
+  {
+   "id": "d097",
+   "band": "abstention",
+   "query": "kamp çadırı aldı mı",
+   "expected": [],
+   "negative": true
+  },
+  {
+   "id": "d098",
+   "band": "abstention",
+   "query": "ikinci çocuk düşünüyor mu",
+   "expected": [],
+   "negative": true
+  },
+  {
+   "id": "d099",
+   "band": "abstention",
+   "query": "kedi sahiplenmeyi düşünüyor mu",
+   "expected": [],
+   "negative": true
+  },
+  {
+   "id": "d100",
+   "band": "abstention",
+   "query": "karavan tatili planı",
+   "expected": [],
+   "negative": true
+  }
+ ]
+}

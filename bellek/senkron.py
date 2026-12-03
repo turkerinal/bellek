@@ -1,0 +1,835 @@
+"""Çok cihazlı senkron (S-59): vault'u private bir uzak depo üzerinden eşitler.
+
+Akış: bekleyen değişiklikleri motor commit'iyle işle → `fetch` → uzak dalı **merge** ile bütünleştir
+(rebase DEĞİL: başka cihazın commit kimlikleri değişmesin) → `log/*.jsonl` çakışmalarını birleşimle çöz →
+gelen commit'leri aynı denetimlerden geçir → indeksi tazele → (yalnız kullanıcı isterse) `push`.
+
+Sınırlar (dürüst):
+- Push D2'nin istisnasıdır ve elle çalıştırmada YALNIZ kullanıcının etkileşimli terminalinden yapılır; ajan
+  oturumunda `bellek sync` getirir/bütünleştirir ama göndermez (`push=False`). Tek istisna OTOMATİK senkron
+  (S-61): onay `policy.json`dadır (insan vermiş, ajan kendi kendine veremez) ve her push öncesi uzak deponun
+  private olduğu doğrulanır.
+- Uzak depo GİZLİ olmalıdır. Elle ya da otomatik her push öncesi doğrulanır (S-75): GitHub'da API
+  (`github.repo_is_private`), ulaşılamazsa ve öteki tüm platformlarda kimliksiz okuma denemesi (`anonim_okunur`).
+  Herkese açık ya da doğrulanamayan uzağa gönderilmez; yalnız yerel yol/file:// denetimsizdir.
+- `notes/` ve öteki dosyalarda çakışma varsa birleştirme iptal edilir (`git merge --abort`): yarım
+  birleşme bırakılmaz, uzak depoya hiçbir şey gönderilmez.
+- Birleşim sürücüsünün (`merge=union`) kimliği `.gitattributes` ile sabittir; depoda `merge.*.driver`
+  tanımlıysa komut ÇALIŞTIRABİLECEĞİ için senkron reddedilir (doctor `repo_exec_hazards` ile aynı sınıf).
+
+Bu modül YAPMAZ: not yazmaz, denetim kararı vermez (vcs), indeks şemasını değiştirmez.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import constants as C, index, vcs
+
+NETWORK_TIMEOUT = 120  # sn: fetch/push bütçesi (yerel git çağrıları da bu bütçe içinde)
+PRIVATE_WARNING = ("uzak depo GİZLİ olmalı: her gönderimden önce doğrulanır, herkese açık depoya gönderilmez; "
+                   "depoya notlar, oturum kimlikleri ve mutlak yollar gider")
+# Otomatik senkronun durumu (doğrulama önbelleği + son sonuçlar): git DIŞI, `.index` gibi atılabilir.
+DURUM_FILE = ".index/senkron-durum.json"
+AYAR = "senkron"
+
+# Uzak adres şemaları: yalnız veri taşıyan protokoller. `ext::` gibi taşıyıcılar komut çalıştırır.
+_URL_OK = re.compile(r"^(https?://|ssh://|git://|file://|[A-Za-z0-9._-]+@[^:]+:|/|\.\.?/|~/)")
+_DRIVER_CFG = re.compile(r"^(merge\..*\.(driver|name)|core\.(sshcommand|gitproxy)|credential\..*)$", re.I)
+
+
+class SyncError(RuntimeError):
+    """Senkron reddedildi/başarısız: ileti kullanıcıya olduğu gibi gösterilir."""
+
+
+_CRED = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*://)([^/@]+)@")
+
+
+def mask_url(url: str | None) -> str | None:
+    """Adres içindeki kimlik bilgisini (`kullanici:parola@`, `belirtec@`) gösterimden siler; ssh `git@` kalır."""
+    if not isinstance(url, str):
+        return url
+    m = _CRED.match(url)
+    if not m or (m.group(1).lower() in ("ssh://", "git://") and ":" not in m.group(2)):
+        return url
+    return m.group(1) + "***@" + url[m.end():]
+
+
+def _out(r: subprocess.CompletedProcess) -> str:
+    text = (r.stderr or r.stdout or "").strip()
+    return " ".join(text.split())[:300]
+
+
+def _rev(root: Path, ref: str) -> str | None:
+    r = vcs._git(root, "rev-parse", "-q", "--verify", f"{ref}^{{commit}}")
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def _head(root: Path) -> str | None:
+    return _rev(root, "HEAD")
+
+
+def _branch(root: Path) -> str | None:
+    r = vcs._git(root, "symbolic-ref", "--quiet", "--short", "HEAD")
+    return r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else None
+
+
+def list_remotes(root: Path) -> list[str]:
+    r = vcs._git(root, "remote")
+    return [x.strip() for x in r.stdout.splitlines() if x.strip()] if r.returncode == 0 else []
+
+
+def remote_url(root: Path, name: str) -> str | None:
+    r = vcs._git(root, "remote", "get-url", name)
+    return r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else None
+
+
+def resolve_remote(root: Path, want: str | None = None) -> str:
+    """Kullanılacak uzak ad: istenen ad, yoksa `origin`, yoksa TEK uzak. Birden çoksa açık ad ister."""
+    have = list_remotes(root)
+    if want:
+        if want not in have:
+            raise SyncError(f"uzak depo yok: {want} (`bellek git remote <adres>`)")
+        return want
+    if "origin" in have:
+        return "origin"
+    if len(have) == 1:
+        return have[0]
+    if not have:
+        raise SyncError("uzak depo tanımlı değil: önce `bellek git remote <adres>` (depo GİZLİ olmalı)")
+    raise SyncError(f"birden çok uzak var ({', '.join(have)}); `--remote <ad>` ile seç")
+
+
+def set_remote(root: Path, url: str, name: str = "origin") -> dict:
+    """Uzak adresi yazar (`add` ya da `set-url`). Gizlilik DOĞRULANAMAZ: uyarı döner."""
+    root, url = Path(root), url.strip()
+    if not url:
+        raise SyncError("uzak adres boş")
+    if not _URL_OK.match(url):
+        raise SyncError("desteklenmeyen uzak adres: https/ssh/git/file ya da yerel yol kullan "
+                        "(ext:: gibi taşıyıcılar komut çalıştırır)")
+    if mask_url(url) != url:
+        raise SyncError("uzak adres kimlik bilgisi (kullanici:parola@ ya da belirteç@) içeremez: "
+                        "ssh anahtarı ya da git kimlik yardımcısı (`gh auth login`) kullan")
+    have = list_remotes(root)
+    r = vcs._git(root, "remote", "set-url" if name in have else "add", name, url)
+    if r.returncode != 0:
+        raise SyncError(f"uzak adres yazılamadı: {_out(r)}")
+    return {"remote": name, "url": url, "created": name not in have, "uyari": PRIVATE_WARNING}
+
+
+def _config_hazards(root: Path) -> list[str]:
+    """Senkronun çağıracağı ağ komutlarını ele geçirebilecek YEREL ayarlar (komut çalıştırır)."""
+    r = vcs._git(root, "config", "--local", "--name-only", "--get-regexp", _DRIVER_CFG.pattern)
+    if r.returncode != 0:
+        return []
+    return [k for k in dict.fromkeys(r.stdout.split()) if _DRIVER_CFG.match(k)]
+
+
+def _unmerged(root: Path) -> list[str]:
+    r = vcs._git(root, "diff", "--name-only", "--diff-filter=U", "-z")
+    return [x for x in r.stdout.split("\0") if x] if r.returncode == 0 else []
+
+
+def _is_log(p: str) -> bool:
+    return bool(re.fullmatch(r"log/[^/]+\.jsonl", p))
+
+
+def _stage(root: Path, stage: int, path: str) -> bytes:
+    r = vcs._git_bytes(root, "show", f":{stage}:{path}", data=b"")
+    return r.stdout if r.returncode == 0 else b""
+
+
+def union_bytes(ours: bytes, theirs: bytes, base: bytes = b"") -> bytes:
+    """Satır çokluklarının birleşimi: bizim sıramız korunur, KARŞI TARAFIN TABANA GÖRE EKLEDİĞİ satırlar
+    sona eklenir. Ortak taban satırları çoğaltılmaz; iki tarafın da eklediği eşit satırlar (sayaç
+    satırlarında anlamlıdır) korunur. Günlük okuyucuları sıraya bağlı değildir; köken imleci içerik
+    değişince dosyayı baştan okur (index.sync_provenance)."""
+    mine = ours.splitlines()
+    left = Counter(base.splitlines())
+    tail = []
+    for line in theirs.splitlines():
+        if left.get(line, 0) > 0:
+            left[line] -= 1  # ortak taban satırı: bizde de var
+        else:
+            tail.append(line)
+    return b"".join(line + b"\n" for line in [*mine, *tail])
+
+
+def _resolve_logs(root: Path, paths: list[str]) -> None:
+    """Yalnız günlük çakışmalarını birleşimle çözer; çözülemeyen yol varsa SyncError."""
+    for p in paths:
+        if not _is_log(p):
+            raise SyncError(f"çakışma günlük dışı bir dosyada: {p}")
+        merged = union_bytes(_stage(root, 2, p), _stage(root, 3, p), _stage(root, 1, p))
+        (Path(root) / p).write_bytes(merged)
+        r = vcs._git(root, "add", "--", p)
+        if r.returncode != 0:
+            raise SyncError(f"çakışma çözülemedi ({p}): {_out(r)}")
+
+
+def _merge_in_progress(root: Path) -> bool:
+    """`.git` dosya olabilir (worktree, --separate-git-dir): MERGE_HEAD'e yol değil git sorulur (S-74 B-3)."""
+    return vcs._git(root, "rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0
+
+
+def _abort_merge(root: Path) -> str:
+    """`merge --abort`; başarısızsa iletiye eklenecek not ("" = geri alındı)."""
+    r = vcs._git(root, "merge", "--abort")
+    return "" if r.returncode == 0 else f" (birleştirme geri alınamadı: {_out(r)})"
+
+
+def _commit_merge(root: Path, message: str) -> str:
+    r = vcs._git(root, "commit", "-q", "--no-gpg-sign", "-m", vcs._signed(message), ident=True)
+    if r.returncode != 0:
+        raise SyncError(f"birleşme commit'i yazılamadı: {_out(r)}")
+    head = _head(root)
+    if not head:
+        raise SyncError("birleşme commit'i okunamadı")
+    return head
+
+
+def _counts(root: Path, local: str, tip: str) -> tuple[int, int]:
+    r = vcs._git(root, "rev-list", "--left-right", "--count", f"{local}...{tip}")
+    parts = r.stdout.split()
+    try:
+        return int(parts[0]), int(parts[1])
+    except (IndexError, ValueError):
+        return 0, 0
+
+
+def _changed(root: Path, base: str, rev: str) -> list[str]:
+    r = vcs._git(root, "diff", "--name-only", "-z", "--no-renames", base, rev, "--")
+    return [x for x in r.stdout.split("\0") if x] if r.returncode == 0 else []
+
+
+def _index_catch_up(root: Path, now: str) -> dict:
+    try:
+        index.ensure(root, now)
+        return index.catch_up(root, now)
+    except Exception as e:  # noqa: BLE001 — indeks türevdir: eşitleme başarısını düşürmez ama görünür olmalı
+        return {"hata": f"{type(e).__name__}: {e}"}
+
+
+def run(root: Path, now: str, *, kontrol: bool = False, push: bool = False, remote: str | None = None) -> dict:
+    """Senkronu yürütür. `kontrol=True`: yalnız fetch + rapor (birleştirme/push yok).
+    `push=True` yalnız çağıran insan onayı verdiyse (CLI: etkileşimli terminal) geçirilmelidir."""
+    from .locking import WaitLock, WriteLock
+    root = Path(root)
+    if not vcs.available():
+        raise SyncError("git kurulu değil")
+    if not vcs.is_repo(root):
+        raise SyncError("vault bir git deposu değil (`bellek git init`)")
+    rem = resolve_remote(root, remote)
+    branch = _branch(root)
+    if not branch:
+        raise SyncError("HEAD dal üzerinde değil (ayrık HEAD); önce bir dala geç")
+    url = remote_url(root, rem)
+    res: dict = {"ok": False, "remote": rem, "branch": branch, "url": mask_url(url), "kontrol": kontrol,
+                 "uyari": PRIVATE_WARNING, "push": False}
+    added = vcs.ensure_attributes(root)
+    if added:
+        res["attributes_added"] = added
+
+    with vcs.budget(NETWORK_TIMEOUT):
+        try:
+            r = vcs._git(root, "fetch", "--no-tags", "--prune", rem, timeout=NETWORK_TIMEOUT, net=True)
+        except (subprocess.SubprocessError, vcs.Deferred) as e:
+            raise SyncError(f"fetch başarısız ({rem}): {type(e).__name__}") from None
+    if r.returncode != 0:
+        raise SyncError(f"fetch başarısız ({rem}): {_out(r)}")
+    ref = f"refs/remotes/{rem}/{branch}"
+    tip = _rev(root, ref)
+    local = _head(root)
+    res["uzak_uc"] = tip
+    res["yerel"] = local
+    if not tip:
+        res["uzak_dal_yok"] = f"{rem}/{branch} uzakta yok: ilk gönderim yapılacak"
+        ahead, behind, incoming, conflict = 0, 0, [], []
+    else:
+        if not local:
+            raise SyncError("yerel commit yok; önce `bellek commit`")
+        mb = merge_base(root, local, tip)
+        if not mb:
+            raise SyncError(f"{rem}/{branch} ile ortak ata yok (ilgisiz geçmiş); senkron reddedildi")
+        ahead, behind = _counts(root, local, tip)
+        incoming = _changed(root, mb, tip)
+        both = set(_changed(root, mb, local)) & set(incoming)
+        conflict = sorted(p for p in both if not _is_log(p))
+        res.update({"ortak_ata": mb, "ileri": ahead, "geri": behind,
+                    "gelecek_dosyalar": incoming, "cakisma_adaylari": conflict})
+
+    if kontrol:
+        res["ok"] = True
+        res["yapilacak"] = ("değişiklik yok" if behind == 0 else
+                            f"{behind} commit getirilecek, {len(incoming)} dosya değişecek"
+                            + (f"; çakışma adayı: {conflict[:5]}" if conflict else ""))
+        return res
+
+    # --- yazma yolu: kilit altında commit et ve bütünleştir
+    merge_head = None
+    inspect_exc: BaseException | None = None
+    findings: list[dict] = []
+    with WriteLock(root / ".locks" / "write.lock"):
+        cres = vcs.commit(root, now, "bellek: senkron öncesi değişiklikler")
+        res["commit"] = cres
+        left = vcs.pending(root)
+        if left:
+            raise SyncError(f"bekleyen değişiklikler işlenemedi (commit dışı {len(left)}: {left[:3]}); "
+                            "senkron birleştirmeye başlamadı")
+        if tip and behind:
+            hz = _config_hazards(root)
+            if hz:
+                raise SyncError(f"depoda senkronun çalıştıracağı yerel git ayarı var: {hz[:5]} — "
+                                "kaldır (`git config --unset <anahtar>`); aksi hâlde komut çalışabilir")
+            with WaitLock(root / ".locks" / "git.lock", timeout=vcs._lock_wait()):
+                local = _head(root)
+                mb = merge_base(root, local, tip) if local else None
+                if not mb:
+                    raise SyncError("ortak ata bulunamadı; senkron reddedildi")
+                pre = local
+                r = vcs._git(root, "merge", "--no-commit", "--no-ff", "--no-edit", tip, ident=True)
+                if r.returncode != 0:
+                    bad = _unmerged(root)
+                    if not bad:
+                        raise SyncError(f"birleştirme başarısız: {_out(r)}{_abort_merge(root)}")
+                    try:
+                        _resolve_logs(root, bad)
+                    except SyncError as e:
+                        raise SyncError(f"{e}{_abort_merge(root)}") from None
+                if _merge_in_progress(root):
+                    merge_head = _commit_merge(root, f"bellek: senkron {rem}/{branch}")
+                post = _head(root)
+                res["merge"] = bool(merge_head)
+                if post != pre:
+                    try:
+                        findings = vcs.inspect_range(root, mb, tip)
+                    except BaseException as e:  # noqa: BLE001 — bütçe/zaman aşımı: birleşme yine de kaydedilir (B-8)
+                        inspect_exc = e
+            if merge_head:
+                # İnceleme yarıda kesilse bile güvenilen taban birleşme commit'ine ilerler; yoksa uzaktan gelen her
+                # değişiklik sonraki denetimde yalancı "motor dışı commit" olurdu. Bulgular tabandan yeniden doğar.
+                vcs.record_integration(root, merge_head, findings, {f"{rem}/{branch}": tip})
+            if inspect_exc is not None:
+                raise inspect_exc
+        res["indeks"] = _index_catch_up(root, now)
+        res["bulgular"] = findings[:20]
+        res["bulgu_sayisi"] = len(findings)
+
+    # --- gönderim: yalnız kullanıcının açık isteğiyle; ajan oturumunda çağıran `push=False` geçirir
+    if push:
+        # Push öncesi kapı (S-60): geçmişte sır deseni ya da yarım tarama varsa ya da gelen commit'lerde
+        # açık bulgu varsa gönderilmez — uzak depoya giden geçmiş geri alınamaz.
+        from . import gizlilik
+        # Yalnız bu uzağa gönderilecek nesneler taranır (S-91): fetch az önce izleme dallarını tazeledi.
+        gz = gizlilik.push_check(root, remote=rem)
+        if not gz.get("ok") or res.get("bulgu_sayisi"):
+            res["ok"] = False
+            res["gizlilik"] = {k: gz.get(k) for k in ("ok", "abs_paths", "emails", "scanned")} | {
+                "secrets": [f"{s['path']}:{s.get('line') or '-'} ({s['pattern']})" for s in gz.get("secrets", [])[:10]]}
+            res["push_hata"] = ("gönderim durduruldu: " + ("gizlilik taraması sır deseni buldu ya da tamamlanamadı — "
+                                "`bellek gizlilik` ile incele" if not gz.get("ok") else "açık senkron bulgusu var — "
+                                "`bellek doctor`"))
+            return res
+        # Uzak deponun herkese açık olmadığı elle gönderimde de doğrulanır (S-75): platform fark etmez.
+        # Otomatik senkron aynı kararı az önce vermiştir; burada önbellekten döner.
+        uzak = gizlilik_karari(root, url, now)
+        res["gizlilik_dogrulama"] = uzak
+        if not uzak.get("ok"):
+            res["ok"] = False
+            res["push_hata"] = ("gönderim durduruldu: uzak depo HERKESE AÇIK — vault yalnız gizli depoya gönderilir"
+                                if uzak.get("public") else
+                                "gönderim durduruldu: uzak deponun gizli olduğu doğrulanamadı (ağ yok ya da sunucu "
+                                "kimliksiz okuma denemesine yanıt vermedi); sonra yeniden `bellek sync`")
+            return res
+        with vcs.budget(NETWORK_TIMEOUT):
+            try:
+                r = vcs._git(root, "push", "--porcelain", rem, f"HEAD:refs/heads/{branch}",
+                             timeout=NETWORK_TIMEOUT, net=True)
+            except (subprocess.SubprocessError, vcs.Deferred) as e:
+                res["ok"] = False
+                res["push_hata"] = f"gönderim yarıda kaldı ({type(e).__name__}); yeniden `bellek sync`"
+                return res
+        if r.returncode != 0:
+            res["ok"] = False
+            res["push_hata"] = _out(r) + " — başka bir cihaz önce göndermiş olabilir; yeniden `bellek sync`"
+            return res
+        res["push"] = True
+    else:
+        res["push_engellendi"] = ("gönderim (push) yalnız kullanıcının etkileşimli terminalinde yapılır; "
+                                  "bellek içeriği hazır, göndermek için terminalde `bellek sync`")
+    res["ok"] = True
+    return res
+
+
+def merge_base(root: Path, a: str, b: str) -> str | None:
+    """`a` ile `b`nin ortak atası; yoksa None (ilgisiz geçmiş)."""
+    r = vcs._git(root, "merge-base", a, b)
+    out = r.stdout.strip()
+    return out if r.returncode == 0 and out else None
+
+
+# ================================================================ otomatik senkron (S-61)
+# Onay `policy.json`dadır (korumalı dosya: ajan kendi kendine açamaz, kapatabilir — kapatmak güvenlidir).
+# `policy.json` depoyla birlikte gider: bir cihazda onaylanınca kopyalayan her cihaz otomatik senkronlanır.
+
+
+def _parse(ts) -> datetime | None:
+    if not isinstance(ts, str) or not ts:
+        return None
+    try:
+        dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)  # saat dilimsiz damga UTC sayılır (B-13)
+
+
+def _age(now: str, ts) -> float:
+    """`ts` ile `now` arası saniye; bilinmiyorsa sonsuz (bayat sayılır)."""
+    a, b = _parse(ts), _parse(now)
+    if not a or not b:
+        return float("inf")
+    return max(0.0, (b - a).total_seconds())
+
+
+def durum_yolu(root: Path) -> Path:
+    return Path(root) / DURUM_FILE
+
+
+def load_state(root: Path) -> dict:
+    try:
+        v = json.loads(durum_yolu(root).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return v if isinstance(v, dict) else {}
+
+
+def save_state(root: Path, st: dict) -> None:
+    """Durum dosyası atılabilir: yazılamazsa senkron düşmez (sessiz değil: çağıran stderr'e yazar)."""
+    p = durum_yolu(root)
+    p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(st, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+    os.replace(tmp, p)
+
+
+def otomatik_ayar(root: Path) -> dict:
+    """`policy.json` → {"otomatik": bool, "uzak": "origin"}. Okunamayan politika = KAPALI (fail-closed)."""
+    from . import gate
+    try:
+        pol = gate.load_policy_file(root) or {}
+    except (OSError, ValueError):
+        return {"otomatik": False, "uzak": "origin", "hata": "policy.json okunamadı"}
+    v = pol.get(AYAR)
+    if not isinstance(v, dict):
+        return {"otomatik": False, "uzak": "origin"}
+    return {"otomatik": v.get("otomatik") is True,
+            "uzak": v.get("uzak") if isinstance(v.get("uzak"), str) and v.get("uzak") else "origin"}
+
+
+def otomatik_etkin(root: Path) -> bool:
+    return otomatik_ayar(root)["otomatik"]
+
+
+def otomatik_yaz(root: Path, otomatik: bool, uzak: str = "origin") -> dict:
+    """Onayı `policy.json`a yazar (atomik). Çağıran commit'i motor komutu olarak atmalı (`_engine_commit`)."""
+    from . import gate
+    root = Path(root)
+    pol = gate.load_policy_file(root)
+    if pol is None:
+        raise SyncError("policy.json yok (`bellek init` ya da `bellek setup`)")
+    old = pol.get(AYAR) if isinstance(pol.get(AYAR), dict) else {}
+    pol[AYAR] = {"otomatik": bool(otomatik), "uzak": uzak or "origin"}
+    p = root / "policy.json"
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(json.dumps(pol, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    tmp.replace(p)
+    return {"onceki": old, "yeni": pol[AYAR]}
+
+
+_NET_URL = re.compile(r"^(?:https?|ssh|git)://", re.I)
+_SCP_URL = re.compile(r"^(?:[^@/:]+@)?([^/:]+):(?!//)(.+)$")  # git@host:yol (git'in kuralı: ilk '/'dan önce ':')
+_ANON_PUBLIC_RC = 0
+# Kimliksiz okuma reddi: depo herkese açık DEĞİL. Ağ/çözümleme hataları bu listede yok → "bilinmiyor".
+_ANON_DENIED = re.compile(r"authentication|could not read username|terminal prompts disabled|\b40[134]\b|"
+                          r"not found|does not exist|access denied|permission denied|forbidden|"
+                          r"does not appear to be a git repository|unauthorized", re.I)
+
+
+def is_network_url(url: str | None) -> bool:
+    """Ağ üzerindeki uzak mı (https/http/ssh/git ya da scp biçimi)? Yerel yol ve file:// değildir."""
+    u = (url or "").strip()
+    if not u or u.lower().startswith("file://") or u.startswith(("/", "./", "../", "~")):
+        return False
+    return bool(_NET_URL.match(u) or _SCP_URL.match(u))
+
+
+def anon_probe_url(url: str) -> str | None:
+    """Kimliksiz okuma denemesinin adresi: ssh/scp/https adresi `https://host/yol` biçimine çevrilir (kullanıcı
+    ve ssh portu atılır); git:// olduğu gibi kalır (zaten kimliksiz protokoldür)."""
+    u = (url or "").strip()
+    m = re.match(r"^(https?|ssh|git)://(?:[^@/]*@)?([^/:]+)(?::(\d+))?(/.*)$", u, re.I)
+    if m:
+        scheme, host, port, path = m.group(1).lower(), m.group(2), m.group(3), m.group(4)
+        if scheme == "git":
+            return u if "@" not in u.split("//", 1)[1].split("/", 1)[0] else f"git://{host}{path}"
+        keep_port = f":{port}" if port and scheme in ("http", "https") else ""
+        return f"{'http' if scheme == 'http' else 'https'}://{host}{keep_port}{path}"
+    m = _SCP_URL.match(u)
+    if m:
+        return f"https://{m.group(1)}/{m.group(2).lstrip('/')}"
+    return None
+
+
+def anonim_okunur(url: str) -> bool | None:
+    """Depo KİMLİKSİZ okunabiliyor mu (= herkese açık)? Platformdan bağımsızdır (GitHub, GitLab, Gitea, kendi
+    sunucun). True: herkese açık · False: kimliksiz okuma reddedildi (gizli) · None: karar verilemedi (ağ yok,
+    sunucu https sunmuyor...). Kullanıcının kimlik yardımcısı, `.netrc`, global/sistem git ayarı (extraHeader,
+    insteadOf) ve parola istemi DEVRE DIŞIDIR: aksi hâlde gizli depo "okunabilir" görünürdü."""
+    import tempfile
+    probe = anon_probe_url(url)
+    if not probe:
+        return None
+    with tempfile.TemporaryDirectory(prefix="bellek-anon-") as home:
+        env = {k: v for k, v in vcs.clean_environ().items()
+               if not k.startswith(("GIT_", "SSH_", "GH_", "GITHUB_", "XDG_CONFIG", "CURL_", "NETRC"))}
+        env.update({"HOME": home, "XDG_CONFIG_HOME": home, "GIT_CONFIG_NOSYSTEM": "1",
+                    "GIT_CONFIG_GLOBAL": os.devnull, "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "",
+                    "SSH_ASKPASS": "", "LC_ALL": "C"})
+        try:
+            r = subprocess.run(["git", "-c", "credential.helper=", "-c", "core.askPass=",
+                                "-c", "protocol.allow=never", "-c", "protocol.https.allow=always",
+                                "-c", "protocol.http.allow=always", "-c", "protocol.git.allow=always",
+                                "ls-remote", "--heads", "--", probe],
+                               cwd=home, env=env, capture_output=True, text=True, timeout=30,
+                               stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            return None
+    if r.returncode == _ANON_PUBLIC_RC:
+        return True
+    return False if _ANON_DENIED.search(r.stderr or "") else None
+
+
+def gizlilik_karari(root: Path, url: str | None, now: str) -> dict:
+    """Push öncesi gizlilik doğrulaması (önbellekli). `ok` False ise gönderim YAPILMAZ.
+
+    - Yalnız gerçekten yerel adres (yol, file://) "yerel" sayılır. Ağdaki HER uzak denetlenir (S-75, B-5):
+      GitHub'da önce API (`private` alanı), ulaşılamazsa ve öteki tüm platformlarda kimliksiz okuma denemesi
+      (`anonim_okunur`): okunabiliyorsa depo herkese açıktır, gönderim reddedilir.
+    - Doğrulama `senkron_gizlilik_cache_saat` boyunca önbellekte kalır (her push'ta ağ çağrısı yok).
+    - Doğrulanamıyorsa (çevrimdışı, gh yok) son BAŞARILI doğrulama `senkron_gizlilik_azami_gun` günü
+      geçmediyse izin verilir; aksi hâlde gönderim atlanır."""
+    from . import github
+    st = load_state(root)
+    if not is_network_url(url):
+        return {"ok": True, "nasil": "yerel", "slug": None, "private": None}
+    gh_slug = github.remote_slug(url)
+    slug = gh_slug or f"url:{mask_url(anon_probe_url(url) or url)}"
+    c = st.get("gizlilik") if isinstance(st.get("gizlilik"), dict) else {}
+    good = c.get("slug") == slug and c.get("private") is True
+    yas = _age(now, c.get("ts")) if good else float("inf")
+    if good and yas < C.get("senkron_gizlilik_cache_saat") * 3600:
+        return {"ok": True, "nasil": "onbellek", "slug": slug, "private": True, "yas_saat": round(yas / 3600, 1)}
+    v = None
+    yol = "api" if gh_slug else "anonim"
+    if gh_slug:
+        try:
+            v = github.repo_is_private(*gh_slug.split("/", 1))
+        except Exception as e:  # noqa: BLE001 — doğrulama arızası push'u DÜŞÜRMEZ, atlar (görünür)
+            st["gizlilik_hata"] = f"{type(e).__name__}: {str(e)[:120]}"
+    if v is None:
+        try:
+            anon = anonim_okunur(url)
+        except Exception as e:  # noqa: BLE001
+            anon = None
+            st["gizlilik_hata"] = f"{type(e).__name__}: {str(e)[:120]}"
+        if anon is not None:
+            v, yol = (not anon), "anonim"
+    if v is True:
+        st["gizlilik"] = {"slug": slug, "private": True, "ts": now}
+        st.pop("gizlilik_hata", None)
+        _save_quiet(root, st)
+        return {"ok": True, "nasil": yol, "slug": slug, "private": True}
+    if v is False:
+        st["gizlilik"] = {"slug": slug, "private": False, "ts": now}
+        _save_quiet(root, st)
+        return {"ok": False, "nasil": yol, "slug": slug, "private": False, "public": True}
+    if good and yas < C.get("senkron_gizlilik_azami_gun") * 86400:
+        return {"ok": True, "nasil": "eski_onay", "slug": slug, "private": True, "yas_gun": round(yas / 86400, 1)}
+    try:
+        save_state(root, st)
+    except OSError:
+        pass
+    return {"ok": False, "nasil": "bilinmiyor", "slug": slug, "private": None}
+
+
+def _save_quiet(root: Path, st: dict) -> None:
+    """Durum önbelleği yazılamazsa doğrulama sonucu yine de kullanılır (B-14)."""
+    try:
+        save_state(root, st)
+    except OSError as e:
+        print(f"bellek: senkron durumu yazılamadı: {e}", file=sys.stderr)
+
+
+def record(root: Path, now: str, res: dict | None = None, hata: str | None = None) -> dict:
+    """Otomatik senkron sonucunu duruma yazar: ts, ok, çekilen/gönderilen, hata; son 20 kayıt saklanır."""
+    st = load_state(root)
+    res = res or {}
+    ok = bool(res.get("ok")) and not hata
+    row = {"ts": now, "ok": ok, "cekilen": int(res.get("geri") or 0),
+           "gonderilen": 1 if res.get("push") else 0,
+           "hata": (hata or res.get("push_hata") or "")[:300] or None}
+    st["son"] = row
+    hist = st.get("gecmis") if isinstance(st.get("gecmis"), list) else []
+    st["gecmis"] = [*hist, row][-20:]
+    st["art_arda_hata"] = 0 if ok else int(st.get("art_arda_hata") or 0) + 1
+    try:
+        save_state(root, st)
+    except OSError as e:
+        print(f"bellek: senkron durumu yazılamadı: {e}", file=sys.stderr)
+    return st
+
+
+def run_auto(root: Path, now: str, remote: str | None = None) -> dict:
+    """`bellek sync --otomatik`: push, YALNIZ politika onaylıysa ve uzak deponun private olduğu
+    doğrulanabiliyorsa yapılır (TTY şartı yok; onay zaten insandan alınmıştır). Sonuç duruma yazılır."""
+    root = Path(root)
+    # Aynı vault'ta iki otomatik senkron (kanca + elle, ya da güncelleme duman testi + tur sonu) yarışırsa
+    # ikincisinin push'u reddedilip yanlış "HATA" kaydı bırakıyordu (canlıda görüldü). Tek seferde bir tane:
+    # kilit meşgulse sessizce atlanır, durum kaydı değişmez.
+    from .locking import LockTimeout, WaitLock
+    try:
+        with WaitLock(root / ".locks" / "senkron-calisma.lock", timeout=0):
+            return _run_auto(root, now, remote)
+    except LockTimeout:
+        return {"ok": True, "atlandi": "başka bir senkron çalışıyor"}
+
+
+def _run_auto(root: Path, now: str, remote: str | None = None) -> dict:
+    ayar = otomatik_ayar(root)
+    if not ayar["otomatik"]:
+        raise SyncError("otomatik senkron açık değil: `bellek github kur` ya da `bellek senkron otomatik --ac` "
+                        "(insan onayı gerekir)")
+    rem = resolve_remote(root, remote or ayar["uzak"])
+    gz = gizlilik_karari(root, remote_url(root, rem), now)
+    push = gz["ok"]
+    from .locking import LockBusy
+    try:
+        res = run(root, now, push=push, remote=rem)
+    except LockBusy:
+        record(root, now, hata="yazma kilidi meşgul")
+        raise SyncError("yazma kilidi meşgul (başka bir tur yazıyor); sonraki tetiklemede yeniden denenir") from None
+    except SyncError as e:
+        record(root, now, hata=str(e))
+        raise
+    res["gizlilik_dogrulama"] = gz
+    if not push:
+        res["push_engellendi"] = ("gönderim atlandı: uzak deponun private olduğu doğrulanamadı"
+                                  if not gz.get("public") else
+                                  "gönderim reddedildi: uzak depo PUBLIC")
+        res["ok"] = False
+        if gz.get("public"):
+            kapat(root, now, "uzak depo PUBLIC")
+            res["otomatik_kapatildi"] = "uzak depo public"
+    record(root, now, res)
+    return res
+
+
+def kapat(root: Path, now: str, neden: str) -> dict:
+    """Otomatik senkronu kapatır ve policy değişikliğini motor commit'iyle işler (kurcalama uyarısı doğmaz)."""
+    root = Path(root)
+    pre = vcs.guarded_paths(root) if vcs.is_repo(root) else []
+    ayar = otomatik_ayar(root)
+    otomatik_yaz(root, False, ayar["uzak"])
+    if vcs.is_repo(root):
+        vcs.commit(root, now, f"bellek: otomatik senkron kapatıldı ({neden})",
+                   trusted=vcs.trust_except((vcs.POLICY_FILE,), pre))
+    return {"otomatik": False, "neden": neden}
+
+
+def durum(root: Path, now: str | None = None) -> dict:
+    """`bellek status` / `bellek doctor` için özet + uyarılar (ağa çıkmaz)."""
+    root = Path(root)
+    ayar = otomatik_ayar(root)
+    st = load_state(root)
+    son = st.get("son") if isinstance(st.get("son"), dict) else {}
+    warns: list[str] = []
+    if ayar["otomatik"]:
+        if not list_remotes(root):
+            warns.append("otomatik senkron açık ama uzak depo yok (`bellek github kur`)")
+        n = int(st.get("art_arda_hata") or 0)
+        if n >= C.get("senkron_ard_arda_hata"):
+            warns.append(f"otomatik senkron art arda {n} kez başarısız: {son.get('hata') or '-'}")
+        last_ok = next((h for h in reversed(st.get("gecmis") or [])
+                        if isinstance(h, dict) and h.get("ok")), None)
+        gecen = _age(now, last_ok.get("ts")) if last_ok and now else float("inf")
+        # Hiç denenmediyse uyarmayız: taze kurulumda ilk senkron oturum başında olur (durum "henüz yok" der).
+        if son and now and (not last_ok or gecen > C.get("senkron_uyari_gun") * 86400):
+            warns.append(f"otomatik senkron açık ama {C.get('senkron_uyari_gun')} gündür başarılı senkron yok "
+                         "(ağ/kimlik/uzak depo?)")
+    return {"otomatik": ayar["otomatik"], "uzak": ayar["uzak"], "uzaklar": list_remotes(root),
+            "son": son or None, "art_arda_hata": int(st.get("art_arda_hata") or 0),
+            "gizlilik": st.get("gizlilik"), "uyarilar": warns}
+
+
+# ---------------------------------------------------------------- kanca tetiklemesi (ayrık süreç)
+
+
+def kilit_yolu(root: Path) -> Path:
+    return Path(root) / ".locks" / "senkron.json"
+
+
+def kilit_durum(root: Path, now: str) -> dict:
+    """Çalışan otomatik senkron var mı? İşaretçi pid'i ölü ya da bayatsa çalışmıyor sayılır."""
+    from .locking import _pid_alive
+    p = kilit_yolu(root)
+    try:
+        st = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"calisiyor": False}
+    if not isinstance(st, dict):
+        return {"calisiyor": False}
+    pid = st.get("pid")
+    yas = _age(now, st.get("ts"))
+    alive = isinstance(pid, int) and _pid_alive(pid) and pid != os.getpid()
+    return {"calisiyor": bool(alive and yas < C.get("senkron_kilit_bayat_sn")), "pid": pid, "ts": st.get("ts")}
+
+
+def kilit_al(root: Path, now: str) -> None:
+    try:
+        p = kilit_yolu(root)
+        p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        p.write_text(json.dumps({"pid": os.getpid(), "ts": now}), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def kilit_birak(root: Path) -> None:
+    p = kilit_yolu(root)
+    try:
+        st = json.loads(p.read_text(encoding="utf-8"))
+        if isinstance(st, dict) and st.get("pid") == os.getpid():
+            p.unlink()
+    except (OSError, ValueError):
+        pass
+
+
+def _launcher() -> list[str]:
+    """Ayrık senkron sürecini başlatan komut: vault içindeki başlatıcı varsa o (gömülü motor), yoksa `-m bellek`."""
+    import sys as _sys
+    p = Path(__file__).resolve().parents[1] / "bin" / "bellek"
+    if p.is_file():
+        return [_sys.executable, str(p)]
+    return [_sys.executable, "-m", "bellek"]
+
+
+def _merge_abort(root: Path) -> None:
+    """Yarım kalmış birleştirmeyi geri alır (kanca bütçesi ortasında dolduysa)."""
+    try:
+        if subprocess.run(["git", *vcs.SAFE_CFG, "-C", str(root), "rev-parse", "-q", "--verify", "MERGE_HEAD"],
+                          env=vcs._env(), capture_output=True, timeout=10).returncode == 0:
+            subprocess.run(["git", *vcs.SAFE_CFG, "-C", str(root), "merge", "--abort"], env=vcs._env(),
+                           capture_output=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def baslangic_cek(root: Path, now: str) -> dict:
+    """S-69: oturum başında, kart kurulmadan ÖNCE, sınırlı süreli çekim. Başka cihazın son turu bu oturumun
+    kartında/ilk turunda görünsün diye. Ağ yavaş/yoksa, bütçe yetmezse ya da herhangi bir hata olursa atlanır
+    (fail-open): kart eskisi gibi kurulur, arka plan senkronu işi tamamlar. Gönderim YAPMAZ (push arka planda).
+
+    Dönüş: {"cekildi": bool, "neden"?: str, "geri"?: int}."""
+    root = Path(root)
+    try:
+        if not otomatik_etkin(root):
+            return {"cekildi": False, "neden": "kapalı"}
+        if not list_remotes(root):
+            return {"cekildi": False, "neden": "uzak yok"}
+        st = load_state(root)
+        if _age(now, st.get("son_cekim")) < C.get("senkron_cekim_min_aralik_sn"):
+            return {"cekildi": False, "neden": "aralık"}
+        st["son_cekim"] = now
+        save_state(root, st)
+        if kilit_durum(root, now)["calisiyor"]:
+            return {"cekildi": False, "neden": "çalışıyor"}
+        rem = resolve_remote(root, otomatik_ayar(root)["uzak"])
+        branch = _branch(root)
+        if not branch:
+            return {"cekildi": False, "neden": "dal yok"}
+        with vcs.budget(C.get("senkron_baslangic_cekim_sn")):
+            r = vcs._git(root, "fetch", "--no-tags", "--prune", rem, timeout=C.get("senkron_baslangic_cekim_sn"), net=True)
+        if r.returncode != 0:
+            return {"cekildi": False, "neden": "ağ"}
+        tip = _rev(root, f"refs/remotes/{rem}/{branch}")
+        local = _head(root)
+        if not tip or not local:
+            return {"cekildi": False, "neden": "uzak boş"}
+        _, behind = _counts(root, local, tip)
+        if behind == 0:
+            return {"cekildi": False, "neden": "güncel"}
+        left = vcs.remaining()
+        if left is not None and left < 1.0:
+            return {"cekildi": False, "neden": "bütçe", "geri": behind}
+        try:
+            run(root, now, push=False, remote=rem)
+        except BaseException:
+            _merge_abort(root)
+            raise
+        return {"cekildi": True, "geri": behind}
+    except (subprocess.SubprocessError, vcs.Deferred, SyncError, OSError):
+        return {"cekildi": False, "neden": "hata"}
+
+
+def spawn_auto(root: Path, now: str, popen=None, zorla: bool = False) -> dict:
+    """Kancadan ayrık, sessiz bir `bellek sync --otomatik` başlatır. ASLA beklemez/bloklamaz.
+
+    Atlama nedenleri: otomatik kapalı, uzak yok, bir senkron çalışıyor. Son tetiklemeden bu yana
+    `senkron_min_aralik_sn` geçmediyse (S-69) tetik KAYBOLMAZ: aralığın dolacağı ana kadar bekleyen tek bir
+    ayrık "gecikmeli" süreç başlatılır (kuyruk ucu); o ana dek gelen tüm commit'ler onunla gider.
+    `zorla` (SessionEnd/SessionIdle): aralığı yok sayar. Dönüş: {"tetiklendi": bool, "neden"?, "pid"?}."""
+    root = Path(root)
+    if not otomatik_etkin(root):
+        return {"tetiklendi": False, "neden": "kapalı"}
+    try:
+        if not list_remotes(root):
+            return {"tetiklendi": False, "neden": "uzak yok"}
+    except (OSError, subprocess.SubprocessError, RuntimeError):
+        return {"tetiklendi": False, "neden": "git hatası"}
+    st = load_state(root)
+    son = st.get("son_tetik") or (st.get("son") or {}).get("ts")
+    gecen = _age(now, son)
+    aralik = C.get("senkron_min_aralik_sn")
+    if kilit_durum(root, now)["calisiyor"]:
+        return {"tetiklendi": False, "neden": "çalışıyor"}
+    gecikme = 0
+    if not zorla and gecen < aralik:
+        gecikme = max(1, int(aralik - gecen) + 1)
+    cmd = [*_launcher(), "sync", "--otomatik", "--vault", str(root)]
+    if gecikme:
+        cmd += ["--gecikme", str(gecikme)]
+    try:
+        p = (popen or subprocess.Popen)(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True,
+                                        cwd=str(root))
+    except (OSError, subprocess.SubprocessError):
+        return {"tetiklendi": False, "neden": "başlatılamadı"}
+    try:
+        kilit_yolu(root).write_text(json.dumps({"pid": getattr(p, "pid", -1), "ts": now}), encoding="utf-8")
+        if not gecikme:
+            st = load_state(root)  # çocuk arada durum yazmış olabilir: bayat kopya onu ezmesin (B-17)
+            st["son_tetik"] = now
+            save_state(root, st)
+    except OSError:
+        pass
+    r = {"tetiklendi": True, "pid": getattr(p, "pid", None)}
+    if gecikme:
+        r["gecikmeli"] = gecikme
+    return r

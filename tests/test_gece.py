@@ -1,0 +1,612 @@
+"""Gece LLM denetimi kurulumu (`bellek gece kur|durum|kaldir`) ve hata dikkat bildirimi.
+
+Sahte HOME/XDG ve PATH üzerinde sahte `systemctl` ile çalışır; gerçek kullanıcı ayarlarına veya
+gerçek systemd zamanlayıcısına asla dokunmaz.
+"""
+
+import contextlib
+import io
+import json
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from bellek import cli, inject, llm, night
+from bellek.hosts import hook
+
+from .helpers import NOW, VaultCase, draft
+
+
+def _make_fake_systemctl(bindir: Path, log_file: Path, *, available: bool = True,
+                         next_run: str = "Mon 2026-12-07 03:30:00 UTC") -> Path:
+    script = bindir / "systemctl"
+    code = f"""#!/usr/bin/env python3
+import sys
+from pathlib import Path
+args = sys.argv[1:]
+with open({str(log_file)!r}, "a", encoding="utf-8") as f:
+    f.write(" ".join(args) + "\\n")
+if not {available!r}:
+    sys.exit(1)
+if "show-environment" in args:
+    sys.exit(0)
+if "show" in args and "NextElapseUSecRealtime" in " ".join(args):
+    print({next_run!r})
+    sys.exit(0)
+if "is-active" in args:
+    print("active")
+    sys.exit(0)
+sys.exit(0)
+"""
+    script.write_text(code, encoding="utf-8")
+    script.chmod(0o755)
+    return script
+
+
+class GeceCliTest(VaultCase):
+    def setUp(self):
+        super().setUp()
+        self.home = self.tmp / "home"
+        self.cfg = self.home / ".config"
+        self.bindir = self.tmp / "fakebin"
+        self.home.mkdir()
+        self.cfg.mkdir()
+        self.bindir.mkdir()
+        self.ctl_log = self.tmp / "systemctl.log"
+        # Vault kökü başlatıcısı (kurulumda `setup` yazar; burada küçük kabuk betiği).
+        lp = self.root / "bellek"
+        lp.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        lp.chmod(0o755)
+        self.base_env = {
+            "HOME": str(self.home),
+            "XDG_CONFIG_HOME": str(self.cfg),
+            "XDG_DATA_HOME": str(self.home / ".local" / "share"),
+            "PATH": f"{self.bindir}{os.pathsep}/usr/bin{os.pathsep}/bin",
+            "BELLEK_LLM_BASE": "",
+            "BELLEK_LLM_KEY": "",
+            "BELLEK_LLM_KEY_FILE": "",
+            "BELLEK_LLM_PROVIDER": "",
+            "BELLEK_LLM_MODEL": "",
+            "BELLEK_LLM_CLI": "",
+            "BELLEK_LLM_MAX_CALLS": "",
+        }
+
+    def run_cli(self, *args, extra_env: dict | None = None):
+        env = {**self.base_env, **(extra_env or {})}
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, env, clear=False), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                rc = cli.main(list(args))
+            except SystemExit as e:
+                rc = e.code if isinstance(e.code, int) else 2
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_kur_key_env_writes_0600_and_installs_systemd_units(self):
+        _make_fake_systemctl(self.bindir, self.ctl_log, available=True)
+        secret = "sk-ornek-gizli-deger-987654321"
+        rc, out, err = self.run_cli(
+            "gece", "kur",
+            "--base", "https://llm.example.test/v1",
+            "--model", "ornek-sohbet-modeli",
+            "--key-env", "TEST_LLM_KEY",
+            "--vault", str(self.root),
+            extra_env={"TEST_LLM_KEY": secret},
+        )
+        self.assertEqual(rc, 0, f"out={out}\nerr={err}")
+        self.assertNotIn(secret, out)
+        self.assertNotIn(secret, err)
+
+        gece_env = self.cfg / "bellek" / "gece.env"
+        gece_json = self.cfg / "bellek" / "gece.json"
+        llm_key = self.cfg / "bellek" / "llm.key"
+        for p in (gece_env, gece_json, llm_key):
+            self.assertTrue(p.is_file(), f"eksik dosya: {p}")
+            mode = stat.S_IMODE(p.stat().st_mode)
+            self.assertEqual(mode, 0o600, f"{p} 0600 olmalı, gelen {oct(mode)}")
+
+        self.assertEqual(llm_key.read_text(encoding="utf-8").strip(), secret)
+        env_txt = gece_env.read_text(encoding="utf-8")
+        self.assertIn("BELLEK_LLM_BASE=https://llm.example.test/v1", env_txt)
+        self.assertIn(f"BELLEK_LLM_KEY_FILE={llm_key}", env_txt)
+        self.assertIn("BELLEK_LLM_MODEL=ornek-sohbet-modeli", env_txt)
+        self.assertNotIn(secret, env_txt, "ham anahtar gece.env'e değil 0600 llm.key dosyasına yazılmalı")
+        self.assertNotIn(secret, gece_json.read_text(encoding="utf-8"))
+
+        # Anahtar vault içine ASLA yazılmamalı.
+        for p in self.root.rglob("*"):
+            if p.is_file():
+                self.assertNotIn(secret, p.read_text(encoding="utf-8", errors="ignore"), f"anahtar vault'a sızdı: {p}")
+
+        # systemd user service + timer.
+        svc = self.cfg / "systemd" / "user" / "bellek-gece.service"
+        tmr = self.cfg / "systemd" / "user" / "bellek-gece.timer"
+        self.assertTrue(svc.is_file())
+        self.assertTrue(tmr.is_file())
+        svc_txt = svc.read_text(encoding="utf-8")
+        tmr_txt = tmr.read_text(encoding="utf-8")
+        self.assertIn(f"EnvironmentFile={gece_env}", svc_txt)
+        self.assertIn(f"{self.root / 'bellek'} night --llm --vault {self.root}", svc_txt)
+        self.assertNotIn(secret, svc_txt)
+        self.assertIn("OnCalendar=*-*-* 03:30:00", tmr_txt)
+        self.assertIn("Persistent=true", tmr_txt)
+
+        calls = self.ctl_log.read_text(encoding="utf-8")
+        self.assertIn("--user daemon-reload", calls)
+        self.assertIn("--user enable --now bellek-gece.timer", calls)
+
+    def test_kur_without_systemctl_prints_manual_and_exits_zero(self):
+        _make_fake_systemctl(self.bindir, self.ctl_log, available=False)
+        rc, out, err = self.run_cli(
+            "gece", "kur",
+            "--base", "https://llm.example.test/v1",
+            "--provider", "hesap-a",
+            "--saat", "04:15",
+            "--vault", str(self.root),
+        )
+        self.assertEqual(rc, 0, f"out={out}\nerr={err}")
+        self.assertIn("zamanlayici: yok", out)
+        self.assertIn("night --llm --vault", out)
+        self.assertFalse((self.cfg / "systemd" / "user" / "bellek-gece.timer").exists())
+        self.assertFalse((self.cfg / "systemd" / "user" / "bellek-gece.service").exists())
+        env_txt = (self.cfg / "bellek" / "gece.env").read_text(encoding="utf-8")
+        self.assertIn("BELLEK_LLM_PROVIDER=hesap-a", env_txt)
+        self.assertNotIn("BELLEK_LLM_MODEL", env_txt, "--model verilmediyse varsayılanlar korunur")
+
+    def test_kur_key_file_rejects_inside_vault_and_validation(self):
+        _make_fake_systemctl(self.bindir, self.ctl_log, available=True)
+        bad_key = self.root / "llm.key"
+        bad_key.write_text("sk-vault-ici\n", encoding="utf-8")
+        rc, _, err = self.run_cli(
+            "gece", "kur", "--base", "https://llm.example.test/v1",
+            "--key-file", str(bad_key), "--vault", str(self.root),
+        )
+        self.assertEqual(rc, 2)
+        self.assertIn("vault", err.lower())
+
+        # Geçersiz saat / şema / URL kimlik bilgisi / çoklu kaynak / boş env.
+        ext_key = self.tmp / "ext.key"
+        ext_key.write_text("sk-dis-anahtar\n", encoding="utf-8")
+        ext_key.chmod(0o600)
+        for bad_args in (
+            ("gece", "kur", "--base", "https://llm.example.test/v1", "--key-file", str(ext_key), "--saat", "25:00"),
+            ("gece", "kur", "--base", "ftp://llm.example.test/v1", "--key-file", str(ext_key)),
+            ("gece", "kur", "--base", "https://user:pass@llm.example.test/v1", "--key-file", str(ext_key)),
+            ("gece", "kur", "--base", "https://llm.example.test/v1", "--key-file", str(ext_key), "--provider", "p"),
+            ("gece", "kur", "--base", "https://llm.example.test/v1", "--key-env", "YOK_BOYLE_ENV"),
+        ):
+            rc, _, _ = self.run_cli(*bad_args, "--vault", str(self.root))
+            self.assertEqual(rc, 2, bad_args)
+
+        # Dış key-file ile başarılı kurulum; kaldir kullanıcının kendi key-file'ını silmez.
+        rc, _, err = self.run_cli(
+            "gece", "kur", "--base", "https://llm.example.test/v1",
+            "--key-file", str(ext_key), "--saat", "02:00", "--vault", str(self.root),
+        )
+        self.assertEqual(rc, 0, err)
+        rc, _, err = self.run_cli("gece", "kaldir", "--vault", str(self.root))
+        self.assertEqual(rc, 0, err)
+        self.assertTrue(ext_key.is_file(), "kullanıcının kendi --key-file dosyası silinmemeli")
+
+    def test_durum_and_kaldir_lifecycle(self):
+        _make_fake_systemctl(self.bindir, self.ctl_log, available=True, next_run="Tue 2026-12-08 03:30:00 UTC")
+        rc, out, _ = self.run_cli("gece", "durum", "--vault", str(self.root))
+        self.assertEqual(rc, 0)
+        self.assertIn("kapalı", out.lower())
+
+        secret = "sk-durum-asla-gorunmez-7777"
+        rc, _, err = self.run_cli(
+            "gece", "kur", "--base", "https://api.ornek.example/v1",
+            "--key-env", "K_ENV", "--vault", str(self.root),
+            extra_env={"K_ENV": secret},
+        )
+        self.assertEqual(rc, 0, err)
+
+        rc, out, _ = self.run_cli("gece", "durum", "--vault", str(self.root))
+        self.assertEqual(rc, 0)
+        self.assertIn("AÇIK", out)
+        self.assertIn("api.ornek.example", out)
+        self.assertIn("Tue 2026-12-08 03:30:00 UTC", out)
+        self.assertIn("henüz yok", out)
+        self.assertNotIn(secret, out)
+
+        rc, out_j, _ = self.run_cli("gece", "durum", "--vault", str(self.root), "--json")
+        self.assertEqual(rc, 0)
+        d = json.loads(out_j)
+        self.assertTrue(d["enabled"])
+        self.assertEqual(d["base_host"], "api.ornek.example")
+        self.assertNotIn(secret, out_j)
+
+        rc, out, err = self.run_cli("gece", "kaldir", "--vault", str(self.root))
+        self.assertEqual(rc, 0, err)
+        self.assertFalse((self.cfg / "bellek" / "gece.env").exists())
+        self.assertFalse((self.cfg / "bellek" / "gece.json").exists())
+        self.assertFalse((self.cfg / "bellek" / "llm.key").exists())
+        self.assertFalse((self.cfg / "systemd" / "user" / "bellek-gece.timer").exists())
+        self.assertFalse((self.cfg / "systemd" / "user" / "bellek-gece.service").exists())
+        self.assertIn("--user disable --now bellek-gece.timer", self.ctl_log.read_text(encoding="utf-8"))
+
+        rc, out, _ = self.run_cli("gece", "durum", "--vault", str(self.root))
+        self.assertEqual(rc, 0)
+        self.assertIn("kapalı", out.lower())
+
+    def test_llm_load_config_model_override_and_defaults(self):
+        from bellek import constants as C
+        base_env = {"BELLEK_LLM_BASE": "https://llm.example.test/v1", "BELLEK_LLM_KEY": "k",
+                    "BELLEK_LLM_MODEL": "", "BELLEK_LLM_CONFIRM_MODEL": "", "BELLEK_LLM_CARD_MODEL": "",
+                    "BELLEK_LLM_DECISION_MODEL": ""}
+        with mock.patch.dict(os.environ, base_env):
+            cfg = llm.load_config()
+            self.assertEqual(cfg.decision_model, C.get("llm_decision_model"))
+            self.assertEqual(cfg.confirm_model, C.get("llm_confirm_model"))
+            self.assertEqual(cfg.card_model, C.get("llm_card_model"))
+        with mock.patch.dict(os.environ, {**base_env, "BELLEK_LLM_MODEL": "ozel-sohbet"}):
+            cfg = llm.load_config()
+            self.assertEqual(cfg.decision_model, C.get("llm_decision_model"))
+            self.assertEqual(cfg.confirm_model, "ozel-sohbet")
+            self.assertEqual(cfg.card_model, "ozel-sohbet")
+
+    def test_failed_nightly_llm_surfaces_in_attention_and_clears_on_success(self):
+        _make_fake_systemctl(self.bindir, self.ctl_log, available=True)
+        # Benzer iki kayıt ki night --llm gerçekten LLM yapılandırmasını denesin.
+        self.w(draft("Sunucu yedeği her gece saat ikide restic ile alınır ve doğrulanır."))
+        self.w(draft("Sunucu yedeği her gece restic ile alınır.", source={"type": "tool", "ref": "baska"}),
+               now="2026-11-12T13:00:00Z")
+
+        # 1) Başarısız `night --llm` koşusu (anahtar/uç nokta eksik -> atlandı/başarısız).
+        rc, _, _ = self.run_cli("night", "--llm", "--vault", str(self.root))
+        self.assertEqual(rc, 1)
+
+        # Sonraki SessionStart kartında Attention satırı görünmeli.
+        card = inject.build_card(self.root, "global", now=NOW)
+        self.assertIn("Attention:", card.text)
+        self.assertIn("nightly LLM review failed (`./bellek gece durum`)", card.text)
+        self.assertLessEqual(len(card.attention), 200)
+
+        start = json.loads(hook.handle(
+            "claude", self.root, {"hook_event_name": "SessionStart", "session_id": "g1", "source": "startup"}, None, NOW
+        ))
+        self.assertIn("nightly LLM review failed (`./bellek gece durum`)", start["hookSpecificOutput"]["additionalContext"])
+
+        # Olağan deterministik `night.run` (SessionStart gece turu) bu hata bayrağını silmemeli.
+        night.run(self.root, NOW)
+        card2 = inject.build_card(self.root, "global", now=NOW)
+        self.assertIn("nightly LLM review failed (`./bellek gece durum`)", card2.text)
+
+        # `gece durum` son başarısız sonucu göstermeli.
+        rc, out, _ = self.run_cli("gece", "durum", "--vault", str(self.root))
+        self.assertEqual(rc, 0)
+        self.assertIn("HATA", out)
+
+        # 2) Başarılı `night --llm` koşusu hata bayrağını temizler.
+        def ok_run_llm(root, now, dry_run=False):
+            return {"candidates": 1, "cached": 0, "asked": 1, "archived": [], "kept": ["a|b"], "held": [], "errors": [], "skipped": ""}
+
+        def ok_run_card(root, now, dry_run=False):
+            return {"omitted": 0, "asked": 0, "archived": [], "rescoped": [], "kept": [], "errors": [], "skipped": ""}
+
+        with mock.patch("bellek.night.run_llm", side_effect=ok_run_llm), \
+                mock.patch("bellek.kartbakim.run_card", side_effect=ok_run_card):
+            rc, _, _ = self.run_cli("night", "--llm", "--vault", str(self.root))
+        self.assertEqual(rc, 0)
+        card3 = inject.build_card(self.root, "global", now=NOW)
+        self.assertNotIn("nightly LLM review failed", card3.text)
+
+        # `gece durum` artık tamam göstermeli.
+        rc, out, _ = self.run_cli("gece", "durum", "--vault", str(self.root))
+        self.assertEqual(rc, 0)
+        self.assertIn("tamam", out)
+
+        # `gece kaldir` açık kalmış gece_hata bayrağını da temizler.
+        rc, _, _ = self.run_cli("night", "--llm", "--vault", str(self.root))
+        self.assertEqual(rc, 1)
+        self.assertIn("nightly LLM review failed", inject.build_card(self.root, "global", now=NOW).text)
+        rc, _, _ = self.run_cli("gece", "kaldir", "--vault", str(self.root))
+        self.assertEqual(rc, 0)
+        self.assertNotIn("nightly LLM review failed", inject.build_card(self.root, "global", now=NOW).text)
+
+
+def _make_fake_opencode(bindir: Path, log_file: Path | None = None, *, auth_list_out: str = "",
+                        auth_list_rc: int = 0, run_error: str = "") -> Path:
+    script = bindir / "opencode"
+    code = f"""#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+lp = {str(log_file) if log_file else None!r}
+if lp:
+    with open(lp, "a", encoding="utf-8") as f:
+        f.write(json.dumps({{"name": "opencode", "argv": args, "cwd": os.getcwd(), "kanca": os.environ.get("BELLEK_KANCA")}}) + "\\n")
+if args[:2] == ["auth", "list"]:
+    if {auth_list_out!r}:
+        sys.stdout.write({auth_list_out!r})
+    sys.exit({auth_list_rc!r})
+if args[:1] == ["run"] and {run_error!r}:
+    print(json.dumps({{"type": "error", "error": {{"message": {run_error!r}}}}}))
+    sys.exit(1)
+if args[:1] == ["run"]:
+    print(json.dumps({{"type": "text", "sessionID": "s1", "part": {{"text": '{{"etiket": "farkli", "guven": 0.9}}'}}}}))
+    sys.exit(0)
+sys.exit(0)
+"""
+    script.write_text(code, encoding="utf-8")
+    script.chmod(0o755)
+    return script
+
+
+def _make_fake_claude(bindir: Path, log_file: Path | None = None, *, logged_in: bool = True) -> Path:
+    script = bindir / "claude"
+    code = f"""#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+lp = {str(log_file) if log_file else None!r}
+if lp:
+    with open(lp, "a", encoding="utf-8") as f:
+        f.write(json.dumps({{"name": "claude", "argv": args, "cwd": os.getcwd(), "kanca": os.environ.get("BELLEK_KANCA")}}) + "\\n")
+if not {logged_in!r}:
+    print(json.dumps({{"type": "result", "is_error": True, "result": "Not logged in"}}))
+    sys.exit(1)
+print(json.dumps({{"type": "result", "is_error": False, "result": "pong"}}))
+sys.exit(0)
+"""
+    script.write_text(code, encoding="utf-8")
+    script.chmod(0o755)
+    return script
+
+
+def _make_opencode_db(data_home: Path, rows: list[tuple[str, str, int]]) -> Path:
+    import sqlite3
+    d = data_home / "opencode"
+    d.mkdir(parents=True, exist_ok=True)
+    db = d / "opencode.db"
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE credential (id text primary key, integration_id text, label text NOT NULL, "
+                 "value text NOT NULL, connector_id text, method_id text, active integer, "
+                 "time_created integer NOT NULL, time_updated integer NOT NULL)")
+    for i, (iid, val, active) in enumerate(rows):
+        conn.execute("INSERT INTO credential VALUES (?,?,?,?,?,?,?,?,?)", (f"c{i}", iid, "x", val, None, None, active, 1, 1))
+    conn.commit()
+    conn.close()
+    return db
+
+
+class GeceCliAutoDetectTest(VaultCase):
+    """S-108: `bellek gece kur` otomatik algılama sırası, `--cli` zorlama, `durum` ve `setup --gece`."""
+
+    def setUp(self):
+        super().setUp()
+        self.home = self.tmp / "home"
+        self.cfg = self.home / ".config"
+        self.data = self.home / ".local" / "share"
+        self.cache = self.home / ".cache"
+        self.bindir = self.tmp / "fakebin"
+        for d in (self.home, self.cfg, self.data, self.cache, self.bindir):
+            d.mkdir(parents=True, exist_ok=True)
+        # Hermetik PATH: makinedeki gerçek claude/opencode/agy sızmaz.
+        import shutil as _shutil
+        for tool in ("python3", "sh", "env", "git", "dirname"):
+            target = _shutil.which(tool)
+            if target and not (self.bindir / tool).exists():
+                (self.bindir / tool).symlink_to(target)
+        self.ctl_log = self.tmp / "systemctl.log"
+        self.cli_log = self.tmp / "cli.jsonl"
+        lp = self.root / "bellek"
+        lp.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        lp.chmod(0o755)
+        self.base_env = {
+            "HOME": str(self.home),
+            "XDG_CONFIG_HOME": str(self.cfg),
+            "XDG_DATA_HOME": str(self.data),
+            "XDG_CACHE_HOME": str(self.cache),
+            "PATH": str(self.bindir),
+            "BELLEK_VEKTOR": "0",
+            "BELLEK_GUNCELLEME": "0",
+            "BELLEK_LLM_BASE": "",
+            "BELLEK_LLM_KEY": "",
+            "BELLEK_LLM_KEY_FILE": "",
+            "BELLEK_LLM_PROVIDER": "",
+            "BELLEK_LLM_MODEL": "",
+            "BELLEK_LLM_CLI": "",
+        }
+
+    def run_cli(self, *args, extra_env: dict | None = None):
+        env = {**self.base_env, **(extra_env or {})}
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, env, clear=False), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                rc = cli.main(list(args))
+            except SystemExit as e:
+                rc = e.code if isinstance(e.code, int) else 2
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_autodetect_prefers_opencode_over_claude_and_never_prints_secrets(self):
+        _make_fake_systemctl(self.bindir, self.ctl_log, available=True)
+        _make_fake_opencode(self.bindir, self.cli_log)
+        _make_fake_claude(self.bindir, self.cli_log, logged_in=True)
+        secret = "sk-opencode-asla-yazilmaz-5555"
+        _make_opencode_db(self.data, [("prov-a", json.dumps({"type": "api", "key": secret}), 1)])
+
+        rc, out, err = self.run_cli("gece", "kur", "--vault", str(self.root))
+        self.assertEqual(rc, 0, f"out={out}\nerr={err}")
+        self.assertNotIn(secret, out)
+        self.assertNotIn(secret, err)
+        self.assertIn("opencode", out)
+        env_txt = (self.cfg / "bellek" / "gece.env").read_text(encoding="utf-8")
+        self.assertIn("BELLEK_LLM_CLI=opencode", env_txt)
+        self.assertNotIn("BELLEK_LLM_BASE", env_txt)
+        self.assertNotIn(secret, env_txt)
+        self.assertTrue((self.cfg / "systemd" / "user" / "bellek-gece.timer").is_file())
+
+        # `durum` CLI arka ucunu gösterir.
+        rc, d_out, _ = self.run_cli("gece", "durum", "--vault", str(self.root))
+        self.assertEqual(rc, 0)
+        self.assertIn("opencode", d_out)
+        rc, d_json, _ = self.run_cli("gece", "durum", "--vault", str(self.root), "--json")
+        d = json.loads(d_json)
+        self.assertEqual((d["enabled"], d["backend"], d["cli"]), (True, "cli", "opencode"))
+
+    def test_autodetect_probes_opencode_model_and_falls_back_to_claude(self):
+        # Girişli opencode'un varsayılan modeli sağlayıcıda reddediliyorsa kurulum bunu her gece başarısız olacak
+        # bir zamanlayıcıyla kurmamalı: tek deneme çağrısı yapar, sonra girişli claude'a geçer.
+        _make_fake_systemctl(self.bindir, self.ctl_log, available=True)
+        _make_fake_opencode(self.bindir, self.cli_log, run_error="Every provider serving this model trains on request data")
+        _make_fake_claude(self.bindir, self.cli_log, logged_in=True)
+        _make_opencode_db(self.data, [("prov-a", json.dumps({"type": "api", "key": "k"}), 1)])
+        rc, out, err = self.run_cli("gece", "kur", "--vault", str(self.root))
+        self.assertEqual(rc, 0, f"out={out}\nerr={err}")
+        env_txt = (self.cfg / "bellek" / "gece.env").read_text(encoding="utf-8")
+        self.assertIn("BELLEK_LLM_CLI=claude", env_txt)
+        self.assertIn("opencode", out + err)  # neden geçildiği söylenir
+        calls = [json.loads(x) for x in self.cli_log.read_text(encoding="utf-8").splitlines()]
+        self.assertTrue(any(c["name"] == "opencode" and c["argv"][:1] == ["run"] for c in calls))
+
+    def test_forced_opencode_with_failing_model_refuses_and_hints_model(self):
+        _make_fake_systemctl(self.bindir, self.ctl_log, available=True)
+        _make_fake_opencode(self.bindir, self.cli_log, run_error="model not allowed")
+        _make_opencode_db(self.data, [("prov-a", json.dumps({"type": "api", "key": "k"}), 1)])
+        rc, out, err = self.run_cli("gece", "kur", "--cli", "opencode", "--vault", str(self.root))
+        self.assertNotEqual(rc, 0)
+        self.assertIn("--model", out + err)
+        self.assertIn("model not allowed", out + err)
+        self.assertFalse((self.cfg / "systemd" / "user" / "bellek-gece.timer").exists())
+        self.assertFalse((self.cfg / "bellek" / "gece.env").exists())
+
+    def test_env_file_pins_path_of_chosen_cli_for_systemd(self):
+        # systemd --user PATH'i ~/.local/bin gibi dizinleri içermeyebilir: seçilen CLI'nin dizini env dosyasına yazılır.
+        _make_fake_systemctl(self.bindir, self.ctl_log, available=True)
+        _make_fake_opencode(self.bindir, self.cli_log)
+        _make_opencode_db(self.data, [("prov-a", json.dumps({"type": "api", "key": "k"}), 1)])
+        rc, out, err = self.run_cli("gece", "kur", "--vault", str(self.root))
+        self.assertEqual(rc, 0, f"out={out}\nerr={err}")
+        env_txt = (self.cfg / "bellek" / "gece.env").read_text(encoding="utf-8")
+        path_line = [ln for ln in env_txt.splitlines() if ln.startswith("PATH=")]
+        self.assertEqual(len(path_line), 1, env_txt)
+        self.assertEqual(path_line[0].split("=", 1)[1].split(":")[0], str(self.bindir))
+
+    def test_autodetect_falls_back_to_claude_when_opencode_unauthenticated(self):
+        _make_fake_systemctl(self.bindir, self.ctl_log, available=True)
+        _make_opencode_db(self.data, [("prov-kapali", json.dumps({"type": "api", "key": "k"}), 0),
+                                      ("prov-bos", json.dumps({"type": "oauth"}), 1)])
+        _make_fake_opencode(self.bindir, self.cli_log, auth_list_out="Credentials\n0 credentials\n")
+        _make_fake_claude(self.bindir, self.cli_log, logged_in=True)
+
+        rc, out, err = self.run_cli("gece", "kur", "--vault", str(self.root))
+        self.assertEqual(rc, 0, f"out={out}\nerr={err}")
+        self.assertIn("claude", out)
+        env_txt = (self.cfg / "bellek" / "gece.env").read_text(encoding="utf-8")
+        self.assertIn("BELLEK_LLM_CLI=claude", env_txt)
+        # Claude ping kontrolü --restricted --strict-mcp-config ve BELLEK_KANCA=0 kullanmalı, --bare değil.
+        calls = [json.loads(x) for x in self.cli_log.read_text(encoding="utf-8").splitlines()]
+        cl_calls = [c for c in calls if c["name"] == "claude"]
+        self.assertEqual(len(cl_calls), 1)
+        self.assertIn("--restricted", cl_calls[0]["argv"])
+        self.assertIn("--strict-mcp-config", cl_calls[0]["argv"])
+        self.assertNotIn("--bare", cl_calls[0]["argv"])
+        self.assertEqual(cl_calls[0]["kanca"], "0")
+
+    def test_autodetect_opencode_via_auth_json_without_printing_secret(self):
+        _make_fake_systemctl(self.bindir, self.ctl_log, available=True)
+        _make_fake_opencode(self.bindir, self.cli_log)
+        secret = "tok-auth-json-secret-9999"
+        aj = self.data / "opencode" / "auth.json"
+        aj.parent.mkdir(parents=True, exist_ok=True)
+        aj.write_text(json.dumps({"openai": {"type": "oauth", "access": secret}}), encoding="utf-8")
+        rc, out, err = self.run_cli("gece", "kur", "--vault", str(self.root))
+        self.assertEqual(rc, 0, f"out={out}\nerr={err}")
+        self.assertIn("opencode", out)
+        self.assertNotIn(secret, out)
+        self.assertNotIn(secret, err)
+
+    def test_force_cli_and_model_and_reject_agy_or_mixed_flags(self):
+        _make_fake_systemctl(self.bindir, self.ctl_log, available=True)
+        _make_fake_opencode(self.bindir, self.cli_log, auth_list_out="openai  api\n")
+        _make_fake_claude(self.bindir, self.cli_log, logged_in=True)
+
+        rc, out, err = self.run_cli("gece", "kur", "--cli", "claude", "--model", "haiku", "--vault", str(self.root))
+        self.assertEqual(rc, 0, f"out={out}\nerr={err}")
+        env_txt = (self.cfg / "bellek" / "gece.env").read_text(encoding="utf-8")
+        self.assertIn("BELLEK_LLM_CLI=claude", env_txt)
+        self.assertIn("BELLEK_LLM_MODEL=haiku", env_txt)
+
+        # agy ve karışık bayraklar reddedilir.
+        for bad in (
+            ("gece", "kur", "--cli", "agy", "--vault", str(self.root)),
+            ("gece", "kur", "--cli", "claude", "--base", "https://llm.example/v1", "--vault", str(self.root)),
+            ("gece", "kur", "--key-env", "FOO", "--vault", str(self.root)),
+        ):
+            rc, _, _ = self.run_cli(*bad)
+            self.assertEqual(rc, 2, bad)
+
+    def test_autodetect_none_or_only_agy_fails_cleanly(self):
+        agy = self.bindir / "agy"
+        agy.write_text("#!/bin/sh\necho SHOULD_NOT_RUN >&2\nexit 0\n", encoding="utf-8")
+        agy.chmod(0o755)
+        rc, _, err = self.run_cli("gece", "kur", "--vault", str(self.root))
+        self.assertEqual(rc, 2)
+        self.assertIn("OpenCode", err)
+        self.assertIn("Claude", err)
+        self.assertNotIn("SHOULD_NOT_RUN", err)
+
+    def test_setup_without_flags_runs_gece_and_without_cli_prints_hint(self):
+        _make_fake_systemctl(self.bindir, self.ctl_log, available=True)
+        # 1) CLI yokken bayraksız setup: çıkış 0, zamanlayıcı yok, tek satır ipucu.
+        v1 = self.tmp / "v-nocli"
+        rc, out, err = self.run_cli("setup", str(v1), "--no-git", "--no-projects", "--host", "claude")
+        self.assertEqual(rc, 0, f"out={out}\nerr={err}")
+        self.assertFalse((self.cfg / "bellek" / "gece.json").exists())
+        self.assertFalse((self.cfg / "systemd" / "user" / "bellek-gece.timer").exists())
+        glines = [ln for ln in out.splitlines() if "gece" in ln.lower()]
+        self.assertEqual(len(glines), 1, out)
+        self.assertIn("gece kur", glines[0])
+
+        # 2) Sahte girişli opencode varken bayraksız setup: timer + 0600 dosyalar kurulur.
+        _make_fake_opencode(self.bindir, self.cli_log, auth_list_out="openai  api\n")
+        v2 = self.tmp / "v-opencode"
+        rc, out, err = self.run_cli("setup", str(v2), "--no-git", "--no-projects", "--host", "claude")
+        self.assertEqual(rc, 0, f"out={out}\nerr={err}")
+        self.assertTrue((self.cfg / "bellek" / "gece.env").is_file())
+        self.assertTrue((self.cfg / "bellek" / "gece.json").is_file())
+        self.assertTrue((self.cfg / "systemd" / "user" / "bellek-gece.timer").is_file())
+        self.assertIn("BELLEK_LLM_CLI=opencode", (self.cfg / "bellek" / "gece.env").read_text(encoding="utf-8"))
+        self.assertIn("gece kaldir", out)
+        self.assertIn("--user enable --now bellek-gece.timer", self.ctl_log.read_text(encoding="utf-8"))
+
+        # 3) Eski --gece bayrağı geriye dönük uyumluluk için no-op olarak kabul edilir.
+        rc_compat, out_compat, err_compat = self.run_cli(
+            "setup", str(v2), "--no-git", "--no-projects", "--host", "claude", "--gece",
+        )
+        self.assertEqual(rc_compat, 0, f"out={out_compat}\nerr={err_compat}")
+        self.assertIn("zaten kurulu", out_compat)
+
+    def test_setup_falls_back_to_claude_when_opencode_model_rejected(self):
+        # Girişli opencode'un varsayılan modeli reddediliyorsa setup da `gece kur` gibi girişli claude'a geçmeli.
+        _make_fake_systemctl(self.bindir, self.ctl_log, available=True)
+        _make_fake_opencode(self.bindir, self.cli_log, auth_list_out="openai  api\n", run_error="model not allowed")
+        _make_fake_claude(self.bindir, self.cli_log, logged_in=True)
+        v = self.tmp / "v-fallback"
+        rc, out, err = self.run_cli("setup", str(v), "--no-git", "--no-projects", "--host", "claude")
+        self.assertEqual(rc, 0, f"out={out}\nerr={err}")
+        self.assertIn("BELLEK_LLM_CLI=claude", (self.cfg / "bellek" / "gece.env").read_text(encoding="utf-8"))
+        self.assertIn("model not allowed", out)
+
+    def test_setup_no_gece_skips_even_with_fake_opencode(self):
+        _make_fake_systemctl(self.bindir, self.ctl_log, available=True)
+        _make_fake_opencode(self.bindir, self.cli_log, auth_list_out="openai  api\n")
+        v = self.tmp / "v-nogece"
+        rc, out, err = self.run_cli("setup", str(v), "--no-git", "--no-projects", "--host", "claude", "--no-gece")
+        self.assertEqual(rc, 0, f"out={out}\nerr={err}")
+        self.assertFalse((self.cfg / "bellek" / "gece.json").exists())
+        self.assertFalse((self.cfg / "bellek" / "gece.env").exists())
+        self.assertFalse((self.cfg / "systemd" / "user" / "bellek-gece.timer").exists())
+        self.assertFalse(self.cli_log.exists(), "--no-gece CLI çağırmamalı")
+        self.assertFalse(self.ctl_log.exists(), "--no-gece systemctl çağırmamalı")
+        self.assertNotIn("gece LLM:", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

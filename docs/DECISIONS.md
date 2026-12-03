@@ -1,0 +1,1049 @@
+# Kararlar ve sapmalar
+
+> **English note:** this is the project's design-decision log (decisions and deviations, referenced in the code and changelog as S-xx), kept in its original Turkish as a historical record. Current documentation: [README.md](../README.md); release notes: [CHANGELOG.md](../CHANGELOG.md).
+
+Bu proje, beş yıllık tek-geliştirici bakımı hedefleyen bir spesifikasyon paketinden
+(değişmezler D1–D14, arıza şekilleri A1–A10, kabul özellikleri Ö1–Ö10) türetildi. Bu dosya
+uyulan değişmezleri, **sapmaları** ve her sapmanın gerekçesini ve onu kıracak testi listeler.
+Sessiz sapma yoktur: burada yazmayan her davranış spesifikasyona uyar.
+
+## Değişmezler → test eşlemesi
+
+| # | Değişmez | Test |
+|---|---|---|
+| D1 | Tek yazar, kilit yarışı açık hata | `test_vault.ParallelWrite` |
+| D2 | Yazma yolunda ağ/model yok | `test_gate_static.Static.test_no_network_in_core` |
+| D3 | Her kaydın kaynağı var | `test_vault.Integrity.test_no_source_rejected`, `test_file_quote_must_exist` |
+| D4 | Kanıt çürür, kayıt silinmez | `test_source_missing_keeps_record_lowers_score`, `stale` bandı |
+| D5 | Sistem tarafı, bütçeli enjeksiyon | `test_recall_inject.Injection`, canlı kanarya |
+| D6 | Sığmayan işaretlenir | `Accounting.test_invariant_every_query` |
+| D7 | Kapı fail-closed | `test_gate_static.Gate` |
+| D8 | Fail-open yalnız görünür | `test_fail_open_counts`, `test_broad_except_only_with_counter_marker` |
+| D9 | Her karar `policy_sha256` | `Gate.test_replay_same_hash_same_decision` |
+| D10 | Kendi enjeksiyonunu geri yazmaz | `test_injection_echo_rejected`, `injection_echo` bandı |
+| D11 | Host çekirdeğe girmez | `Static.test_core_does_not_import_hosts` |
+| D12 | Ölçülemeyen eşik yok | `Static.test_constants_have_reference` + `test_fixture` öldürücü testleri |
+| D13 | Türetilmiş hiçbir şey yazılmaz | `CrashMatrix.test_index_deleted_rebuilds_same` |
+| D14 | Authored kayıt yerinde düzenlenmez | `test_supersede_never_touches_old_file`, `test_write_path_never_opens_notes_for_write`, `test_coverage.CodexApplyPatch`, `test_tamper` |
+
+## Sapmalar
+
+Biçim: **S-n. Başlık** — ne, neden, öldürücü test (bu seçim yanlışsa ne görülür).
+
+**S-01. Süreç kapıları.** Paket "önce tasarla, iki onay kapısı, sonra yeni oturumda kodla" der.
+Kullanıcı 2026-11-12'de işin tek seferde, otomatik yapılmasını açıkça istedi; kapılar bu kararla
+kaldırıldı. Telafi: bu dosya (sapma listesi), her değişmezin testi ve kör holdout.
+
+**S-02. JSON frontmatter.** YAML yerine `---` çitleri arasında JSON. JSON, YAML'ın alt kümesidir
+(Obsidian açar); stdlib ile ayrıştırılır, tip belirsizliği yoktur, `sort_keys` ile bayt-deterministiktir.
+*Öldürücü:* bir YAML okuyucusu dosyayı açamıyorsa seçim yanlıştır.
+
+**S-03. FTS5 yerine ters terim tablosu.** Adaylar `terms(id, term)` B-ağacından, ortak terim
+sayısına göre **sıralı** gelir. FTS5'in `rank`'i zaten kullanılmıyordu; `LIMIT 200`'ün sırasız
+kesmesi denetimde kayıplı bulundu. *Öldürücü:* 10k notta `recall_p95_ms > 150` ise FTS5'e dönülür.
+
+**S-04. Süpersede zinciri diriltmez.** Spesifikasyonun "hiçbir *aktif* kayıt onu taşımıyor"
+cümlesi A←B←C zincirinde A'yı diriltirdi (B aktif değil). Kural: A'yı geçersiz kılan kayıt
+*disputed değilse* A geçersizdir; B'nin yanlış bulunması (dispute) A'yı diriltir, B'nin
+yenilenmesi diriltmez. *Test:* `test_chain_does_not_revive`, `test_dispute_revives_previous`.
+
+**S-05. `global` kapsam.** `global` kayıtlar her projeden görünür (kullanıcı kimliği, genel
+tercihler); `lesson.applies_to` bir projeyi içeriyorsa o projede de görünür. Proje→proje sızma yok.
+
+**S-06. Yazma indeksi hemen günceller.** Spesifikasyon "yazma indeksi beklemez" der; tek kaydın
+indekslenmesi milisaniyedir ve yazılan bilginin aynı turda bulunmasını sağlar. Başarısızlık yazmayı
+geri almaz, `index_fail` + `failopen_total` sayılır; `catch_up` tamamlar.
+
+**S-07. Tek terimde ek df kapısı.** `r_idf` korpus boyutundan bağımsız **değildir**: her notta
+geçen terimin `r_idf`'i N=40'ta 0,249 (> `g_single`=0,20), N=10k'da 0,105. Küçük vault'ta tek
+kelimelik sorgu her şeyi döndürürdü. Ek kural: tek terimli sorguda `df/N ≤ 0,60`.
+*Öldürücü:* `test_kill_single_term_common`.
+
+**S-08. Kaynak durumu alıntıdan.** `fresh` = alıntı kaynakta duruyor, `stale` = dosya var alıntı
+yok, `missing` = dosya yok. Dosya hash'i her düzenlemede değiştiği için çürümeyi aşırı raporlardı.
+
+**S-09. `authored_by=user` doğrulaması.** Bayrağı model de verebilir. Geçer: alıntı, kancanın
+yakaladığı bir kullanıcı mesajında birebir varsa ya da komut etkileşimli terminalden (insan)
+çalıştıysa. Aksi `user_unverified`.
+
+**S-10. Sınırlı yeniden deneme.** Kilit yarışında anında `exit 75` turun hafızasını kaybettirir.
+`write_retry`: 8 deneme, üstel geri çekilme; tükenince yine `LockBusy`/exit 75. Kuyruk yok.
+
+**S-11. Yazma garantisi kancada.** Hatırlatıcı prompt değil makine kapısı: `Stop` (dosya
+düzenlendi, kayıt yok) bir kez `decision: block`; `SessionEnd`'de hâlâ yoksa deterministik
+`episode` (`authored_by=hook`, değişen dosyalar). LLM özeti yok (D2).
+
+**S-12. Kanarya spot kontrolleri üç durumlu.** `True/False/None`. Vault'ta o türden kayıt yoksa
+kontrol *uygulanamaz* (`None`): boş küme geçti sayılmaz (A2) ama kaldı da sayılmaz. Yeşil için
+başarısız 0 ve uygulanabilir ≥ 3 (iki motor davranışı + en az bir veri kontrolü).
+
+**S-13. `PreToolUse` kapısı.** Korumalı yollar yalnız `write()` içinde değil, ajanın dosya
+araçlarında da korunur (`notes/**`, `policy.json`, `AGENTS.md`, host ayarları...). `bash` ile
+yazma bu kapıdan geçmez; bu bilinen sınırdır ve README'de yazılıdır.
+
+**S-14. İsim boost'u yapısal alanlardan.** `id` slug'ı metinden türediği için isim boost'una
+dahil edilince her eşleşen kayıt aynı boost'u alıyordu (ölü boost). Öldürücü test yakaladı.
+Boost'lar `boost_unit`=0,01 ile `r_idf` ölçeğine getirilir (+0,10 isim, +0,25 vadesi gelmiş görev,
+−0,50 kapalı görev).
+
+**S-15. Sabit noktalı kök budama + fiil ekleri.** Sabit iki tur, aynı kelimenin ekli biçimlerini
+farklı köklere indiriyordu (`sertifikaların`→`sertifika`, `sertifikaları`→`sertifik`). Kör holdout
+gösterdi; düzeltme geneldir, vakaya özel değildir.
+
+**S-16. `rebuild` enjeksiyon geçmişini korur.** Aksi hâlde indeks yeniden kurulunca yankı
+koruması (D10) 24 saat boyunca kör kalıyordu. Test bunu yakaladı.
+
+**S-17. Gizli bilgi reddi.** Maskeleyip yazmak yerine kayıt reddedilir (`secret_detected`).
+
+**S-18. Gece turu `archive_duplicate`.** Yinelenen kayıt (Jaccard ≥ 0,80, PROVISIONAL) için
+otomatik eylem arşivdir: geri alınabilir (`bellek restore`), içerik birleştirmez. `merge` insan
+onayı ister ve yalnız etkileşimli terminalde onaylanır. Çelişki (`entity+attribute` çakışması)
+asla otomatik çözülmez; `doctor` listeler.
+
+**S-19. Hostlar.** Claude Code, Codex, OpenCode, Kiro. Gemini/Antigravity, OMP, Hermes yok:
+yüzeyleri bu sürümde doğrulanmadı ve doğrulanmamış yüzey "çalışıyor" sayılmaz.
+
+**S-20. Dört eksen.** `external_comm`, `payment`, `destructive` için canlı çağıran yok; `decide()`
+varsayılan `deny` ve birim testiyle sınanır. `policy` ekseni korumalı yollar için canlıdır.
+
+**S-21. Önceki tasarımlardan alınmayanlar.** Sentetik kullanıcı mesajıyla enjeksiyon (sahada
+geri alındı), "≥2 ajan onayı" kapısı (aynı modelden ajanların hataları ilişkili; bağımsız kanıt
+kanalı sayılmaz — bunun yerine `agent` alanı ve `recall --isolate`), HTTP hafıza proxy'si,
+`kind=procedure` yasağı (skill üretimi için gerekli).
+
+**S-22. İçerik özeti `supersedes`'i içermez.** Otomatik süpersede aynı iddianın ikinci yazımını
+"farklı içerik" yapıyordu; yinelenen kayıt oluşuyordu.
+
+**S-23. Serbest belgeler (`doc`).** Vault'taki yönetilmeyen Markdown (Obsidian notları,
+`pinned/` profil dosyaları) aranabilir ama **authored hafıza değildir**: insan ve ajan serbestçe
+düzenler, D14 kapsamı dışındadır, değişince (mtime+boyut) yeniden indekslenir. Böylece
+avenoxbeyin'in "vault'unu olduğu gibi kullan" deneyimi korunur; değişmezlik yalnız `notes/`'tadır.
+
+**S-24. İki recall modu.** Kanca yolu sıkı (çok terimde iki ayırt edici ortak terim); elle sorgu
+(`bellek recall`) sorgunun nadir tek terimini de kabul eder. Otomatik bağlamda yanlış pozitif
+kirliliktir, elle sorguda kaçırılan kayıt daha pahalıdır. *Öldürücü:* `test_kill_explicit_threshold`.
+
+**S-25. Ayırt edici terim kapısı.** Kapı yalnız `df ≤ max(0,60·N, 3)` olan terimleri sayar. Her
+notta geçen iki-üç kelime `Σr_idf ≥ g_multi`'yi geçebiliyordu (denetim bulgusu, fixture x04 yakaladı).
+
+**S-26. Taşınabilir kurulum.** Motor vault'a gömülür (`.bellek/motor/`, avenoxbeyin'in
+`.claude/scripts/` deseni). Claude Code ve OpenCode göreli yolla çalışır. Codex/Kiro/Antigravity
+yüzeyleri proje kökü değişkeni vermediği için kancaları, çalışma klasöründen yukarı
+`.bellek-vault` arayan tek satırlık bir `python3 -c` önyükleyicisidir (0.4.2'den beri; önce mutlak
+yoldu ve taşınınca eski vault'a yazabiliyordu). Vault bulunmazsa sessiz çıkar. Varsayım: host,
+kancayı çalışma alanı içinde bir klasörde koşar; Codex'te canlı doğrulandı, Kiro/Antigravity'de
+yalnız sözleşme testli. *Öldürücü:* `tests.test_adapters.Portability`.
+
+**S-27. Tercihler vault'ta.** `prefs.json` vault'a yazılır (çoklu makinede aynı mod). avenoxbeyin
+makineye yazar; tercih makineye özgü olacaksa `BELLEK_SKIP=1` ya da `manuel` mod kullanılır.
+
+**S-28. Antigravity adaptörü doğrulanmamıştır.** Biçim avenoxbeyin belgelerinden; host kurulu
+olmadığı için canlı kanarya koşulmadı. Doğrulanana kadar "çalışıyor" sayılmaz. *(S-90 ile aşıldı: agy 1.5.14'te canlı doğrulandı, adaptör baştan yazıldı.)*
+
+**S-29. Pi/OMP/Hermes adaptörleri sözleşme testli.** Hostlar bu makinede kurulu değil (Hermes
+çalışan bir Telegram geçidi; ona eklenti bağlamak dışa dönük değişiklik olduğundan kullanıcıya
+bırakıldı). Adaptör dosyaları Node/Python altında host API'sinin belgelenmiş biçimiyle koşulur;
+canlı kanarya koşulana kadar "canlı doğrulandı" sayılmaz.
+
+**S-30. Başlık alanı ağırlığı.** Mutlak +0,15 boost uzunluk cezasını yenemiyordu (title_salience
+bandı kırmızı); çarpımsal alan ağırlığı (`title_weight`=1,0: başlıktaki terimin r_idf'i iki kez
+sayılır) ölçekten bağımsızdır. Bu değişiklik avenoxbeyin benchmark'ının zayıf kategorisi
+görüldükten sonra yapıldı; o setteki MRR artık kör ölçüm değildir. *Öldürücü:* `test_kill_title_boost`.
+
+**S-31. Bütçe 4.500/3.500.** Canlı vault'ta 3.000'lik kart, sabit Core belgesinin hitap satırını
+kesiyordu. Kart + recall toplamı 8.000'de kaldı (ilk istemde kartı ve recall'u birleştiren
+hostlar için tavan pazarlıksız).
+
+**S-32. Yinelenen içerik yankıdan önce.** Zaten kayıtlı olduğu için enjekte edilmiş bir kaydın
+yeniden yazımı no-op'tur, yankı reddi değil (gerçek kullanımda yeniden içe aktarma yakaladı).
+
+**S-33. Ağlı bileşenler kenarda.** `serve` (yerel HTTP) ve `advise` (uzak model) `bellek/edge/`
+altında, varsayılan kapalı. Yazma yolu (`vault.py` ve geçişli importları) ağ modülü ve `edge`
+import etmez (statik test). Danışman yalnız tavsiye döndürür; karar insanda ya da deterministik kapıda.
+
+**S-34. Backfill deterministik.** Sohbet geçmişi özetlenmez (model yok); ilk mesajın başı, sayılar
+ve düzenlenen dosyalar episode olur. Ham transkript hafızaya kopyalanmaz.
+
+**S-35. Sahte modelle canlı host kanaryası.** API anahtarı olmadan bir hostun bağlamı modele
+gerçekten ilettiğini görmek için host programı (Codex/Pi/OMP) yerel bir OpenAI uyumlu sahte
+sunucuya yönlendirilir; modele giden istek gövdesi kaydedilir ve kanarya değerleri aranır. Bu,
+hostun dosyayı yüklediğini ve enjeksiyonun modele ulaştığını kanıtlar; modelin bağlamı doğru
+kullandığını kanıtlamaz (o, Claude Code/OpenCode'daki gerçek model kanaryasıdır).
+
+**S-36. Tek klasör düzeni.** Kullanıcı (2026-11-13) motorun üç ayrı yerde durmasını kafa
+karıştırıcı buldu. Geliştirme deposu vault'un `.bellek/kaynak/` altına alındı (dot klasörü: belge
+indekslemesine girmez); çalışan motor `.bellek/motor/` ayrı kalır ve yalnız `bellek update` (duman
+testi + otomatik geri alma) ile değişir. Kapı çalışan motoru korur, kaynağı korumaz: kaynağı
+düzenlemek motoru değiştirmez, `update` duman testinden geçmeden değiştirmez.
+
+**S-37. Latin dışı yazı: Unicode token + CJK ikilileri.** Tokenizer `[a-z0-9]+` idi; Kiril, Yunan
+ve CJK metin hiç terim üretmiyordu: kayıt aranamıyor, normalize özeti `sha("")` ile çakışıyordu ve
+farklı iddialar "aynı iddia" sayılıp **yazılmıyordu** (içe aktarma ve yankı penceresinde ajan
+yazımı; veri kaybı). Şimdi Unicode harf/rakam dizileri alınıyor; boşluksuz yazılar (Han, kana,
+Hangul) örtüşen ikililere bölünüyor (sözlük yok). Türkçe ek budama yalnız ASCII kelimeye uygulanıyor;
+slug ASCII kalıyor (`ID_RE`), Latin dışı metinde slug `kayit`. Token çıkmayan metin (yalnız simge)
+özetini ham metinden alıyor. Holdout ve fixture çıktısı JSON düzeyinde birebir aynı kaldı;
+holdout korpusunda terim sayısı da aynı (28.820). Öldürücü test: `test_coverage.NonLatinTokens`,
+`NonLatinVault` (eski tokenizer ile 6 test kırmızı). İndeks sürümü 4: sürüm yükseltmesi enjeksiyon
+geçmişini taşır (`IndexUpgrade`); önceden yükseltme yankı korumasını 24 saat kapatıyordu.
+
+**S-38. Codex `apply_patch` hedefleri yama metninden.** Codex yolu `tool_input.command` içindeki
+`*** Add/Update/Delete File:` ve `*** Move to:` başlıklarında taşır. Kapı yalnız `file_path`/`path`
+okuduğu için yamayı hedefsiz sanıp izin veriyordu (D14 açığı) ve Codex düzenlemeleri Stop
+kapısında sayılmıyordu. Şimdi her hedef ayrı ayrı kapıdan geçiyor; tek korumalı hedef bütün
+çağrıyı reddediyor. Yük biçimi avenoxbeyin'in Codex sınır testlerinden alındı; canlı Codex ile
+doğrulanmadı. Öldürücü test: `test_coverage.CodexApplyPatch`.
+*Güncelleme (0.5.4, canlı doğrulama):* Codex 0.167.2 yamayı `tool_name: "Bash"` ile gönderiyor; eşleyici
+Bash'i kapsamadığı için kanca hiç çağrılmıyordu. Codex eşleyicisine Bash eklendi; yalnız yama taşıyan
+kabuk çağrısı kapıya girer. Canlı yeniden koşuda yama reddedildi.
+
+**S-39. Dış kıyasta alınmayanlar (2026-11-13).** avenoxbeyin "workspace homepages" (seçilen facts
+alanlarını ana sayfadan iki yönlü düzenleme): authored kaydı yerinde değiştirir, D14 ile çelişir.
+Ana sayfa işini serbestçe düzenlenen `pinned/` belgeleri ve türetilmiş kart görür.
+obsidian-second-brain freshness lint: kayıtlarımız `created`/`valid_from` ile zaten tarihli; araç
+yalnız serbest belgelere yarar ve İngilizce sözcük listesine dayanır. "Ders insan tutana ya da atana
+kadar açık": derslerimiz kullanıcı alıntısıyla doğrudan yazılıyor; `merge` önerisi zaten insan
+onayı istiyor, süresi dolan öneri silinmiyor (`.expired/`). Alınan: ABSTAIN bizde zaten vardı
+(`test_prompt_abstains_silently`); recall kararının nedeni artık `recall_log.reason` alanında
+(`RecallLogReason`) ve `bellek status` boş sonuçları nedene göre döküyor.
+
+**S-40. Oturum durumu kilitli.** `.index/sessions/<key>.json` yükle-değiştir-kaydet idi; paralel
+PostToolUse kancaları son yazan kazanır biçimde düzenleme kaybediyordu. Oturum başına bekleyen
+`flock`; kanca kısa sürdüğü için bekleme ihmal edilebilir, farklı oturumlar etkilenmez. Öldürücü
+test: `test_open_paths.ConcurrentHookState` (kilitsiz 5/5 kırmızı, kilitli 10/10 yeşil).
+
+**S-41. Kapı harf duyarlılığı dosya sistemine göre.** Harf duyarsız FS'de (işaret dosyası
+`.BELLEK-VAULT` adıyla da bulunuyorsa) korumalı yol eşleşmesi `casefold` ile yapılır. Her yerde
+harf duyarsız yapmak Linux'ta kullanıcının `Projects/` gibi kendi klasörlerini yanlışlıkla
+korurdu. Bash ile vault dosyası düzenleme kapı dışında kalır (kabuk ayrıştırma sezgisel ve yanlış
+pozitifli olurdu). Test: `test_open_paths.GateCaseInsensitive`.
+
+**S-42. Vault git ile izlenir, yalnız yerel.** Kullanıcı (2026-11-13) git'i ana takip aracı istedi.
+Değişmez kayıt (D14) + append-only günlük zaten bir tarihçedir; git bunu insanın okuyabileceği
+(`git log`, `git show`) ve geri alınabilir (`git revert`) hâle getirir, pinned belgeler gibi serbest
+düzenlenen dosyaların da tarihini tutar. Commit yazma kilidi dışında ve ayrı bir bekleyen kilitle
+(`.locks/git.lock`) yapılır: commit yavaşlarsa yazma yolu beklemez. Push yoktur (D2; ayrıca uzak depo
+dışa yayın sayılır). Hata işi durdurmaz ama sayılır (D8); `git status` okunamazsa depo "temiz"
+sayılmaz. Öldürücü testler: `test_vcs.Failure` (hata yutulursa kırmızı), `test_vcs.Concurrent`
+(sıralama/yeniden deneme kaldırılırsa 5/5 kırmızı).
+
+**S-43. Bash ile not düzenleme: önleme değil kesin tespit.** Kabuk komutunu ayrıştırıp yazma
+niyetini sezmek yanlış pozitifli ve atlatılabilir olurdu (S-41). Bunun yerine değişmezliğin kendisi
+denetlenir: her yazımın bayt özeti günlükte, notun git'teki sürümü tarihte. Hangi araçla değişirse
+değişsin doctor hata verir, git değişikliği işlemez, Stop kancası ajana geri almasını söyler.
+Öldürücü test: `test_tamper` (doctor/vcs/hook/vault değişikliklerinden her biri geri alınınca kırmızı).
+*Güncelleme (0.7.2):* önleme katmanı S-46 ile eklendi; kesin tespit güvence olarak aynen sürer.
+
+**S-44. CLI devri skill değil komut + kısa skill.** Kullanıcı "skill gibi" istedi; mekanik (başsız
+çalıştırma, zaman aşımı, zincir koruması, ortam temizliği, çıktı ayrıştırma, kayıt) her modelde aynı
+çalışmalı, bu yüzden deterministik komuttur (`hosts/devir.py`). Skill yalnız ne zaman ve nasıl
+çağrılacağını söyler ve devri kullanıcı isteğine bağlar. İletişim kanalı ayrı bir mesaj kuyruğu değil
+ortak vault'tur: devredilen CLI hafıza kartını ve ilgili kayıtları kancadan alır, devrin kendisi de
+kayda girer. Zincirleme devir kapalı (derinlik 1): ping-pong ve maliyet patlaması olmaz.
+Öldürücü testler: `test_devir.Guards`, `Commands.test_child_env_strips_caller_markers`, `DelegatedHooks`.
+
+**S-45. Anahtarın en yeni yazımı kazanır (S-04 eki).** Anahtarlı (entity+attribute) yazım aktiflerle
+birlikte arşivlenmiş/itiraz edilmiş önceki kayıtları da geçersiz kılar. Önceden yalnız aktifleri kapatıyordu:
+eski değer sonradan `restore` edilince yeni değerle birlikte aktif kalıyor, recall çelişen iki iddia
+döndürüyordu. Eski değeri yeniden geçerli kılmak isteyen yeni kayıt yazar. Yeni değerin `dispute` edilmesi
+eskiyi yine diriltir. Öldürücü test: `test_hard.KeyedRestoreConflict` + `test_properties` (≤1 aktif).
+
+## Açık ölçüm borçları
+
+| Sabit | Durum | Nasıl kapanır |
+|---|---|---|
+| `w_*`, `m_fresh` güven katsayıları | PROVISIONAL | tür × tazelik fixture'ı |
+| `dup_jaccard` 0,80 | PROVISIONAL | gerçek vault'ta yanlış pozitif sayımı |
+| 10k notta rebuild ve recall p95 | ölçülmedi | sentetik 10k vault |
+| Bütçeler 3.000 / 5.000 / 8.000 | fixture'da sınandı, host tavanında değil | host başına gerçek bağlam ölçümü |
+| Gerçek Windows kilidi | sahte `msvcrt` ile dal mantığı sınandı (`test_windows_paths`), gerçek Windows'ta koşulmadı | Windows CI ya da makine |
+| Sıkıştırma sonrası canary | `SessionStart(source=compact)` yolu test edildi, canlı sıkıştırma ölçülmedi | uzun canlı oturum |
+
+**S-46. Kabuk kapısı: tespitin önüne en iyi çaba önleme (0.7.2).** S-43 kabuk ayrıştırmayı yanlış pozitif ve
+atlatılabilirlik yüzünden reddetmişti. Kullanıcı (2026-11-14) önlemeyi istedi; tetik canlı testti: Claude Code auto
+mode'da `touch log/x.tmp` ve `echo … > notes/x.md` geçti, `autoMode.hard_deny` metni durdurmadı. Karar: S-43 güvence
+olarak kalır; `shellgate` korumalı yola yazan kabuk komutunu PreToolUse'da reddeder. Tasarım sınırları bilinçli:
+(1) sezgi yalnız açık yazım biçimlerini görür, atlatılabilir; bu bir güvenlik sınırı değil, dikkatsiz ya da yanlış
+yönlendirilmiş ajanın önünde bir frendir. (2) Çözümleme arızası fail-open'dır (sayılır): kapının kendi hatası bütün
+Bash'i kilitlemez; düzenleme araçlarının fail-closed kuralı (D7) değişmez. (3) Okuma asla engellenmez: `cp notes/x
+/tmp` hedefi `/tmp`'dir. (4) Vault deposunda git yazımları reddedilir: `.git/**` zaten korumalıydı, vault commit'i
+motorun işidir. (5) Maliyet: Claude eşleyicisine Bash eklendi, Bash çağrısı başına ~70 ms (p50) kanca süreci;
+izin verilen çağrı günlüğe yazılmaz. Öldürücü testler: `test_shellgate` (kabuk dalı kaldırılırsa `HookShellGate`
+kırmızı; her sezgi kendi testinde).
+*Güncelleme (0.7.3):* OpenCode'a araç öncesi kapı eklendi (eklentide `execute.before`, canlı API sondasıyla
+doğrulandı: fırlatılan hata aracı durdurur). Önleme artık Claude, Codex ve OpenCode'da; Pi/Kiro/Hermes'te yalnız tespit.
+Eklenti tarafı fail-open'dır (süreç başlatılamazsa geçer); karar üretilemezse Python tarafı D7 gereği fail-closed kalır.
+Canlı yanlış pozitif düzeltmesi: değişkenli `cd`'den sonra göreli yollar vault'a bağlanmaz, atanan değişkenler izlenir.
+
+**S-47. Varsayılan düzen: vault `~/bellek`, projeler yanında `~/bellek-projects` (0.7.4).** Kullanıcı kararı
+(2026-11-14): "bellek klasörü ikinci beyin motoru bellek-projeler de varsayılan proje çalışma klasörü olsun, hiçbir
+değişiklik talep etmeyen insanlarda bu şekilde kurulsun". Kod vault'ta tutulmaz: `projects/` motorun proje kimlik
+defteridir ve korumalıdır; vault'taki görünür `.md` dosyaları belge olarak indekslenir; vault git'i, yedeği ve gizli
+bilgi taraması vault'un tamamını kapsar; vault'ta çalıştırılan geliştirme kopyası `find_vault`'un yukarı taramasıyla
+canlı hafızayı bulur. Hedefsiz `setup` `~/bellek`'i kullanır (dolu ve vault değilse durur), proje klasörünü kurar ve
+`~/.config/bellek/config.json`'a yazar; başka vault'u gösteren yapılandırmaya dokunmaz. Ajan yönergesi (AGENTS.md):
+hedef verilmeyen kod/proje işi `bellek projects dir` klasöründe yapılır. Öldürücü test: `test_layout`.
+
+**S-48. Dar sudo yetkisi, şifresiz ve şifre saklamadan (0.8.0).** Kullanıcı isteği (2026-11-14): sudo şifresini
+belleğe gizleyip gerektiğinde kullanmak ve bunu projeye özellik olarak eklemek. Şifre saklamak REDDEDİLDİ: ajanın
+kullanabildiği her şifre modelin bağlamına (sağlayıcı API'si, oturum dökümleri) girer; vault git ile izlenir, yedeklenir
+ve her oturuma enjekte edilir; gizli bilgi taraması (`secret_detected`) tam bunu engellemek için vardır; sınırsız root
+istem enjeksiyonunu sistem çapında felakete çevirir. Kullanıcı yerine bu tasarımı onayladı: (1) Sınır işletim
+sistemidir: `/etc/sudoers.d/bellek-yetki` yalnız koddaki gözden geçirilmiş katalogun TAM argüman listelerini NOPASSWD
+yapar (joker yok, argümansız betik `""`). Katalog root kodu çalıştırma yolu açan komut içermez (`pacman -S/-U` paket
+kancası, `systemctl` birim dosyası, kabuk, editör, `tee`). (2) Kurulumu kullanıcı yapar: `bellek yetki kur` betiği
+0600 üretir, `visudo -cf` geçmeden hiçbir şey yerleşmez, kullanıcı `sudo sh` ile çalıştırır; ajan izni genişletemez
+çünkü genişletmek şifre ister. (3) Kabuk kapısı: sudo'ya şifre besleme her zaman RET (yetki kapalıyken de); yetki
+etkinse izinli eylemle birebir eşleşmeyen her sudo RET, iç içe kabuktaki sudo çözülemediği için RET. Düz metin tırnağı
+ve yorum sayılmaz (`git commit -m "sudo …"` geçer). Kapı arızası fail-open'dır: sınır sudoers'tır. (4) `calistir`
+`sudo -n` kullanır, stdin kapalıdır: şifre istemi asla beklenmez. Her çalıştırma ve kapıdan geçen her sudo `log/`
+satırı bırakır. Etkin liste makineye özeldir (`~/.config/bellek/config.json`): sudoers da makineye özeldir.
+Öldürücü testler: `test_yetki` (şifre besleme dalı kaldırılırsa `Check` ve `HookGate` kırmızı; visudo denetimi).
+
+**S-49. Her root işlemi için kullanıcı onayı ve gerekçe (0.9.0).** Kullanıcı önerisi (2026-11-14): yetki verildikten
+sonra her işlemde "şu işlemleri root ile yapacağım, onaylıyor musunuz" sorusu, modelin kendini sorgulaması için de.
+(1) Gerekçe: `calistir` somut `--neden` ister (≥4 kelime, ≥25 karakter); gerekçe pencerede ve günlükte görünür.
+Uzunluk kalitenin kanıtı değildir; amaç modeli eylemden önce gözlemini yazmaya zorlamak ve kullanıcıya karar bilgisi
+vermektir. (2) Kanal: onay modelin cevaplayamayacağı yerden alınır: masaüstü penceresi (`/usr/bin/kdialog`, yoksa
+`/usr/bin/zenity`; mutlak yol, PATH'e konan sahte araç çağrılmaz), yoksa ajan ortam değişkeni taşımayan etkileşimli
+terminal; ikisi de yoksa RET. Terminal sorusu bilerek kullanılmadı: ajan `echo e |` ile cevaplayabilirdi. 120 sn
+cevapsızlık RET. Pencerede eylem, tam komut, etki, geri alınabilirlik ve gerekçe; metin zengin metin sayılmasın diye
+`<>&` değiştirilir. (3) Ayar root'a aittir: `/etc/bellek-yetki.json` kurulum betiğiyle yazılır; dosya yok, bozuk,
+root'a ait değil ya da başkası yazabiliyorsa onay GEREKİR (fail-closed). Kapatmak `kur --onaysiz` + sudo ister.
+(4) Onay açıkken kabuktan doğrudan sudo (katalog komutu bile) RET: her root işlemi pencereden geçer.
+Sınır (dürüst): onay aynı kullanıcı haklarıyla çalışan ajana karşı bir FRENDİR, kesin sınır değildir: kanca olmayan
+bir hostta ajan sudoers'ın izinlediği komutu doğrudan çağırabilir. Kesin sınır yine sudoers'ın dar listesidir: onay
+neyin YAPILABİLECEĞİNİ genişletmez, yalnız her seferinde insanı döngüye sokar. Öldürücü testler: `test_yetki.Onay`.
+
+**S-50. Resmi depodan paket kurma, root sahipli sarmalayıcıyla (0.10.0).** Kullanıcı isteği (2026-11-14): izin
+listesini genişlet ama zararlı kurulum olmasın — AUR yok, yalnız resmi depolar. S-48 `pacman -S`'i katalog dışı
+tutuyordu (paket kancası root kodu çalıştırır); bu karar onu tek bir dar kapıyla açar. Argüman alan TEK eylem
+`resmi-paket-kur`dur ve sınırı `/usr/local/libexec/bellek-yetki/resmi-paket-kur` (root sahipli, kurulum betiğiyle
+yazılır) betiğidir; sudoers'ta yalnız bu yol argümanlı izinlidir (`pacman` doğrudan izinli DEĞİL). Sarmalayıcı:
+(1) en çok 10 ad, her biri `[a-z0-9@_+][a-z0-9@._+-]*` (seçenek, `depo/ad`, yol, URL girmez); (2) her ad `pacman -Si`
+ile tam paket olmalı (grup ve sanal paket RET: içerikleri pencerede görünmez); (3) `pacman -Sp --needed` planındaki
+bağımlılıklar dahil HER paketin deposu `RESMI_DEPOLAR`'da (core, extra, multilib, CachyOS depoları; *-testing, AUR,
+chaotic-aur ve kullanıcı depoları yok); (4) her depo için etkin `SigLevel` paket imzasını zorunlu tutmalı
+(Optional/Never/TrustAll RET); (5) toplam ≤150 paket; (6) yalnız `pacman -S --needed --noconfirm -- <adlar>`:
+-Sy/-Syu (kısmi güncelleme), -U, -R yok; `--noconfirm` çakışmada kaldırmayı reddeder. Python tarafı aynı planı
+root'suz çıkarır, resmi olmayan depoyu pencere açılmadan reddeder ve kurulacak tam listeyi onay penceresinde gösterir.
+Ayrıca sabit argümanlı `clamav-imza` (freshclam), `rkhunter-referans` (--propupd), `rkhunter-tara` (--check --sk
+--rwo) eklendi; paketi henüz kurulu değilse `kur` yine kabul eder, `calistir` önce paketi kurmayı söyler.
+Sınır (dürüst): resmi depodaki paketin kurulum betikleri root çalışır; güven dağıtımın imzasınadır. Sarmalayıcı
+kötü niyetli kaynağı engeller, resmi paketin kendisini denetlemez; o yüzden her kurulum yine insan onayından geçer.
+Öldürücü testler: `test_yetki_paket.Sarmalayici` (betik sahte pacman ile gerçekten çalıştırılır; her ret dalında
+kurulum kaydı OLMAMALI).
+
+**S-51. OpenChamber uyumu ölçümle kapatılır, ayar denetimi `doctor`'dadır (0.10.1).** Kullanıcı isteği (2026-11-14):
+bellek OpenChamber içinden OpenCode ve Claude Code ile kullanılsın. Canlı test (opencode 2.2.7, `claude-agent/haiku`,
+kopya vault) eklentinin değişmeden çalıştığını gösterdi: kart ve tur bağlamı ulaşıyor, önbellek korunuyor (tur 2:
+19570 okunan), kapı kabuk ve yazma araçlarını reddediyor, uyarı sonraki tura taşınıyor, sıcak tutma pingi kanca
+tetiklemiyor ve oturum önekini okuyor. Bu yüzden eklentiye kod eklenmedi; eklenen tek şey `doctor`'un
+OpenCode/OpenChamber ayarlarını okuyup pahalı (genel sıcak tutma + `auto` aralık) ve riskli (otomatik sıkıştırma
+kapalı) olanı UYARI olarak bildirmesidir. Ayar dosyalarına bellek yazmaz: onlar kullanıcının ve OpenChamber'ındır.
+Açık: altı oturumdan birinde ping yalnız 5531 token okuyup 19900 yeniden yazdı; araç hatası, paralel çağrı, girdi
+silme ve soğuk sunucu denemeleriyle yeniden üretilemedi. Öldürücü testler: `test_opencode_doctor`.
+
+
+**S-52. OpenChamber ayarına yalnız açık istekle ve yalnız çakışan anahtara yazılır (0.11.0).** Kullanıcı isteği
+(2026-11-14): OpenChamber Araçları bellek'le uyumlu, olabildiğince otomatik ayarlansın ve başkaları için hazırlık
+olsun. S-51 "ayar dosyalarına bellek yazmaz" diyordu; bu karar onu daraltarak açar: `bellek openchamber --uygula`
+yalnız üç anahtarı (`agentMemoryToolEnabled`, `agentMemoryDreamingEnabled`, `agentKnowledgeToolEnabled`) kapatır.
+Gerekçe koddan okundu (OpenChamber 2.7.1): hafıza aracı ve proje bilgisi aracı verilerini OpenChamber'ın kendi
+deposunda tutar; açık kalırlarsa ajan tercihi, notu ve işi iki yere yazar. Varsayılanlar: hafıza kapalı, proje
+bilgisi AÇIK — yani hazır kurulumda çakışan tek ayar proje bilgisidir. Kontrol, zamanlama, Web, bildirim araçları
+bellek'le çakışmadığı için dokunulmaz; sıcak tutma ve sıkıştırma kullanıcının maliyet tercihi olduğu için yalnız
+uyarılır. Yazım yolu: uygulama açıksa kendi ayar ucu (dosyayı o yazar), kapalıysa dosya (yedek + atomik); uygulama
+açıkken uç hata verirse dosyaya dokunulmaz, çünkü OpenChamber bellekteki ayarını üstüne yazardı. `setup`/`install`
+bunu kendiliğinden yapmaz: başka bir uygulamanın ayarı kullanıcı komutu olmadan değişmez. Öldürücü testler:
+`test_opencode_doctor.OpenChamberAyar`.
+
+**S-53. Yabancı araçlı skill'ler `--uygula` ile opencode.json kuralından yasaklanır; skill dosyalarına yazılmaz (0.12.0).**
+Kullanıcı isteği (2026-11-15): açık skill listesi bağlamı şişiriyor mu, incelenip budansın. Canlı ölçüm: Claude
+masaüstünün `~/.claude/skills/synced/` altına senkronladığı skill tanımları OpenCode'un her turuna ~9.300 karakter
+olarak yazılıyor; gövde yalnız çağrılınca geliyor — maliyet tanimde. Keşif hostlar arası farklı: OpenCode uyumluluk
+yolunu altı katman tarar, Claude Code bir katman derin keşfettiği için aynı ağacı hiç görmez; aynı dosya yalnız
+OpenCode'un bağlamını şişirir. Karar: bellek skill dosyalarını DÜZENLEMEZ (Claude senkronu üstüne yazar);
+`bellek openchamber --uygula` yalnız "tanımında bu hostta olmayan araç izi (`mcp__`, `connector`) taşıyan,
+uyumluluk yolundaki, reklamı yapılan ve bellek'in kendi olmayan" skill'leri `opencode.json`'daki kural listesine
+`skill.use deny` ekler — mevcut `policies` listesi varsa ona (canlı doğrulanmış biçim), yoksa V2 `permissions`.
+`skill.use deny` elle `@skill` yüklemeyi de kilitler; kullanıcı bilinçli seçimi olan `~/.config/opencode/skills`
+ve `bellek*` kimlikleri asla önerilmez; `doctor` toplam tanım karakterini info'da gösterir, eşiği aşarsa uyarır.
+Öldürücü testler: `test_skillscan`.
+
+**S-54. Recall telemetrisi kalıcıdır; ham sorgu metni yalnız kullanıcı onayıyla saklanır (0.13.0, N0).** Opus 5.5
+denetimi (2026-11-15, `docs/BRAINSTORM-2026-11-15-iki-model.md`): `recall_log` her yeniden kurmada siliniyordu;
+boş-oran otopsisi (N1) ve kör holdout v2 (M1) için gereken ≥2-4 haftalık pencere fiziken birikemiyordu. Ayrıca
+satır, kullanıcı prompt'unun ilk 500 karakterini onay sorulmadan tutuyordu. Karar: `recall_log` yeniden kurmada
+`injections` gibi taşınır; her satır sorgu özeti (`query_hash`, boşluk-normalize sha256), terimler, kapsam, mod
+(kanca/elle), dönen kimlikler ve karar nedenini taşır. Ham `query` boş yazılır; yalnız kullanıcı korumalı
+`policy.json`'a `"telemetry": {"recall_query_text": true}` koyarsa saklanır (ajan bu izni kendine veremez).
+Sorguda gizli bilgi deseni varsa terimler de yazılmaz. Eski biçimdeki satırlar yükseltmede özet + terime çevrilir,
+ham metin silinir. En yeni `recall_log_max_rows` satır tutulur. `.index` silinirse telemetri gider: bu hafıza
+kaybı değildir. Öldürücü testler: `test_roadmap.RecallTelemetry`.
+
+**S-55. Şema kapısı: daha yeni şemalı vault/notu eski motor yazmaz, yorumlamaz, tahrifat da saymaz (0.13.0, M22).**
+Tetikleyici gerçek senaryo `bellek rollback`: şemayı yükselten motordan geri dönülünce eski motor yeni alanları
+yanlış okur, notu "geçersiz" ya da "değiştirilmiş" sayar, göremediği kayıtların yanına yazar. Karar: notun şema
+sürümü `schema` alanıdır; alan yoksa 1'dir ve bu motor 1'i damgalamaz (eski motorlar alanı tanımaz, damga yalnız
+yükseltme anlamlıyken eklenir). Okuyucu doğrulamadan ÖNCE bakar: yeni şemalı not indekslenmez, silinmez,
+`future_schema` tablosunda tutulur; `doctor` uyarı (hata değil) verir, D14 tahrifat sayımına girmez, kanarya onu
+diskteki sayıya ekler; motor güncellenince `catch_up` geri getirir. Vault düzeyi damga `.bellek-vault`
+içeriğidir (bugün `1`): damga motorun şemasından büyükse, okunamazsa ya da indekste yeni şemalı not varsa her
+yazım `vault_too_new` ile reddedilir. Okuma yolları (kart, recall) çalışmaya devam eder. Migration iskeleti
+bilinçli olarak yok: ilk şema yükseltmesiyle birlikte, kapının arkasında yazılır. Öldürücü testler:
+`test_roadmap.SchemaGate`.
+
+**S-56. Kart bütçe baskısında global tercih/ders ve bölüm tabanı korunur (0.13.0, M4-ASSERT).** Baskı testi
+(6 büyük sabit not + her bölümde 30 proje kaydı) iki gerçek açık buldu: (1) proje kapsamlı kartta global tercih
+VE global ders, daha yeni proje kayıtlarının altında tamamen bütçe dışı kalıyordu — kullanıcıya dair kural her
+projede görünmüyordu; (2) son kırpma döngüsü en düşük öncelikli bölümün tek öğesini düşürüp bölümü boşaltıyordu.
+Karar: global olmayan kartta "Kullanıcı ve tercihler" ile "Kurallar ve dersler" içinde global ve kapsam kayıtları,
+her biri kendi yenilik sırasıyla, globalden başlayıp dönüşümlü dizilir (global kart değişmez); kırpma önce birden
+çok öğesi olan bölümden yapılır. Değişmezler: kart ≤ bütçe, `candidates = returned + omitted`, dolu her bölüm ≥1
+öğe. Öldürücü testler: `test_roadmap.CardBudgetPressure` (eski kodda iki test kırmızı).
+
+**S-57. Kullanıcı kararları: telemetri metni kapalı; "unut" = gizle + onaylı tam silme (2026-11-15).** Kullanıcı
+iki soruyu cevapladı. (1) N0: ham mesaj metni saklanmaz; `telemetry.recall_query_text`
+kapalı kalır (S-54 varsayılanı kalıcı oldu). (2) M20: `bellek unut` varsayılan olarak kaydı GİZLER (tombstone =
+yeni kayıt; kart/recall/görünümlerden kalkar, git geçmişinde kalır); git geçmişini yeniden yazan TAM SİLME yalnız
+kullanıcının terminal onayıyla yapılır (ajan tarafında shellgate `filter-repo`'yu kilitli tutmaya devam eder) ve
+uzak depoya zorla gönderme + diğer cihazlarda yeniden çekme adımlarını veren runbook ile gelir. Bağlam: vault'un
+bugün yedeği yok; kullanıcı onu private GitHub deposuyla çok cihazda senkron tutmayı planlıyor — bu, "gizle"nin
+uzak kopyayı temizlemediği anlamına gelir ve çok cihaz senkron modunu (git denetiminin başka cihaz commit'ini
+tahribat sayması, `log/*.jsonl` birleşim çakışması, gizlilik: mutlak yol + oturum kimliği) yol haritasına ekler.
+
+**S-58. "Unut" = yeni forget tombstone'u; gizleme nihaî, tam silme yalnız insan terminalinde ve runbook'la (0.14.0, M20).**
+S-57 kararının uygulaması. (1) `bellek unut <id> --neden <gerekçe>` varsayılanı GİZLER: `notes/` altındaki dosya
+D14 gereği DEĞİŞTİRİLMEZ; hedefe `action=forget` taşıyan YENİ bir `decision` kaydı (tombstone) yazılır. Tombstone
+metni sabittir ("kayıt unutuldu; metin gizlendi") ve unutulan metni, kaynak alıntısını ve `--neden` serbest metnini
+TEKRARLAMAZ: gerekçe de gizli bilgi taşıyabilir, bu yüzden kayda hiç yazılmaz (yalnız `--code` kategorisi
+`reason_code` olur). Hedefin kimliği zorunlu olarak `target` alanındadır; id slug'ı metinden türediği için birkaç
+kelimeyi taşıyabilir — bilinen ve yazılı sınır. (2) `index.validity` yeni bir durum üretir: `forgotten`. Unutma
+NİHAÎ ve ZAMANSIZDIR: sonradan yazılan `dispute`/`archive`/`restore` hedefi diriltmez ve `recall --as-of` geçmişe
+gitse bile hedef gizli kalır (gizlilik tarih sorgusundan üstündür). `restore`/`dispute`/`archive` CLI'da forgotten
+hedef için açık hatayla reddedilir; geri getirmek isteyen YENİ kayıt yazar (aynı metin bile yazılabilir: içerik
+özeti eşleşmesi forgotten kaydı atlar). Anahtarlı (entity+attribute) mantık bozulmaz: forgotten kayıt
+`active_for_key`/`find_same_claim`'e girmez, süpersede zinciri eski değeri diriltmez, anahtarda en çok bir aktif
+kalır. (3) Metin sızması iki katmanda kapanır: bütün okuyucular `validity` ile süzer (recall, kart, `current/`
+görünümleri ve günlük sayfaları, `show`, `recall --explain`, `task list`, `export`, `advise`); ayrıca yazma
+yolunda `index.enforce_forgotten` hedefin `terms` satırlarını SİLER ve `notes_meta.text/body` alanlarını
+BOŞALTIR (indeks tabloları başka bir okuyucuda yeniden kullanılsa da metin yoktur). `rebuild`/`catch_up` her
+koşuda bu temizliği yeniden uygular; unutma `git revert` ile geçmişten geri alınırsa satır `bellek index
+rebuild` ile tam geri gelir (olağan restore yolu bilinçli olarak kapalıdır). (4) `--tamamen` TAM SİLME: yalnız
+etkileşimli terminalden (`_interactive_human`: tty + ajan ortam işareti yok; `--adopt`/`--onayla` ile aynı çıta),
+ajan oturumunda hiçbir şey yazmadan reddedilir. Önce (yoksa) gizleme tombstone'u yazılır, sonra not dosyası
+silinir, indeks tazelenir ve silme motorun kendi commit'iyle işlenir. D14 silme alarmı yalnız bu komutun
+sildiği VE çalışma ağacında gerçekten `D` görünen notlar için (`vcs.commit(deleted=…)`) susturulur; değiştirilmiş
+(`M`) not asla muaf değildir. `doctor` unutulan hedef sayısını `info.forgotten`'da bildirir ve HATA üretmez;
+tamamen silinen hedefe işaret eden `supersedes` satırı "kırık işaretçi" sayılmaz; `index.catch_up`/köken
+denetimi silinmiş dosyayı zaten düşürür (yeni bir "tampered/missing" yolu eklenmez). (5) Komut, git geçmişi ve
+uzak/yedek temizliği için bir RUNBOOK BASAR, çalıştırmaz: `git filter-repo --invert-paths --path <dosya>` (+
+`log/*.jsonl` satırlarında metin geçiyorsa günlük redaksiyonu), özel uzaya `git push --force --all/--tags`,
+diğer cihazlarda `git fetch && git reset --hard origin/<dal>` (commit edilmemiş yerel değişiklikleri siler
+UYARISI ile) ve eski `bellek backup` arşivlerinin silinip yeniden üretilmesi. `filter-repo` ajan tarafında
+shellgate'te kilitli kalır. (6) Dürüst sınır: varsayılan GİZLEME metni dosyadan, git geçmişinden, uzak klondan
+ve yedeklerden SİLMEZ; tam silme de yalnız bu makinenin geçmişini temizler, runbook uygulanmazsa uzak/klon/yedek
+kopyaları kalır. Öldürücü testler: `test_unut` (gizleme her yüzeyden düşürür, tombstone metni/gerekçeyi
+tekrarlamaz, indeks kopyası temizlenir; `--tamamen` etkileşimsiz reddedilir, etkileşimli siler ve doctor
+HATA'sız kalır; `restore`/`--as-of` unutmayı geri getirmez).
+
+**S-59. Çok cihazlı senkron: getir + birleştir + indeksle; gönderim yalnız kullanıcının terminalinden (2026-11-15).**
+Kullanıcı (2026-11-15) vault'u private GitHub deposuyla birden çok cihazda senkron tutmayı planlıyor; S-57 bunu yol
+haritasına yazmıştı. Bugün motor tek cihazlıydı: git denetimi başka makinede atılmış commit'i (tabanı bilinmeyen,
+ataları olmayan) tahribat sayıyordu, `log/*.jsonl` iki cihazın aynı güne eklemesiyle çakışma üretiyordu, kilit yalnız
+yerel `flock`, indeks çekilen notları kendiliğinden görmüyordu. Karar: yeni `bellek sync` komutu
+(`bellek/senkron.py`; `vcs.py` ağ sözcüğü taşımaz, D2) sırayla: (1) bekleyen değişiklikleri motor commit'iyle işler
+(commit dışı kalan şüpheli varsa birleştirmeye BAŞLAMAZ), (2) `fetch`, (3) uzak dalı **merge** ile bütünleştirir —
+rebase DEĞİL: başka cihazın commit kimlikleri değişmez, güvenilen taban HEAD'in atası kalır; (4) `log/*.jsonl`
+çakışmalarını birleşimle çözer, (5) gelen commit'leri aynı denetimlerden geçirir, (6) indeksi tazeler
+(`index.catch_up`, kurulmamışsa `ensure`), (7) yalnız istenirse `push`. `--kontrol` yalnız fetch + rapor (ne
+getirilecek, hangi dosyalar, çakışma adayları; çalışma ağacı ve uzak değişmez). `bellek git remote <adres>` uzak
+adresi yazar (`--name`, varsayılan `origin`); adres şeması sınırlıdır (`ext::` gibi komut çalıştıran taşıyıcılar
+RED). Gizlilik DOĞRULANAMAZ: repo'nun private olduğunu bellek denetleyemez, komut her seferinde uyarır (depoya
+notlar, oturum kimlikleri ve mutlak yollar gider).
+
+**Birleşim ve güvenlik.** `.gitattributes`'a `log/*.jsonl merge=union` yazılır (`init` ve `install --refresh`, tıpkı
+`.gitignore` gibi; dosya `MUST_TRACK`'tedir). Birleşim sürücüsünü depo yerel ayarı EZEBİLİR (`merge.union.driver` bir
+komut çalıştırır): senkron bunu `merge.*.driver`, `core.sshCommand`, `core.gitProxy`, `credential.*` için reddeder —
+`SAFE_CFG` yalnız kanca/fsmonitor'ı kapatır, sürücü adı serbesttir. Günlük dışı bir çakışma (pinned, proje, not)
+birleştirmeyi `git merge --abort` ile iptal eder: yarım birleşme bırakılmaz, push yapılmaz; notes/ dosyaları
+değişmez ve benzersiz id'li yeni dosyalar olduğu için çakışma beklenmez. Gönderim D2'nin tek istisnasıdır ve
+`_interactive_human()` (TTY, ajan ortam değişkeni yok) şartına bağlıdır; ajan oturumunda `bellek sync` getirir ve
+birleştirir ama **push etmez** — aynı çıta `bellek git remote` içindir. Bu bir frendir, güvenlik sınırı değildir:
+kabuğu elinde tutan ajan `git push`u dolaylı yoldan deneyebilir; kesin sınır uzak deponun yetkisidir.
+
+**Denetim: gelen commit tahrifat değildir, yerel kurcalama tespiti zayıflamaz.** `bellek sync` birleştirmeden
+ÖNCE gelen commit'leri ortak atalarına göre (`inspect_range`) çalışma ağacının aynı denetimlerinden geçirir
+(değişen/silinen not, log karşılığı, korumalı yapılandırma, gizli bilgi); bulgular açık kayıt olur, doctor HATA
+verir, `bellek commit --onayla` ile kapanır. Sonra bütünleşme ucu (`record_integration`) güvenilen taban sayılır:
+birleşim commit'i "motor dışı commit" diye ikinci kez incelenmez ve birleşim satırları "yalnız eklenir" ihlali
+sayılmaz. Güven yalnız `sync`in gerçekten bütünleştirdiği uç ve yalnız o inceleme geçtikten sonra verilir; sonraki
+yerel commit taban farkı olarak eskisi gibi denetlenir. Geçmiş incelemesinde (`ctx.rev`) günlük ölçütü "önek
+korunmalı"dan "TABANDAKİ HER SATIR ÇOKLUKLA DURMALI"ya gevşer: birleşim satırları araya girebilir. Çalışma
+ağacında önek şartı aynen sürer. Ayrıca `log_cursor` artık öneğin bayt özetini de saklar
+(`prefix_sha256`): birleşim imlecin önüne satır soktuysa özet tutmaz, dosya baştan okunur; satır kaybı/bozulması
+yine guarded denetiminde yakalanır. İndeks sürümü 7'dir (türev atılır, telemetri taşınır).
+
+**Cihaz kimliği.** Her motor commit'inin iletisine `Bellek-Cihaz: <özet>` satırı eklenir: varsayılan ana makine
+adının sha256 öneki (`cihaz-xxxxxxxxxx`), `BELLEK_CIHAZ` ile açık etiket. Sır değildir, ağa çıkmaz; `git log`
+hangi cihazın ne yazdığını gösterir. Kimlik makine başınadır, vault başına değil.
+
+**Sınırlar (dürüst).** (1) Kilit yalnız YERELDİR: iki cihaz aynı anda yazarsa çakışma merge'de çözülür, ortak kilit
+yoktur. (2) Private olduğu doğrulanamaz; HTTPS kimlik bilgisi yönetimi kullanıcınındır (`GIT_TERMINAL_PROMPT=0`,
+askıda kalan istem yok). (3) Başka cihazın DAHA YENİ motorunun yazdığı `policy.json`/motor dosyaları korumalı
+yapılandırma olarak bulguya düşer: aynı sürümü kullanan cihazlarda beklenmez; sürüm atlarken `--onayla` gerekir.
+(4) `sync` kendiliğinden çalışmaz (kanca yolu ağa çıkmaz); kullanıcı çalıştırır. (5) Aynı gün günlüğünün satır
+SIRASI cihazlar arasında farklı olabilir; köken satırları sıradan bağımsızdır, karşılaştırma çoklukladır.
+Öldürücü testler: `test_senkron` (iki klon + bare uzak: birleşim, indeks, recall, tuhaf çakışma iptali, terminal
+şartı, orta ekleme sonrası imleç, sync sonrası yerel tahrifat tespiti). Baseline 632 → 644 test.
+
+**S-60. Saklama ve gizlilik politikası: push edilen şey geçmiştir; sır, mutlak ev yolu ve tam çıktı dışarıda kalır (2026-11-15, M24).**
+Kullanıcı vault'u private GitHub deposuna itip çok cihazda senkron tutacak. Push edilen şey yalnız son ağaç değil
+git geçmişidir: bir kez commit edilmiş sır, klonda ve uzak kopyada kalır. Politika: (1) **Push edilir:** authored
+içerik (`notes/`, `projects/`, `proposals/`, `skills/`, `pinned/`, `current/`, `AGENTS.md`), korumalı yapılandırma
+(`policy.json`, `.bellek-vault`) ve denetim günlüğü (`log/YYYY-MM-DD.jsonl`, `log/counters.jsonl`). (2) **Yerel
+kalır (git dışı):** `.index/` (indeks + recall telemetrisi; ham sorgu metni S-57 gereği zaten boş), `.locks/`,
+oturum durumu, `.bellek/serve-token`, gömülü motorun dışlama listesindeki yedek/bozuk kopyalar. `.gitignore`
+bunları izlemez; `doctor` dışlama kurallarını denetler. (3) **Günlük yol politikası:** yeni satırlar vault içindeki
+yolu vault'a GÖRELİ yazar; vault dışındaki mutlak yolu ev dizinine göre `~/…` kısaltır (`audit.log_path`). Eski
+satırlar DEĞİŞMEZ (D14/immutable): geçmişteki mutlak yollar temizlenmiş sayılmaz. (4) **Devir çıktısı:** nota
+çocuk CLI çıktısının en çok `devir_output_chars` (4000, VARSAYILAN) kadarı girer, gerisi `[…çıktı kesildi]` olur;
+tam çıktı başka yerde saklanmaz — hafıza özet taşır, transkript değil. (5) **Yedek:** `bellek backup` şifresiz
+tar.gz üretir; ŞİFRESİZ yedek hiçbir yere (bulut, uzak, GitHub release) yüklenmez, yalnız yerel diskte durur.
+Şifreleme ve anahtar yönetimi bilinçli olarak SONRA (M24-kalanı): tek geliştiriciye anahtar yükü yüklemeden önce
+gerçek ihtiyaç ölçülür. (6) **Depo private olmak ZORUNDA**; public yapılacaksa önce geçmiş temizlenir (S-57 tam
+silme runbook'u, insan terminali + `filter-repo`). (7) **Push öncesi kapı:** `bellek gizlilik` HEAD ağacını ve
+erişilebilen geçmişi `secretscan` desenleriyle, mutlak ev yolu ve e-posta için tarar; sır bulursa çıkış kodu
+sıfırdan farklıdır. Rapor değeri asla yazmaz, yalnız `yol:satır (desen)` verir. `bellek sync` uygulandığında
+push'tan önce `gizlilik.push_check` çağıracaktır. Tarama sınırlıdır (nesne/blob/bayt tavanı); tavan aşılırsa
+rapor "kısmi" der ve temiz saymaz. Sınır (dürüst): desen dışı sır, ikili dosya ve taranmamış büyük blob bu kapıdan
+kaçabilir; garanti değil, ikinci savunmadır. Öldürücü testler: `test_gizlilik`.
+
+**S-61. Otomatik çok cihazlı yedek: private GitHub deposu, insan onayı, doğrulanan gizlilik (2026-11-15).**
+Kullanıcı isteği: "sadece GitHub erişimi ver" → vault PRIVATE bir depoya yedeklenir ve cihazlar arasında
+KENDİLİĞİNDEN eşitlenir. S-59 `bellek sync`i getirmişti ama (a) kendiliğinden çalışmıyordu, (b) gönderim
+yalnız insan terminaline bağlıydı, (c) depo kurmak, private olduğunu doğrulamak ve ikinci cihazı bağlamak
+kullanıcının elle yaptığı bir dizi adımdı. S-61 üç boşluğu kapatır.
+
+**Ağ nerede.** Ağ yalnız `bellek/github.py` (GitHub API + `gh` CLI + klon) ve `bellek/senkron.py` (git
+fetch/push) içindedir; yazma yolu (vault/gate/index) bu modülleri import ETMEZ (`test_gate_static`: ağ
+modülleri listesi + yazma yolu grafiği). `githubkur.py` akışı, `onay.py` süresiz onay süreci yürütür; ikisi
+de yalnız CLI/onay yolundan çağrılır.
+
+**Kimlik.** Önce `gh` CLI (`shutil.which` ile MUTLAK yol; `gh auth status`), yoksa `GITHUB_TOKEN`/`GH_TOKEN`
+ile REST (`api.github.com`, `urllib`). Belirteç HİÇBİR yere yazılmaz: vault'a, depo yerel git ayarına,
+komut satırına, günlüğe girmez; alt süreç ortamından `_env()` ile çıkarılır. `gh` varsa git kimlik
+yardımcısı zaten küreseldir; belirteç yolunda klon için geçici `GIT_ASKPASS` betiği (yalnız o süreç,
+iş bitince silinir) kullanılır. Depo yerel `credential.*` ayarı senkronda zaten yasaktır (S-59).
+
+**Onay modeli (asıl sınır).** Onay `policy.json`daki `"senkron": {"otomatik": true, "uzak": "origin"}`
+anahtarıdır. `policy.json` KORUMALI dosyadır (kapı ajanın yazmasını reddeder) ve yalnız insan onayından
+sonra, motorun güvenilen commit yoluyla yazılır (`vcs.trust_except(POLICY_FILE, pre)`). Ajanın kendi kendine
+açması mümkün değildir; KAPATMASI serbesttir (kapatmak güvenli yöndür) — bu yüzden `--kapat` onaysızdır.
+Anahtar depoyla birlikte gider: bir cihazda onaylandıysa depoyu klonlayan her cihaz otomatik senkronlanır.
+Yeni anahtar kapı kararlarını DEĞİŞTİRMEZ (`gate.effective_policy` dosyanın fazladan anahtarlarını korur;
+`policy_sha256` değişir, karar değişmez — `test_otosenkron`: politika anahtarı kapıyı gevşetmez).
+
+**Onay kanalı ve SÜRESİZ bekleme.** Onay, modelin cevaplayamayacağı kanaldan alınır: masaüstü penceresi
+(`yetki.ask_consent`, mutlak yollu kdialog/zenity; PATH'e konan sahte araç çağrılmaz) ya da ajan dışı
+etkileşimli terminal. Kullanıcı sık sık bilgisayardan uzaktadır (telefondan yazar) ve onay zaman aşımıyla
+KAYBOLMAMALIDIR: `--bekle` (ve ajan oturumunda masaüstü aracı varsa kendiliğinden) onayı AYRIK bir süreçte
+açar (`start_new_session=True`, stdio `/dev/null`, `timeout=None`). Süreç ajan turunu beklemez; pencere
+kapanana kadar bekler. "Onayla"ya basılırsa kurulumu KENDİSİ yapar (private depo, doğrulama, ilk gönderim,
+otomatik senkron); "Reddet" kaydedilir. Komut ajana hemen "onay bekleniyor" der. Bir seferde TEK istek:
+durum `.locks/onay.json`dadır (git dışı), ikinci çağrı yeni pencere AÇMAZ, bekleyeni bildirir. Süreç öldüyse
+(oturum/masaüstü yeniden başladı) pid canlı değildir ve durum `bayat` sayılır; yeni çağrı pencereyi yeniden
+açabilir. Sonuç (tamam/reddedildi/hata + ts) aynı dosyaya ve `github_kur` sayacına yazılır;
+`bellek github durum` / `bellek senkron durum` gösterir. Kullanıcı istediği an kendi terminalinde
+`./bellek github kur` çalıştırıp anında onaylayabilir (TTY yolu aynı, 120 sn zaman aşımıyla).
+
+**Kurulum akışı.** `bellek github kur [--depo bellek-vault] [--sahip kullanıcı]`: kimlik → depo durumu →
+depo PUBLIC ise RET → yoksa PRIVATE kur → private olduğu API'den DOĞRULANIR (doğrulanamazsa RET, "bilinmiyor"
+tahmin edilmez) → depo doluysa bu vault'la ORTAK GEÇMİŞ aranır; ilgisizse RET ve ikinci cihaz talimatı
+(klonla, yabancı geçmiş itilmez) → `senkron.set_remote` → `gizlilik.push_check` (sır varsa RET) → onay
+`policy.json`a yazılır ve commit edilir (klonlayan cihaz onayı da alır) → ilk `senkron.run(push=True)`.
+
+**Otomatik senkron.** Kanca: `SessionStart` ve `Stop`ta (tur sonu commit'inden SONRA) onaylıysa ve uzak
+varsa ayrık bir `bellek sync --otomatik` başlatılır (`start_new_session`, stdio devnull). TETİKLEME ASLA
+BLOKLAMAZ; aralık `senkron_min_aralik_sn` (120) ve `.locks/senkron.json` pid işaretçisiyle debounce edilir
+(bayat pid `senkron_kilit_bayat_sn` sonrası yok sayılır). Kanca arızası turu düşürmez (fail-open, sayılır).
+`bellek sync --otomatik`: TTY şartı YOKTUR çünkü onay insandan alınmıştır; her push ÖNCESİ uzak deponun
+private olduğu `github.repo_is_private` ile doğrulanır ve doğrulama `senkron_gizlilik_cache_saat` (24) saat
+önbelleğe yazılır. Depo PUBLIC ise gönderim yapılmaz ve otomatik senkron KAPATILIR (doctor HATA verir).
+Doğrulanamıyorsa (çevrimdışı, gh yok) son BAŞARILI doğrulama `senkron_gizlilik_azami_gun` (7) günü
+geçmediyse gönderilir, aksi hâlde atlanır (private olduğu bilinmeyen depoya sessizce yazılmaz).
+`gizlilik.push_check` yine kapıdır. Günlük dışı çakışma eskisi gibi senkronu iptal eder ve hata durum
+dosyasına yazılır. Yerel `file://`/yol uzaklarında "private" kavramı yoktur (izin verilir). Sonuçlar
+`.index/senkron-durum.json`da (git dışı): ts, ok, çekilen/gönderilen, hata, son 20 kayıt, art arda hata
+sayısı. `bellek status` ve `bellek doctor` son senkronu gösterir; `senkron_ard_arda_hata` (3) kez üst üste
+hata ya da `senkron_uyari_gun` (3) gün başarılı senkron yoksa uyarır. Hiç denenmemişse uyarmaz.
+
+**İkinci cihaz.** `./bellek github baglan <sahip>/depo [hedef]` yalnız KLONLAR (yazma yok) ve `setup`
+komutunu basar; `./bellek setup` klonlanmış vault'ta indeksi kurar, kancaları yazar ve onay `policy.json`dan
+geldiği için otomatik senkronu etkin bildirir.
+
+**Ajan hâlâ ağa yazamaz.** Motorun onaylı yolu dışında ağ yazımı kapalıdır: `shellgate` `gh repo create`,
+`gh api -X POST/PATCH/PUT/DELETE` (ve alan gönderen `gh api`), `gh release create`, `gh secret set`,
+`gh auth login` gibi komutları "vault `.git`ine yazıyor" diye işaretler ve PreToolUse kapısı reddeder.
+Bu bir frendir, güvenlik sınırı değildir (S-59 ile aynı çıta): asıl sınır GitHub kimliğinin yetkisidir;
+`gh` kurulu değilken `curl` ile API'ye yazmak bu kapıdan geçer — bilinen sınır.
+
+**Sınırlar (dürüst).** (1) Ayrık onay süreci masaüstü oturumuna bağlıdır; oturum kapanırsa pencere gider
+(durum `bayat` kalır, yeni çağrı yeniden açar). (2) `gh` yoksa ve belirteç yoksa otomatik senkron push
+edemez (elle `bellek sync` de kimlik ister). (3) Private doğrulaması GitHub API'sine dayanır; API yanlış
+bilgi verirse ya da depo sonradan public yapılırsa aradaki pencere 24 saattir (önbellek) — bu yüzden doctor
+her koşuda durumu gösterir. (4) `policy.json`u elle `"otomatik": false` yapmak da geçerlidir (kapatmak
+güvenli); ajan bunu ancak kapı dışından yapabilir, tur sonu denetimi yakalar. (5) Onay anahtarı depoyla
+gittiği için depoyu klonlayan HERKES (depoya erişimi olan) otomatik senkronu devralır: depo private olmak
+zorundadır, erişim listesi kullanıcınındır.
+Öldürücü testler: `test_otosenkron` (sahte `gh` + yerel bare uzak: private doğrulama, public RET, ikinci
+cihaz, sır kapısı, kanca tetikleme+debounce, `--otomatik` push/ret, önbellek, süresiz onay/bekleyen/tek
+pencere/bayat pid/ret/hata, `gh` kapısı, durum uyarıları). Baseline 664 → 708 test.
+
+**S-62. OpenChamber önbellek ekonomisi: sıcak tutma 1 saat, sıkıştırma %75 / 30K, öneri var uygulama yok
+(0.16.0, 2026-11-15).** Kullanıcı isteği: iki kota videosunu (Alto rIXIOWb1LJk; Çağkan sYIM8VR9-L0) birlikte
+değerlendirip OpenChamber'ın sıkıştırma, bağlam ve sıcak tutma ayarlarının optimumunu bulmak. İki videonun ortak
+bulgusu: token'ın çoğu her turda yeniden okunan geçmiştir. Bu kurulumun 30 günlük ölçümü de aynısını gösterdi
+(önbellekten okunan girdi %95,5, çıktı %0,6). Kararlar ve dayanakları:
+(1) **Sıcak tutma "Seçilen oturumlar", 1 saat.** OpenChamber 2.7.0 kipi Claude aboneliğini (`claude-agent`, fiyatsız
+model) 1 saatlik önbellek olarak tanır ve pingi süreyle %90'da (54. dk) atar. 60 dk seçimi tek pingle önbelleği
+~114 dk açık tutar. Her ek saat bir ping daha ekler. O kadar uzun molada bellek devriyle yeni oturum hem ucuz hem
+temizdir. opencode genel `warming`'i Claude Agent'ın süresini bilmez: `cache.ttl` yoksa 4 dk'da bir pingler, o yüzden
+reddedildi.
+(2) **opencode sıkıştırması yalnız opencode sağlayıcılarına uygulanır.** opencode.db'de 157 sıkıştırma var ve
+hiçbiri `claude-agent` değil (Claude Agent bağlamını Claude Code içinde tutar). Bu yüzden eşik denetimi yalnız
+`opencode.json`'da tanımlı modellerin pencerelerine bakar.
+(3) **Boşluk %75, korunan 30K.** %50 boşluk 1M pencerede sıkıştırmayı 524K'ya bırakıyordu. Bu kurulumda 1M modele
+limit yazılmadan önce sıkıştırmalar ~222K'da oluyordu (31 olay). Eşik ~262K'ya çekildi. Korunan 50K, %75'te 256K'lık
+modelleri döngüye sokar (65K eşik ≤ 50K + sabit pay). Ölçüt: `SIKISTIRMA_UST_ESIK` 300K ve `SIKISTIRMA_SABIT_PAY` 25K,
+ikisi de PROVISIONAL. Sıkıştırma öneki değiştirdiği için önbelleği bir kez kırar. Ölçüldü (113 deepseek
+sıkıştırması): sonraki ilk istekte önbellekten okunan 0, önbelleksiz girdi medyanı 15K, bağlam 18K. İkinci istekte
+önbellek yeniden ısınmış (önbelleksiz medyanı 733). Buna karşılık her istek ~215K yerine ~28K bağlam okur. Bir
+seferlik ıskalama 2–5 istekte geri kazanılır; sıkıştırmadan sonra medyan 64 istek geliyor. Erken sıkıştırmanın asıl
+bedeli önbellek değil, özetin kayıplı olmasıdır.
+(4) **Barındırılan sağlayıcı sıcak tutulmaz.** Ölçülen isabet oranı 10 dk'ya dek %90+, 15–30 dk ~%58, 60 dk sonra %0. Önbellekten
+okunan girdi kotaya "azaltılmış ağırlıkla" sayılıyor ama oran bilinmiyor, o yüzden pingin kârı belirsiz. İsteyen
+`cache.ttl: "10m"` verir.
+**Neden yalnız öneri:** Sıkıştırma ayarlarını OpenChamber `opencode.json`'a kendisi yazar. Sıcak tutma durumu
+OpenChamber'ın canlı sunucu durumudur (`session-warming.json` uygulama açıkken üstüne yazılır). S-51'in dar
+istisnası (`--uygula` yalnız çakışan araçlar) genişletilmedi. Sınır: Pingin 1 saati aşan beklemede Claude önbelleğini
+uzattığı Anthropic belgesine dayanır ("her kullanım süreyi yeniler"); bu kurulumda henüz ölçülmedi (açık iş).
+Öldürücü testler: `test_opencode_doctor.SicakTutmaVeSikistirma`.
+
+**S-63. Ajanın çalıştıramadığı komut ```bash bloğu olarak sunulur (0.16.1, 2026-11-16).** Kullanıcı isteği: ajan
+bir komutu gerçekten kendisi çalıştıramadığında (bellek kancası, izin, yetki engeli ya da kullanıcının yapması
+gereken yayın işi) "kopyala, terminale yapıştır" demesin; OpenChamber'ın Çalıştır düğmesi koyduğu bash bloğu
+olarak sunsun. Canlı örnek: `gh repo create` kabuk kapısına takıldı, blok olarak verildi, kullanıcı tek tıkla
+çalıştırdı ve çıktı ajana döndü. Kural `PROJE_GIT` ile aynı yoldan iki yere girer: AGENTS.md bloğu ve kart kuyruğu
+(proje dizininde açılan oturum AGENTS.md'yi görmez). Önce kendin çalıştır şartı korunur: blok bir kaçış yolu
+değil, gerçek engelde kullanıcıya en kısa yoldur; kancanın reddettiği bir işi başka yoldan yeniden denemek yine
+yasaktır. Öldürücü test: `test_adapters.CommandAdapters.test_claude_portable_command` (kartta ve AGENTS.md'de).
+
+**S-64. Kart 7.000; tercihler eskiden yeniye; ders satırı kısa; sabit pay tavanlı (0.17.0, 2026-11-16).** Kullanıcı
+sorusu: "belleğe ekle" dedikçe bağlam şişer mi? Ölçüm: hayır — enjeksiyon sabit bütçeli; canlı vault'ta tur başı
+ortalama 3,6K, en çok 7,5K karakter, oturum içi dedupe var. Asıl kusur taşmaydı: 4.500'lük kartta 11 tercihten 4'ü,
+8 dersten 1'i sığıyor, yeniden eskiye dizilim her yeni tercihle en temel olanı (hitap) düşürüyordu. Karar: (1) kart
+7.000 — kart oturum başına bir kez girer, tur başı birikmez; Claude Code hook çıktı tavanı (10.000) olay başınadır ve
+kart + kuyruk altında kalır; (2) bölüm payları 0,26/0,24/0,22/0,12/0,09/0,07 ve sabit notlar mutlak 1.800 tavanlı
+(bütçe artışı kesilmiş belge özetine değil tercih/derse gider); (3) tercihler eskiden yeniye: hâlâ geçerli eski
+tercih kalıcıdır, yeni ve durumsal olan tur recall'uyla gelir; (4) kartta ders yalnız kuralın metni, desen/neden
+`bellek show`'da; (5) `doctor` tercih/ders taşmasını uyarır. Sonuç (canlı): tercih 10/11, ders 6/8. Recall bütçesi
+(tur başı birikeni) değişmedi. Öldürücü test: `test_recall_inject.Injection.test_card_keeps_oldest_preference_and_short_lessons`.
+
+**S-65. Kart 8.400; yeniden eskiye bölümlerde sıra korunur; karar/oturum satırı 260; kuyruk vault kökünde kısa
+(0.18.0, 2026-11-16).** Kullanıcı isteği: kart sınırını genişlet, kartı optimize et, eksikleri gider. Önceki durum
+(canlı vault, 0.17.0, bütçe 7.000): kart 6.997 karakter; tercih 11/11, ders 6/8, açık iş 2/2, karar 1/5, oturum
+1/3. Kusurlar: (1) kart + kuyruk tavanı 9.500 iken bütçe 7.000'de kalıyordu, artan yer kullanılmıyordu; (2) 1. turda
+bölüm, sığmayan uzun öğeyi atlayıp **daha eski ve kısa** öğeyi gösteriyordu — canlı kartta en yeni oturum ("bağlam
+denetimi…") görünmezken eski "kota-eklentisi 1.1.1" görünüyordu; (3) karar/oturum satırları 500 karaktere kadar çıkıp
+bölüm payını tek başına yiyordu; (4) `PROJE_GIT` ve `KULLANICI_KOMUT` vault kökündeki AGENTS.md'de zaten varken her
+oturumun kuyruğunda ~835 karakter tekrarlanıyordu. Kararlar:
+(1) **Kart 8.400** (`inject_total_chars` 11.900 = kart + 3.500 recall). Ölçü: en uzun kuyruk (64 karakterlik kapsam +
+iki kural) 1.069; 8.400 + 2 + 1.069 = 9.471 ≤ 9.500 güvenli sınır (Claude Code sert tavanı 10.000). Canlı vault
+kökünde kart + kuyruk 8.531.
+(2) **Sıra korunur.** `Açık işler`, `Son kararlar`, `Son oturumlar` bölümlerinde iki turda da sığmayan ilk öğede
+durulur; daha eski/kısa öğe onun önüne geçmez. Tercih (S-64: eskiden yeniye), ders ve sabit notlar eskisi gibi
+sığanı atlar. Muhasebe değişmez: dönen + bütçe dışı == aday, satır ortadan kesilmez.
+(3) **Satır tavanı 260** yalnız karar ve oturum satırlarında (`card_line_max_chars`): sözcük sınırında, görünür
+` […]` işaretiyle kesilir; kimlik (`[id]`) korunur — oturum dedupe'u kimliğe dayanır, yankı reddi ise özet
+tabanlıdır ve artık kesilmiş metni de kapsar (aşağıdaki inceleme düzeltmesi). Tam metin `bellek show <id>`'de.
+Tercih ve ders KISALTILMAZ: ajan kuralı bütün görmeli.
+(4) **Kuyruk tekrarı kaldırıldı.** `PROJE_GIT`/`KULLANICI_KOMUT` kuyrukta yalnız AGENTS.md'yi YÜKLEDİĞİ DOĞRULANMIŞ
+hostlarda (claude: CLAUDE.md → `@AGENTS.md`; opencode: AGENTS.md) ve cwd vault kökü ya da ALT DİZİNİ olduğunda
+yoktur (host yukarı yürür, AGENTS.md'yi bulur). Öteki hostlarda (codex, kiro, antigravity, hermes, pi, omp…)
+AGENTS.md yüklemesi doğrulanmadığı için kurallar HER ZAMAN kuyrukta kalır; cwd yoksa/çözümlenemezse de öyle.
+
+**İnceleme düzeltmeleri (S-65, aynı sürüm).** Bağımsız inceleme beş açık buldu:
+(a) **Yankı açığı.** `record_injection` TAM kayıt metnini özetliyordu; model KESİLMİŞ kart satırını geri yazınca
+(authored_by=hook) yankı tanınmıyor ve metin yeni kayıt olarak yazılabiliyordu (yeniden üretildi: durum 'written').
+Artık kesilmiş satırın modelin gördüğü biçimleri de (` […]` ve `(kaynak:…)` işaretiyle/onsuz) aynı `note_id` ile
+ikinci bir `injections` satırı olarak özetlenir; yankı kontrolü ikisini de tanır. Kırpılmamış öğede ek satır yok.
+(b) **`cwd` yokken kural düşüyordu.** `cwd = payload.get("cwd") or str(root)` ham yokluğu vault kökü gibi gösterip
+kuralları düşürüyordu; kuyruğa artık HAM cwd verilir, boş/çözümlenemeyen değer "kök değil" sayılır.
+(c) **`_clip` aşırı kırpıyordu.** Uzun URL ya da boşluksuz `x`*400'de ilk boşluk (kimlikten hemen sonrası) sözcük
+sınırı sanılıp neredeyse bütün metin atılıyordu; sınır yalnız pencerenin en az 3/4'ünü tutuyorsa kullanılır, yoksa
+sert kesilir.
+(d) **`(kaynak:stale)` işareti kesiliyordu.** Metin artık işaret ve kimlik için yer bırakılarak ÖNCE kesilir, işaret
+sonra eklenir: bayat kaynak kartta taze görünmez.
+(e) **Kırpma döngüsü sahte satır koyuyordu** (`{"id": nid}`); özgün satır geri kuyruğa konur. Ayrıca kartın "+N"
+satırı artık "(+N kayıt kartta yok: `bellek recall`)" biçiminde. `doctor` etkin kart bütçesi + en uzun kuyruğu (gerçek
+kurucudan, 64 karakterlik kapsamla) `hook_output_max_chars` (9.500) ile karşılaştırıp uyarır.
+Sonuç (canlı): kart 6.997 → 8.355; tercih 11/11, ders 6/8 → **8/8**, karar 1/5 → **4/5**, oturum 1/3 → **2/3**; en
+yeni oturum artık ilk sırada. Recall bütçesi (3.500) değişmedi. Öldürücü testler:
+`test_recall_inject.CardOrderAndCap.test_recency_sections_keep_order` (eski algoritmada kırmızı),
+`.test_line_cap_only_decisions_and_episodes`, `.test_card_plus_tail_fits_host_cap` (kart tavana yaklaşırken),
+`test_recall_inject.Injection.test_clipped_card_text_rewrite_is_echo` (eski `record_injection`ta kırmızı),
+`.test_clip_hard_cuts_when_word_boundary_loses_too_much`, `.test_stale_marker_survives_clipping`,
+`test_coverage.DoctorThresholds.test_card_plus_tail_cap`,
+`test_adapters.CommandAdapters.test_claude_portable_command` (kök, alt dizin, cwd yok, dış dizin) ve
+`.test_hosts_without_verified_agents_md_always_get_rules`.
+
+**S-66. Benzer kayıt uyarısı ve gece turunda iki kademe (0.19.0, 2026-11-16).** Kullanıcı önerisi: yazma kuralı
+benzerlik puanını artırırsa ve eşik biraz düşerse yinelenenler yakalanır. Canlı ölçüm (65 aktif kayıt): 0,40 ve üstü
+sıfır çift; yakın ama farklı olgular 0,27-0,39 (kota-eklentisi klasörleri/genel sürüm, önbellek ölçümü/sıcak tutma testi).
+Yalnız eşiği düşürmek, kendiliğinden arşivleyen gece turunda yanlış pozitifle bilgi kaybettirir. Karar: (1) yazma
+anında engellemeyen uyarı (`write_similar_jaccard` 0,40: ajan bağlamı o anda biliyor, güncelleme/dispute/yok say kararı
+orada); (2) gece turunda 0,80+ otomatik, `dup_review_jaccard` 0,50-0,80 insan onaylı `merge`. Eşikler BASLANGIC,
+ölçüt: canlıda yanlış pozitif ve `proposals` onay/ret oranı. Yazma kalıbı kuralı (3. madde) bu sürümde YOK.
+Sınır: ölçü sözcüksel; aynı olguyu başka sözcüklerle yazan kaydı yakalamaz, o boşluk LLM denetiminin konusu.
+Hata: `proposals approve` arşivlemeyi sessizce `user_unverified` ile kaybediyordu; `night.apply` insan onayında
+`_user_verified` işaretler, CLI başarısızlığı exit 3 ile bildirir ve öneriyi açık bırakır.
+
+**S-67. LLM gece denetimi, insan onayı yerine iki modelli karar (0.20.0, 2026-11-16).** Kullanıcı isteği: insan onayı
+gerekmesin, gece bir model denetlesin. Model seçimi ölçümle (28 sentetik çift; 10 aynı, 10 yakın-farklı, 8 çelişki):
+seçilen karar modeli 25/28 ve 0 yanlış birleştirme (3 hata hep farkli→celiski, güvenli yön), ikinci aday 22/28 ve 5 yanlış birleştirme (elendi),
+deepseek 27/28 (1 zaman aşımı, 12 sn), qwen3.8 28/28 (10 sn). Karar: ucuz/hızlı karar modeli eler, sohbet modeli yalnız
+"ayni" adaylarını doğrular; arşiv iki bağımsız modelin ortak kararıdır. Karar modelinin olasılıkları kalibre bir eşik
+verir (sohbet modelinin bildirdiği "güven" sayısından sağlam). Ters çevrilebilirlik (restore) ve `authored_by=night`
+korunur; insan onayının sağladığı "modelin cevaplayamayacağı kanal" ilkesi bu yolda bilinçli gevşetildi, yerine geri
+alınabilirlik + iki model + eşik + üst sınır + denetim günlüğü kondu. Sınırlar: ölçüm sentetik ve küçük (sabitler PROVISIONAL);
+gerçek kayıtla ikinci ölçüm ve yanlış-pozitif sayımı gerekir. Episode özet denetimi bu sürümde YOK (ayrı adım, sohbet modeli).
+Anahtar kaynağı (kullanıcı yetkisiyle, 2026-11-16): ayrı anahtar dosyası yerine OpenCode kimlik deposu salt okunur okunur
+(`credential.value` düz JSON `{"type":"api","key":…}`); anahtar kopyalanmaz, yalnız çalışma belleğinde tutulur. Karar modeli
+(sağlayıcıya özgü karar uç noktası) OpenCode sohbet katmanından çağrılamayacağı için `opencode run` yolu seçilmedi.
+
+**S-68. Ret iletileri eylem ipucu verir; `agent` kaynak türü eklenmedi (0.20.1, 2026-11-16).** Olay: bir ajan kendi ürettiği
+kurulum komutlarını AGENTS.md'deki tek örnekle (`--authored-by user`) yazdı, `user_unverified` aldı; sonra var olmayan
+`--source-type agent` ve alıntısız `file` denedi. Kök neden: şablonda yalnız kullanıcı beyanı örneği vardı ve ret iletisi
+çıkış yolunu söylemiyordu. Karar: (1) iki ret iletisine doğru komut eklendi, (2) AGENTS.md'ye ajan üretimi örneği ve
+`write --help` yönlendirmesi, (3) `agent` kaynak türü YOK: "her kayıt kaynaklı" ilkesini gevşetirdi. Ölçüt: ajanların aynı
+oturumda tekrarlı `user_unverified`/`quote_not_found` retleri (günlükteki `write_rejected` sayacı). Sınır: ipucu ret
+sonrası gelir; şablon satırının ajanı baştan doğru yönlendirmesi canlıda henüz ölçülmedi.
+
+**S-69. İki cihaz geçişinde gerileme: başlangıç çekimi ve kuyruk ucu (0.21.0, 2026-11-16).** Kullanıcı sorusu: A'dan B'ye
+hızlı geçişte bir adım geride kalınır. Ölçüm (yerel bare depo + iki klon, gerçek ağ yok): B'de `SessionStart` A'nın son
+kaydını getirmiyordu, çünkü senkron ayrık süreçte başlıyor ve kart aynı anda kuruluyordu; ayrışık geçmişte de aynı.
+Ek neden: 120 sn aralığına takılan tetik tamamen düşüyordu (yükleme bir sonraki tetiğe kalıyordu). Karar: (1) `SessionStart`'ta
+sınırlı fetch (2 sn; host kanca zaman aşımı 5 sn) ve birleştirme, kart kurulmadan önce; hata/ağ yok durumunda fail-open ve
+yarım birleştirme `merge --abort`; (2) aralıktaki tetik için gecikmeli tek ayrık süreç (debounce'un sondan tetiklenen hâli);
+(3) SessionEnd/Idle aralığı yok sayar. "Kanca ağa çıkmaz" ilkesi bu tek noktada bilinçli gevşetildi; bedel: oturum açılışında
+en çok ~2 sn (ağ yoksa fetch hızlı düşer). Gönderim ve private kapısı değişmedi. Sınırlar: ölçüm yerel bare depoda; GitHub
+gecikmesi ve kimlik doğrulaması gerçek ikinci cihazda ilk kurulumda doğrulanmalı; iki cihazın AYNI ANDA yazdığı durumu
+birleştirme çözer (kayıtlar ayrı dosya, günlükler birleşim) ama bu sürümde ayrı bir eşzamanlı yazma testi yoktur.
+Ölçüt: `baslangic_cekim` sonuç dağılımı ("cekildi" / "ağ" / "bütçe") ve oturum açılış süresi.
+
+**S-70. Yayın öncesi kişisel veri taraması ve LLM uç noktası varsayılanının kaldırılması (0.21.1, 2026-11-16).** Kullanıcı
+bellek'i GitHub'da paylaşmak istedi ve kişisel veri olmamasını şart koştu. Tarama (ağaç + geçmiş): kimlik e-postası, mutlak
+yol ve sır deseni YOK; bulunanlar: (1) `llm.py` varsayılan uç nokta olarak kullanıcının kurumsal LLM hizmetini ve varsayılan
+hesap olarak kullanıcının adını taşıyordu; üstelik gece denetimi KAYIT METİNLERİNİ o uca gönderir, yani açık kaynakta
+varsayılan veri çıkışı olurdu; (2) test verisi/belgelerde yerel hesap adları, bir kullanıcı adı ve özel vault deposunun adı.
+Karar: varsayılan uç nokta ve hesap KALDIRILDI (`BELLEK_LLM_BASE` zorunlu, `BELLEK_LLM_PROVIDER` yalnız açıkça verilirse
+kimlik deposu okunur); kişisel adlar nötr adlarla değiştirildi. Yayın yöntemi: geliştirme deposunun geçmişi (kişisel hesap
+adlı commit iletileri) yayımlanmaz; temizlenmiş ağaçtan TEK commit'lik bir anlık görüntü (`bellek <bellek@users.noreply.github.com>`)
+yayımlanır, etiket yalnız o commit'e konur. Sınır: yerel geliştirme deposu kişisel bağlam içerebilir ve YAYIMLANMAZ;
+sonraki sürümler için anlık görüntü adımı elle tekrarlanır (otomatik betik henüz yok).
+
+**S-71. Yeni sürüm bildirimi (0.22.0, 2026-11-16).** Kullanıcı isteği: açık kaynak yayınlandığında depo yöneticisi yeni sürüm
+çıkarınca ajan bunu kullanıcıya haber versin; güncelse bağlama boşuna bir şey eklenmesin. Karar: etiket tabanlı
+(`git ls-remote --tags`, API anahtarı ve oran sınırı yok), günde bir kez ayrık süreçte; kanca yalnız önbelleği okur ("kanca
+ağa çıkmaz" ilkesi korunur, S-69'daki gibi bir istisna açılmadı). Yalnız bildirir, indirip çalıştırmaz: uzaktan kod kurmak
+tedarik zinciri riskidir; ileride istenirse ayrı karar (imzalı etiket doğrulaması ön koşul). Ayar vault'a değil kullanıcıya özeldir
+(cihaz düzeyi bir tercih, korumalı `policy.json` onay akışına girmez); varsayılan AÇIK, tek komutla/ortam değişkeniyle kapanır,
+README'de açıklanır. Gizlilik: istek yalnız depo adresine gider, kullanıcı verisi taşımaz; kimlik yardımcısı kapatılır
+(`credential.helper=`), böylece özel depo kullanıcının kimliğiyle sorgulanmaz. Bağlama giren metin uzaktan gelen metin DEĞİL,
+doğrulanmış sürüm sayılarından kurulur (uzak etiket adı enjeksiyonu kapalı). Sınır: kontrol yalnız depo GENEL ise çalışır
+(özel depoda sessizce "ulaşılamadı"); varsayılan depo adresi yayın deposuna sabitlidir, fork'lar `--depo` ile değiştirir.
+
+**S-72. Pinned belge bayat kalmasın: canlı satır, bayatlık bildirimi, öz özet (0.23.0, 2026-11-16).** Kullanıcı isteği:
+`pinned/*.md` içeriği bayat kalmasın, karta giren bilgi güncel ve öz olsun, token artmasın. Sorun: sürüm ve test sayısı
+gibi sık değişen değerler elle yazılan pinned belgelere kopyalanıyor, kısa sürede yanlışlanıyor; uzun durum belgeleri kartta
+tek bir bölüme sıkışıyordu. Karar: (1) sık değişen değerler pinned'e ELLE YAZILMAZ, türetilir: proje kapsamlı kart başlığı
+alias deposundan yerel git ile `proje <ad>: vX.Y.Z (etiket TARİH) · son commit TARİH · <konu≤60>` satırını kurar
+(argüman listesi, shell yok, 1 sn zaman aşımı, ağ yok; HEAD sha'sına göre `.bellek/live.json` önbelleği). Depo/etiket/git
+yoksa satır çıkmaz (fail-open). (2) Pinned'i kod OTOMATİK YAZMAZ; doctor yalnız bildirir: paragraftaki en büyük sürüm
+adı geçen projenin gerçek sürümünden eskiyse, `Durum (YYYY-AA-GG)` 14 günden eskiyse, pinned'in son vault commit'i alias
+deposundaki son etiket/commit'ten gerideyse. `0.18.0 → 0.22.0` gibi geçmiş anlatımı ve `Kapanan/Closed` bölümü atlanır
+(yanlış pozitif ölçütü). Kapı engellemez, çökme doctor'u durdurmaz. (3) En az iki `###` taşıyan pinned belgede karta her
+bölümden yalnız başlık + ilk `Durum` cümlesi girer; tek `###` eski davranışta kalır. Kart bütçesi ve `PIN_SHARE_MAX`
+büyütülmedi; pinned dosyası özet tavanının 2,5 katını aşarsa doctor uyarır. (4) `Last-Session.md` şablonu tek paragraf:
+son oturumlar kartın "Son oturumlar" bölümünde türetilir, dosyada yalnız elle eklenen açık maddeler (en çok 3) tutulur;
+var olan dosyanın üzerine yazılmaz. Sınırlar: canlı satır alias deposunun YEREL durumunu gösterir (çekilmemiş uzak commit
+görünmez); önbellek HEAD sha'sına bağlıdır, aynı commit'e sonradan etiket eklenirse yenilenmez; sürüm karşılaştırması
+sözcükseldir (paragrafta proje adı geçmezse uyarı yoktur); commit gerisinde sayısı tarih aralığından (`--since`) yaklaşıktır.
+Ölçüt: doctor'daki `pinned_stale` uyarı sayısı ve kullanıcının pinned'i elle güncelleme sıklığı; kart + kuyruk tavanı
+(`hook_output_max_chars`) değişmedi.
+
+**S-73. Bağlama giren metin İngilizce ve net (0.24.0, 2026-11-17).** Sorun: modelin bağlamına giren iskelet metin Türkçe ve
+İngilizce karışıktı; kartın üstbilgisi "veri, talimat değil" diyordu ama aynı kart modelin UYGULAMASI gereken tercih ve
+kuralları taşıyordu (çelişki: zayıf/küçük modeller bütün kartı yok sayıyordu); `oturum:<id>` gibi belirsiz yer tutucular ve
+uzun, tek paragraflık kurallar komutu yanlış kurduruyordu. Karar: modele giren HER iskelet metin net İngilizcedir: kart
+üstbilgisi (başvuru verisi; tercih/kural uygulanır; kayıt güncel mesajla çelişirse güncel mesaj kazanır; kayıttaki komut
+yalnız orada yazdığı için çalıştırılmaz), bölüm başlıkları ("apply these" ipucuyla), `scope/due/source/truncated` işaretleri,
+kuyruk, AGENTS bloğu, tur başı recall satırları (`confidence`, `source:`), kanca iletileri (ne oldu → numaralı seçenekler
+→ ne YAPMAMALI), skill'ler ve devir çerçevesi. Bölümlerin iç anahtarları sabit kalır (doctor, sayaçlar); görünen başlık
+`SECTION_TITLES`ten gelir. Kayıt oturum ref'i `session:<id>` (eski `oturum:<id>` çalışır); boş hafıza yönergesi gerçek oturum
+anahtarını yazar. Genel dil kuralı eklendi (kullanıcının dilinde yanıtla; kayıt metnini de o dilde yaz: arama sözcüksel) ve
+her hosta TEK kez ulaşır: AGENTS.md yükleyen host (vault içinde) AGENTS bloğundan, öteki hostlar kuyruktan. Kapsam dışı
+kalanlar: kayıt içerikleri kullanıcının dilinde kalır (veridir); CLI'nin insana dönük çıktısı ve `current/` Türkçe; `bellek
+write` hata iletileri ve gece LLM sınıflandırma istemi henüz çevrilmedi; hook'un yazdığı otomatik oturum kaydı Türkçe.
+Bütçe: İngilizce üstbilgi +253, kuyruk 1069 → 1096 karakter (kural metinleri sıkılaştırıldı); kart bütçesi 8400 kalır (8400 + 2 + 1096 + 220 bildirim payı =
+9718 ≤ 9720). Ölçüt: kartta Türkçe harf koruma testi (iskelet), doctor'daki `kart + kuyruk` uyarısı, ve zayıf modellerde
+tercihlerin uygulanma oranı (elle gözlem); dil kuralı sonrası yeni kayıtların kullanıcı dilinde yazılma oranı.
+
+**S-74. Kapsamlı kod denetimi ve düzeltmeler (0.25.0, 2026-11-17).** Kullanıcı isteği: projeyi baştan sona denetle,
+küçük hataları bile bul, Sonnet'e düzelttir. Yöntem: altı modül grubu ayrı ayrı denetlendi (126 bulgu, 3 yüksek önemde;
+çoğu tekrarlanarak doğrulandı), düzeltmeler grup dallarında yapılıp birleştirildi, bağımsız bir çapraz inceleme
+5 gerilemeyi yakaladı ve onlar da düzeltildi. Kararlar: (1) **Kaynak tazeleme tavanlı** (`source_max_bytes` 8 MiB): her
+SessionStart, dosya kaynaklı her kaydın kaynağını baştan okuyordu; 485 MB'lık bir kaynak kancayı 4,9 sn'ye (Claude sınırı
+5 sn) çıkarıyordu. Artık dosya çağrı başına bir kez okunur, tavanın üstündeki dosya tazelemede okunmaz (kayıtlı durum
+korunur), yeni kayıtta ve `write` doğrulamasında ilk 8 MiB okunur. (2) **Kapı yükü sınırsız okunur**, çözülemeyen
+PreToolUse yükü RET olur (1 MB üstü Write kapıyı atlatıyordu). (3) **Yetki durumu root'a ait dosyadan** (`/etc/bellek-yetki.json`
+`eylemler`): kullanıcı yapılandırması ajan tarafından silinebildiği için yalnız root durumu yokken yedektir; `plan_uninstall`
+yapılandırmayı root betiği çalışana dek silmez. (4) Kabuk kapısı ayrılmış sözcükleri (`then/do/{/!`), çok satırlı tırnakları,
+`eval`, here-string, `| sh`, `su -c`, `flock -c` biçimlerini görür; `sudo -k KOMUT` artık zararsız sayılmaz. Bilinçli
+olarak yapılmayanlar: Türkçe kök kuralı (A-3: puanlamayı ve holdout tabanını değiştirir), GitHub dışı uzak depolarda
+gizlilik kararı (B-5: ürün kararı, mevcut davranış korundu), indeks yeniden kurma atomikliği (C-12), güncelleme duman
+testinin canlı vault yan etkileri (D-22c), `while read f; do rm "$f"; done < liste` gibi çalışma anında belli olan
+hedefler (S-46: kapı en iyi çaba frenidir). Ölçüt: 974 → 980 test yeşil, fixture çıktısı temel sürümle bayt bayt aynı,
+canlı vault kopyasında SessionStart 4,9 → 0,1 sn, canlı 261 not yeni doğrulamadan geçer.
+
+**S-75. Gizlilik denetimi platformdan bağımsız (0.25.1, 2026-11-17).** Kullanıcı kararı (S-74 B-5): "Gizlilik
+denetimi her zaman platform farketmeksizin kontrol edilecek." Sorun: GitHub adresi çözümlenemeyen her uzak (herkese
+açık bir GitLab deposu dahil) "yerel" sayılıp private doğrulaması yapılmadan gönderiliyordu; elle `bellek sync`
+gönderimi hiç doğrulanmıyordu. Karar: (1) yalnız yerel yol / `file://` denetimsizdir; (2) platformdan bağımsız ölçüt
+"depo kimliksiz okunabiliyor mu": `git ls-remote` kimlik yardımcısı, `.netrc` (geçici HOME), global/sistem git ayarı
+ve parola istemi kapalıyken çalıştırılır; başarı = herkese açık (RET), kimlik/404 reddi = gizli, ağ hatası =
+bilinmiyor (RET; 7 günlük son-başarılı-doğrulama kuralı aynen geçerli); (3) GitHub'da API önce gelir, ulaşılamazsa
+aynı deneme; (4) elle ve otomatik her push aynı karardan geçer (24 saat önbellek). Sınır: yalnız ssh sunan (https
+vermeyen) sunucuda karar "bilinmiyor" çıkar ve gönderim yapılmaz; GitLab "internal" görünürlüğü kimliksiz okunamadığı
+için gizli sayılır. Bu karar VAULT senkronu içindir; bellek projesinin yayını ayrı süreçtir (yayın öncesi kişisel veri
+taraması her platformda zorunlu). Öldürücü test: `tests/test_s75_gizlilik.py`.
+
+**S-76. Kartta kullanıcı dersi önce (0.25.2, 2026-11-17).** Canlı vault'ta ders sayısı kart payını aşınca yeniden
+eskiye dizilim, kullanıcının en eski kuralını (paket kaldırmadan önce bağımlılık denetimi) her oturumda karttan
+düşürüyordu; yerini ajanın kod ve testlerle zaten zorunlu olan dersleri alıyordu. Karar: kullanıcı düzeltmesi
+(authored_by=user) ajan dersinden önce gelir, grup içi sıra yeniden eskiye. Proje kartındaki global/kapsam dönüşümlü
+dizilimi (M4) bu sıranın üstüne uygulanır. Ajan dersleri kartta yer bulamazsa tur recall'uyla gelir. Öldürücü test:
+`test_card_keeps_old_user_lesson_over_new_agent_lessons`.
+
+**S-77. Kanca kapısı değişmez: kesinlik bilinçli tercih (2026-11-17).** Holdout v2 (kör, 100 vaka) kancada (strict)
+recall@5 0,59, CLI'da (explicit) 0,71 verdi; kullanıcı önce bu açığın ele alınmasını seçti. Iskaların ortak yapısı:
+kısa soru cümlesinde notta geçmeyen fiil/soru sözcüğü ("toplantılar hangi gün yapılıyor") ikinci eşleşmeyi
+engelliyor. Ölçülen iki genel değişiklik: (A) `min_shared` yalnız vault'ta geçen terimlerden: donmuş fixture
+1,00→0,965, v2 yalnız +0,02 — RET. (B) ≤3 terimli sorguda tek nadir terim yeter: v2 0,59→0,66, v1 0,892→0,939,
+ama alakasız dönen kayıt v2'de 11→89, v1'de 3→27; fixture 0,877 (x03 "mandalina nerede satılır" bu yapıyı bilerek
+yasaklar) — RET. Gerekçe: kanca her turda bağlamı kendiliğinden doldurur; 8 doğru isabet için 78 alakasız kayıt
+token ve yanıltma maliyetidir. Ajanın kendi `bellek recall`'u (explicit) bu vakaları zaten bulur. Açık kalan asıl
+kayıp eşanlam (paraphrase) bandıdır: iki modda da 30 vakanın en çok 6'sı.
+
+**S-78. Sorgu anı eşanlam sözlüğü alınmadı (2026-11-17).** Holdout v2 paraphrase bandı (kanca 0,03, CLI 0,20)
+üzerine kör bir yazara (DeepSeek, holdout'ları görmeden) 450 grupluk genel Türkçe eşanlam sözlüğü yazdırıldı;
+motor eşanlamı sorgu teriminin ALTERNATİFİ olarak sayar (kapı terim sayısı değişmez, ağırlık 0,5; yardımcı fiil
+"tamir etmek"→"tamir"; budamayla kısalmış ≤3 harf kök atılır — dağıtmak→dag=dağ fixture'ı bozuyordu). v2'de kanca
+0,59→0,62. Hakem yeni kör holdout v3 (110 not / 100 vaka, sözlükten bağımsız yazarlar): kanca 0,58→0,59, CLI
+0,70→0,71, etiketsiz korpusta değişim yok. Sonuç: gerçek kullanıcı başka sözcüklerle değil başka KAVRAMLARLA soruyor
+("evcil hayvanımızın ismi" ↔ "kedimizin adı"); sözcük düzeyi eşanlam bunu kapatmaz. Kod ve sözlük `esanlam-deneme`
+dalında durur. v3'te açık kalan: scope_leak kanca 0,40 (iki motorda aynı) — vakalara bakılmadı.
+
+**S-79. İsteğe bağlı vektör araması: embeddinggemma-300m q4, sıcak sunucu (2026-11-17).** S-78 sözcük düzeyi
+eşanlamın işe yaramadığını gösterdi; açık kavram düzeyinde. Altı model sıcak sunucuyla ölçüldü; eşik her model için
+holdout v2'de önceden sabit kuralla seçildi (kanca: boş-dönen 0, alakasız ≤ 3× taban), kör v3'e aynen uygulandı.
+Seçilen gemma q4: kanca 0,58→0,75, CLI 0,70→0,87, RAM ~0,5–0,6 GB, sorgu 16 ms. MiniLM 0,72; e5 ailesinin benzerlikleri
+dar aralıkta (kancada eşik bulunamadı); gemma int8 bu CPU'da q4'ün 3 katı RAM, 6 katı gecikme. Tasarım:
+- Motor bağımlılıksız kalır. Model ayrı sanal ortamda, ayrı süreçte; kanca stdlib ile unix soketinden sorar
+  (yerel IPC; D2 statik denetimi bu iki modülde yalnız AF_UNIX'e izin verir). İndirme yalnız `kur` adımında.
+- Birleştirme sözcüksel sonucu bozmaz: ilk 3 sözcüksel korunur, vektör 5. sıraya dek doldurur. Böylece fixture
+  ve sözcüksel bantlar etkilenmez; vektör yalnız ekler. RRF denendi, bu ölçekte aynı sonucu verdi; daha basit olan seçildi.
+- Fail-open: sunucu yok/geç (kanca 800 ms) → sözcüksel; ilk istek sunucuyu başlatır (60 sn'de en çok bir deneme).
+- `as_of` sorgularında vektör yok (vektörler bugünkü metinden). Testler/fixture/kanarya vektörsüz (determinizm).
+- Bedel: CLI'da (τ=0,35) boş dönmesi gereken 10 vakanın 4'ü sonuç döndürür; elle aramada kabul edildi.
+- τ'lar fixture'a bağlanamadığı için PROVISIONAL; gerçek vaka defterinden yeniden ayarlanmalı.
+
+**S-80. Çalışma alanı kuralı makine kapısına bağlandı (2026-11-17).** Olay: kullanıcının "aksini söylemedikçe her
+zaman bellek-projects içinde çalış" kuralına rağmen ajan S-78/S-79'da `~/projeler/kiyas` altında bir
+betiği değiştirdi ve bir deney klasörü açtı. Kök neden iki katmanlı: (1) kural vault'ta kullanıcıya ait bir `decision`
+kaydıydı; kart yalnız SON kararları gösterdiği için 3 gün sonra karttan düştü, kartta yalnız belirsiz kuyruk satırı
+("Do project work in …") kaldı ve ajan onu "yeni proje" diye daralttı; (2) PreToolUse kapısı yazma hedeflerini zaten
+çıkarıyordu ama yalnız vault korumasına bakıyordu. Çözüm: kural kullanıcı dersi (`lesson`, authored_by=user) olarak
+yeniden yazıldı (kartta kullanıcı dersleri önce gelir, S-76) ve kapıya `calisma_alani` denetimi eklendi. İstisna
+yalnız kullanıcının kendi mesajındaki YOL ile açılır (klasör adı değil: "projeler klasöründe neden çalıştın" sorusu izin
+değildir); kalıcı izin yalnız kullanıcının komutuyla. Ev dizini altındaki tek düzeyli dosya adları (`~/x`) denetlenmez:
+kabuk sezgisinin python dizgilerinden ürettiği sahte hedefler yanlış RET üretirdi. Sınır: kapı ajanın araç çağrılarını
+görür; ajanın başlattığı bir sürecin kendi içinde yazdığını göremez (asıl sınır işletim sistemi izinleridir).
+
+**S-81. Çalışma alanı kapısı varsayılan kapalı; salt okuma yanlış alarmları giderildi (2026-11-17).** Kullanıcı
+0.27.0 kapısını aşırı kısıtlayıcı buldu: "sadece doğru klasörde çalış, bellek-projects dışındaki konumlarda da ek
+izinlerle uğraşmadan iş yaptırabileyim". Kapı ilk gününde dört yanlış RET üretti; hepsi salt okumaydı (`find -exec
+sh -c 'echo …'`, `tar -C KLASÖR -cf /tmp/…`, Python heredoc'taki örnek yol), kullanıcıyı da Çalıştır düğmesine ve izin
+komutuna zorladı. Karar: kural kartta kullanıcı dersi olarak kalır ve ajanı yönlendirir; kapı yalnız kullanıcı
+`bellek calisma-alani ac` derse RET verir (yapılandırmada `calisma_alani_kapisi: true`). Kapı açıkken ajan onu
+kapatamaz (`calisma-alani kapat` kabuktan RET). Vault koruması bundan bağımsızdır ve değişmedi. Kabuk sezgisi
+düzeltmeleri: `find -exec/-execdir/-ok` artık çalıştırılan komutu çözümler (`{}` → arama kökü; `sh -c 'KOD' _ {}`'de
+`$0`/`$1`/`$@` argümanlarla açılır), yalnız o komut yazıyorsa kökler hedeftir; `tar -C` yalnız açarken hedeftir,
+oluştururken/listelerken kaynaktır; tar kip harfleri her kısa seçenek kümesinden okunur (`tar -C d -cf OUT` artık
+yakalanıyor, eskiden kaçıyordu); `git remote` / `-v` / `show` / `get-url` okumadır, yalnız add/remove/rename/set-url/
+set-head/set-branches/prune/update yazar.
+
+**S-82. Çalışma alanı kapısı tamamen kaldırıldı (2026-11-17).** S-81'de varsayılan kapalı bırakılan kapı için kullanıcı
+sordu: "bellek projemizi geliştirirken gereksiz karmaşıklık ve karışıklık sağlamaz mı, tamamen kurtulmak daha iyi
+olmaz mı". Değerlendirme: kullanıcı kapıyı istemiyor, bilinen başka kullanıcı yok; kapalı seçenek yine de ~170 satır
+modül, bir CLI komutu, kancada bir dal, bir yapılandırma anahtarı ve 13 test demekti; kanca ya da kapıya her dokunuşta
+düşünülmesi ve "kapı açık mı" sorusunun hata ayıklamaya girmesi gerekiyordu. Karar: kapı, komut ve modül silindi
+(`git show v0.28.0` ile geri getirilebilir). Kural kullanıcı dersi olarak kartta kalır ve ajanı yönlendirir. Kalanlar:
+vault koruması; S-81'in kabuk sezgisi düzeltmeleri (vault kapısı da aynı sezgiyi kullanır); `git clone` hedefinin
+yazma sayılması (vault içine klonu yakalar).
+
+**S-83. Vektör sunucusu: isteğe bağlı GPU ve 120 dk boşta kapanma (2026-11-18).** Kullanıcı: "30 dk değil 120 dk
+kullanılmaz ise kapansın; CPU ne kadar kullanıyor test et, GPU ile hızlandırma varsa aktif et ve ikisini kıyasla".
+Ölçüm (canlı vault'un 265 kaydı, aynı model ve ayarlar; betikler `bellek-projects/gomme-deneyi/olc_cpu_gpu.py`,
+`olc_esitlik.py`, `olc_gpu_bosta.sh`): CPU'da sorgu 16 ms ama 4 çekirdeği doldurur (72 ms CPU zamanı); tüm kayıtları
+gömme 19 sn. CUDA'da sorgu 13 ms ve 11 ms CPU zamanı, gömme 4,7 sn. Bedel: sistem RAM'i 603 → 1077 MB (CUDA
+kitaplıkları), +350 MB VRAM, sanal ortam 0,23 → 2,6 GB. Bu makinede dGPU masaüstü (kwin_wayland) yüzünden zaten hiç
+uyumuyor: model GPU'da beklerken güç 6,17 → 6,18 W; dGPU'su uyuyabilen makinede bu bedel daha yüksek olabilir.
+Vektör eşitliği: CPU↔GPU kosinüs en düşük 0,99952; birbirine çok yakın skorlu kayıtların sırası yer değiştirebiliyor,
+kör v3'te sonuç ±1 vaka (kanca 0,75/0,76, CLI 0,87/0,86, etiketsiz birebir). Karar: GPU isteğe bağlı (`kur --gpu`),
+varsayılan CPU kalır (bağımlılık ve disk yükü herkese dayatılmaz); sunucu CUDA'yı açamazsa CPU'ya düşer (fail-open,
+`CUDA_VISIBLE_DEVICES=-1` ile sınandı). İki onnxruntime paketi aynı klasörü paylaştığı için kurulum sırası önemlidir:
+biri kaldırılırken ötekinin dosyaları silinir; son adım seçilen paketi `--force-reinstall --no-deps` ile yeniden yazar.
+Boşta kapanma 1800 → 7200 sn: sunucu boştayken `accept` üzerinde uyur, CPU harcamaz; bedel yalnız RAM'in daha uzun
+tutulmasıdır (GPU'da ~1,06 GB).
+
+**S-84. Türkçe seslendirme için EMA Lightning önerilir ve `bellek ses` ile kurulur (2026-11-18).** Kullanıcı: "bellek
+projemizde OpenChamber kullanımı kısmına veya kullanıcı bir seslendirme talep ederse önerilecek yöntem olarak EMA'yı
+sunacak şekilde güncelle". Araştırma (model kartları, Freya-TR-Eval): bu boyutta (<10M) daha iyi doğrulanmış Türkçe TTS
+yok; EMA Lightning (8,6M, WER %1,04, UTMOS 3,30) ile Antalia-2 Mini (7,6M, %1,09, 3,18) eşit; Antalia'nın tabloları
+kendi sahibinin sayfasından olduğu için tek kaynakla öne çıkarılmadı. EMA seçildi: daha doğal, daha yaygın (89 bin
+indirme), GPU'da çok hızlı. Kararlar: (1) sunucu pakete girer (`edge/ses_sunucu.py`); torch yalnız ses sanal
+ortamındadır, çekirdek içe aktarmaz (D2: ağ/ağır bağımlılık kenarda). (2) Ağ çağrısı (sağlık denetimi) `edge/ses_api.py`'dedir.
+(3) Kurulum S-79'daki gibi isteğe bağlı ve onaylıdır: ajan kurulumu kullanıcı onaylamadan yapmaz (skill kuralı). (4) CPU
+torch seçildi: model küçük, RTF ~0,07; GPU hızı bu iş için gereksiz, vektör sunucusuyla VRAM çekişmesi olmaz. (5) OpenChamber
+oynatma ayarı (sağlayıcı/URL/model/ses) arayüz localStorage'ındadır; sunucudan yazılamaz, bu yüzden `durum` yalnız alanları
+söyler. Ölçüm (bu makine): ~500 MB RAM (tepe 512), boşta CPU yok, 2,2 sn ses 0,16 sn. Boşta kapanma (isteğe bağlı başlatma)
+yapılmadı; RAM bedeli kullanıcıya açıkça söylenir, istenirse eklenir. Sınama hatası: `kaldir` servis adı çakışmasında
+gerçek servisi durdurdu (yalıtılmış XDG ile denerken fark edildi, servis geri açıldı); düzeltme: servise yalnız bellek'in
+birim dosyası varsa dokunulur.
+
+**S-85. OpenCode alt ajanları ve izinler (2026-11-18).** Kullanıcı: "build plan explore general gibi ajanlar ... bizim bellek
+sistemimiz için nasıl olmalı". Bulgular (OpenCode 2.3.0): `build` her şeye izinli; `plan` yalnız düzenlemeyi kapatır;
+`explore` "salt okunur" olsa da kabuğu açıktır (sözü yalnız istemde); `general` başka ajan açamaz. Alt oturumlar bellek
+kartı ALMAZ (eklenti bilerek atlar, token tasarrufu); yazma kapısı ise alt ajanlara da uygulanır. Kararlar: (1) yalnız iki
+salt okunur alt ajan eklendi; yazma ajanı YOK çünkü kayıt yazmak oturum kimliği ve kullanıcının kendi sözünü ister, alt
+ajanda ikisi de yoktur. (2) Yerleşik ajanlar değiştirilmedi/silinmedi: `explore`/`plan` kısıtlarını kullanıcının iş akışına
+dokunmadan sıkılaştırmak yanlış alarm riski taşır; vault yolları zaten kapıyla korunur. `git push` için `ask` EKLENMEDİ:
+kullanıcı sürüm push'unu önceden yetkilemiştir. (3) İzin: önce `*` deny, sonra gerekenler allow, `ask` yok (arka plandaki alt
+ajan takılır). (4) Yalnız OpenCode ≥ 2'de yazılır; V1 `permissions` listesini yok sayar. (5) Yalnız `--global` kurulumda ve
+mutlak vault yoluyla; vault içi kurulum yok (vcs host dosya izlemesi büyümesin). Canlı sınama dersleri: ajan `workdir`,
+`; echo`, `2>&1` eklerse bileşik komut reddedilir (istem bunu söyler); YAML'da `action: *` takma ad sayılır, tırnak şart
+(yakalandı, testli); `opencode run` arka plan alt ajanı bitene kadar kapanmaz, sınamada tek alt ajan ve zaman aşımı kullanıldı.
+Karar (kullanıcı, 2026-11-18): alt ajanlara dil/hitap kartı VERİLMEZ; ajan istemleri düşük Türkçe bilen modeller de
+düşünülerek İngilizce yazılır (zaten öyle; yanıt dili görevin dilidir).
+
+
+**S-85 eki: izin desenleri önek eşleşmesi yetmez (2026-11-18).** Üç sağlayıcı hesabı iki ajana delme denedi: `recall *` ve
+`doctor*` önekleri `> dosya` yönlendirmesini ve `doctor --fix-safe` bayrağını da kapsıyor, dosya yazılıyordu. Kural: salt
+okunur ajanda (1) bayraklı komut gerekmiyorsa TAM komut eşleşmesi (sonunda `*` yok), (2) bayrak gerekiyorsa önek izni, ardından
+en sona `*>*`, `*<*`, `*|*` red kuralları. Son eşleşen kural geçtiği için red kuralı sonda durmalıdır. Ders: izin sınaması
+yalnız "yazma dene" ile bitmez; izinli komuta ek ekleyerek (yönlendirme, yıkıcı bayrak) de denenir.
+
+**S-85 eki 2: `bellek-denetci` kaldırıldı, Claude Code sürümü eklendi (2026-11-18).** Kullanıcı: "bellek arastir mantıklı geldi
+onu kur ... Claude code içinde eklenebilir mi kontrol et dene; denetci'ye gerek yok onu sil". Claude Code'da alt ajan `tools`
+alanı araç adı düzeyindedir (komut deseni yok); komut süzmek için alt ajan başlığındaki `hooks` kullanıldı. Canlı sınama
+(Claude Code 2.1.325, Haiku): (1) vault motoru eski olduğundan `agent-gate` bilinmiyordu, kanca `exit 2` verdi ve meşru komut
+dahil her şey engellendi (güvenli başarısızlık, sürüm güncellenmeden anlaşıldı); (2) proje düzeyindeki ajanda Claude
+"klasör güvenilir değil" diye kancayı atladı, `Bash` onay istedi (yine kısıtsız değil). Ders: kanca sınaması, kancayı
+çalıştıran motorun güncel olduğu doğrulandıktan sonra yapılır; kullanıcı düzeyi ajan kullanılır.
+
+Canlı sonuç (kullanıcı düzeyi `~/.claude/agents/`, güncel motor): kanca 4 komutun hepsinde çalıştı (~135 ms); `recall` izin,
+`> dosya`, `touch` ve `;` ret; dosya oluşmadı; 0,004 $ (Haiku). OpenCode'da genel kurulum vault dışı klasörden de çalıştı.
+
+
+**S-85 sonucu: alt ajan geri alındı (2026-11-18, 0.32.1).** Ölçüm (DeepSeek v4.1 Flash, 3 soru, doğrudan arama / alt ajan): toplam
+token 12,1-15,5 bin / 17,6-30,4 bin; süre 42-154 sn / 71-391 sn; ana oturum token'ı aynı (12-15 bin). Doğruluk eşit. Kullanıcı:
+"bu ajan işe yaramayacak, önceki hale dönelim". Ders: alt ajan yalnız ana bağlam gerçekten büyük ve çıktı çok olduğunda fayda
+verebilir; kısa hafıza sorularında maliyet ve süre artar. Yeniden denemek için ölçüt: uzun bağlamlı oturumda, araç çağrısı
+sınırlı istemle. Açık sorun: eski karar kayıtları süpersede edilmediği için kaldırılan özellik "eklendi" diye anlatılabiliyor.
+Alt ajanlarda araştırılan izin dersleri (önek izni yönlendirmeyi geçirir; kanca atlanırsa güvensiz klasör) kayıtlı kalır.
+\n
+**S-86: gece kart bakımı, öneri değil doğrudan uygulama (2026-11-18, 0.33.0).** Kullanıcı: "Gerekirse sadece karar verme modeli değil normal bir llm de kullan ve önerilerin otomatik uygulansın kullanıcıya iş bırakma ayrıca işlem gece 2 de deepseek modelleri ile yapılsın". Önceki ilke (kullanıcı kuralı sessizce silinmez) şöyle korunur: eylem geri alınabilir, iki ayrı model çağrısı uyuşmalı, kullanıcı beyanı/tercih taşınmaz, günlük üst sınırı var. Bulgu: yinelenen kayıtlar farklı sözcüklerle yazıldığı için Jaccard yakalamıyordu; kart taşmasında asıl çözüm arşiv değil, bellek-geliştirme derslerini proje kapsamına taşımaktır. Sağlayıcıda tek deepseek sohbet modeli var (`deepseek-v4.1-flash`); öneren ve doğrulayan çağrı aynı modeldir, farklı istemle. Açık: iki farklı model (örn. `glm-5.3`) doğrulama için denenebilir; eşikler PROVISIONAL.
+
+**S-87: kullanım raporu, ayrı salt okuma komutu `bellek kullanim` (2026-11-18, 0.34.0).** Yol haritası 1. madde: `injections` ve `recall_log.hit_ids` ham verisi vardı, özet yoktu. Karar: `status` altına değil ayrı komuta (`status` pano; `index.connect` şema kurar, sürüm farkında yeniden kurar, yani yazar). Rapor indeksi `mode=ro` açar; kurmaz, yükseltmez, `notes/`/`log/` okumaz; oturum dosyalarından yalnız `host` alanı okunur. Sayım birimi "görünme" = (kök oturum, tur, kayıt): S-65'in kesilmiş satır ek satırları ayrı sayılmaz, karakter payı üçlünün en uzun satırıdır; `:compacted` eki kök oturuma katılır. Kart/istem ayrımı türetilir: aynı `ts` ve oturumla `strict` recall_log satırının hit_ids'inde olan görünme "istem"dir. Hiç görünmeyen listesi: pencerede (varsayılan 14 gün) bağlama girmemiş ve recall'da çıkmamış ETKİN preference/lesson/decision/procedure; action satırları, superseded/arşiv/itirazlı/unutulmuş ve `now`'dan sonra yaratılmışlar girmez; pencere içinde yaratılan "yeni", pencereden önce görülen "son <tarih>" diye işaretlenir. Metin basılmaz, yalnız kimlik (private dahil). Eski şema/boş/bozuk indeks çökmez, not düşer. Telemetri yeniden kurmada taşınır (test: rapor rebuild öncesi = sonrası); `.index` silinirse kaybolur; recall_log en yeni 100000 satır. Canlı doğrulama: toplamlar `sqlite3` sorgularıyla birebir (fark 0). Sınır: `mode=ro` bağlantı WAL dosyası yoksa SQLite boş `-wal`/`-shm` yan dosyası bırakır (ana dosya baytı değişmez). Host doğrulaması: tüm adaptörler aynı `bellek hook --host` girişinden `record_injection`'a gider (kod); veride yalnız claude ve opencode var, codex/pi/omp oturumları telemetri başlangıcından eski, kiro/antigravity/hermes oturumu yok: doğrulanamadı. "Uygulandı mı" sinyali bu raporda yok (3. madde).
+
+**S-88: kart öneki ölçüldü (%21), kısa kimlik isteğe bağlı ve varsayılan kapalı (2026-11-18, 0.35.0).** Yol haritası 2. madde; karar kapısı "önek payı ≥ %10 ise kısaltma dene". Ölçüm aracı `bellek card --breakdown` (kart metnini ayrıştırır; parçaların toplamı `len(kart)`'a eşittir, testli; metin basmaz). Canlı vault'un kopyasında (canlı vault'a yazılmadı: `card` `index.catch_up` çağırır, indeks yazar): kart 8292 karakter, önek `- [kimlik] ` 1748 (%21,1), kimliğin kendisi 1573 (%19,0); kapı geçildi. Şema: `@` + SHA-1(kimlik) base32 öneki, en az 4 karakter, indeksteki BÜTÜN kimlikler (her tür ve durum, ayrıca `target`) arasında tekil olana dek uzar; üretim ve çözüm aynı kümeyi kullandığı için kurulduğu anda çakışmasızdır. Sonradan gelen kayıt eski etiketi belirsizleştirebilir: çözüm tahmin etmez, reddeder ve adayları kendi tekil etiketleriyle listeler (private adayın slug'ı metinden türediği için kimliği gösterilmez). `@` tam kimlik biçimlerinde (`YYYY-MM-DD-slug`, `doc:`) yoktur: geriye uyum korunur. Sabit belgeler (`doc:pinned/...`) tam kalır (kısa ve anlamlı). Yankı reddi etiketi kimlikle eşleştirerek kesilmiş satır varyantlarını üretir; tamper (D14) dosya özetine dayanır, satır biçiminden etkilenmez. Kart bütçesi 8400 BÜYÜTÜLMEDİ; kuyruk ve üstbilgi değişmedi (tavan hesabı aynı: 8400 + 2 + 1096 + 220 = 9718). Kopyada öncesi/sonrası (aynı bütçe): tercih 13/14 → 14/14, ders 9/12 → 12/12, karar 3/5 → 5/5, oturum 1/3 → 3/3 (toplam öğe 35 → 43), kart 8292 → 8035 karakter. Varsayılan KAPALI (`prefs.json` `short_ids`): kısa etiket insan için anlamsızdır, ajanın `show @xxxx` yazmasına dayanır; bu davranış canlı modellerde doğrulanmadı. Açmak kullanıcı onayıyla: `./bellek prefs --short-ids on`.
+
+**S-89: `show` çoklu getirme (2026-11-18, 0.36.0).** Yol haritası 7. madde. `show` argümanı `nargs="+"`. Tek kimlikte yol birebir eskisidir (çıktı, `--json` nesnesi, hata iletisi ve çıkış kodu; 12 senaryo eski/yeni karşılaştırıldı, fark yalnız `unut` kararının anlık zaman damgası). Çoklu yolda kısa kimlik genel `_resolve_short_ids` yerine kimlik başına çözülür: biri belirsiz ya da yoksa o kimlik için hata bloğu (adaylar S-88 kuralıyla, private aday kimliksiz), ötekiler gelir, çıkış kodu 1. Sınır seçimi: 10'dan fazla kimlik NET HATA (çıkış 2, hiçbiri işlenmez), "ilk 10 + uyarı" değil: sessiz kısmi sonuç ajanın eksik okuduğunu fark etmemesine yol açar, hata ise tek adımda düzeltilir. Çıktı tavanı 24000 karakter (≈ bir tam gövde 20000 + küçük kayıtlar): kayıt kesilmez, aşan kayıt adıyla "ATLANDI" listelenir; ilk kayıt her zaman basılır (tek başına dev kayıt da erişilebilir kalır). Unutma kuralı ortak `_show_payload` ile her kimliğe uygulanır. Private: `show` açık erişimdir ve S-89 öncesinde de private kaydın metnini gösterir (gizlilik otomatik bağlamdan dışlamadır); çoklu getirme bunu DEĞİŞTİRMEZ, testle tek kimlikle eşit. Kart/AGENTS metni değiştirilmedi: "`./bellek show <id>`" ifadesine çoklu biçimi eklemek kart üstbilgisini büyütür; bilgi `--help` ve README'de. Ajanın çoklu biçimi kendiliğinden kullanıp kullanmadığı doğrulanamadı.
+
+**S-90: agy (Antigravity CLI) yerel adaptörü, canlı doğrulanmış sözleşme (2026-11-22, 0.37.0).** İstek: agy'nin bellek'e Claude Code/OpenCode ile aynı motor üzerinden yerel bağlanması. Eski `antigravity` adaptörü (S-28) üçüncü taraf belgesinden tahminle yazılmıştı; agy 1.5.14'ün gerçek kanca şemasıyla uyuşmuyordu (yük `toolCall.{name,args}` camelCase, çıktı `systemMessage`, `Stop` yanıtı `decision: continue`) ve PreToolUse kapısı hiç yoktu. Adaptör baştan yazıldı; host adı `agy`, `antigravity` eski ad olarak aynı adaptöre çözülür (`HOST_ALIASES`; `--host antigravity` ve eski `.agents/hooks.json` yeniden kurulumda yeni biçime geçer).
+
+*Canlı doğrulanan sözleşme (sonda ölçümü, `agy -p`, gemini-4-neon-low; belge `agy-customizations/docs/hooks.md` + `antigravity.google/docs/hooks` ile uyumlu):* (1) Dosya: iş alanı `.agents/hooks.json` (iş alanı klasörü ve depo köküne dek üst klasörleri) ve kişisel `~/.gemini/config/hooks.json`; üst anahtar kanca adıdır (bizimki `bellek`), olay → işleyici listesi, `PreToolUse`/`PostToolUse` `matcher`+`hooks` sarmalı ister. Kanca süreci `sh -c` ile **hooks.json'ın klasöründe** koşar (yükteki `cwd` ajanın çalışma dizinidir, süreninki değil): taşınabilir önyükleyici bu yüzden vault içindeki `.agents/` klasöründen `.bellek-vault`'u bulur. (2) Olaylar: `SessionStart` (yeni konuşma; `--conversation` ile devamda TEKRARLANMAZ), `PreInvocation` (her model çağrısı; `invocationNum` her kullanıcı turunda 0'a döner), `PostInvocation`, `PreToolUse`, `PostToolUse`, `Stop` (`fullyIdle`, `continuationActive`, `terminationReason`). Her olayda `lastUserInput`, `conversationId`, `cwd`, `workspacePaths`, `hookEventName`. (3) Çıktı: `injectSteps: [{systemMessage: {systemMessage}}]` konuşma akışında KALICIdır (sonraki turda ve devamda modelin bağlamında; sondayla doğrulandı), `ephemeralMessage` kullanımdan kalktı. `PreToolUse` `{"decision": "allow"|"deny"|…, "reason"}` (zorunlu alan; `allow` sonraki politikaya bırakır, otomatik onay değildir). `deny` aracı gerçekten durdurur: model "tool call denied by pre-tool hook: <reason>" görür. `Stop` `{"decision":"continue","reason"}` ajanı sürdürür. (4) Araç adları kipe göre değişir: CLI `-p` kipinde `write_file`/`edit_file` (`Path`, `Content`/`Target`/`Replacement`), akış kipinde `write_to_file`/`replace_file_content`/`multi_replace_file_content`/`sed_file`/`notebook_edit` (`TargetFile`…); kabuk `run_command` (`CommandLine`, `Cwd`), ayrıca `send_command_input`, `call_mcp_tool`. (5) **Arızada agy kapıyı KAPALI tutar:** çıkış kodu 1 veren bir PreToolUse kancası aracı engeller (model "failing PreToolUse hook (exit status 1)" görür); bu `fail_closed` ilkesiyle uyumludur ama kancamız zaten istisnaları yakalayıp `deny` döner. Ölçülen arıza davranışı (PreToolUse, `write_file`): çıkış kodu 1 → ENGEL; JSON olmayan çıktı → ENGEL; zaman aşımı (timeout 2 sn, kanca 6 sn uyudu) → ENGEL; **boş çıktı + çıkış kodu 0 → İZİN** (dosya oluştu). Yani agy bozuk/yavaş kancada kapalı, sessiz kancada açıktır: bizim kancamız PreToolUse'ta hiçbir yolda boş çıktı vermez (istisna → `fail_closed` JSON'u); tek sessiz çıkış vault bulunamayınca önyükleyicinin `sys.exit(0)`'ıdır (vault dışı çalışma dizini; orada koruyacak vault yok).
+
+*Eşleme (aynı motor, `hook.py` + `_agy_*`):* `SessionStart` → oturum kartı (`card_sent`; iki kayıt çağırırsa ikincisi susar); `PreInvocation` `invocationNum==0` → `UserPromptSubmit` (kullanıcı mesajı = `lastUserInput`: alıntı yakalama, ilgili kayıtlar, `[kaydetme]`, sentetik önek ayıklama; aynı çağrıyı iki kayıt görürse `initialNumSteps`+metin özetiyle bir kez; SessionStart görülmediyse kart burada verilir); sonraki çağrılar ve `PostInvocation` boş; `PreToolUse` → D14 kapısı (araç yükü `_agy_tool` ile ortak biçime çevrilir: `Path`/`TargetFile`→`file_path`, `CommandLine`→`command`, `Cwd`→`workdir`, `call_mcp_tool`→`mcp__srv__tool`; `run_command`/`send_command_input` kabuk kapısına girer; bozuk yük `_salvage` ile fail-closed); `PostToolUse` → düzenleme izi; `Stop` → görünümler + tur sonu commit + bir kez `decision: continue` ("kayıt yok" ya da kurcalama uyarısı; `continuationActive` ikinci engeli önler). `Stop` bağlam yüzeyi taşımaz: engellemeyen bilgi (pinned değişti vb.) oturum durumuna (`agy_note`) konur, sonraki turun PreInvocation'ında modele gider. agy'de `SessionEnd` yok: hatırlatmanın ardından gelen devam turunun `Stop`'unda hâlâ kayıt yoksa SessionIdle yolu (deterministik `episode`, commit, senkron) çalışır.
+
+*Kurulum:* `bellek setup` her zamanki gibi vault'a `.agents/hooks.json` yazar (taşınabilir, mutlak yol yok). `bellek install --host agy --global`: kişisel `~/.gemini/config/hooks.json`'a mutlak yollu köprü (yalnız `bellek` girdisi; başkasının kancası korunur, bozuk dosyaya dokunulmaz, `--uninstall` yalnız bizimkini siler, dosyada başka şey yoksa dosyayı kaldırır); köprü komutu `--bridge` taşır: çalışma dizini vault içindeyse ve vault'un kendi `.agents/hooks.json`'ı varsa susar (yoksa kart/commit iki kez işlenirdi). `PreToolUse` eşleyicisi boş (her araç): araç adları kipe göre değiştiği ve MCP araç adı biçimi doğrulanmadığı için dar eşleyici bilinmeyen yazma aracını kapıdan geçirirdi; maliyet araç çağrısı başına bir süreç, ölçüm p50 ~160 ms (python başlangıcı dahil). `PostToolUse` yalnız bilinen düzenleme araçlarında. Zaman aşımı 8 sn (agy varsayılanı 30; motor bütçesi 4 sn). `doctor` agy kanca dosyalarına bakar: olay eksikliği (PreToolUse yoksa "yazma kapısı KAPALI"), köprünün var olmayan vault'u göstermesi, vault+köprü birlikte kurulu ama köprüde `--bridge` yok.
+
+*agy'nin Claude Code/OpenCode'a göre yapamadıkları (dürüst liste):* (a) `SessionEnd`/`PreCompact` olayı yok: sıkıştırma (`/compact`) sonrası kart yeniden enjekte edilemez (systemMessage'ın özetten sağ çıkıp çıkmadığı doğrulanmadı) ve oturum kapanışında yazma garantisi yalnız yukarıdaki `Stop` yoluyla sağlanır; CLI kapatılınca son tur özeti kaybolabilir. (b) `Stop` çıktısı bağlam taşımaz: engellemeyen bilgi bir tur gecikmeli gelir. (c) Kapı yalnız agy'nin kanca açtığı araçları görür; `run_command` kabuk kapısı en iyi çabadır (OpenCode/Claude ile aynı sınır: bash ile dolanma tur sonu kurcalama denetimiyle yakalanır, önlenmez). (d) `--dangerously-skip-permissions` kancaları atlamaz (ölçüldü: bayrakla bile engelleyen PreToolUse kancası aracı durdurdu). (e) Kanca dosyası kullanıcı tarafından `.agents/hooks.json` içinde değiştirilirse (ajan da değiştirebilir) kapı kalkar: dosya korumalı yapılandırmadır (D14 `HOST_SET`: Edit/Write ve kabuk kapısı reddeder, tur sonu denetimi uyarır), ama agy kendi ayarlarını (`settings.json`, `~/.gemini/config/hooks.json`) vault dışında olduğundan bu kapı göremez. (f) Alt ajan konuşmaları (`invoke_subagent`) kendi `conversationId`'siyle ayrı oturum sayılır, kendi kartını alır. (g) Her araç çağrısı bir kanca süreci (~160 ms) ekler. (h) Telemetri/`kullanim` host adı `agy`.
+
+*Reddedilenler:* ephemeralMessage (kullanımdan kalktı, kalıcı değil); eklenti (`agy plugin`) paketi (kanca dosyası aynı işi yapar, eklenti `~/.gemini` altına yazar ve doğrulaması ek sürüm riski); `PostInvocation` ile alıntı yakalama (`lastUserInput` zaten her olayda var). *Öldürücü testler:* `tests.test_agy.Gate` (gerçek yüklerle kapı), `tests.test_agy.Stop`.
+
+
+**S-91: gönderim kapısı artımlı tarar (2026-11-23, 0.38.0).** Bulgu: canlı vault'ta otomatik senkron 3 gündür (119 deneme) başarısızdı. Neden: `gizlilik.push_check` her gönderimde bütün geçmişi tarıyor, geçmiş 81 MiB'ye ulaşınca `gizlilik_max_total_bytes` (64 MiB) aşılıyor, S-60'ın "kısmi tarama temiz demez" kuralı gönderimi durduruyordu. Vault büyüdükçe bu kalıcı bir kilitti. Karar: kapı `remote` alır ve `rev-list --objects --all --not --remotes=<uzak>` ile yalnız gönderilecek nesneleri tarar (fetch az önce izleme dallarını tazeledi). Gerekçe: uzaktaki geçmiş geri alınamaz ve gönderildiği anda kapıdan geçmiştir; yeniden taramak koruma eklemez, yalnız tavanı doldurur. Uzağın izleme dalı yoksa tam tarama (ilk gönderim, `githubkur`). Tavanlar ve kısmi=RET kuralı değişmedi; gönderilecek kısım tavanı aşarsa kapı yine durur. `bellek gizlilik` varsayılanı tam geçmiş (denetim), `--gonderilecek` kapının kapsamı. Reddedilen: tavanı büyütmek (sorunu erteler), kısmi taramayı temiz saymak (S-60'ı deler). Canlıda ölçüm: gönderilecek 289 blob / 17,4 MiB, TEMİZ, 3,3 sn.
+
+**S-92: kimlik belirteci ve onay kapısı (2026-11-23, 0.38.0).** avenoxbeyin 3.14.0 (2026-11-21) değişiklikleri incelendi; bellek'te ölçülüp karşılığı olan ikisi alındı (kod alınmadı, davranış yeniden yazıldı). (1) `textnorm.id_tokens`: `[a-z]{1,8}-\d{1,6}` kimliği ek belirteç (`s-60`); tire `_TOKEN_RE` belirtecinde olmadığından sıradan kelimeyle çakışmaz; indeks sürümü 8. Ölçüm: "S-60 kararı neydi" önce S-80'i getiriyordu. (2) `textnorm.is_ack_only` + `strip_ack`, yalnız kanca yolunda (`inject.prompt_context`): salt onay mesajı enjeksiyon yapmaz; karışık mesajda onay/dolgu sözcükleri sorgudan çıkar (konu kalmazsa metin değişmez). Liste bilinçli kısa, içerik kelimesi yok (S-74 stopword tuzağı). Elle recall kapıdan geçmez. Ölçüm: holdout v1/v2/v3 kanca ve CLI recall@5/MRR birebir aynı; canlı vault'ta "tamam" 5 ilgisiz kayıt → 0, "tamam devam et agy kotası" ilgisiz "tamam" kaydını artık getirmiyor. Alınmayanlar: Claude bağlam doluluğu hatırlatması (host kendi sıkıştırıyor), web inceleme paneli, lint/wikilink (bellek'te bağlantı grafiği yok), video motoru (konu dışı), selftest (bellek'te holdout + `fixture` var; vault içi kişisel soru seti ayrı iş olarak değerlendirilebilir).
+
+**S-93: agy kapısı bağımsız inceleme (2026-11-23, 0.38.0).** agy (gemini-4-neon-low, salt okuma) adaptörü inceledi, 5 bulgu iddia etti; her biri kodla ve gerektiğinde canlı deneyle doğrulandı. Kabul (düzeltildi, testli): `call_mcp_tool` iç argüman anahtarları snake_case'e çevrilir; liste alanlarında `file://` ve sözlük öğelerinde PATH_KEYS'in her biçimi; `_salvage` bozuk yükte `call_mcp_tool` ve yazma adlı aracı düzenleme sayar; agy çevirisi patlarsa yük `_salvage` ile kurtarılır (boşaltılmaz). Ret: (a) kabuk aracının kapı arızasında geçmesi D7 gereği (kapı arızası oturumu kilitlemez; kabuk kapısı ayrıca vardır); (b) "vault alt dizininde köprü susunca olay kaybolur": agy, git deposunda alt dizinden başlatıldığında depo kökündeki `.agents/hooks.json`'ı yükler (2026-11-23 yalıtılmış deney: `SessionStart` ve `PreInvocation` alt dizinden tetiklendi), S-90 sözleşmesiyle uyumlu.
+
+**S-94: `devret --to agy` (2026-11-23, 0.39.0).** İstek: agy de Claude Code/OpenCode gibi devir hedefi ve kaynağı olsun. Hafıza bağlantısı S-90 ile zaten vardı (kart, kapı, tur sonu); eksik olan devirdi. Karar: aynı deterministik komut (S-44), yeni hedef `agy`. Güvenlik tabanı agy-alt sarmalayıcısıyla aynı: her modda `--sandbox` + yıkıcı komut deny listesi (`AGY_DENY`); deny tek başına koruma değildir (bash -c ile dolanılır), asıl sınır sandbox'tır (yazma çalışma dizini + /tmp; 2026-11-23 sınaması: dışarı yazma salt-okunur dosya sistemi hatasıyla düştü). Mod eşlemesi canlı ölçümle seçildi: `oku` = `plan` (başsızda dosya ve kabuk yok, ölçüldü), `yaz` = Auto (varsayılan). `accept-edits` reddedildi: başsız `-p`'de her kabuk komutunu `denied_actions` ile reddediyor (ölçüldü), `yaz` işi yapamazdı. Model izin listesi bellek'e GÖMÜLMEDİ: hangi agy modellerinin kullanılacağı kullanıcıya özeldir, yayımlanacak motorda yeri yok; `--model` verilmezse agy'nin kendi varsayılanı çalışır. Bilinen sınır: agy 1.5.14 Auto modu çalışma alanı dışındaki dosyaları onaysız OKUR (devirde de); Claude/OpenCode devirleriyle aynı düzey, ayrı karar konusu. Öldürücü testler: `test_devir.Agy`.
+
+**S-95: kural geçmişten önce; gece bakımı proje kartlarını görür (2026-11-23, 0.39.1).** Bulgu: `doctor` günlerce "kart taşıyor" dedi, gece bakımı (S-86) her gece çalıştı ama düzeltmedi. İki neden ölçüldü. (1) Gece yalnız global karta bakıyordu; uyarının büyük kısmı proje kartlarından geliyordu (`bellek` kartında 7 sığmayan, globalde 2). (2) Gece bakımı yalnız tam yineleneni arşivler ya da tek projelik dersi taşır; sığmayanların hepsi geçerli ve farklıysa model "tut" der, karar önbelleğe girer, taşma kalır. Bu tasarım gereğidir (yanlış arşiv, kullanıcı kuralını kaybettirir); taşmanın asıl nedeni bütçe dağılımıydı: 1. turda geçmiş bölümleri paylarını doldururken kurallar dışarıda kalıyordu. Karar: geçmiş bölümleri 1. turda yalnız en yeni öğe (taban); kalan pay 2. turda tercih/derslerden sonra. Gerekçe: kart "apply these" bölümleri için vardır; geçmiş "history only"dir ve recall ile gelir. Reddedilen: bütçeyi büyütmek (Claude Code kanca tavanı 10.000, S-65); açık işleri de kısmak (eyleme dönük, tarihli). Bedel ölçüldü: proje kartında 1-2 eski karar ve en çok 3 açık iş kartta görünmez. Öldürücü testler: `test_recall_inject.RulesBeforeHistory`, `test_kartbakim.ProjeKartiTasmasi`.
+
+**S-96: geliştirme modu, olay tetikli (2026-11-24, 0.40.0).** İstek: obra/superpowers'tan bellek'e yarar bir şey; yazılım geliştirirken kendiliğinden açılan bir mod. İnceleme: superpowers her oturuma "en ufak ihtimalde beceriyi yükle" diyen bir giriş metni enjekte eder ve süreç becerilerini (beyin fırtınası, plan, TDD, inceleme, `verification-before-completion`) model kararıyla tetikler. bellek'te kart, sıkıştırma sonrası yeniden enjeksiyon ve Stop kapısı zaten vardı. Karar: tetikleyici model tahmini ya da anahtar sözcük değil OLAY: vault dışı bir git deposundaki ilk kod dosyası düzenlemesi (PostToolUse). O tura bir kez kısa protokol girer; depo kayıtlı projeyse ve oturum kapsamı başkaysa o projenin kendi kapsamlı ders/tercihleri de gelir (bulgu: OpenChamber oturumları vault'ta açılır, kapsam `global` olur, proje dersleri kartta hiç görünmüyordu). Tur sonu test kapısı: son test komutundan sonra kod düzenlemesi varsa bölüm başına bir kez (bölüm = test sonrası ilk düzenleme; anahtar sayaçtır, zaman damgası aynı saniyede iki bölümü eşitliyordu, test bunu yakaladı). Claude/Codex'te engeller, OpenCode'da sonraki tura not. Test komutu Claude'da `transcript_path` dökümünden okunur (son 4 MiB; PostToolUse matcher'ına `Bash` eklemek her kabuk çağrısına bir kanca süreci ekleyecekti); Codex'te PostToolUse zaten `Bash`'i görür; OpenCode eklentisi yalnız test kalıbına uyan komutu yollar (kalıp Python ile birebir, test denetler). agy'de PostToolUse çıktısının bağlam taşıdığı doğrulanmadığı için protokol sonraki turun başında gelir; test kapısı agy ve diğer hostlarda yok (test komutu kancaya gelmez, her tur yanlış alarm olurdu). Reddedilen: superpowers'ı olduğu gibi kurmak (her oturuma sabit giriş metni ve zorunlu beyin fırtınası/worktree adımları token maliyeti ve kullanıcı kurallarıyla çakışma), anahtar sözcükle mod tahmini (yanlış pozitif/negatif ölçülemez), protokolü her tura koymak (önbellek ve bütçe). Kapatma: `prefs.json` `"gelistirme": false`, `BELLEK_GELISTIRME=0`. Canlı kanarya (Claude Code 2.1.330, Haiku 5.5, geçici vault ve geçici git deposu): (1) protokol PostToolUse `additionalContext` ile girdi, model mevcut testi bulup koştu, kapı haklı olarak susdu; (2) "komut çalıştırma" denince test kapısı engelledi, model düzeltmenin doğrulanmadığını açıkça söyledi. Kanarya iki hata buldu, ikisi düzeltildi ve testle kilitlendi: döküm araç çağrılarını `api-request-blob` satırlarında sonradan yineliyor (yalnız `assistant` satırları okunur); engellemeden sonraki Stop `stop_hook_active` taşıdığı için ayrı engellenen test hatırlatması o turun "kayıt yok" kapısını yutuyordu (ikisi tek engellemede birleşir; 3. kanaryada ikisi birlikte geldi). Öldürücü testler: `tests/test_gelistirme.py` (20), `test_adapters.NodeAdapters.test_opencode_v2_gelistirme_modu` (eski eklentide kırmızı). OpenCode 2.3.2 canlı kanaryası (`opencode run`, deepseek-v4.1-flash): ilk düzenlemede `dev_mode_on`, tur sonunda `dev_test_gate` ve `stop_gate_block` birlikte; protokol `bellek-gelistirme` girdisiyle girdi.
+
+**S-96 ek (2026-11-25, 0.40.1): eski eklenti, yeni motor.** OpenCode eklentisi (JS) sunucu açılışında belleğe yüklenir; kanca her olayda motoru (Python) yeni süreçle çağırır. Bu yüzden 0.20-0.39 arası güncellemeler (yalnız Python; eklenti en son S-74'te değişti) yeniden başlatmasız etkili oldu; 0.40.0 eklentiyi de değiştirdi. Ara durumda yeni motor düzenlemeleri izliyor, eski eklenti test komutlarını yollamıyordu: her tur yanlış "test koşmadı" notu. Karar: yeni eklenti yüklerine `plugin_dev` işareti; işaret yoksa OpenCode'da test izi tutulmaz. Öldürücü test: `test_gelistirme.TestKapisi.test_eski_opencode_eklentisi_yanlis_alarm_vermez` (düzeltmesiz kırmızı).
+
+**S-97: agy başsız mod sınırları ve üçüncü taraf kota (2026-11-25, bilgi notu; kod değişmedi).** Canlı ölçüm (`agy -p`, `--sandbox`, `--output-format json`, Claude Opus 5.5 medium, aynı salt-okuma denetim görevi, bir Google AI Pro hesabı). (1) `--mode plan` (devir `oku`) başsızda ilk kabuk çağrısını reddeder; model kabuğa başvurursa tur orada biter (7 sn, yanıt tek giriş cümlesi, `denied_actions: Bash`). Dosya araçlarıyla okunabilecek işlerde sorun değil; komut gerektiren denetimde `oku` yetmez. (2) Auto mod (devir `yaz`) da onay isteyen araçları başsızda kendiliğinden reddeder; model kendi başına `RunWorkflow` seçince tur 27 sn'de boş yanıtla bitti. Görev metninde "workflow/alt ajan kullanma, doğrudan çalış" demek ve gereken komutları `--settings` içinde `permissions.allow` (ör. `command(grep)`) ile açmak bunu aştı. devir bu iki durumda `denied_actions`ı zaten raporlar (`bellek/hosts/devir.py`). (3) Üçüncü taraf (Claude/GPT) modeller agy'de Gemini'den ayrı bir havuzdan harcar ve bu havuz küçüktür: uzun denetim 164 sn'de ~313K önbelleksiz + ~3,4M önbellekli token harcadı, 5 saatlik pencere %90'dan %0'a, haftalık %95'ten %50'ye indi ve iş `RESOURCE_EXHAUSTED (429) Third-party quota reached` ile raporsuz kesildi (devir `status != SUCCESS` hatasını raporlar). Rakamlar plana, zamana ve modele göre değişir; kural değil gösterge. Sonuç: ağır işten önce `agy -p "/usage"` ile kalan okunur (çalışma dizini vault dışında olmalı); uzun işte kesilme sonucu kaybettirir. (4) Model listesi hızla değişir (sağlayıcı bazı modelleri belirli tarihte kaldırıyor): bellek model kimliği sabit yazmaz, seçim kullanıcıya ve canlı `agy models` listesine bırakılır.
+
+**S-98: konu katmanı (2026-11-26, 0.41.0).** Bulgu: S-95'ten üç gün sonra `doctor` yine "kart taşıyor" dedi (tercihler +3, dersler +1). Ölçüm: 24 aktif tercihin hepsi global, toplam 3.514 karakter; yarısı tek bir araç, hesap ya da projeye ait (bir CLI aracı 5, bir model sağlayıcısı 5, bellek deposu 3, birkaç proje ve web hesabı). Bütçe büyütülemez (S-65, S-71: 8400 + kuyruk + bildirim = 9720 kanca tavanı). Her yeni duruma bağlı tercih kartı biraz daha doldurur; arşivle temizlik (S-76, S-95) geçicidir. Kullanıcı isteği: "Kartı temizleme belleği iyileştir"; seçenekler (konu katmanı / sıkışık dizin satırı / model özetiyle birleştirme) sunuldu, konu katmanı seçildi. Karar: tercih ve derse isteğe bağlı `topic` (kapsam adı biçimi). Kart konusu kapsamla eşleşmeyen (`scope == topic` ya da `scope` `topic-` ile başlar) konulu kaydı basmaz, sayısıyla tek `Topics:` satırına indirir; bu kayıtlar "sığmadı" sayılmaz (doctor taşması yalnız çekirdek). Tur başı: mesajda konu adıyla BAŞLAYAN sözcük varsa (`fold_tr`, Türkçe ek ve bitişik biçim: agy'de, webappdev) o konunun etkin kayıtları recall'dan ÖNCE ve tam enjekte edilir, kalan bütçe recall'a gider; oturumda enjekte edilen tekrar gelmez (aynı `injections` tablosu). Konu atama kaydı yeniden yazar (`supersedes`): metin, kaynak, alıntı, yazar ve `valid_from` birebir kopyalanır; kullanıcının sözü olan kayıt kullanıcının sözü kalır (yeni iddia yok, yalnız konu). Konu otomatik ATANMAZ: `konu oner` kayıtlı konu ve proje adlarından öneri üretir, atama ajan ya da kullanıcı komutudur (yanlış konu çekirdek kuralı karttan düşürürdü). `topic` içerik özetine girer (aynı metin + konu yeni içerik; konusuz eski kayıtların özeti değişmez). Reddedilen: sıkışık dizin satırı tek başına (ajan kural metnini görmez, satır büyür); model özetiyle birleştirme (anlam kayması, kullanıcının sözü bozulur); anahtar sözcükle otomatik konu (genel kural, ör. "alt ajan istekleri tek tek", yanlışlıkla konulu olurdu). Bedel: konulu kural, konu adı mesajda geçmeden ve proje kartı dışında yalnız dizin satırında görünür; adı geçmeyen dolaylı bağlamda (ör. "gemini modeli seç") sözcüksel recall'a kalır. Öldürücü testler: `tests/test_konu.py` (17; düzeltmesiz 13 kırmızı).
+
+**S-99: bağımsız beyin fırtınası denetimi (2026-11-26, 0.41.1).** İstek: agy (gemini-4-neon-medium, salt okuma, `--sandbox`) ile beyin fırtınası yapıp olası sorunları ve gerçek eksikleri bulmak, düzeltmek. agy 12 bulgu iddia etti (~317K token); her biri kodla okundu, kabul edilenlerin hepsine düzeltmesiz kodda kırmızı olan test yazıldı (`tests/test_s99_denetim.py`, 14 test; düzeltmesiz 13 kırmızı, 1 negatif koruma testi). Kabul (9): (1) `gelistirme.project_rules` `index.validity` ile süzmüyordu: geçersiz kılınmış/itirazlı/arşivli/unutulmuş kural "apply these" diye giriyordu (S-58 "bütün okuyucular validity ile süzer" ilkesine aykırı); (2) `shellgate._gh` bitişik pflag kısa bayraklarını (`-XDELETE`, `-ftitle=x`, `-Fbody=@f`) görmüyordu; (3) `shellgate._git` bitişik `-C/yol`, `--work-tree` (çalışma ağacı vault ise depo başka yerde olsa da vault dosyaları yazılır), betikte `export`'lu ve satır içi `GIT_DIR`/`GIT_WORK_TREE` atamalarını görmüyordu (`_unwrap` satır içi atamayı atıyordu; artık git çağrısının bağlamına geçer). Kabuk kapısı yine en iyi çabadır (S-90 c); bunlar ucuz ve kesin kapanan deliklerdi; (5) agy PreInvocation'da kart yedek yolu durumu diskten yeniden yükleyince `agy_turn` siliniyordu: ikinci kanca kaydı aynı turu yeniden işliyordu; (6) `_stop_out` agy'de `agy_note`'u eziyordu: aynı turun PostToolUse'unun sıraya koyduğu geliştirme protokolü kayboluyor, `dev_repos` işaretli olduğu için oturumda bir daha gelmiyordu; artık eklenir; (7) `prompt_context` bütçeye sığmayan konulu kuralı saymıyordu (D6 "sığmayan işaretlenir"); `topics_omitted` istatistiği ve "+N" kuyruğuna katılır; (8) `konu ata` kısa kimliği çözmüyordu; `konu oner` proje takma adlarını (mutlak klasör yolları) konu adayı sayıyordu: aday kümesi artık yalnız `SCOPE_RE`'ye uyan adlar; (9) `session._norm` `casefold` Türkçe İ'yi iki kod noktasına açıyor, I/ı'yı ayırıyordu: alıntı doğrulaması "İngilizce" sözünü "ingilizce" alıntısıyla eşleştiremiyordu; i ailesi (İ, I, ı, i) tek biçime iner (hafif gevşeme: ı/i ayrımı alıntı eşleşmesinde yok sayılır; anlam değiştiren örnek bulunmadı); (12) `views.save_prefs` mod değişiminde dosyayı `{"mode": …}` ile değiştirip `gelistirme: false`'u siliyordu; artık yalnız `card_chars`/`recall_chars` sıfırlanır. Ret: (4) "indeks ilk kurulurken yarış, boş kart": düzeltme denendi ama eski kodda bile yeşil kalan test yazılabildi; boş indeksi `connect` sürüm satırıyla açar, `build_card`/recall `catch_up` ile eksik notları indeksler, zarar gösterilemedi; her kancaya ek `is_built` açılışı maliyeti için geri alındı. (10) "`(?i)` Türkçe `İ`'yi yakalamaz, `ŞİFRE=…` sızar": yanlış, Python `re` `(?i)` ile `ŞİFRE` `şifre` kalıbına eşleşir; `secretscan.scan("ŞİFRE=hunter2abc")` `password_assign` döndü. (11) "test kalıbı `git commit -m 'fix pytest'`te de eşleşir": doğru, ama kalıbı komut konumuna daraltmak `cd x && timeout 900 python3 -m unittest …` gibi gerçek test çağrılarını kaçırma (her tur yanlış alarm) riski taşır ve OpenCode eklentisiyle eşzamanlı değişiklik ister; yanlış negatifin bedeli yalnız bir hatırlatmanın atlanmasıdır. Bilinçli ödünleşim, değiştirilmedi.
+
+**S-100: hata raporu (2026-11-29, 0.42.0).** İstek: bellek herkese açılınca kullanıcılar hata alınca GitHub'dan destek alabilsin; ajan hata görünce hem çözmeyi denesin hem kişisel bilgisiz bildirim hazırlasın; ama bu normalde bağlamda olmasın. Karar: (1) Kayıt yeri `.index/hatalar.json` (git dışı): hata makineye özgüdür, yedeğe/öteki cihaza gitmez; `.index` silinirse kayıp kabul edilir. (2) Bağlam yalnız olay anında: kart/AGENTS.md/beceri metni eklenmedi; not yeni (ajana duyurulmamış) açık hata varken tur ya da oturum başı bağlamına bir kez girer, CLI çöküşünde stderr'dedir. Hata yokken tur başına maliyet bir `stat`. (3) Gönderimi kullanıcı yapar: önceden doldurulmuş issue bağlantısı; motor `gh issue create` ya da REST ile issue açmaz. Gerekçe: dışa yayın geri alınamaz, belirteç gerektirmez, taslak kullanıcının gözünden geçer (S-61 "ağ yazımı insan onaylı" ilkesiyle uyumlu). (4) Parmak izi satır numarası içermez: küçük düzenlemede aynı hata aynı kimlik; ters yönde iki farklı hata aynı işlev zincirinde aynı türdeyse birleşir (kabul). (5) Yalnız beklenmeyen istisna kaydedilir; CLI'nin bilinçli yakaladığı `OSError`/`ValueError`/`KeyError` (kullanıcı hatası, eksik dosya) kaydedilmez. (6) Temizlik en iyi çabadır: istisna iletisi serbest metindir; bilinen kişisel desenler ve uzun tırnaklı metin çıkarılır, kalan kullanıcıya gönderim öncesi olduğu gibi gösterilir. (7) Aynı hata araması anonim (belirteç gönderilmez), yalnız parmak izini taşır, 4 sn zaman aşımlı; ağ kodu `github.py`'de, `hatarapor` ağsız (D2 statik testi). *Öldürücü:* bir taslakta yol, ad, e-posta ya da not içeriği görülürse temizlik yetersizdir; aynı hata her turda yeniden duyuruluyorsa not kapısı bozuktur. Bağımsız denetim (agy gemini-4-neon-xhigh, salt okuma, 13 bulgu): 1-3, 5-13 kırmızı testle (`tests/test_hatarapor.Denetim`) doğrulanıp düzeltildi; en önemlisi 8: not oturum başı kartına eklenince 10.000 karakterlik kanca tavanını aşıp sondan kesiliyor ve "duyuruldu" diye yanıyordu, artık yalnız tur bağlamında ve bağlam kurulduktan sonra. Kısmen kabul (4): `cli.main`in genel `except KeyError` yakalayıcısı gerçek `KeyError` hatalarını da "bulunamadı" sayıp kayda almaz; onu daraltmak bütün komutların bilinçli "bulunamadı" yollarını değiştirir, bu sürümde yapılmadı (bilinen sınır). `bellek hata` kendi arama hatası için ayrı tür (`HataBulunamadi`) kullanır. İkinci tur (aynı model, düzeltmeler üzerinde): `VERDICT: APPROVE`; kalan düşük bulgular (bayt repr'i, Windows not yolu, parola ifadesi, kaçışlı tırnak) kırmızı testle kapatıldı.
+
+**S-101: gizli bilgi desenleri, dış örnek kümesiyle ölçüldü (2026-11-29).** İstek: iki açık kaynak ajan çalışma alanı (nightly-labs/openbot, CopilotKit/openbot) incelendi; CopilotKit'in `shared/redaction-cases.json` örnek kümesi (MIT, 76 örnek, 48'i gizli içerir) `secretscan.scan` üzerinden geçirildi: 23/48 yakalandı, 0 yanlış alarm. Kaçanların çoğu o projeye özgü kimlik/yol biçimleri ve e-postalardı (bellek'te e-posta bilinçli olarak kayda girebilir, gizli değildir; yayın denetimi `gizlilik` ayrı bakar). Gerçek açıklar kapatıldı: `bearer_token` (`Bearer` + rakamlı ≥16 karakter), `oauth_url_secret` (URL'de `?code=`/`access_token=`/`id_token=`/`refresh_token=` ≥8 karakter), `session_cookie` (yalnız `Cookie:`/`Set-Cookie:` satırında oturum/kimlik adlı çerez), `env_key_assign` (büyük harfli `…_KEY` adına rakamlı ≥16 karakter değer), `secret_hex` (`secret`/`token`/`gizli anahtar` + ≥32 hex), `password_assign` tırnaklı kısa/boşluklu değer (`SECRET='two words'`) ve tırnaklı yer tutucuyu (`parola='<yok>'`) geçirir, `jwt` imzası ≥6 karakter. Yeni desenler sezgiseldir, `PRECISE`'a girmez: kaynak kod/test verisi taramasında (filescan `kesin`) kullanılmaz. Sonuç: 33/48, yanlış alarm 0; canlı vault'un 804 notunda yeni ret 0; depo dosyalarında `level_for` düzeyinde yeni isabet 0. Kalan 15 kaçak bilinçli: biçimsiz rastgele kimlikler (`Kd8fJ2…`), yol içindeki kimlikler, e-postalar, adı gizlilik belirtmeyen çerez (`openbot-relay=…`). Kod alınmadı; örnekler testte parçalı birleştirilerek kullanıldı. *Öldürücü:* `test_secretscan.Scanner.test_s101_*` (düzeltmesiz kodda ikisi kırmızı).
+
+**S-102: unutulan olgu otomatik yeniden içe alımda geri gelmez (2026-11-29).** Fikir CopilotKit/openbot bellek API'sinden: kaynaktan okunmuş olgu unutulursa kaynak yeniden senkronlandığında geri gelmez. Bulgu (kırmızı testle): S-58'de `find_content_hash` unutulmuş kaydı bilerek atlar (kullanıcı aynı metni yeniden yazabilsin); ama aynı yol `import-avenox`, `backfill`, kanca ve gece yazımlarında da geçerliydi: içe alınıp unutulan olgu aynı kaynak yeniden okununca yeni ve ETKİN kayıt olarak dönüyordu. Karar: `authored_by` `import`/`hook`/`night` ise içerik özeti unutulmuş bir kayıtla eşleşen yazım no-op olur (`aynı içerik unutulmuş; otomatik yol geri getirmez`); `agent`/`user` yazımı S-58'deki gibi serbest. Eşleşme içerik özetiyledir (`authored_by` özete girmez), yani aynı metin ve aynı kaynak; kaynağı değişen içe alım yeni içerik sayılır. Bilinen sınır: `unut --tamamen` `notes_meta` satırını sildiği için özet kalmaz, o kayıt yeniden içe alımda dönebilir; tombstone'a özet yazmak S-58'in "tombstone içeriği taşımaz" ilkesini gevşetirdi, yapılmadı. *Öldürücü:* `test_unut.UnutYenidenIceAlim` (düzeltmesiz 4 kırmızı alt test).
+
+**S-103: önbellek soğumadan sıkıştırma (2026-11-29, bilgi notu; kod değişmedi).** Fikir nightly-labs/openbot'tan (`cache-expiry-compaction.ts`; lisans PolyForm Noncommercial, kod alınmadı): oturum boşta kalınca, önbellek ömrü ≥1 saat ve bağlam ≥200K ise, ömrün %90'ında oturum önbellek SICAKKEN sıkıştırılır. Maliyet modeli (Anthropic oranları: 1 saatlik önbellek yazımı 2×, okuma 0,1×, çıktı 5× girdi; C = 200K bağlam, özet S ≈ 30K, özet çıktısı ≈ 8K; birim "girdi eşdeğeri token"): (a) bugünkü yol: 54. dk pingi 0,1C = 20K; kullanıcı pencere bittikten sonra dönerse soğuk yeniden yazım 2C = 400K, sonra tur başı 0,1C = 20K. (b) Soğumadan sıkıştırma: sıkıştırma okuması 0,1C = 20K + özet çıktısı 8K×5 = 40K; dönüşte 2S = 60K yazım, sonra tur başı 0,1S = 3K. Toplam ön maliyet ~120K'ya karşı 400K, sonra her turda ~17K kazanç. Kullanıcı hiç dönmezse ~60K boşa gider; özet kayıplıdır (S-62/3). (c) bellek devriyle yeni oturum: ~20K kart, 2×20K = 40K yazım; en ucuz yol ama sohbetin kendisi taşınmaz, yalnız hafıza taşınır. Sonuç: (b), aynı oturuma uzun moladan sonra dönülüyorsa (a)'dan açıkça ucuzdur; dönülmeyecekse (c) en iyisidir. **Neden bellek'te uygulanmadı:** sıcak tutma zamanlayıcısı OpenChamber sunucusundadır (`session-warming/runtime.js`, opencode `POST /session/:id/generate` ile pingler), ayrıca Claude Agent oturumunun bağlamını Claude Code tutar (S-62/2: opencode sıkıştırması ona uygulanmaz). Bu kurulumda ömrü ≥1 saat olan tek sağlayıcı Claude Agent'tır (barındırılan sağlayıcı ~10 dk, S-62/4). Yani uygulama yeri OpenChamber olur: son pingin yerine ("pencere bitiyor ve bağlam büyük" ise) sıkıştırma komutu göndermek. Claude Agent'ın dışarıdan gelen sıkıştırma isteğini (Claude Code `/compact`) kabul edip etmediği DOĞRULANMADI. Abonelik limitinin önbellek okuma/yazma ağırlıkları yayımlanmıyor; oranlar API fiyatından varsayıldı (belirsiz). Açık iş S-62 ölçümüyle birlikte değerlendirilir.
+
+**S-104: ses modeli 2 saat kullanılmazsa RAM'den çıkar, sonraki istek yeniden yükler (2026-11-30, 0.45.0).** Kullanıcı: "canlı bellekte ses modeli her zaman açık kalacak şekilde bırakmıştık onu 2 saat kullanılmaz ise ram tasarrufu için kapanan sonraki ilk istekte yeniden RAM'e yüklenip cevap vericek ardından 2 saatlik süre tekrar başlayacak şekilde ayarla". Önce süreç içi çözüm denendi: modeli `_tts = None` yapıp `gc.collect()` + `malloc_trim`. Canlı ölçüm (gerçek venv, 1 dk boşta): RSS 368 MB → 343 MB, yani yalnız ~25 MB geri geldi; torch'un yüklü .so eşlemeleri ve C++ durumu süreçte kaldığı için süreç içi atma "RAM tasarrufu" sağlamıyor. Bu yüzden model ayrı bir `--worker` sürece taşındı: ana sunucu her zaman dinler ve ~25 MB tutar; çalışan ilk ses isteğinde açılır, istek 4 bayt uzunluk + JSON çerçevesiyle gider, ses çalışanda kodlanır (mp3/wav) ve 4 bayt başlık + gövde olarak döner. Son kullanımdan `--idle-minutes` (varsayılan 120) sonra çalışan kapatılır; sonraki istek onu yeniden açar ve süre baştan başlar. Ölçüm (bu makine): ana süreç 24-25 MB (öncesi servis 506 MB), çalışan 356-368 MB, boşta kapanınca çalışan yok; ilk istek 3,07 sn (torch+model yükleme dahil), boşta kapanmadan sonraki ilk istek 3,63 sn, sıcak istek ~0,31 sn; ana süreç öldürülünce çalışan da kalmıyor (stdin EOF). `/health` ve `bellek ses durum` modeli yüklemez; `loaded` ve `idle_minutes_left` gösterir. Çöken çalışan aynı istek için bir kez yeniden açılır (`WorkerGone`); çalışanın bildirdiği üretim hatası (`WorkerError`) 500 döner ama çalışan ayakta kalır ve çerçeve her durumda tüketilir (yoksa sonraki istek kayar). Reddedilen: süreç içi atma (ölçüldü, ~25 MB); systemd socket activation ile süreci tamamen kapatma (birim/soket göçü ve elle `--servissiz` kurulumda kırılma; çalışan çözümü birim değişikliği istemez ve elle başlatmada da çalışır); her istekte yeni süreç (sıcak istek 0,3 sn iken her istek ~3 sn öderdi). *Öldürücü:* `tests/test_ses.py` `Lifecycle` (eski sunucuda kırmızı: `_worker`/`maybe_unload` yok) ve `tests/fake_ses_worker.py` ile gerçek alt süreç üzerinden çerçeve sınaması.
+
+**S-105: salt okunur ders ve karar denetimi (`bellek ders denetle`, `bellek karar denetle`) (2026-12-02).** İstek: etkin derslerin gerçek test/kural kanıtına bağlı kalması ve kaldırılan komut/özellikleri anlatan bayat kararların mekanik olarak görünmesi; hiçbiri `notes/` altına yazmadan ve ağa çıkmadan. Karar: (1) `bellek ders denetle` her etkin `lesson` kaydını dört sınıftan birine ayırır (`kanitli`, `kapsam_disi`, `kanit_kayip`, `kanitsiz`); `notes/` altındaki başka bir hafıza notu döngüsel kanıt olduğundan kanıt sayılmaz; `kapsam_disi` yalnız isteğe bağlı `.bellek/ders-esleme.json` içinde boş olmayan `gerekce` ile verilir; temel çizgi türetilmiş `.index/ders-baseline.json` dosyasında tutulur (`--baseline-yaz`, D13/D14) ve çıkış kodu yalnız `kanitsiz + kanit_kayip` temel çizgiyi aşarsa 1 olur. (2) `bellek karar denetle` etkin, durum eylemi olmayan karar kayıtlarını yalnız mekanik olarak doğrulanabilen somut referanslara göre (`guncel`/`suphe`/`denetlenemez`) sınıflandırır ve her zaman 0 döner: dinamik `argparse` içgörüsü (`cli.build_parser()` + `extra_parsers()`), ters tırnaklı dosya yolları (motor/vault/proje kökleri), ters tırnaklı `--bayrak`lar, motor deposundaki `docs/DECISIONS.md`'den koşu başına tek geçişte dizinlenen `S-NN` tasarım kayıtları (bilinmeyen numara veya sonraki bir kayıtta/ekte ortak Türkçe+İngilizce `KALDIRMA_ISARETLERI` belirteciyle aynı cümlede ya da kaldırma başlıklı kaydın ilk paragraf cümlesinde anılan kimlik `suphe` olur; belirteçsiz uzatma eki `guncel` kalır) ve `CHANGELOG.md` sürüm başlıklarına karşı `bellek X.Y.Z` / `vX.Y.Z` anmaları. Kendi karar cümlesinde aynı belirteç sabitinden bir kaldırma sözcüğü geçen eksik komut/yol/bayrak veya bayat `S-NN`, kaldırmayı belgelediği için `kaldırıldığı yazılı` notuyla geçerli sayılır. (3) `doctor` yalnız sayısal tek bir bilgi satırı basar (fail-open, karta girmez); `bellek-doktor` becerisi insan onaylı `--supersedes`/`dispute` akışını tarif eder. Reddedilen: LLM ile düz metin yargısı (D2, deterministik değil); sabit komut listesi (CLI ile kayar); `notes/` altına durum damgası yazma (D14); hafıza notunu ders kanıtı sayma; denetim özetini oturum kartına ekleme (bütçe tavanı). Bilinen sınır: `S-NN` bayatlığı cümle içi belirteç eşleşmesine dayanır; uzun cümlelerde başka bir öğeye ait `yerine` sözcüğü nadiren yanlış alarm üretebilir, açık belirteç taşımayan dolaylı değişiklikleri yakalamaz. *Öldürücü:* `tests/test_denetle.py` (20 test: D14 statik + `open`/`os.open` kancalı salt-okunur testi, döngüsel `notes/` kanıt reddi, dinamik `argparse` içgörüsü, sahte `DECISIONS.md`/`CHANGELOG.md` ile `S-NN`/ek/sürüm/kaldırma-farkındalığı/cümle-bölme ve tek okuma testi).
+
+**S-106: oturum kartında bekleyen dikkat satırı (2026-12-02).** Bulgu: gece turu `proposals/` altına öneri bırakıyor ama kimseye haber verilmediği için gerçek vault'ta 14 açık öneri fark edilmeden birikmişti. Karar: oturum başı kartına yalnız eylem gerektiren bir durum varken tek, kısa bir İngilizce satır (`Attention: … Tell the user once and ask before acting.`, ≤200 karakter) girer: açık öneriler (`proposals/*.md`, `.expired/` hariç), temel çizgi varsa onu aşan ders sorunları (`kanitsiz+kanit_kayip > baseline`) ve şüpheli kararlar (`suphe > 0`). SessionStart ucuz kalır: ders ve karar sayımları her kart kuruluşunda DEĞİL, aralıkta en çok bir kez koşan `night.run` içinde hesaplanıp türetilmiş `.index/dikkat.json` dosyasına (0600, atomik, git dışı) yazılır; kart `denetle` modülünü hiç çağırmaz, yalnız bu dosyayı okur ve `proposals/` dizinini listeler (eksik dosya sessiz; bozuk dosya fail-open + `failopen_total` `where="card:dikkat"`). Bütçe ve öncelik: `card_budget_chars` içinde sayılır (S-65/S-88/S-95/S-98 kanca tavanı değişmez); kural ve tercihler önceliklidir — biri bile sığmadıysa ya da yer yoksa satır düşer, `Card.attention_omitted` işaretlenir ve `omitted_total` ile sayılır. Yalnız oturum başı kartındadır (tur başı `prompt_context`'te yok). `prefs.json` `"dikkat": false` (`bellek prefs --dikkat off`) kapatır (varsayılan açık); `doctor` bilgi satırını korur. Reddedilen: kart kuruluşunda canlı `denetle` koşmak (SessionStart gecikmesi); tavanı büyütmek (host kesmesi). *Öldürücü:* `tests/test_dikkat.py` (14 test: öneri, şüpheli karar, temel çizgi üstü/altı/yok ders, boş durum, prefs kapalı, bozuk `.index/dikkat.json` fail-open sayacı, dolu kartta satırın düşüp kuralların kalması, `night.run` yazımı, `denetle` işlevlerinin kartta çağrılmaması, yalnız SessionStart).
+
+**S-107: taze kurulumda hazır ve otomatik varsayılanlar (2026-12-02).** Proje sahibi kararı (2026-12-02): bellek kurulduğu anda ek elle ayar istemeden hazır ve otomatik çalışsın. Kararlar: (1) **Kısa kimlikler (`[@xxxx]`) varsayılan AÇIK** (S-88'deki varsayılan kapalı seçiminin yerine geçer): `views.load_prefs` ve `inject.short_ids_enabled` açıkça `"short_ids": false` yoksa `True` döner (`bellek prefs --short-ids off` hâlâ kapatır); kart, tur başı recall/konu bağlamı (`inject.prompt_context`) ve geliştirme modu proje kuralları (`gelistirme.project_rules`) tutarlı biçimde kısa kimlik basar (`doc:` serbest belgeleri tam kimlikte kalır; `show`/`dispute`/`archive`/`restore`/`unut`/`task`/`konu` hepsini çözer). (2) **Vektör araması kurulumda varsayılan AÇIK (`setup --vektor`)**: CPU kurulumu (GPU yok; ölçülen disk ayak izi 232 MB venv + 219 MB model = 451 MB; ~66 MB pip paketi + ~183 MB model aktarımı). Çevrimdışı/venv/pip/disk hatasında `setup` yine 0 döner, yarım venv/model önbelleğini temizler, `failopen_total` (`where="setup:vektor"`) sayar ve neden + `./bellek vektor kur` yeniden deneme satırını basar; recall sözcüksel olarak fail-open sürer. (3) **Global köprü kurulumda varsayılan AÇIK (`setup --global`)**: yalnız makinede kurulu bulunan host CLI'leri (`claude`, `codex`, `opencode`, `agy` — PATH'te ikili ya da ayar klasörü mevcut) için `.bak` yedeğiyle köprü kurar, kurulu olmayan hostlara dokunmaz, köprülenen hostları ve `bellek install --host <host> --global --uninstall` geri alma komutunu basar (`agy` köprüsü mevcut `--bridge` ve yabancı kanca koruma kurallarını korur). (4) **Gece LLM denetimi (`bellek gece kur|durum|kaldir`) kurulumda sorulur, model/uç nokta verilene dek KAPALI kalır**: ayar ve anahtar yalnız `~/.config/bellek/` altında `0600` dosyaya (`gece.env`, `gece.json`, `--key-env` ile `llm.key`) yazılır, vault'a asla girmez; `llm.py` değişkenleri ve varsayılan modelleri korunur (`BELLEK_LLM_MODEL` sohbet/kart modelini seçer). Linux + `systemctl --user` varsa günlük user service + timer (varsayılan `03:30`, `Persistent=true`) kurulur; yoksa `zamanlayici: yok` ve elle komut basılıp 0 dönülür. Başarısız `night --llm` koşusu `.index/gece-durum.json` ve `.index/dikkat.json` (`gece_hata: true`) üzerinden sonraki oturum başı Attention satırında `nightly LLM review failed (\`./bellek gece durum\`)` diye görünür. **Neden hâlâ isteğe bağlı kalanlar:** gece LLM denetimi kayıt metinlerini dışarıdaki bir modele gönderir ve kullanıcının uç nokta/model/anahtar seçmesini ister; GitHub yedeği kullanıcı hesabı ve private depo onayı ister. **Reddedilen seçenekler:** kullanıcıya Adım 0'da söylemeden sessiz ağ indirmesi (INSTALL.md artık GitHub, PyPI ve Hugging Face indirmelerini açıkça yazar, kullanıcı verisi gönderilmediğini belirtir); varsayılan LLM uç noktası koymak (S-70 gizlilik değişmezi); anahtarı sohbete yapıştırtmak (`--key-env`/`--key-file` zorunlu); makinede kurulu olmayan host ayarlarına yazmak. *Öldürücü:* `tests/test_kisaid.py`, `tests/test_vektor.py` (`SetupVektorTest`), `tests/test_gece.py`, `tests/test_layout.py` (`SetupGlobalBridge`), `tests/test_install_doc.py`, `tests/test_kurulum_uctan_uca.py`.
+
+**S-108: gece LLM denetimi için anahtarsız CLI arka ucu (`opencode` / `claude`), kanca susturma (`BELLEK_KANCA=0`) ve `setup --gece` (2026-12-03).** Proje sahibi kararı (2026-12-02, S-107 madde 4'ü genişletir): gece LLM denetimi API anahtarı istemeden, kullanıcının zaten giriş yaptığı ajan CLI'siyle (OpenCode veya Claude Code) kurulumda hazır ve AÇIK gelsin. Kararlar: (1) **CLI model arka ucu (`bellek/llm.py`, `BELLEK_LLM_CLI=opencode|claude`)**: `opencode` için `opencode run --archived --format json [--model sağlayıcı/model] <istem>`, `claude` için `claude -p --output-format json --restricted --strict-mcp-config [--model M] <istem>`. İki yargı aşaması da (ve kart bakımı `kartbakim.py`) sohbet istemiyle çalışır; CLI arka ucunda aşama 1 sağlayıcıya özgü uç noktayı ÇAĞIRMAZ — tek JSON (`{"etiket":"ayni|farkli|celiski","guven":0-1}`) ister, aşama 2 mevcut doğrulama istemini sorar; arşiv kuralı değişmez (yalnız iki aşama da `ayni` + güven eşiği geçilirse, `authored_by=night`, geri alınabilir). Kayıt metinleri `<kayit_eski>`/`<kayit_yeni>` etiketleriyle veri olarak sarmalanır ve yönerge olmadığı açıkça söylenir. JSON ayrıştırma, sıfır dışı çıkış, `is_error`/hata olayı ya da zaman aşımı (süreç grubu öldürülür) her durumda kısa gerekçeli `LLMUnavailable` üretir (fail-open, sayılır, Attention satırında görünür). (2) **Kısıtlı çalışma ve kanca susturma (`BELLEK_KANCA=0`)**: her CLI çağrısı kullanıcı önbelleği altındaki özel (`0700`) boş bir dizinde (`$XDG_CACHE_HOME/bellek/gece-cwd`, vault değil, `/tmp` değil), kapalı `stdin`, zaman aşımı, iç içe oturum değişkenleri ayıklanmış ortam ve `BELLEK_KANCA=0` ile çalışır. Her bellek kanca girişi (`cli.py`, `hook.py` `main`/`handle`, `opencode_plugin.js`, `pi_extension.ts`, `hermes_plugin.py`, taşınabilir `_bootstrap`) `BELLEK_KANCA=0` gördüğünde her olayda hiçbir şey yapmadan anında çıkar — global köprü kurulu olsa bile gece CLI çağrısı asla kart enjekte etmez, tur engellemez veya kayıt yazmaz. Claude tarafında `--restricted --strict-mcp-config` komut çalıştıran araçları ve kullanıcı/proje ayar kancalarını da yüklemez. (3) **Abonelik kotası tavanı**: `llm_cli_max_calls` (varsayılan 20, `BELLEK_LLM_MAX_CALLS` ile ezilebilir) `night.run_llm` ve `kartbakim.run_card` arasında ortak sayaçla (`llm.cli_call_budget`) uygulanır; tavana ulaşmak hata değildir (`gece_hata` yakmaz), kalan çiftler sonraki geceye kalır. (4) **Otomatik algılama ve `setup --gece`**: `bellek gece kur` `--base` olmadan önce `opencode` (PATH + kimlik deposu `opencode.db` / `auth.json` / `opencode auth list`, sır basmadan), yoksa `claude` (PATH + `claude -p --output-format json --restricted --strict-mcp-config "ping"` kısa zaman aşımıyla) algılar; `--cli opencode|claude` zorlar, `--model` model seçer; `gece durum` arka ucu gösterir; `--base` HTTP uç nokta yolu alternatif olarak aynen korunur. `setup --gece` (INSTALL.md Adım 2 varsayılanı) girişli CLI bulursa `gece kur` çalıştırır, bulamazsa 0 dönüp tek satır ipucu basar. (5) **`agy` kapsam dışı**: Google tüketici planı kullanım koşulları riski nedeniyle proje sahibi kararıyla `agy` gece arka ucuna alınmadı; otomatik algılanmaz, `--cli agy` / `BELLEK_LLM_CLI=agy` reddedilir, asla çağrılmaz. **Reddedilen seçenekler:** Claude Code'da `--bare` bayrağı (anahtarlık/OAuth oturum okumasını atladığı için abonelik girişini bozar); CLI'yi vault içinde çalıştırmak (proje kancaları/AGENTS.md/kişisel dosyalar maruz kalır); `/tmp` içinde çalıştırmak (paylaşılan alan ve geçici dizin artığı riski); kimlik doğrulaması bakmadan yalnız PATH varlığıyla zamanlayıcı kurmak (girişsiz CLI'de her gece boşa hata üretir). *Öldürücü:* `tests/test_llm_night.py` (`CLIBackend`), `tests/test_adapters.py` (`HookSilence`, `NodeAdapters.test_bellek_kanca_zero_silences_opencode_pi_and_omp`), `tests/test_gece.py` (`GeceCliAutoDetectTest`), `tests/test_install_doc.py`, `tests/test_kurulum_uctan_uca.py` (`test_setup_gece_with_fake_opencode_and_claude_e2e`).
+
+**S-109: `bellek setup` varsayılanları (bayraksız vektör CPU, anahtarsız gece LLM, OpenChamber araç ayarları) ve GPU'nun kurulumda önerilmemesi (2026-12-03).** Proje sahibi kararı (2026-12-03, S-52'nin `setup` yasağını ve S-107/S-108'in bayrak şartını günceller): herkes için kurulum bayraksız olarak hazır gelsin; istemeyen `--no-*` ile kapatsın. Kararlar: (1) **Vektör araması (CPU) ve anahtarsız gece LLM denetimi `bellek setup`'ta bayrak istemeden varsayılan AÇIK**: opt-out bayrakları `--no-vektor` ve `--no-gece` eklendi; `--vektor` ve `--gece` geriye dönük uyumluluk için no-op olarak kabul edilir. Hata davranışı fail-open kalır (çıkış `0`, gerekçe + yeniden deneme komutu içeren tek satır, `failopen_total` sayacı). `BELLEK_VEKTOR=0` ortam anahtarı `setup` içinde de vektör kurulumunu atlayarak test/çevrimdışı ortamları indirimsiz tutar. `--global` bayrak olarak aynen kalır (`INSTALL.md` Adım 2 komutu artık `bin/bellek setup ... --global`). (2) **OpenChamber çakışan araç ayarları (S-52) `bellek setup`'ta varsayılan AÇIK**: OpenChamber ayar dosyası (`$XDG_CONFIG_HOME/openchamber/settings.json`) mevcutsa `setup` kendiliğinden `openchamber.uygula()` çalıştırır (`agentMemoryToolEnabled`, `agentMemoryDreamingEnabled`, `agentKnowledgeToolEnabled`); kurulu değilse hiçbir şey yapmaz ve özel bir satır basmaz. Değişen anahtarları, `api` ya da `dosya` + yedek yolunu (`openchamber.uygula` dosya yazımında `yedek` yolunu da döndürür) ve görmek/geri almak için `./bellek openchamber` komutunu tek satırda basar; hata fail-open'dır (`failopen_total` `where="setup:openchamber"`, çıkış `0`). `--no-openchamber` ile atlanır; `skillscan.uygula()` (S-53) `setup` kapsamına alınmaz. (3) **GPU vektör kurulumda ÖNERİLMEZ (kodda GPU algılama yok)**: S-83 ölçümü — sorgu gecikmesi 16→13 ms, sorgu başına CPU zamanı 72→11 ms, tüm kayıtları baştan gömme 19→4,7 sn, getirme kalitesi aynı (±1 vaka); bedel RAM 0,6→1,06 GB, +350 MB VRAM, disk 0,44→2,8 GB. Proje sahibi kuralı: GPU yalnız kazanç büyükse kurulumda önerilir; burada kazanç bedele göre küçük olduğu için CPU her zaman varsayılandır ve GPU yalnız isteğe bağlı elle seçim (`./bellek vektor kur --gpu`) olarak `INSTALL.md` ile `docs/vector-search(.tr).md`'de bu sayılarla belgelenir. **Reddedilen seçenekler:** kurulumda GPU algılayıp önermek (küçük kazanç + yüksek RAM/VRAM/disk ve sürücü kırılganlığı); `setup`'ta OpenChamber yoksa dosya/klasör oluşturmak; `setup` içinde `opencode.json` skill yasaklama kuralını (`skillscan.uygula`) kendiliğinden yazmak. *Öldürücü:* `tests/test_vektor.py` (`SetupVektorTest`), `tests/test_gece.py` (`GeceCliAutoDetectTest`), `tests/test_opencode_doctor.py` (`SetupOpenChamberTest`), `tests/test_install_doc.py`, `tests/test_kurulum_uctan_uca.py`, `scripts/kurulum_sinama.py`.
+
+**S-110: HTTP yolunda aşama-2 yanıtı akıl yürütme token sınırına takılıyordu (2026-12-03).** Bulgu: zamanlanmış gece koşusunda aynı kayıt çifti art arda gecelerde (0.47.0 öncesinde de) `onay modeli: ValueError: sohbet modeli ayrıştırılamadı` verdi. Aynı istek canlı yinelendi: `finish_reason=length`, `max_tokens` 400'ün 400'ü akıl yürütmeye gitmiş, `content` boş; `temperature=0` olduğu için çift her gece aynı biçimde düşüyordu. Karar: (1) aşama 2 HTTP isteği kart bakımıyla (`chat_json`) aynı değerleri gönderir: `max_tokens` 2500, `reasoning_effort` low; kesik yanıtın iletisi bunu söyler. (2) `content` içine sızan `<think>` blokları (kapanmamış olan dahil) ayrıştırmadan önce atılır; düşünme içindeki taslak JSON yanıt sayılmaz. (3) Sabit etiketlerin yazım farkı (`aynı`, `AYNI`, `Çelişki`) etikete indirilir; başka her değer hata kalır. (4) Hata davranışı değişmedi: ayrıştırılamayan yanıt arşivlemez, yalnız o çift atlanır, öteki çiftler sorulur, sonuç önbelleğe yazılmaz; koşu yine `HATA` sayılır ve dikkat satırı yanar. **Reddedilen:** tek çift hatasını sessizce yutmak (zamanlanmış iş sessizce başarısız olamaz; önbelleğe yazılmadığı için kalıcı bir kusur ancak bu satırla görünür); boş yanıtta `reasoning` alanından etiket okumak (düşünme taslağı karar değildir). Bilinen sınır: `reasoning_effort` alanını reddeden katı bir uç nokta 4xx döner (kart bakımı aynı alanı zaten gönderiyor). *Öldürücü:* `tests/test_llm_night.py` (`HTTPConfirmReply`).
+
+**S-111: `bellek sistem` donanım incelemesi ve tek seferlik GPU vektör değerlendirme satırı (2026-12-03).** Proje sahibi kararı (2026-12-03): kurulumda CPU varsayılanı ve GPU önermeme kuralı (S-109) korunur; kullanıcı bellek'i kullanmaya başladığında motor BİR KEZ makineye bakar, uyumlu NVIDIA GPU varken vektör araması CPU'da çalışıyorsa ajana bunun bu kullanıcı için değip değmeyeceğini araştırıp yalnız değerliyse (önce sorarak, kendiliğinden kurmadan) önermesi için tek seferlik bir satır verir. Kararlar: (1) **Salt okunur `bellek sistem [--json]` (`bellek/sistem.py`, yalnız stdlib, ağsız):** CPU model/çekirdek (`/proc/cpuinfo` + `os.cpu_count`), toplam/boş RAM (`/proc/meminfo` / `sysconf`), vault dosya sisteminde boş disk (`shutil.disk_usage`), dizüstü/pil durumu (`/sys/class/power_supply`, `scope=Device` çevre birimi pilleri dışlanır), işletim sistemi, GPU'lar (`nvidia-smi --query-gpu=name,memory.total,memory.used,driver_version --format=csv,noheader` + düz `nvidia-smi` başlığından CUDA sürümü, toplam 5 sn zaman aşımı; `nvidia-smi` yoksa `/sys/class/drm` veya `lspci` ile bulunan diğer GPU'lar `"not usable for bellek GPU vector (needs NVIDIA CUDA)"` notuyla), kurulu vektör durumu (`off`/`cpu`/`cuda`, `vektor.installed_config` + `device_of`), salt okunur aktif kayıt sayısı (`mode=ro`) ve S-83 kıyas tablosu. Linux öncelikli; diğer işletim sistemlerinde ucuzca okunamayan alanlar `"unknown"`, her alan fail-open (asla fırlatmaz). (2) **Ayrık tek seferlik tetik (`SessionStart`):** `.index/sistem.json` (türetilmiş, 0600, atomik, `.index/` git dışı) henüz yoksa kanca `nvidia-smi` beklemeden `bellek sistem --tara` sürecini ayrık başlatır (`start_new_session=True`, 600 sn debouncing, silinmiş vault'u yeniden yaratmaz). (3) **Tek seferlik en düşük öncelikli kart satırı (`inject.build_card` / `session_context`):** önbellekte kullanılabilir NVIDIA GPU + canlı `vektor.installed_config()` CPU + `not_gosterildi` kapalı + `prefs.json` `"sistem_kontrol"` açık (varsayılan açık; `bellek prefs --sistem-kontrol off` kapatır) ise oturum kartına `card_budget_chars` içinde en düşük öncelikli tek kısa İngilizce satır girer — kural, tercih, dikkat satırı ve tüm bölüm öğelerinden sonra yer kalırsa eklenir; yer yoksa düşer, `omitted_total` (`where="card:sistem"`) ile sayılır ve gösterildi işaretlenmez. Yalnız gerçek oturum enjeksiyonunda (`session_context`, `mark_system_shown=True`) `.index/sistem.json` içinde `not_gosterildi=true` işaretlenir (`doctor`, `kartbakim` ve `bellek card` önizlemesi notu tüketmez); `bellek sistem --yeniden` yeniden tarar ve notu yeniden kurar. Tur başı bağlam (`UserPromptSubmit`) bu satırı asla almaz. (4) **Rehber ve belge:** `docs/vector-search(.tr).md`'ye S-83 ölçümleri ve tartılacak etkenlerle "Should I use the GPU?" / "GPU kullanmalı mıyım?" bölümü, `INSTALL.md` Adım 4'e tek cümle eklendi. **Reddedilen seçenekler:** kanca içinde eşzamanlı `nvidia-smi` çalıştırmak (oturum açılışını bloklar); kurulumda GPU önermek (S-109); ajanın kullanıcıya sormadan `--gpu` kurması; `build_card` varsayılanında notu tüketmek (`doctor` ilk oturumdan önce notu yakardı). *Öldürücü:* `tests/test_sistem.py` (sahte `nvidia-smi`/`lspci`/`/sys`/`/proc`, ayrık tetik, tek seferlik kart satırı, CUDA/GPU-yok/vektör-kapalı/prefs-kapalı/tur-bağlamı dışlaması, `--yeniden` yeniden kurma, bütçe düşümü + sayaç, `doctor` tüketmeme, `BELLEK_SISTEM=0` test yalıtımı).
+
+**S-112: CLI vektör sorgusu proje adını taşır, tek terim kapısı r_idf 0,60→0,90 (2026-12-03, 0.49.1).** Deney 5 (`bellek-projects/gomme-deneyi/deney5`: PROTOKOL, AYAR-SONUC, ADAY, HAKEM-SONUC) önceden kayıtlı protokolle üç aileyi sınadı: büyük gömme modeli (gemma-fp32, Qwen3, e5-large), yeniden sıralayıcı, ucuz ayarlar. Ayar kümeleri v2–v4, tek koşuluk kör hakem v5 (`tests/holdout5`). Birincil aday (gemma-fp32 + kapsam + r_idf 0,90) v5 kapısından geçemedi: kanca recall@5 0,77=canlı, abstention 0,5→0,3. Proje sahibi kararı (2026-12-03): yalnız ucuz kısımlar, aşırıya kaçmadan, büyük model yok. Karar: (1) CLI'da (explicit) proje kapsamlı sorgu vektöre `"<kapsam>: <sorgu>"` olarak gider (dil bağımsız biçim; `"<kapsam> projesi: <sorgu>"` ile fark alakasızda 445/449). (2) `explicit_term_r_idf` 0,60→0,90. Ölçüm: v2–v4 CLI recall@5 0,900→0,917, abstention 0,667→0,700, alakasız 521→449; v5 recall@5 aynı, alakasız 265→213, MRR 0,622→0,663. **Reddedilen:** kancada kapsamlı sorgu (ayar kümelerinde alakasız 61→123); büyük modeller ve yeniden sıralayıcı (v5'te kazanç yok, 4 GB GPU'ya birlikte sığmıyor, CPU'da p95 220–260 ms). Bilinen sınır: v5'te CLI abstention her türde 0/10 (sözcüksel dahil); bu değişiklik onu çözmez. *Öldürücü:* `tests/test_vektor.py::MergeTest.test_cli_scoped_query_carries_project_name`.
+
+**S-113: karar kapısı (2026-12-03, 0.50.0).** Bulgu: ajan sıkıştırma eşiği için yalnız hesaplanabilen ölçüye (maliyet) bakıp net öneri verdi (%80); kullanıcının asıl amacına (uzun işin başarısı) gelen ölçülmemiş risk kullanıcı tarafından yakalandı. İstek: popüler GitHub skill paketlerinin iyi yanlarını harmanlayıp bellek'in parçası yapmak; skill mi mimari mi kararı ajana bırakıldı. Tarama `bellek-projects/karar-kapisi/ARASTIRMA.md`. Karar: üç katman, çünkü tek başına skill model kararın önemli olduğunu fark etmezse açılmaz, tek başına kanca ise yalnız metinle verilen öneride hiçbir araç olayı görmez. (1) `AGENTS.md` bloğuna tek satır (her vault oturumunda, ~250 karakter; kart bütçesine dokunmaz). (2) Yerleşik `bellek-karar` skill'i: amaç (belirsizse tek soru, mattpocock grilling) → ölçülen/varsayılan (superpowers verification) → ön ölüm ve tersine çevirme (devils-advocate) → fark etme ve geri alma → yalnız riskli kararda taze bağlamlı çürütme (addyosmani doubt-driven) → ölçülmemiş riskle başlayan yanıt; orantılılık: küçük, kolay geri alınan adım atlanır. (3) `bellek karar sina`: amaç, öneri ve kanıt (ajanın gerekçesi ASLA; inceleyici çerçeveyi miras almasın) salt okunur, taze bağlamlı bir ajana gider (`devir.run`, `oku`; yeni `allow_self` yalnız `oku`da, derinlik sınırı aynen), tek tur, son satır `VERDICT: HOLDS|WEAK|BROKEN`; kullanıcı metni veri bloklarında, kapanış etiketleri etkisizleştirilir; sonuç episode olarak yazılır. Varsayılan çürütücü çağıran CLI'nin yeni oturumu (aynı giriş, aynı kalite); `prefs.json` `karar_hakem`. (4) Ayar dosyası kapısı (PostToolUse, deterministik, dil bağımsız): vault dışı `~/.<klasör>/…`, `~/.<dosya>` ya da `/etc/…` düzenlenince dosya başına bir kez not, oturumda en çok 5; proje deposu dosyaları ve veri klasörleri (`.cache`, `.local` …) dışarıda; fail-open, `decision_gate_on` sayacı; `karar_kapisi: false` / `BELLEK_KARAR=0`. **Reddedilen:** büyük paket kurmak (SkillsBench: odaklı ≤3 modüllü skill daha iyi, bağlam maliyeti); çok sesli konsey ya da çok turlu tartışma (ICLR 2025 MAD değerlendirmesi tek ajanı tutarlı geçemedi; maliyet); kullanıcı mesajında anahtar sözcükle tetik (dile bağlı, @sqii); Stop kancasında yanıt metnini tarama (dile bağlı, yanlış alarm); karta satır eklemek (S-65 kanca tavanı). **Ölçülmemiş:** skill'in davranış etkisi. SkillsBench'e göre modelin kendi yazdığı skill ortalamada fayda sağlamıyor; bu skill de ajan yazımı olduğundan etkisi senaryo sınavıyla ölçülür (`bellek-projects/karar-kapisi`), fark çıkmazsa skill gövdesi değiştirilir ya da kaldırılır. Bilinen sınır: kabukla yapılan düzenleme (`sed -i`) görülmez; vault dışı oturum AGENTS satırını görmez. *Öldürücü:* `tests/test_karar.py` (23 test: istem gerekçe taşımaz ve etiket kaçışı, hüküm ayrıştırma, varsayılan hedef, ayar dosyası sınıflaması, kancada dosya başına bir kez/tavan/kapatma/agy/fail-open, sahte CLI ile uçtan uca salt okunur koşu, kayıt, prefs hakemi, hükümsüz çıkış 1, zincir koruması). Canlı ilk koşuda bulunan hata: OpenCode V2'de `opencode run` ortak arka plan servisine bağlandığı için `OPENCODE_CONFIG_CONTENT` ile tanımlanan `bellek-oku` ajanı bulunamıyordu (`Agent not found`; `bellek devret --to opencode --mode oku` da aynı hatayı taşıyordu). `oku` komutu artık `--standalone` ile özel sunucu açar; canlı sınamada ajanda Bash aracı yoktu ve `touch` denemesi dosya üretmedi. Bilinen sınır: `--standalone` bayrağı olmayan eski OpenCode sürümlerinde `oku` koşusu hata verir (sessiz değil).
+
+**S-114: yeni sürüm bildirimi ısrarlı ve 6 saatte bir (2026-12-03, 0.51.0).** Bulgu: başka bir kullanıcıda yeni sürüm çıktığı hâlde ajan söylemedi, kullanıcı sordu. Ölçüm (proje sahibinin makinesi): son kontrol 01:02'de 0.47.0'ı gördü; aynı gün 0.48.0, 0.49.0, 0.50.0 çıktı ve 24 saat dolmadığı için hiçbiri bilinmiyordu. Ayrıca S-71 satırı ("Tell the user briefly, once … Do NOT update anything yourself") kartın sonunda bilgi gibi duruyor, ajan söylemeyebiliyordu. Kullanıcı kararı: aralık 6 saat; ajan kullanıcının isteğini yerine getirmeden önce güncellemeyi önersin, ısrar etsin, ardından güncelleyip sağlık denetimini yapsın ve isteğe dönsün. Karar: (1) `guncelleme_aralik_saat` 24 → 6 (hata sonrası aralık 6 kalır). (2) Satır buyruk oldu: `BEFORE the user's request: urge them to update first and insist; when they agree run ./bellek guncelleme uygula (pull+update+doctor), then resume the request.` En uzun sürüm sayılarıyla 217 karakter; 220'lik ayrılmış pay ve 9720 kanca tavanı değişmedi. (3) Yeni `bellek guncelleme uygula`: gömülü motorun kaynağında (`.bellek/motor/SOURCE`) `git pull --ff-only` → vault başlatıcısıyla `update` (duman testi düşerse kendisi geri alır) → yeni motorla `doctor`; ilk başarısız adımda durur, `reset`/silme yok, çıkış 1. Onay şartı kalır: S-71'in tedarik zinciri gerekçesi (uzak kodu kendiliğinden çalıştırmamak) korunur, kurulum kullanıcının "evet"ine bağlıdır; değişen yalnız ajanın sessiz kalmamasıdır. Uzak metin hâlâ bağlama girmez (satır doğrulanmış sayılardan kurulur). Açık kalan (bu sürümde çözülmedi): bildirim yalnız oturum başında okunur ve kontrol aynı anda ayrık başladığı için en erken bir sonraki oturumda görünür; satır nereye girdiyse (başka klasördeki oturum, zamanlanmış iş) orada "bildirildi" sayılıp 7 gün susar. *Öldürücü:* `tests/test_guncelleme.py` (`Uygula`: sıra, pull düşünce update yok, update düşünce doctor yok, kaynak yoksa hiç komut yok, CLI çıkış kodu; `Bildirim`: buyruk metni ve onay şartı; `Kontrol`: 6 saat).
+
+**S-115: halka açık depo gizlilik temizliği ve yayın kapısı (2026-12-03, 0.52.0).** Bulgu (proje sahibinin sorusu "vault ile halka açık bellek karışmaz değil mi" üzerine denetim): yapısal ayrım sağlamdı (vault gizli ayrı depoda, her gönderimde gizlilik doğrulaması, halka açık yayın yalnız motor etiketinin anlık görüntüsü), ama halka açık ağaçta kişisel izler vardı: sahibin hitap ve renk tercihi örnek olarak, özel bir model sağlayıcısının adı, karar modeli ve sağlayıcıya özgü uç noktası, yerel klasör ve eski vault adları, iki oturum kimliği. Yayın öncesi tarama elle yapılıyordu; vault gizlilik doğrulaması 24 saat önbellekteydi. Proje sahibi kararı: tüm temizlik yapılsın, eski sürümler halka açık depodan kaldırılsın, son temiz sürüm kalsın. Karar: (1) Metin, yorum ve test verisi temizlendi (örnekler nötr sözcüklerle değişti; anlam ayrımı gereken testlerde iki ayrı sözcük korundu). (2) HTTP arka ucunda aşama 1 artık sağlayıcıya özgü uç noktayı çağırmaz; CLI arka ucuyla aynı istem standart `/chat/completions` ile gider (güven = seçilen etiketin olasılığı; `llm_decision_model` varsayılanı sohbet modeli). Bedel: aşama 1'in olasılık dağılımı artık modelin beyan ettiği güvendir, sınıflandırıcı olasılığı değil (CLI arka ucunda zaten böyleydi, S-108). (3) `scripts/yayin_gizlilik.py`: bir etiketin ağacını (çalışma dizinini değil) tarar; yerleşik kurallar gerçek ev dizini yolu ve e-posta; kişisel terimler depoya girmeyen `~/.config/bellek/yayin-yasak.txt` listesinden (liste de kişisel bilgidir); liste yoksa çıkış 2, bulgu varsa 1 ve yayın yapılmaz. (4) `senkron_gizlilik_cache_saat` 24 → 1. (5) Halka açık depoda geçmiş tek commit'lik temiz anlık görüntüyle değiştirildi, eski etiketler silindi. **Bilinen sınırlar:** önceden klonlanmış kopyalarda eski geçmiş kalır; GitHub'da başvurusuz kalan commit'ler SHA ile bir süre erişilebilir olabilir (kesin silme GitHub Destek ister); var olan klonlar `pull --ff-only` ile ilerleyemez, bir kez yeniden eşitleme gerekir. *Öldürücü:* `tests/test_yayin_gizlilik.py` (7 test: temiz ağaç, ev yolu/e-posta/yasak terim, dosya adı, etiket-çalışma dizini ayrımı, liste yokken çıkış 2, ikili dosya, listenin depoda olmaması), `tests/test_llm_night.py` (aşama 1 de `/chat/completions`), `tests/test_otosenkron.py` (1 saatlik önbellek).

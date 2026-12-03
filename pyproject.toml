@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bellek"
+version = "0.52.0"
+description = "Markdown-canonical, deterministic, local memory for agent CLIs (Claude Code, OpenCode, Codex, Kiro, Antigravity, Pi, OMP, Hermes)"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+bellek = "bellek.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["bellek*"]
+
+[tool.setuptools.package-data]
+"bellek.hosts" = ["*.js", "*.ts"]

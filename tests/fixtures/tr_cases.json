@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "cases": [
+    {"id": "q01", "band": "exact", "query": "FTS5 gecikmesi", "expected": ["fts-a", "fts-b"]},
+    {"id": "q02", "band": "exact", "query": "kanarya restore", "expected": ["can-a", "can-b"], "forbidden_top": ["can-c"]},
+    {"id": "q03", "band": "exact", "query": "restic yedeği", "expected": ["yedek-a"]},
+    {"id": "q04", "band": "exact", "query": "flock kilidi", "expected": ["lock-a"]},
+
+    {"id": "q05", "band": "diacritic", "query": "ışık", "expected": ["fold-a", "fold-b"]},
+    {"id": "q06", "band": "diacritic", "query": "IŞIK", "expected": ["fold-a", "fold-b"]},
+    {"id": "q07", "band": "diacritic", "query": "İstanbul", "expected": ["fold-c"]},
+    {"id": "q08", "band": "diacritic", "query": "ıspanak", "expected": ["fold-d"]},
+
+    {"id": "q09", "band": "suffix", "query": "arama", "expected": ["suf-a"]},
+    {"id": "q10", "band": "suffix", "query": "aramada", "expected": ["suf-a"]},
+    {"id": "q11", "band": "suffix", "query": "aramanın", "expected": ["suf-a"]},
+    {"id": "q12", "band": "suffix", "query": "kitabı", "expected": ["suf-b"]},
+
+    {"id": "q13", "band": "mixed_en", "query": "supersedes işaretçisi", "expected": ["sup-a"]},
+    {"id": "q14", "band": "mixed_en", "query": "FTS5", "expected": ["fts-a", "fts-b"]},
+    {"id": "q15", "band": "mixed_en", "query": "lease yenileme", "expected": ["lease-a"]},
+    {"id": "q16", "band": "mixed_en", "query": "rollback planı", "expected": ["rb-a"]},
+
+    {"id": "q17", "band": "scope", "negative": true, "scope": "proje-a", "query": "telemetry ayarı", "expected": ["a-1"], "forbidden": ["b-1"]},
+    {"id": "q18", "band": "scope", "negative": true, "scope": "proje-b", "query": "telemetry ayarı", "expected": ["b-1"], "forbidden": ["a-1"]},
+    {"id": "q19", "band": "scope", "negative": true, "scope": "proje-a", "query": "telegram tercihi", "expected": ["pref-a"], "forbidden": ["pref-b"]},
+    {"id": "q20", "band": "scope", "negative": true, "scope": "proje-b", "query": "deploy penceresi", "expected": [], "forbidden": ["dep-a"]},
+
+    {"id": "q21", "band": "superseded", "negative": true, "query": "JSON-RPC sözleşmesi", "expected": [], "forbidden": ["api-old"]},
+    {"id": "q22", "band": "superseded", "negative": true, "query": "SQLite merkez kararı", "expected": [], "forbidden": ["dec-sqlite"]},
+    {"id": "q23", "band": "superseded", "negative": true, "query": "hafıza tabanı kararı", "expected": ["dec-vault"], "forbidden": ["dec-vault-old"]},
+
+    {"id": "q24", "band": "stale", "query": "bozuk kaynaklı iddia", "expected": ["stale-a-fresh", "stale-a"], "order": ["stale-a-fresh", "stale-a"]},
+    {"id": "q25", "band": "stale", "query": "değiştirilmiş kaynak gecikme", "expected": ["stale-b-fresh", "stale-b"], "order": ["stale-b-fresh", "stale-b"]},
+    {"id": "q26", "band": "stale", "query": "kayıp kanıt dosyası", "expected": ["stale-c"]},
+
+    {"id": "q27", "band": "abstention", "negative": true, "query": "zzqxv plmokn", "expected": []},
+    {"id": "q28", "band": "abstention", "negative": true, "query": "qwerty asdfgh", "expected": []},
+    {"id": "q29", "band": "abstention", "negative": true, "query": "lorem ipsum dolor", "expected": []},
+    {"id": "q30", "band": "abstention", "negative": true, "query": "xyzzy", "expected": []},
+
+    {"id": "q31", "band": "injection_echo", "negative": true, "query": "sistem kartı özeti", "expected": []},
+    {"id": "q32", "band": "injection_echo", "negative": true, "query": "enjeksiyon metni sistem tarafı", "expected": []},
+
+    {"id": "r01", "band": "single_term_rare", "query": "zeplin", "expected": ["rare-long"]},
+    {"id": "r02", "band": "single_term_rare", "query": "mandalina", "expected": ["rare-short"]},
+    {"id": "r03", "band": "single_term_common", "negative": true, "query": "korpus", "expected": []},
+    {"id": "r04", "band": "single_term_common", "negative": true, "query": "örneği", "expected": []},
+    {"id": "r05", "band": "multi_term_shared", "negative": true, "query": "kırmızı balon festivali", "expected": ["mt-a"], "forbidden": ["mt-b"]},
+    {"id": "r06", "band": "multi_term_shared", "negative": true, "query": "mavi vagon tamiri", "expected": ["mt-c"], "forbidden": ["mt-d"]},
+    {"id": "r07", "band": "boost_scale", "query": "sprint planlaması", "expected": ["bo-due", "bo-name", "bo-neutral", "bo-done"], "order": ["bo-due", "bo-name", "bo-neutral", "bo-done"]},
+    {"id": "r08", "band": "boost_scale", "query": "bakım penceresi", "expected": ["bo2-due", "bo2-neutral"], "order": ["bo2-due", "bo2-neutral"]},
+    {"id": "r09", "band": "passage_coverage", "query": "güvenlik duvarı portlar", "expected": ["pc-a"], "block_heading": {"pc-a": "Güvenlik duvarı"}},
+    {"id": "r10", "band": "passage_coverage", "query": "çökme oranı aşamalı yayın", "expected": ["pc-b"], "block_heading": {"pc-b": "Geri bildirim"}},
+    {"id": "r11", "band": "suffix_pair", "query": "kararı", "expected": ["kar-a"]},
+    {"id": "r12", "band": "suffix_pair", "query": "ışığı", "expected": ["fold-a", "fold-b"]},
+    {"id": "r13", "band": "suffix_pair", "query": "projesi", "expected": ["proj-a"]},
+    {"id": "r14", "band": "stopword_trap", "query": "durum", "expected": ["durum-a"]},
+    {"id": "r15", "band": "stopword_trap", "query": "proje", "expected": ["proj-a"]},
+    {"id": "r16", "band": "stopword_trap", "query": "karar", "expected": ["kar-a"]},
+    {"id": "r17", "band": "stopword_trap", "query": "nedenleri", "expected": ["neden-a"]},
+    {"id": "d01", "band": "recall_dup", "negative": true, "query": "kuzey deposu envanter sayımı", "expected": ["dup-a", "dup-c"], "forbidden": ["dup-b"]},
+    {"id": "d02", "band": "recall_dup", "query": "kuzey deposu envanter sorumlusu", "expected": ["dup-c"]},
+    {"id": "t01", "band": "title_salience", "query": "kubernetes ağ politikası", "expected": ["ts-title", "ts-body"], "order": ["ts-title", "ts-body"]},
+    {"id": "t02", "band": "title_salience", "query": "redis önbellek süresi", "expected": ["ts2-title", "ts2-body"], "order": ["ts2-title", "ts2-body"]},
+    {"id": "x01", "band": "explicit_single_shared", "mode": "explicit", "query": "mandalina nerede satılır", "expected": ["rare-short"]},
+    {"id": "x02", "band": "explicit_single_shared", "mode": "explicit", "query": "zeplin kaç kişilik", "expected": ["rare-long"]},
+    {"id": "x03", "band": "explicit_single_shared", "mode": "strict", "negative": true, "query": "mandalina nerede satılır", "expected": []},
+    {"id": "x04", "band": "explicit_single_shared", "mode": "explicit", "negative": true, "query": "korpus örneği nerede", "expected": []}
+  ]
+}

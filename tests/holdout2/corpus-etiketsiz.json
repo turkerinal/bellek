@@ -1,0 +1,673 @@
+{
+ "version": 1,
+ "now": "2026-11-12T12:00:00Z",
+ "projects": {
+  "siparis-motoru": "/holdout2/siparis-motoru",
+  "envanter-panosu": "/holdout2/envanter-panosu",
+  "muhasebe-koprusu": "/holdout2/muhasebe-koprusu"
+ },
+ "filler": {
+  "count": 0,
+  "seed": 1,
+  "words_per_note": 1,
+  "vocab": "x"
+ },
+ "common_suffix": "",
+ "sources": {},
+ "notes": [
+  {
+   "key": "kardes-ankara",
+   "kind": "fact",
+   "text": "Kız kardeşim Ankara'da mimarlık okuyor, ayda bir ziyarete giderim."
+  },
+  {
+   "key": "anne-emekli",
+   "kind": "fact",
+   "text": "Annem İzmir'de emekli öğretmen, bahçesiyle uğraşmayı çok seviyor."
+  },
+  {
+   "key": "baba-tansiyon",
+   "kind": "fact",
+   "text": "Babamın tansiyonu var, her akşam ilaçlarını hatırlatmasını ister."
+  },
+  {
+   "key": "kedi-adi",
+   "kind": "fact",
+   "text": "Kedimizin adı Zeytin, üç yaşında tekir ve çok obur."
+  },
+  {
+   "key": "kredi-karti-odeme",
+   "kind": "task",
+   "text": "Kredi kartı ekstresini ayın yirmisinden önce öde, gecikme faizi işlemesin.",
+   "state": "open",
+   "due": "2026-11-20"
+  },
+  {
+   "key": "linux-dagitim",
+   "kind": "fact",
+   "text": "Dizüstünde Arch Linux kurulu, masaüstünde ise Fedora deniyorum."
+  },
+  {
+   "key": "git-rebase-aliskanlik",
+   "kind": "preference",
+   "text": "Özellik dallarını main'e merge etmeden önce rebase ile düzeltmeyi tercih ederim."
+  },
+  {
+   "key": "python-venv-kural",
+   "kind": "lesson",
+   "text": "Sistem python'una paket kurmam, her proje için ayrı sanal ortam açarım.",
+   "pattern": "Sistem python'una pip install çalıştırdım",
+   "why_wrong": "Sistem paketleriyle çakıştı ve dağıtımın paket yöneticisi bozuldu"
+  },
+  {
+   "key": "typescript-tercih",
+   "kind": "preference",
+   "text": "Frontend'de TypeScript kullanmayı, any yazmaktan kaçınmayı seviyorum."
+  },
+  {
+   "key": "rust-ogrenme",
+   "kind": "task",
+   "text": "Rust öğrenmek için her hafta bir küçük alıştırma çöz, ilerlemeyi not et.",
+   "state": "open",
+   "due": "2026-12-01"
+  },
+  {
+   "key": "nginx-reverse-proxy",
+   "kind": "fact",
+   "text": "Üretimde nginx'i reverse proxy olarak kullanıyorum, sertifikaları certbot yeniliyor."
+  },
+  {
+   "key": "yedek-dogrulama",
+   "kind": "lesson",
+   "text": "Yedeğin geri yüklenebildiğini ayda bir denemeden yedek sayılmaz.",
+   "pattern": "Yedek dosyaları vardı ama hiç geri yükleme denememiştim",
+   "why_wrong": "Bozuk arşiv ancak ihtiyaç anında ortaya çıktı"
+  },
+  {
+   "key": "tatil-plan",
+   "kind": "task",
+   "text": "Kaş tatili için otel ve uçak biletini aralık başına kadar ayarla.",
+   "state": "open",
+   "due": "2026-12-05"
+  },
+  {
+   "key": "kitap-aliskanlik",
+   "kind": "preference",
+   "text": "Yatmadan önce kâğıt kitap okurum, ekrandan okumak uykumu kaçırıyor."
+  },
+  {
+   "key": "duzenli-spor",
+   "kind": "task",
+   "text": "Haftada üç gün salona git, programı atlamamaya çalış.",
+   "state": "open",
+   "due": "2026-11-30"
+  },
+  {
+   "key": "dis-kontrol",
+   "kind": "task",
+   "text": "Diş kontrolü randevusunu ara ve altı aylık periyodu tekrar ayarla.",
+   "state": "done",
+   "due": "2026-10-15"
+  },
+  {
+   "key": "araba-bakim",
+   "kind": "task",
+   "text": "Arabanın yağ bakımını ay sonuna kadar yaptır, km takibini de güncelle.",
+   "state": "open",
+   "due": "2026-11-28"
+  },
+  {
+   "key": "vergi-beyan",
+   "kind": "task",
+   "text": "Serbest gelir beyannamesini mart sonundan önce hazırla ve mali müşavire gönder.",
+   "state": "open",
+   "due": "2027-03-25"
+  },
+  {
+   "key": "bulut-yedek",
+   "kind": "fact",
+   "text": "Önemli belgelerin şifreli kopyasını ayrı bir bulut hesabında tutuyorum."
+  },
+  {
+   "key": "parola-yoneticisi",
+   "kind": "preference",
+   "text": "Bütün parolaları parola yöneticisinde tutarım, aynı parolayı iki yerde kullanmam."
+  },
+  {
+   "key": "iki-adim-dogrulama",
+   "kind": "preference",
+   "text": "Önemli hesaplarda iki adımlı doğrulamayı mutlaka açıyorum."
+  },
+  {
+   "key": "sifre-sizinti",
+   "kind": "lesson",
+   "text": "Aynı parolayı birden fazla sitede kullanmak sızıntıyı zincirleme felakete çevirir.",
+   "pattern": "Bir sitede parolam sızdı ve aynı parolayı başka yerlerde de kullanmıştım",
+   "why_wrong": "Tek sızıntı birden çok hesabı ele geçirilebilir hale getirdi"
+  },
+  {
+   "key": "toplanti-saat",
+   "kind": "preference",
+   "text": "Sabah toplantılarını dokuz buçukta başlatmayı, öğleden sonra derin çalışmaya ayırmayı seviyorum."
+  },
+  {
+   "key": "ekip-toplantisi",
+   "kind": "fact",
+   "text": "Ekip haftalık toplantısı çarşamba sabahları, gündemi pazartesi paylaşıyoruz."
+  },
+  {
+   "key": "musteri-demo",
+   "kind": "task",
+   "text": "Müşteri demosu için örnek veriyi hazırla, ekran kaydını cuma öncesi bitir.",
+   "state": "open",
+   "due": "2026-11-14"
+  },
+  {
+   "key": "deadline-sozlesme",
+   "kind": "fact",
+   "text": "Sözleşmede teslim tarihi aralık ortası, gecikme cezası maddesi var."
+  },
+  {
+   "key": "kod-inceleme",
+   "kind": "preference",
+   "text": "Kod incelemelerinde küçük ve tek konulu pull request tercih ediyorum."
+  },
+  {
+   "key": "test-yazma",
+   "kind": "preference",
+   "text": "Hata düzeltirken önce hatayı yakalayan bir test yazarım, sonra kodu düzeltirim."
+  },
+  {
+   "key": "test-kapsam",
+   "kind": "lesson",
+   "text": "Testler yeşil diye üretime çıkmak yetmez, ortam farkını da düşünmek gerek.",
+   "pattern": "Bütün testler geçtiği halde dağıtımda uygulama açılmadı",
+   "why_wrong": "Üretimdeki ortam değişkenleri yerelde tanımlı değildi"
+  },
+  {
+   "key": "log-seviyesi",
+   "kind": "preference",
+   "text": "Üretimde log seviyesini info tutarım, debug logları yalnızca geçici açıyorum."
+  },
+  {
+   "key": "hata-izleme",
+   "kind": "fact",
+   "text": "Sunucu hatalarını Sentry'ye gönderiyorum, bildirimler e-postaya düşüyor."
+  },
+  {
+   "key": "veritabani-yedek-strateji",
+   "kind": "decision",
+   "text": "Üretim veritabanını günlük tam yedek ve saatlik artımlı yedekle korumaya karar verdim."
+  },
+  {
+   "key": "redis-kullanimi",
+   "kind": "decision",
+   "text": "Oturum verisini Redis'te tutmaya karar verdik, dosya tabanlı çözümü bıraktık."
+  },
+  {
+   "key": "kuyruk-teknoloji",
+   "kind": "decision",
+   "text": "Arka plan işleri için RabbitMQ yerine basit bir cron tablosu yeterli görüldü."
+  },
+  {
+   "key": "monorepo-karar",
+   "kind": "decision",
+   "text": "Depoları tek monorepo altında toplamaya karar verdik, ortak kütüphaneler kolaylaşacak."
+  },
+  {
+   "key": "api-versiyonlama",
+   "kind": "decision",
+   "text": "Dış API'de URL tabanlı sürümleme kullanacağız, başlıkla sürümlemeyi seçmedik."
+  },
+  {
+   "key": "css-framework",
+   "kind": "decision",
+   "text": "Arayüzde Tailwind kullanmaya karar verdik, özel CSS dosyalarını azaltacağız."
+  },
+  {
+   "key": "changelog-tutma",
+   "kind": "preference",
+   "text": "Her sürümden önce changelog dosyasını güncellerim, kullanıcı ne değiştiğini görsün."
+  },
+  {
+   "key": "dokumantasyon-dili",
+   "kind": "preference",
+   "text": "Kod içi yorumları Türkçe, genel dokümantasyonu İngilizce yazıyorum."
+  },
+  {
+   "key": "terminal-turkce",
+   "kind": "fact",
+   "text": "Türkçe karakterli dosya adlarında terminalde sorun yaşamamak için locale ayarını düzelttim."
+  },
+  {
+   "key": "locale-hatasi",
+   "kind": "lesson",
+   "text": "Türkçe locale ile büyük harf dönüşümü yapmak kodda sessiz hatalara yol açar.",
+   "pattern": "Kullanıcı adını büyük harfe çevirirken i harfi bozuldu",
+   "why_wrong": "Türkçe'de i harfinin büyüğü İ olduğu için karşılaştırmalar tutmadı"
+  },
+  {
+   "key": "zaman-dilimi",
+   "kind": "fact",
+   "text": "Sunucular UTC çalışıyor, kullanıcıya gösterirken Europe/Istanbul'a çeviriyorum."
+  },
+  {
+   "key": "yaz-saati",
+   "kind": "lesson",
+   "text": "Türkiye'de yaz saati uygulaması kalktığı için sabit artı üç varsayımı güvenli.",
+   "pattern": "Eski bir sistem yaz saati geçişini elle ayarlıyordu",
+   "why_wrong": "Geçiş kalktığı için bir saatlik kayma oluştu"
+  },
+  {
+   "key": "utf8-varsayilan",
+   "kind": "preference",
+   "text": "Bütün dosyaları UTF-8 olarak kaydediyorum, BOM eklemem."
+  },
+  {
+   "key": "satir-sonu",
+   "kind": "preference",
+   "text": "Depolarda LF satır sonu kullanırım, Windows'tan gelen dosyaları düzeltirim."
+  },
+  {
+   "key": "makefile-kullanimi",
+   "kind": "preference",
+   "text": "Tekrarlayan komutları Makefile'a koyarım, ekip aynı komutları çalıştırsın."
+  },
+  {
+   "key": "bash-script-hata",
+   "kind": "preference",
+   "text": "Kabuk betiklerine set -euo pipefail satırıyla başlarım."
+  },
+  {
+   "key": "script-silme-kazasi",
+   "kind": "lesson",
+   "text": "Silme komutlarını değişkenle çalıştırmadan önce iki kez kontrol etmek şart.",
+   "pattern": "Boş değişken yüzünden rm komutu yanlış dizinde çalıştı",
+   "why_wrong": "Değişken tanımsızken komut kök dizini hedef aldı"
+  },
+  {
+   "key": "disk-dolu",
+   "kind": "lesson",
+   "text": "Log dosyalarını döndürmeyi unutursan disk sessizce dolar ve servis düşer.",
+   "pattern": "Sunucuda disk doldu ve uygulama yazamaz hale geldi",
+   "why_wrong": "Log rotasyonu ayarlanmamıştı, dosya gigabaytlara ulaştı"
+  },
+  {
+   "key": "port-cakismasi",
+   "kind": "lesson",
+   "text": "Aynı portu iki servise vermek yerelde garip hatalar üretir, önce portu kontrol et.",
+   "pattern": "Yeni servis açılmadı ama hata mesajı belirsizdi",
+   "why_wrong": "Eski bir süreç aynı portu dinliyordu"
+  },
+  {
+   "key": "kutuphane-surum",
+   "kind": "lesson",
+   "text": "Bağımlılık sürümlerini sabitlemeden bırakmak bir gün sessizce kırar.",
+   "pattern": "Aylar sonra projeyi kurunca derleme hatası çıktı",
+   "why_wrong": "Lock dosyası yoktu ve yeni sürüm uyumsuzdu"
+  },
+  {
+   "key": "docker-imaj-boyut",
+   "kind": "preference",
+   "text": "Docker imajlarını çok aşamalı derleme ile küçük tutmaya çalışıyorum."
+  },
+  {
+   "key": "konteyner-kullanici",
+   "kind": "preference",
+   "text": "Konteynerleri root olmayan kullanıcıyla çalıştırırım, güvenlik için önemli."
+  },
+  {
+   "key": "ci-sure",
+   "kind": "fact",
+   "text": "CI hattı ortalama altı dakikada bitiyor, önbellek açınca yarıya indi."
+  },
+  {
+   "key": "ci-basarisiz",
+   "kind": "lesson",
+   "text": "CI'da yalnızca kendi makinenin saatine güvenmek testleri rastgele düşürür.",
+   "pattern": "Testler yerelde geçiyor CI'da düşüyordu",
+   "why_wrong": "Test sistem saatine bağımlıydı ve CI farklı dilimdeydi"
+  },
+  {
+   "key": "deploy-adimi",
+   "kind": "procedure",
+   "text": "Dağıtımdan önce yedeği al, göç betiğini çalıştır, sağlık kontrolünü bekle, sonra eski sürümü kapat."
+  },
+  {
+   "key": "geri-alma",
+   "kind": "procedure",
+   "text": "Sorun çıkarsa önce önceki imaja dön, sonra logları incele ve nedeni yaz."
+  },
+  {
+   "key": "sunucu-kurulum",
+   "kind": "procedure",
+   "text": "Yeni sunucuda kullanıcı aç, ssh anahtarını ekle, güvenlik duvarını kur, güncellemeleri yap."
+  },
+  {
+   "key": "gitar-hobi",
+   "kind": "fact",
+   "text": "On yıldır gitar çalıyorum, akşamları birkaç parça egzersiz yapıyorum."
+  },
+  {
+   "key": "fotograf-hobi",
+   "kind": "fact",
+   "text": "Hafta sonu fotoğraf çekmeye çıkıyorum, eski bir manuel lens kullanıyorum."
+  },
+  {
+   "key": "kamp-plan",
+   "kind": "fact",
+   "text": "Yazın iki gece kamp yapmayı planlıyoruz, çadırı geçen yıl almıştık."
+  },
+  {
+   "key": "komşu-iliski",
+   "kind": "fact",
+   "text": "Üst komşumuz emekli bir marangoz, bazen mobilya tamirinde yardım ediyor."
+  },
+  {
+   "key": "site-aidat",
+   "kind": "task",
+   "text": "Site aidatını bu ayın on beşine kadar yatır, gecikme bildirimi gelmesin.",
+   "state": "open",
+   "due": "2026-11-15"
+  },
+  {
+   "key": "kombi-bakim",
+   "kind": "task",
+   "text": "Kombi bakımını kış gelmeden yaptır, servisten randevu al.",
+   "state": "done",
+   "due": "2026-10-30"
+  },
+  {
+   "key": "siparis-motoru-port",
+   "kind": "fact",
+   "text": "Sipariş motoru yerelde sekiz bin on altı portunda çalışıyor.",
+   "scope": "siparis-motoru"
+  },
+  {
+   "key": "siparis-motoru-db",
+   "kind": "fact",
+   "text": "Sipariş motorunun veritabanı PostgreSQL, şeması migrations klasöründe.",
+   "scope": "siparis-motoru"
+  },
+  {
+   "key": "siparis-motoru-deploy",
+   "kind": "fact",
+   "text": "Sipariş motoru dağıtımda docker imajı olarak sunucuya gidiyor.",
+   "scope": "siparis-motoru"
+  },
+  {
+   "key": "siparis-motoru-api",
+   "kind": "decision",
+   "text": "Sipariş motorunda dış çağrılar için yeniden deneme ve zaman aşımı eklemeye karar verdik.",
+   "scope": "siparis-motoru"
+  },
+  {
+   "key": "siparis-motoru-test",
+   "kind": "fact",
+   "text": "Sipariş motorunun testleri pytest ile yazılmış, kapsam yüzde seksende tutuluyor.",
+   "scope": "siparis-motoru"
+  },
+  {
+   "key": "siparis-motoru-kod",
+   "kind": "fact",
+   "text": "Sipariş motorunun ana kodu Python, servis katmanı ayrı bir paket halinde.",
+   "scope": "siparis-motoru"
+  },
+  {
+   "key": "siparis-motoru-log",
+   "kind": "fact",
+   "text": "Sipariş motoru loglarını günlük dosyaya yazıyor, döndürme ayarı açık.",
+   "scope": "siparis-motoru"
+  },
+  {
+   "key": "siparis-motoru-onbellek",
+   "kind": "fact",
+   "text": "Sipariş motorunda ürün fiyatları Redis'te on beş dakika önbellekleniyor.",
+   "scope": "siparis-motoru"
+  },
+  {
+   "key": "siparis-motoru-kullanici",
+   "kind": "fact",
+   "text": "Sipariş motorunun servis kullanıcısı app olarak adlandırılmış.",
+   "scope": "siparis-motoru"
+  },
+  {
+   "key": "siparis-motoru-yedek",
+   "kind": "fact",
+   "text": "Sipariş motorunun veritabanı yedeği her gece iki buçukta alınıyor.",
+   "scope": "siparis-motoru"
+  },
+  {
+   "key": "envanter-panosu-port",
+   "kind": "fact",
+   "text": "Envanter panosu yerelde üç bin portunda açılıyor.",
+   "scope": "envanter-panosu"
+  },
+  {
+   "key": "envanter-panosu-db",
+   "kind": "fact",
+   "text": "Envanter panosunun veritabanı MySQL, yedekler ayrı sunucuda tutuluyor.",
+   "scope": "envanter-panosu"
+  },
+  {
+   "key": "envanter-panosu-deploy",
+   "kind": "fact",
+   "text": "Envanter panosu statik derlenip nginx arkasından sunuluyor.",
+   "scope": "envanter-panosu"
+  },
+  {
+   "key": "envanter-panosu-api",
+   "kind": "decision",
+   "text": "Envanter panosunda bütün liste çağrılarına sayfalama eklemeye karar verdik.",
+   "scope": "envanter-panosu"
+  },
+  {
+   "key": "envanter-panosu-test",
+   "kind": "fact",
+   "text": "Envanter panosunun testleri vitest ile yazılıyor, bileşen testleri ayrı klasörde.",
+   "scope": "envanter-panosu"
+  },
+  {
+   "key": "envanter-panosu-kod",
+   "kind": "fact",
+   "text": "Envanter panosunun ana kodu TypeScript, arayüz React ile yazılmış.",
+   "scope": "envanter-panosu"
+  },
+  {
+   "key": "envanter-panosu-log",
+   "kind": "fact",
+   "text": "Envanter panosunun logları standart çıktıya yazılıp toplayıcıya gönderiliyor.",
+   "scope": "envanter-panosu"
+  },
+  {
+   "key": "envanter-panosu-onbellek",
+   "kind": "fact",
+   "text": "Envanter panosunda ürün listesi tarayıcıda bir dakika önbellekleniyor.",
+   "scope": "envanter-panosu"
+  },
+  {
+   "key": "envanter-panosu-kullanici",
+   "kind": "fact",
+   "text": "Envanter panosunun servis kullanıcısı web olarak tanımlı.",
+   "scope": "envanter-panosu"
+  },
+  {
+   "key": "envanter-panosu-yedek",
+   "kind": "fact",
+   "text": "Envanter panosunun veritabanı yedeği haftada bir pazar sabahı alınıyor.",
+   "scope": "envanter-panosu"
+  },
+  {
+   "key": "muhasebe-koprusu-port",
+   "kind": "fact",
+   "text": "Muhasebe köprüsü yerelde dört bin yüz doksan dokuz portunu kullanıyor.",
+   "scope": "muhasebe-koprusu"
+  },
+  {
+   "key": "muhasebe-koprusu-db",
+   "kind": "fact",
+   "text": "Muhasebe köprüsünün veritabanı SQL Server, bağlantı ayarları ayrı dosyada.",
+   "scope": "muhasebe-koprusu"
+  },
+  {
+   "key": "muhasebe-koprusu-deploy",
+   "kind": "fact",
+   "text": "Muhasebe köprüsü müşterinin kendi sunucusuna kuruluyor, dağıtım elle yapılıyor.",
+   "scope": "muhasebe-koprusu"
+  },
+  {
+   "key": "muhasebe-koprusu-api",
+   "kind": "decision",
+   "text": "Muhasebe köprüsünde e-fatura servisine saatlik toplu aktarım yapmaya karar verdik.",
+   "scope": "muhasebe-koprusu"
+  },
+  {
+   "key": "muhasebe-koprusu-test",
+   "kind": "fact",
+   "text": "Muhasebe köprüsünün testleri NUnit ile yazılmış, entegrasyon testleri ayrı çalışıyor.",
+   "scope": "muhasebe-koprusu"
+  },
+  {
+   "key": "muhasebe-koprusu-kod",
+   "kind": "fact",
+   "text": "Muhasebe köprüsünün ana kodu C#, arayüzü Windows Forms.",
+   "scope": "muhasebe-koprusu"
+  },
+  {
+   "key": "muhasebe-koprusu-log",
+   "kind": "fact",
+   "text": "Muhasebe köprüsü loglarını olay günlüğüne ve ayrı bir metin dosyasına yazıyor.",
+   "scope": "muhasebe-koprusu"
+  },
+  {
+   "key": "muhasebe-koprusu-onbellek",
+   "kind": "fact",
+   "text": "Muhasebe köprüsünde cari hesap listesi bellekte on dakika tutuluyor.",
+   "scope": "muhasebe-koprusu"
+  },
+  {
+   "key": "muhasebe-koprusu-kullanici",
+   "kind": "fact",
+   "text": "Muhasebe köprüsünün servis kullanıcısı muhasebe olarak ayarlanmış.",
+   "scope": "muhasebe-koprusu"
+  },
+  {
+   "key": "muhasebe-koprusu-yedek",
+   "kind": "fact",
+   "text": "Muhasebe köprüsünün veritabanı yedeği müşterinin bilişim ekibi tarafından günlük alınıyor.",
+   "scope": "muhasebe-koprusu"
+  },
+  {
+   "key": "kabuk-eski",
+   "kind": "fact",
+   "text": "Bu makinede varsayılan kabuk bash olarak ayarlı.",
+   "entity": "kabuk",
+   "attribute": "varsayılan"
+  },
+  {
+   "key": "kabuk-yeni",
+   "kind": "fact",
+   "text": "Bu makinede varsayılan kabuk fish olarak ayarlı.",
+   "entity": "kabuk",
+   "attribute": "varsayılan"
+  },
+  {
+   "key": "editor-eski",
+   "kind": "fact",
+   "text": "Kod yazarken ana editörüm Neovim olarak kalıyor.",
+   "entity": "editör",
+   "attribute": "ana"
+  },
+  {
+   "key": "editor-yeni",
+   "kind": "fact",
+   "text": "Kod yazarken ana editörüm artık VS Code.",
+   "entity": "editör",
+   "attribute": "ana"
+  },
+  {
+   "key": "tarayici-eski",
+   "kind": "fact",
+   "text": "Günlük işler için varsayılan tarayıcım Firefox.",
+   "entity": "tarayıcı",
+   "attribute": "varsayılan"
+  },
+  {
+   "key": "tarayici-yeni",
+   "kind": "fact",
+   "text": "Günlük işler için varsayılan tarayıcım Brave.",
+   "entity": "tarayıcı",
+   "attribute": "varsayılan"
+  },
+  {
+   "key": "postgres-surum-eski",
+   "kind": "fact",
+   "text": "Yerel geliştirmede bütün projeler için PostgreSQL 15 kullanıyorum.",
+   "entity": "postgresql",
+   "attribute": "sürüm"
+  },
+  {
+   "key": "postgres-surum-yeni",
+   "kind": "fact",
+   "text": "Yerel geliştirmede bütün projeler için PostgreSQL 17 kullanıyorum.",
+   "entity": "postgresql",
+   "attribute": "sürüm"
+  },
+  {
+   "key": "python-surum-eski",
+   "kind": "fact",
+   "text": "Yeni projelerde yorumlayıcı olarak Python 3.11 kullanıyorum.",
+   "entity": "python",
+   "attribute": "sürüm"
+  },
+  {
+   "key": "python-surum-yeni",
+   "kind": "fact",
+   "text": "Yeni projelerde yorumlayıcı olarak Python 3.13 kullanıyorum.",
+   "entity": "python",
+   "attribute": "sürüm"
+  },
+  {
+   "key": "ana-makine-eski",
+   "kind": "fact",
+   "text": "Ana makinem on dört inç ThinkPad.",
+   "entity": "ana makine",
+   "attribute": "model"
+  },
+  {
+   "key": "ana-makine-yeni",
+   "kind": "fact",
+   "text": "Ana makinem on altı inç MacBook.",
+   "entity": "ana makine",
+   "attribute": "model"
+  },
+  {
+   "key": "yedek-saati-eski",
+   "kind": "fact",
+   "text": "Veritabanı yedeği her gece saat üçte otomatik alınıyor.",
+   "entity": "veritabanı yedeği",
+   "attribute": "saat"
+  },
+  {
+   "key": "yedek-saati-yeni",
+   "kind": "fact",
+   "text": "Veritabanı yedeği her gece saat birde otomatik alınıyor.",
+   "entity": "veritabanı yedeği",
+   "attribute": "saat"
+  },
+  {
+   "key": "monitor-yonu-eski",
+   "kind": "fact",
+   "text": "Masaüstünde ikinci monitör yatay konumda duruyor.",
+   "entity": "ikinci monitör",
+   "attribute": "yön"
+  },
+  {
+   "key": "monitor-yonu-yeni",
+   "kind": "fact",
+   "text": "Masaüstünde ikinci monitör dikey konumda duruyor.",
+   "entity": "ikinci monitör",
+   "attribute": "yön"
+  }
+ ]
+}

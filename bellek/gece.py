@@ -1,0 +1,529 @@
+"""Gece LLM denetimi kurulumu ve durumu (`bellek gece kur|durum|kaldir`) (S-67, S-107, S-108).
+
+İki arka uç desteklenir:
+- CLI arka ucu (varsayılan, S-108): kullanıcının zaten giriş yaptığı `opencode` ya da `claude` CLI'si
+  (`--base` verilmezse otomatik algılanır: önce `opencode`, sonra `claude`; `--cli opencode|claude` ile
+  zorlanabilir; `agy` kapsam dışıdır).
+- OpenAI uyumlu HTTP uç nokta (`--base URL` + `--key-env`/`--key-file`/`--provider`, S-107).
+
+Ayarlar ve anahtar YALNIZ kullanıcının yapılandırma dizininde (`~/.config/bellek/`, `XDG_CONFIG_HOME`
+saygılı) ve `0600` izinle saklanır; vault içine ASLA anahtar yazılmaz. Linux + `systemctl --user`
+varsa günlük user service + timer (`bellek-gece.service`, `bellek-gece.timer`, `Persistent=true`)
+kurulur; aksi hâlde `zamanlayici: yok` ile elle çalıştırma yönergesi basılır.
+
+Bu modül YAPMAZ: kayıt metni göndermez, vault içine anahtar/ayar yazmaz, sır basmaz.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+from . import bakim, gate, llm
+
+SERVICE = "bellek-gece.service"
+TIMER = "bellek-gece.timer"
+DEFAULT_SAAT = "03:30"
+STATUS_REL = ".index/gece-durum.json"
+DIKKAT_REL = ".index/dikkat.json"
+
+_URL_RE = re.compile(r"^(https?)://([^/\s?#]+)(/[^\s#?]*)?$")
+_SAAT_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+_ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_TOKEN_RE = re.compile(r"^[^\s\r\n\x00]+$")
+
+
+class GeceError(ValueError):
+    """Geçersiz parametre veya ön koşul hatası."""
+
+
+def _xdg(var: str, default: str) -> Path:
+    v = os.environ.get(var, "")
+    return Path(v) if v and os.path.isabs(v) else Path.home() / default
+
+
+def config_dir() -> Path:
+    return _xdg("XDG_CONFIG_HOME", ".config") / "bellek"
+
+
+def config_path() -> Path:
+    return config_dir() / "gece.json"
+
+
+def env_path() -> Path:
+    return config_dir() / "gece.env"
+
+
+def default_key_path() -> Path:
+    return config_dir() / "llm.key"
+
+
+def systemd_user_dir() -> Path:
+    return _xdg("XDG_CONFIG_HOME", ".config") / "systemd" / "user"
+
+
+def service_path() -> Path:
+    return systemd_user_dir() / SERVICE
+
+
+def timer_path() -> Path:
+    return systemd_user_dir() / TIMER
+
+
+def parse_base_url(url: str) -> tuple[str, str, str]:
+    """`(temiz_url, sema, host)` döndürür. Kimlik bilgisi, sorgu/parça veya denetim karakteri reddedilir."""
+    s = (url or "").strip()
+    if not s or any(c in s for c in ("\r", "\n", "\x00")):
+        raise GeceError("--base geçerli bir http(s):// adresi olmalı")
+    m = _URL_RE.match(s)
+    if not m:
+        raise GeceError("--base http:// ya da https:// ile başlayan geçerli bir URL olmalı (sorgu/boşluk yok)")
+    scheme, auth = m.group(1), m.group(2)
+    if "@" in auth:
+        raise GeceError("--base URL içinde kullanıcı/parola taşımamalı")
+    if auth.startswith("["):
+        end = auth.find("]")
+        if end < 0:
+            raise GeceError("--base geçersiz IPv6 adresi")
+        host = auth[: end + 1]
+    else:
+        host = auth.split(":", 1)[0]
+    if not host or "." not in host and host not in ("localhost", "[::1]") and not host.startswith("["):
+        # Tek etiketli yerel makine adlarına da izin ver, yalnız boş/bozuk olmasın.
+        if not re.match(r"^[A-Za-z0-9.-]+$", host):
+            raise GeceError(f"--base geçersiz ana makine adı: {host}")
+    return s.rstrip("/"), scheme, host
+
+
+def validate_saat(saat: str | None) -> str:
+    s = (saat or DEFAULT_SAAT).strip()
+    if not _SAAT_RE.match(s):
+        raise GeceError(f"--saat HH:MM biçiminde olmalı (00:00–23:59): {s!r}")
+    return s
+
+
+def _write_private(path: Path, text: str) -> Path:
+    """Dosyayı 0600 (POSIX) ve atomik olarak yazar."""
+    bakim.mkdir_private(path.parent)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
+    fd = bakim.open_private(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        if bakim.enabled():
+            os.chmod(tmp, bakim.PRIVATE_FILE)
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return path
+
+
+def _systemd_arg(s: str) -> str:
+    if not any(c in s for c in ' \t"\'\\'):
+        return s
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _env_val(s: str) -> str:
+    if any(c in s for c in ("\r", "\n", "\x00")):
+        raise GeceError("ortam değeri satır sonu içeremez")
+    if any(c in s for c in ' \t"\'\\#'):
+        return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return s
+
+
+def systemd_available() -> str | None:
+    """Linux üzerinde çalışan bir `systemctl --user` oturumu varsa ikili yolunu döndürür."""
+    if not sys.platform.startswith("linux"):
+        return None
+    ctl = shutil.which("systemctl")
+    if not ctl:
+        return None
+    try:
+        r = subprocess.run([ctl, "--user", "show-environment"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return ctl if r.returncode == 0 else None
+
+
+def service_text(vault: Path, env_file: Path) -> str:
+    vault = Path(vault).resolve()
+    launcher = vault / "bellek"
+    return (
+        "[Unit]\n"
+        "Description=bellek gece LLM denetimi\n\n"
+        "[Service]\n"
+        "Type=oneshot\n"
+        f"EnvironmentFile={_systemd_arg(str(env_file))}\n"
+        f"ExecStart={_systemd_arg(str(launcher))} night --llm --vault {_systemd_arg(str(vault))}\n"
+    )
+
+
+def timer_text(saat: str) -> str:
+    saat = validate_saat(saat)
+    return (
+        "[Unit]\n"
+        "Description=bellek gece LLM denetimi zamanlayicisi\n\n"
+        "[Timer]\n"
+        f"OnCalendar=*-*-* {saat}:00\n"
+        "Persistent=true\n\n"
+        "[Install]\n"
+        "WantedBy=timers.target\n"
+    )
+
+
+def manual_command(vault: Path, env_file: Path, saat: str) -> str:
+    vault = Path(vault).resolve()
+    hh, mm = validate_saat(saat).split(":")
+    run = f"set -a; . {_systemd_arg(str(env_file))}; set +a; {_systemd_arg(str(vault / 'bellek'))} night --llm --vault {_systemd_arg(str(vault))}"
+    return f"elle: sh -c '{run}'\ncron: {int(mm)} {int(hh)} * * * sh -c '{run}'"
+
+
+def load_config() -> dict | None:
+    try:
+        data = json.loads(config_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) and data.get("enabled") is True else None
+
+
+def detect_cli() -> str | None:
+    """Otomatik CLI seçimi sırası: önce girişli `opencode`, sonra girişli `claude` (`agy` asla)."""
+    return llm.detect_cli()
+
+
+def _auto_cli(model: str) -> tuple[str | None, list[str]]:
+    """S-108: önce girişli opencode (tek deneme çağrısıyla modeli doğrulanır), sonra girişli claude."""
+    reasons: list[str] = []
+    if llm.opencode_authenticated():
+        try:
+            llm.probe_cli("opencode", model)
+            return "opencode", reasons
+        except llm.LLMUnavailable as e:
+            reasons.append(f"opencode modeli çalışmadı: {e}")
+    if llm.claude_authenticated():  # giriş denetimi zaten tek deneme çağrısıdır
+        if not model:
+            return "claude", reasons
+        try:
+            llm.probe_cli("claude", model)
+            return "claude", reasons
+        except llm.LLMUnavailable as e:
+            reasons.append(f"claude modeli çalışmadı: {e}")
+    return None, reasons
+
+
+def _service_path(cli: str) -> str:
+    """systemd --user PATH'i ~/.local/bin gibi dizinleri içermeyebilir: seçilen CLI ve Python'un dizinleri öne."""
+    out: list[str] = []
+    exe = shutil.which(cli)
+    for d in ([os.path.dirname(exe)] if exe else []) + [os.path.dirname(sys.executable),
+                                                         "/usr/local/bin", "/usr/bin", "/bin"]:
+        if d and d not in out:
+            out.append(d)
+    return ":".join(out)
+
+
+def _install_scheduler(root: Path, ep: Path, clean_saat: str, warnings: list[str]) -> str:
+    ctl = systemd_available()
+    scheduler = "yok"
+    if ctl:
+        sp, tp = service_path(), timer_path()
+        sp.parent.mkdir(parents=True, exist_ok=True)
+        sp.write_text(service_text(root, ep), encoding="utf-8")
+        tp.write_text(timer_text(clean_saat), encoding="utf-8")
+        r1 = subprocess.run([ctl, "--user", "daemon-reload"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        r2 = subprocess.run([ctl, "--user", "enable", "--now", TIMER], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if r1.returncode == 0 and r2.returncode == 0:
+            scheduler = "systemd"
+        else:
+            sp.unlink(missing_ok=True)
+            tp.unlink(missing_ok=True)
+            warnings.append("systemd --user etkinleştirilemedi; elle zamanlayıcı kurun")
+    return scheduler
+
+
+def install(root: Path, *, base: str | None = None, cli: str | None = None, model: str | None = None,
+            key_env: str | None = None, key_file: str | None = None, provider: str | None = None,
+            saat: str | None = None, now: str = "") -> dict:
+    """0600 ayar/ortam dosyalarını (ve varsa systemd --user zamanlayıcısını) kurar."""
+    root = Path(root).resolve()
+    clean_saat = validate_saat(saat)
+    if model is not None:
+        model = model.strip()
+        if not model or not _TOKEN_RE.match(model):
+            raise GeceError("--model boşluk veya denetim karakteri içeremez")
+
+    warnings: list[str] = []
+    sources = [x for x in (key_env, key_file, provider) if x]
+    if cli is not None:
+        cli = cli.strip().lower()
+        if cli not in llm.CLI_BACKENDS:
+            raise GeceError(f"--cli yalnız {', '.join(llm.CLI_BACKENDS)} olabilir (agy kapsam dışı)")
+        if base or sources:
+            raise GeceError("--cli ile --base/--key-env/--key-file/--provider birlikte kullanılamaz")
+
+    ep = env_path()
+    manual = manual_command(root, ep, clean_saat)
+
+    if not base:
+        if sources:
+            raise GeceError("--key-env/--key-file/--provider yalnız --base ile kullanılır")
+        hint = "başka model için --model sağlayıcı/model verin"
+        if cli:
+            if not shutil.which(cli):
+                raise GeceError(f"{cli} bulunamadı (PATH'te yok)")
+            try:
+                llm.probe_cli(cli, model or "")
+            except llm.LLMUnavailable as e:
+                raise GeceError(f"{cli} deneme çağrısı başarısız: {e}; {hint}") from None
+            chosen_cli = cli
+        else:
+            chosen_cli, reasons = _auto_cli(model or "")
+            if not chosen_cli:
+                raise GeceError(
+                    "çalışan OpenCode ya da Claude Code girişi bulunamadı"
+                    + (f" ({'; '.join(reasons)})" if reasons else "")
+                    + "; birine giriş yapın, --cli opencode|claude --model sağlayıcı/model ile zorlayın "
+                    "ya da --base <URL> ile uç nokta verin"
+                )
+            if reasons:
+                warnings.append(f"{'; '.join(reasons)} → {chosen_cli} seçildi "
+                                f"(opencode için: bellek gece kur --cli opencode --model sağlayıcı/model)")
+        env_lines = [f"BELLEK_LLM_CLI={_env_val(chosen_cli)}", f"PATH={_env_val(_service_path(chosen_cli))}"]
+        if model:
+            env_lines.append(f"BELLEK_LLM_MODEL={_env_val(model)}")
+        _write_private(ep, "\n".join(env_lines) + "\n")
+        scheduler = _install_scheduler(root, ep, clean_saat, warnings)
+        cfg = {
+            "enabled": True,
+            "vault": str(root),
+            "backend": "cli",
+            "cli": chosen_cli,
+            "base_host": None,
+            "base_scheme": None,
+            "model": model,
+            "auth": "cli",
+            "provider": None,
+            "key_file": None,
+            "key_managed": False,
+            "saat": clean_saat,
+            "env_file": str(ep),
+            "scheduler": scheduler,
+            "installed": now,
+        }
+        _write_private(config_path(), json.dumps(cfg, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+        return {**cfg, "warnings": warnings, "manual": manual}
+
+    clean_base, scheme, host = parse_base_url(base)
+    if len(sources) > 1:
+        raise GeceError("yalnız bir anahtar kaynağı verin: --key-env, --key-file ya da --provider")
+    if not sources:
+        if default_key_path().is_file() and default_key_path().read_text(encoding="utf-8", errors="ignore").strip():
+            key_file = str(default_key_path())
+        else:
+            raise GeceError("anahtar kaynağı gerekli: --key-env AD, --key-file YOL ya da --provider HESAP")
+
+    env_lines = [f"BELLEK_LLM_BASE={_env_val(clean_base)}"]
+    if model:
+        env_lines.append(f"BELLEK_LLM_MODEL={_env_val(model)}")
+
+    auth_kind = ""
+    key_managed = False
+    stored_provider = None
+    stored_key_file = None
+
+    if key_env:
+        if not _ENV_NAME_RE.match(key_env):
+            raise GeceError(f"--key-env geçersiz ortam değişkeni adı: {key_env!r}")
+        val = os.environ.get(key_env, "").strip()
+        if not val:
+            raise GeceError(f"--key-env ortam değişkeni tanımsız veya boş: {key_env}")
+        if any(c in val for c in ("\r", "\n", "\x00")):
+            raise GeceError("--key-env değeri satır sonu içeremez")
+        kp = default_key_path()
+        _write_private(kp, val + "\n")
+        env_lines.append(f"BELLEK_LLM_KEY_FILE={_env_val(str(kp))}")
+        auth_kind = "key_env"
+        key_managed = True
+        stored_key_file = str(kp)
+    elif key_file:
+        kp = Path(key_file).expanduser().resolve()
+        if gate.inside_vault(root, str(kp)):
+            raise GeceError("anahtar dosyası vault içinde olamaz (gizlilik/D2)")
+        if not kp.is_file():
+            raise GeceError(f"anahtar dosyası bulunamadı: {kp}")
+        try:
+            content = kp.read_text(encoding="utf-8").strip()
+        except OSError as e:
+            raise GeceError(f"anahtar dosyası okunamadı: {e}") from None
+        if not content:
+            raise GeceError(f"anahtar dosyası boş: {kp}")
+        if bakim.enabled():
+            mode = stat.S_IMODE(kp.stat().st_mode)
+            if mode & 0o077:
+                warnings.append(f"uyarı: {kp} izinleri gevşek ({oct(mode)}); chmod 600 önerilir")
+        env_lines.append(f"BELLEK_LLM_KEY_FILE={_env_val(str(kp))}")
+        auth_kind = "key_file"
+        stored_key_file = str(kp)
+    else:
+        prov = (provider or "").strip()
+        if not prov or not _TOKEN_RE.match(prov):
+            raise GeceError("--provider geçersiz hesap adı")
+        env_lines.append(f"BELLEK_LLM_PROVIDER={_env_val(prov)}")
+        auth_kind = "provider"
+        stored_provider = prov
+
+    _write_private(ep, "\n".join(env_lines) + "\n")
+    scheduler = _install_scheduler(root, ep, clean_saat, warnings)
+
+    cfg = {
+        "enabled": True,
+        "vault": str(root),
+        "backend": "endpoint",
+        "cli": None,
+        "base_host": host,
+        "base_scheme": scheme,
+        "model": model,
+        "auth": auth_kind,
+        "provider": stored_provider,
+        "key_file": stored_key_file,
+        "key_managed": key_managed,
+        "saat": clean_saat,
+        "env_file": str(ep),
+        "scheduler": scheduler,
+        "installed": now,
+    }
+    _write_private(config_path(), json.dumps(cfg, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+    return {**cfg, "warnings": warnings, "manual": manual}
+
+
+def next_run(cfg: dict | None) -> str | None:
+    """systemd timer kuruluysa sonraki çalışma zamanını döndürür (yoksa None)."""
+    if not cfg or cfg.get("scheduler") != "systemd" or not timer_path().exists():
+        return None
+    ctl = systemd_available()
+    if not ctl:
+        return None
+    try:
+        r = subprocess.run(
+            [ctl, "--user", "show", TIMER, "-p", "NextElapseUSecRealtime", "--value"],
+            capture_output=True, text=True, timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode != 0:
+        return None
+    val = r.stdout.strip()
+    return val if val and val not in ("n/a", "0", "-") else None
+
+
+def load_last_run(root: Path | None) -> dict | None:
+    if root is None:
+        return None
+    p = Path(root) / STATUS_REL
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _update_dikkat_gece_hata(root: Path, now: str, failed: bool) -> None:
+    """`.index/dikkat.json` içindeki `gece_hata` alanını günceller (var olan denetim sayılarını korur)."""
+    p = Path(root) / DIKKAT_REL
+    data: dict = {"ts": now, "ders_sorun": 0, "ders_baseline": None, "karar_suphe": 0}
+    try:
+        cur = json.loads(p.read_text(encoding="utf-8"))
+        if isinstance(cur, dict) and isinstance(cur.get("ts"), str):
+            data.update(cur)
+    except (OSError, ValueError):
+        pass
+    if failed:
+        data["gece_hata"] = True
+    else:
+        data.pop("gece_hata", None)
+    _write_private(p, json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+
+
+def record_run(root: Path, now: str, *, ok: bool, error: str = "", detail: dict | None = None) -> dict:
+    """`night --llm` son çalışma sonucunu `.index/gece-durum.json`'a yazar ve `.index/dikkat.json`'ı günceller."""
+    root = Path(root)
+    entry = {
+        "ts": now,
+        "ok": bool(ok),
+        "error": (error or "")[:200],
+        **(detail or {}),
+    }
+    _write_private(root / STATUS_REL, json.dumps(entry, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+    _update_dikkat_gece_hata(root, now, failed=not ok)
+    return entry
+
+
+def clear_dikkat_error(root: Path | None, now: str = "") -> None:
+    if root is None:
+        return
+    p = Path(root) / DIKKAT_REL
+    if not p.is_file():
+        return
+    try:
+        cur = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if isinstance(cur, dict) and cur.get("gece_hata"):
+        _update_dikkat_gece_hata(Path(root), now or str(cur.get("ts") or ""), failed=False)
+
+
+def status(root: Path | None = None) -> dict:
+    cfg = load_config()
+    vroot = Path(root).resolve() if root else (Path(cfg["vault"]) if cfg and cfg.get("vault") else None)
+    last = load_last_run(vroot)
+    if cfg is None:
+        return {"enabled": False, "backend": None, "cli": None, "base_host": None, "model": None, "scheduler": "yok",
+                "saat": None, "next_run": None, "last_run": last, "config": str(config_path())}
+    backend = cfg.get("backend") or ("cli" if cfg.get("cli") else "endpoint")
+    return {
+        "enabled": True,
+        "backend": backend,
+        "cli": cfg.get("cli"),
+        "base_host": cfg.get("base_host"),
+        "model": cfg.get("model"),
+        "auth": cfg.get("auth"),
+        "provider": cfg.get("provider"),
+        "scheduler": cfg.get("scheduler", "yok"),
+        "saat": cfg.get("saat"),
+        "next_run": next_run(cfg),
+        "last_run": last,
+        "config": str(config_path()),
+        "env_file": cfg.get("env_file"),
+        "vault": cfg.get("vault"),
+    }
+
+
+def uninstall(root: Path | None = None, now: str = "") -> dict:
+    cfg = load_config()
+    vroot = Path(root).resolve() if root else (Path(cfg["vault"]) if cfg and cfg.get("vault") else None)
+    removed: list[str] = []
+    sp, tp = service_path(), timer_path()
+    managed_units = sp.exists() or tp.exists()
+    ctl = shutil.which("systemctl") if sys.platform.startswith("linux") else None
+    if managed_units and ctl:
+        subprocess.run([ctl, "--user", "disable", "--now", TIMER], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run([ctl, "--user", "stop", SERVICE], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for p in (tp, sp, env_path(), config_path()):
+        if p.exists():
+            p.unlink()
+            removed.append(str(p))
+    if cfg and cfg.get("key_managed") and default_key_path().exists():
+        default_key_path().unlink()
+        removed.append(str(default_key_path()))
+    if managed_units and ctl:
+        subprocess.run([ctl, "--user", "daemon-reload"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    clear_dikkat_error(vroot, now=now)
+    return {"removed": removed}

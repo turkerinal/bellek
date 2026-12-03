@@ -1,0 +1,149 @@
+"""Kapı (Ö6, Ö7), statik denetimler (Ö9, D2, D8, D12)."""
+
+import ast
+import json
+import re
+import unittest
+from pathlib import Path
+
+from bellek import constants as C
+from bellek import gate
+
+from .helpers import VaultCase
+
+PKG = Path(__file__).resolve().parents[1] / "bellek"
+CORE = sorted(p for p in PKG.glob("*.py") if p.name not in ("cli.py", "__main__.py"))  # CLI kabuktur, çekirdek değil
+NETWORK = {"urllib", "http", "socket", "requests", "httpx", "aiohttp", "ssl", "ftplib", "smtplib", "anthropic", "openai"}
+
+
+def imports(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    out = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            out |= {a.name for a in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            mod = ("." * node.level) + (node.module or "")
+            out.add(mod)
+            if node.level and not node.module:
+                out |= {"." + a.name for a in node.names}
+    return out
+
+
+class Gate(VaultCase):
+    def test_four_axes_fail_closed_on_error(self):  # Ö6
+        (self.root / "policy.json").write_text("{bozuk", encoding="utf-8")
+        for axis in gate.AXES:
+            d = gate.decide(self.root, axis, {"target": "x.txt"})
+            self.assertFalse(d.permit, axis)
+
+    def test_unknown_axis_and_rule(self):
+        self.assertFalse(gate.decide(self.root, "teleport", {}).permit)
+        pol = dict(gate.DEFAULT_POLICY, rules={**gate.DEFAULT_POLICY["rules"], "payment": "belki"})
+        self.assertFalse(gate.decide_with(pol, self.root, "payment", {}).permit)
+
+    def test_default_axes(self):
+        for axis in ("external_comm", "payment", "destructive"):
+            self.assertFalse(gate.decide(self.root, axis, {"target": "x"}).permit)
+
+    def test_protected_paths(self):
+        for t in ("notes/2026/11/a.md", "policy.json", "AGENTS.md", ".claude/settings.local.json", "proposals/x.md"):
+            self.assertFalse(gate.decide(self.root, "policy", {"target": t}).permit, t)
+        self.assertTrue(gate.decide(self.root, "policy", {"target": "scratch/x.md"}).permit)
+        self.assertFalse(gate.decide(self.root, "policy", {"target": ".bellek/motor/bellek/gate.py"}).permit)
+        self.assertTrue(gate.decide(self.root, "policy", {"target": ".bellek/kaynak/bellek/gate.py"}).permit,
+                        "tek klasör düzeni: geliştirme deposu vault içinde düzenlenebilir")
+        self.assertTrue(gate.decide(self.root, "policy", {"target": "/etc/hosts"}).permit)
+
+    def test_replay_same_hash_same_decision(self):  # Ö7
+        pol = gate.load_policy(self.root)
+        h = gate.policy_sha256_of(pol)
+        decisions = {gate.decide_with(pol, self.root, "policy", {"target": "notes/a.md"}) for _ in range(100)}
+        self.assertEqual(len(decisions), 1)
+        self.assertEqual(next(iter(decisions)).policy_sha256, h)
+        pol2 = json.loads(json.dumps(pol))
+        pol2["protected"].remove("notes/**")
+        self.assertNotEqual(gate.policy_sha256_of(pol2), h, "politika değişirse hash değişir")
+
+
+class Static(unittest.TestCase):
+    # Ağ taşıyan modüller (S-61, S-67): yazma yolu bunları import ETMEZ; yalnız `sync`/`github kur`/`night --llm` çağırır.
+    NETWORK_MODULES = {"github.py", "senkron.py", "llm.py", "guncelleme.py"}
+
+    def test_core_does_not_import_hosts(self):  # Ö9, D11
+        for p in CORE:
+            for m in imports(p):
+                self.assertFalse(m.startswith(".hosts") or m.startswith("bellek.hosts"), f"{p.name} → {m}")
+
+    # Yerel süreçler arası iletişim (S-79): yalnız unix soketi; ağ ailesi yasak (aşağıdaki test).
+    LOCAL_IPC_MODULES = {"vektor.py", "vektor_sunucu.py"}
+
+    def test_local_ipc_is_unix_only(self):  # D2: soket var ama ağ yok
+        for name in self.LOCAL_IPC_MODULES:
+            src = (PKG / name).read_text(encoding="utf-8")
+            self.assertIn("AF_UNIX", src, name)
+            for bad in ("AF_INET", "create_connection", "urlopen", "getaddrinfo"):
+                self.assertNotIn(bad, src, f"{name}: {bad}")
+            self.assertEqual({m.split(".")[0] for m in imports(PKG / name)} & (NETWORK - {"socket"}), set(), name)
+
+    def test_no_network_in_core(self):  # D2
+        for p in CORE + sorted((PKG / "hosts").glob("*.py")):
+            if p.name in self.NETWORK_MODULES or p.name in self.LOCAL_IPC_MODULES:
+                continue
+            for m in imports(p):
+                self.assertNotIn(m.split(".")[0], NETWORK, f"{p.name} ağ modülü import ediyor: {m}")
+
+    def test_write_path_does_not_reach_github(self):  # D2: ağ modülü yazma yolunun dışında
+        seen, stack = set(), ["vault"]
+        while stack:
+            m = stack.pop()
+            if m in seen:
+                continue
+            seen.add(m)
+            for imp in imports(PKG / f"{m}.py"):
+                self.assertNotIn("github", imp, f"{m}.py → {imp}")
+                self.assertNotIn("senkron", imp, f"{m}.py → {imp}")
+                self.assertNotIn("llm", imp.split(".")[-1], f"{m}.py → {imp}")  # S-67: model çağrısı yazma yolunda yok
+                self.assertNotIn("onay", imp, f"{m}.py → {imp}")
+
+    def test_write_path_never_reaches_edge(self):  # D2: ağlı kenar bileşenleri yazma yolunun dışında
+        seen, stack = set(), ["vault"]
+        while stack:
+            m = stack.pop()
+            if m in seen:
+                continue
+            seen.add(m)
+            for imp in imports(PKG / f"{m}.py"):
+                name = imp.lstrip(".").split(".")[0]
+                if imp.startswith(".") and (PKG / f"{name}.py").exists():
+                    stack.append(name)
+                self.assertNotIn("edge", imp, f"{m}.py → {imp}")
+                self.assertNotIn(imp.split(".")[0], NETWORK, f"{m}.py → {imp}")
+        self.assertIn("index", seen)
+
+    def test_broad_except_only_with_counter_marker(self):  # D8, A1
+        for p in CORE + sorted((PKG / "hosts").glob("*.py")):
+            for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+                if re.search(r"except\s*(Exception|BaseException)?\s*(as \w+)?\s*:", line) and "except BaseException:" not in line:
+                    if re.search(r"except\s*:", line) or "Exception" in line:
+                        self.assertIn("noqa: BLE001", line, f"{p.name}:{n} geniş except sayaç işareti olmadan")
+
+    def test_constants_have_reference(self):  # D12
+        for k, v in C.CONSTANTS.items():
+            self.assertIn(v["class"], ("BASLANGIC", "VARSAYILAN"), k)
+            self.assertTrue(v["ref"] == "PROVISIONAL" or v["ref"].startswith(("fixture:", "test:")), k)
+
+    def test_no_content_special_case(self):  # §6 Goodhart
+        rx = re.compile(r"if\s+(query|q|text|prompt)\s*(==\s*['\"]|in\s*\(['\"]|\.startswith\(['\"](?!\\ufeff))")
+        for p in CORE:
+            for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+                self.assertIsNone(rx.search(line), f"{p.name}:{n} içerik metnine özel durum")
+
+    def test_write_path_never_opens_notes_for_write(self):  # D14 statik
+        src = (PKG / "vault.py").read_text(encoding="utf-8")
+        self.assertNotRegex(src, r"open\([^)]*['\"](w|a|r\+)['\"]")
+        self.assertIn("O_EXCL", src)
+
+
+if __name__ == "__main__":
+    unittest.main()

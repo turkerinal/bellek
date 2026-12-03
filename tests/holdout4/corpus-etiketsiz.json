@@ -1,0 +1,645 @@
+{
+ "version": 1,
+ "now": "2026-12-02T09:00:00Z",
+ "projects": {
+  "kavak-crm": "/holdout4/kavak-crm",
+  "dere-mobil": "/holdout4/dere-mobil",
+  "liman-analitik": "/holdout4/liman-analitik"
+ },
+ "filler": {
+  "count": 0,
+  "seed": 1,
+  "words_per_note": 1,
+  "vocab": "x"
+ },
+ "common_suffix": "",
+ "sources": {},
+ "notes": [
+  {
+   "key": "sehir-datca",
+   "kind": "fact",
+   "text": "Datça'da, limana bakan taş bir evde yaşıyor."
+  },
+  {
+   "key": "ev-bahce",
+   "kind": "fact",
+   "text": "Bahçesinde iki zeytin ağacı ve bir nar ağacı var, yazın damla sulama kullanıyor."
+  },
+  {
+   "key": "es-mert",
+   "kind": "fact",
+   "text": "Eşi Mert su altı fotoğrafçısı ve dalış okulunda eğitmenlik yapıyor."
+  },
+  {
+   "key": "oglu-aras",
+   "kind": "fact",
+   "text": "Oğlu Aras on iki yaşında ve hafta sonları kano antrenmanına gidiyor."
+  },
+  {
+   "key": "kopek-findik",
+   "kind": "fact",
+   "text": "Golden retriever cinsi köpeği Fındık altı yaşında ve eklem ilacı kullanıyor."
+  },
+  {
+   "key": "anne-trabzon",
+   "kind": "fact",
+   "text": "Annesi Trabzon'da yaşıyor, her ayın ilk pazarı onu görmeye gidiyor."
+  },
+  {
+   "key": "kardes-cem",
+   "kind": "fact",
+   "text": "Kardeşi Cem İzmir'de gemi acentesinde çalışıyor."
+  },
+  {
+   "key": "dogum-bilgi",
+   "kind": "fact",
+   "text": "12 Ağustos 1985 doğumlu ve kan grubu 0 Rh negatif."
+  },
+  {
+   "key": "astim-ilac",
+   "kind": "fact",
+   "text": "Astımı için sabah akşam iki doz budesonid sprey kullanıyor."
+  },
+  {
+   "key": "toz-alerjisi",
+   "kind": "fact",
+   "text": "Ev tozu alerjisi var, yatak odasında HEPA filtreli süpürge kullanıyor."
+  },
+  {
+   "key": "goz-numarasi",
+   "kind": "fact",
+   "text": "Gözlerinde 1.75 numara hipermetrop var, okurken gözlük takıyor."
+  },
+  {
+   "key": "araba-clio",
+   "kind": "fact",
+   "text": "2019 model benzinli Renault Clio'su var, şehir içinde 6 litre yakıyor."
+  },
+  {
+   "key": "kasko-allianz",
+   "kind": "fact",
+   "text": "Arabanın kaskosu Allianz'da ve poliçe her yıl ocakta yenileniyor."
+  },
+  {
+   "key": "bisiklet-is",
+   "kind": "preference",
+   "text": "Hava yağışlı değilse işe katlanır bisikletle gidiyor."
+  },
+  {
+   "key": "konut-kredisi",
+   "kind": "fact",
+   "text": "Ev kredisi 2031'de sona eriyor, aylık 9.800 lira ödüyor."
+  },
+  {
+   "key": "birikim-fon",
+   "kind": "fact",
+   "text": "Birikimini serbest fon sepetinde tutuyor ve ayda bir gözden geçiriyor."
+  },
+  {
+   "key": "fatura-otomatik",
+   "kind": "preference",
+   "text": "Elektrik, su ve internet faturalarını otomatik ödemeye bağlamış."
+  },
+  {
+   "key": "banka-is",
+   "kind": "fact",
+   "text": "Maaş hesabı İş Bankası'nda, kredi kartını yalnızca seyahatte kullanıyor."
+  },
+  {
+   "key": "tatil-bozcaada",
+   "kind": "fact",
+   "text": "Eylül tatili için Bozcaada'da bağ evi kiraladı."
+  },
+  {
+   "key": "yurtdisi-portekiz",
+   "kind": "fact",
+   "text": "Kasımda Portekiz'e gitmeyi planlıyor, pasaportu 2029'a kadar geçerli."
+  },
+  {
+   "key": "kitap-bilimkurgu",
+   "kind": "preference",
+   "text": "Bilimkurgu seviyor, son olarak Liu Cixin'in Üç Cisim Problemi'ni okudu."
+  },
+  {
+   "key": "muzik-caz",
+   "kind": "preference",
+   "text": "Çalışırken caz dinliyor, en çok Bill Evans'ın Waltz for Debby albümünü açıyor."
+  },
+  {
+   "key": "seramik-kursu",
+   "kind": "fact",
+   "text": "Perşembe akşamları halk eğitim merkezinde seramik kursuna gidiyor."
+  },
+  {
+   "key": "fotograf-analog",
+   "kind": "fact",
+   "text": "Pentax K1000 ile siyah beyaz film çekiyor, banyoyu kendi yapıyor."
+  },
+  {
+   "key": "kurek-spor",
+   "kind": "fact",
+   "text": "Salı ve cuma sabahları kürek kulübünde tek çekiyor."
+  },
+  {
+   "key": "uyku-duzeni",
+   "kind": "preference",
+   "text": "22.30'dan sonra telefonu salonda bırakıyor, yatak odasına götürmüyor."
+  },
+  {
+   "key": "cay-tercihi",
+   "kind": "preference",
+   "text": "Çayı demli ve iki şekerli içiyor, günde dört bardağı geçmiyor."
+  },
+  {
+   "key": "memleket-rize",
+   "kind": "fact",
+   "text": "Ailesi Rize'nin Çamlıhemşin ilçesinden, yaylaya her yaz çıkıyorlar."
+  },
+  {
+   "key": "dis-kontrol",
+   "kind": "fact",
+   "text": "Diş kontrolüne yılda iki kez gidiyor, en son ekimde gitti."
+  },
+  {
+   "key": "not-logseq",
+   "kind": "preference",
+   "text": "Notlarını Logseq'te tutuyor, günlük sayfaları ayrı bir grafikte."
+  },
+  {
+   "key": "plan-takvim",
+   "kind": "preference",
+   "text": "Haftalık planını pazar akşamı dijital takvime işliyor."
+  },
+  {
+   "key": "adim-sayisi",
+   "kind": "fact",
+   "text": "Günde ortalama on bin adım atıyor, saati adımları sayıyor."
+  },
+  {
+   "key": "kombi-bosch",
+   "kind": "fact",
+   "text": "Kombisi Bosch marka ve yıllık bakımı her kasımda yapılıyor."
+  },
+  {
+   "key": "kahve-cekirdek",
+   "kind": "fact",
+   "text": "Kahve çekirdeğini iki ayda bir Kafein Kültür'den sipariş ediyor."
+  },
+  {
+   "key": "ev-sunucu",
+   "kind": "fact",
+   "text": "Intel N100 mini bilgisayarda Jellyfin ve Immich çalıştırıyor."
+  },
+  {
+   "key": "nas-qnap",
+   "kind": "fact",
+   "text": "QNAP TS-464 NAS'ta film ve fotoğraf arşivini tutuyor."
+  },
+  {
+   "key": "vpn-wireguard",
+   "kind": "preference",
+   "text": "Ev ağına dışarıdan WireGuard ile bağlanıyor."
+  },
+  {
+   "key": "sifre-bitwarden",
+   "kind": "preference",
+   "text": "Bütün parolalarını Bitwarden'da tutuyor, iki adımlı doğrulama açık."
+  },
+  {
+   "key": "mail-fastmail",
+   "kind": "preference",
+   "text": "Kişisel e-postasını Fastmail üzerinden kullanıyor."
+  },
+  {
+   "key": "laptop-macbook",
+   "kind": "fact",
+   "text": "İş bilgisayarı 16 GB RAM'li MacBook Air ve üzerinde macOS Sonoma var."
+  },
+  {
+   "key": "masaustu-ubuntu",
+   "kind": "fact",
+   "text": "Evdeki masaüstünde Ubuntu 24.04 ve GNOME kullanıyor."
+  },
+  {
+   "key": "monitor-lg",
+   "kind": "fact",
+   "text": "Masasında 32 inç 4K LG monitör var."
+  },
+  {
+   "key": "klavye-hhkb",
+   "kind": "fact",
+   "text": "Bilek ağrısı için HHKB Professional klavye ve trackball kullanıyor."
+  },
+  {
+   "key": "internet-superonline",
+   "kind": "fact",
+   "text": "Evinde Superonline'ın 500 Mbps fiber hattı var."
+  },
+  {
+   "key": "bagis-wwf",
+   "kind": "fact",
+   "text": "WWF Türkiye'ye her ay düzenli bağış yapıyor."
+  },
+  {
+   "key": "dil-karari",
+   "kind": "decision",
+   "text": "Yeni kişisel projelerde TypeScript yerine Rust kullanmaya karar verdi."
+  },
+  {
+   "key": "konteyner-tercihi",
+   "kind": "preference",
+   "text": "Ev sunucusunda sanal makineler yerine LXC konteynerleri tercih ediyor."
+  },
+  {
+   "key": "yedek-borg",
+   "kind": "decision",
+   "text": "Yedekleri Borg ile şifrelemeye karar verdi, anahtar Bitwarden'da."
+  },
+  {
+   "key": "yedek-prosedur",
+   "kind": "procedure",
+   "text": "Her cumartesi QNAP'taki arşivi harici diske eşleyip altı aylık arşiv tutuyor."
+  },
+  {
+   "key": "araba-yag",
+   "kind": "procedure",
+   "text": "Clio'nun yağını her 15 bin kilometrede yetkili serviste değiştirtiyor."
+  },
+  {
+   "key": "ders-yedek-dogrulama",
+   "kind": "lesson",
+   "text": "Geri yüklemesi denenmeyen yedek, felaket anında eksik çıktı.",
+   "pattern": "Yedeğin alındığını görmekle yetinip geri yüklemeyi hiç denememek",
+   "why_wrong": "Disk arızasında arşivin bir kısmının yıllardır boş olduğu ortaya çıktı."
+  },
+  {
+   "key": "ders-ssh-port",
+   "kind": "lesson",
+   "text": "SSH portunu değiştirip güvenlik duvarı kuralını güncellememek sunucuya erişimi kesti.",
+   "pattern": "SSH portunu değiştirirken güvenlik duvarında eski porta izin bırakmak",
+   "why_wrong": "Yeni port dışarıdan kapalıydı, sunucuya ancak konsoldan girilebildi."
+  },
+  {
+   "key": "ders-abonelik",
+   "kind": "lesson",
+   "text": "Yıllık yenilenen aboneliği takvime yazmamak, kullanılmayan hizmete iki yıl para ödetti.",
+   "pattern": "Yıllık ödemeli hizmetleri otomatik yenileme tarihiyle takvime eklememek",
+   "why_wrong": "İki yıl boyunca hiç açılmayan bir yazılıma tam ücret ödendi."
+  },
+  {
+   "key": "ders-git-lfs",
+   "kind": "lesson",
+   "text": "Büyük medya dosyalarını Git LFS kullanmadan depoya eklemek klonu şişirdi.",
+   "pattern": "Videoları doğrudan Git geçmişine commit etmek",
+   "why_wrong": "Depo birkaç gigabayta çıktı, yeni klonlar dakikalarca sürdü."
+  },
+  {
+   "key": "ders-parola-tekrar",
+   "kind": "lesson",
+   "text": "Aynı parolayı iki sitede kullanmak, bir sızıntıda diğer hesabı da riske attı.",
+   "pattern": "Farklı hizmetlerde aynı parolayı tekrar etmek",
+   "why_wrong": "Bir sitedeki sızıntıdan gelen parola ile e-posta hesabına giriş denendi."
+  },
+  {
+   "key": "gorev-kasko-yenile",
+   "kind": "task",
+   "text": "Ocakta biten kasko poliçesini yenilemek için acenteyi ara.",
+   "state": "open",
+   "due": "2027-01-05"
+  },
+  {
+   "key": "gorev-fide-dikimi",
+   "kind": "task",
+   "text": "Bahçeye iki fidan daha dik ve damla sulama hattını uzat.",
+   "state": "open",
+   "due": "2026-12-14"
+  },
+  {
+   "key": "gorev-pasaport",
+   "kind": "task",
+   "text": "Portekiz yolculuğu öncesi pasaporttaki boş sayfaları kontrol et.",
+   "state": "open",
+   "due": "2026-12-20"
+  },
+  {
+   "key": "gorev-bozcaada-ulasim",
+   "kind": "task",
+   "text": "Bozcaada feribotu için araç yerini ayırt ve dönüş saatini kesinleştir.",
+   "state": "open",
+   "due": "2026-12-10"
+  },
+  {
+   "key": "gorev-dis-randevu",
+   "kind": "task",
+   "text": "Diş hekiminden yılın ikinci kontrolü için randevu al.",
+   "state": "open",
+   "due": "2026-12-08"
+  },
+  {
+   "key": "gorev-kombi-filtre",
+   "kind": "task",
+   "text": "Kasım bakımında kombinin filtrelerini temizlet ve servis fişini sakla.",
+   "state": "done",
+   "due": "2026-11-15"
+  },
+  {
+   "key": "gorev-kurek-lisans",
+   "kind": "task",
+   "text": "Kürek kulübünün yeni dönem lisans formunu doldur.",
+   "state": "done",
+   "due": "2026-11-01"
+  },
+  {
+   "key": "gorev-vergi",
+   "kind": "task",
+   "text": "Kira geliri için yıllık beyanname taslağını mali müşavire gönder.",
+   "state": "open",
+   "due": "2027-03-01"
+  },
+  {
+   "key": "gorev-logseq-tasima",
+   "kind": "task",
+   "text": "Logseq grafiğindeki eski günlük sayfaları arşiv sayfasına taşı.",
+   "state": "done",
+   "due": "2026-11-22"
+  },
+  {
+   "key": "editor-eski",
+   "kind": "fact",
+   "text": "Uzun yıllar metin düzenleyici olarak Emacs kullandı.",
+   "entity": "metin-editoru",
+   "attribute": "varsayilan"
+  },
+  {
+   "key": "editor-yeni",
+   "kind": "fact",
+   "text": "Artık metin düzenleyici olarak Neovim kullanıyor.",
+   "entity": "metin-editoru",
+   "attribute": "varsayilan"
+  },
+  {
+   "key": "kabuk-eski",
+   "kind": "fact",
+   "text": "Yıllarca kabuk olarak zsh kullandı, takma adları ona göre yazmıştı.",
+   "entity": "kabuk",
+   "attribute": "varsayilan"
+  },
+  {
+   "key": "kabuk-yeni",
+   "kind": "fact",
+   "text": "Artık kabuk olarak nushell kullanıyor, tablo çıktısını seviyor.",
+   "entity": "kabuk",
+   "attribute": "varsayilan"
+  },
+  {
+   "key": "font-eski",
+   "kind": "fact",
+   "text": "Terminalde Fira Code yazı tipini kullanıyordu.",
+   "entity": "terminal-yazi-tipi",
+   "attribute": "varsayilan"
+  },
+  {
+   "key": "font-yeni",
+   "kind": "fact",
+   "text": "Terminalde artık Iosevka yazı tipini kullanıyor, gözü daha az yoruyor.",
+   "entity": "terminal-yazi-tipi",
+   "attribute": "varsayilan"
+  },
+  {
+   "key": "icecek-eski",
+   "kind": "fact",
+   "text": "Sabahları sade Türk kahvesi içiyordu.",
+   "entity": "sabah-icecegi",
+   "attribute": "tercih"
+  },
+  {
+   "key": "icecek-yeni",
+   "kind": "fact",
+   "text": "Sabahları artık matcha latte içiyor, kafeini daha dengeli buluyor.",
+   "entity": "sabah-icecegi",
+   "attribute": "tercih"
+  },
+  {
+   "key": "telefon-eski",
+   "kind": "fact",
+   "text": "Bir dönem Samsung Galaxy S21 kullandı, bataryası günü zor çıkarıyordu.",
+   "entity": "telefon",
+   "attribute": "model"
+  },
+  {
+   "key": "telefon-yeni",
+   "kind": "fact",
+   "text": "Telefonu artık Nothing Phone 2 ve arayüzünü sade buluyor.",
+   "entity": "telefon",
+   "attribute": "model"
+  },
+  {
+   "key": "izleme-eski",
+   "kind": "fact",
+   "text": "Sunucuları uzun süre New Relic ile izledi, maliyeti her ay artıyordu.",
+   "entity": "izleme",
+   "attribute": "arac"
+  },
+  {
+   "key": "izleme-yeni",
+   "kind": "fact",
+   "text": "Sunucu izlemesini artık Prometheus ve Grafana ile yapıyor.",
+   "entity": "izleme",
+   "attribute": "arac"
+  },
+  {
+   "key": "kavak-port",
+   "kind": "fact",
+   "text": "kavak-crm geliştirme ortamında 8090 portunu dinliyor.",
+   "scope": "kavak-crm"
+  },
+  {
+   "key": "kavak-db",
+   "kind": "fact",
+   "text": "kavak-crm veritabanı PostgreSQL 16 ve yedeği her gece alınıyor.",
+   "scope": "kavak-crm"
+  },
+  {
+   "key": "kavak-log",
+   "kind": "fact",
+   "text": "kavak-crm loglarını Loki'ye gönderiyor ve Grafana'dan okunuyor.",
+   "scope": "kavak-crm"
+  },
+  {
+   "key": "kavak-test",
+   "kind": "fact",
+   "text": "kavak-crm testleri go test ve testify ile koşuluyor, rapor CI'a yükleniyor.",
+   "scope": "kavak-crm"
+  },
+  {
+   "key": "kavak-redis",
+   "kind": "fact",
+   "text": "kavak-crm oturum verisini Redis 7'de tutuyor, kayıtların ömrü yirmi dakika.",
+   "scope": "kavak-crm"
+  },
+  {
+   "key": "kavak-auth",
+   "kind": "decision",
+   "text": "kavak-crm'de kimlik doğrulama için JWT yerine kısa ömürlü oturum çerezleri kullanılacak.",
+   "scope": "kavak-crm"
+  },
+  {
+   "key": "kavak-hata",
+   "kind": "preference",
+   "text": "kavak-crm'de hataları fmt.Errorf ile %w kullanarak sarmalamayı tercih ediyor.",
+   "scope": "kavak-crm"
+  },
+  {
+   "key": "kavak-ders",
+   "kind": "lesson",
+   "text": "kavak-crm'de önbelleği kayıt güncellenince temizlememek eski müşteri adlarını gösterdi.",
+   "scope": "kavak-crm",
+   "pattern": "Yazma yolunda önbelleği geçersiz kılmayı atlamak",
+   "why_wrong": "Güncellenen kayıt ekranda dakikalarca eski haliyle göründü."
+  },
+  {
+   "key": "kavak-deploy-eski",
+   "kind": "fact",
+   "text": "kavak-crm uzun süre Heroku üzerinde çalıştı, kurulumu kolaydı.",
+   "scope": "kavak-crm",
+   "entity": "kavak-crm",
+   "attribute": "deploy-hedefi"
+  },
+  {
+   "key": "kavak-deploy-yeni",
+   "kind": "fact",
+   "text": "kavak-crm artık Scaleway'deki sunucuya deploy ediliyor, maliyeti yarıya indi.",
+   "scope": "kavak-crm",
+   "entity": "kavak-crm",
+   "attribute": "deploy-hedefi"
+  },
+  {
+   "key": "dere-port",
+   "kind": "fact",
+   "text": "dere-mobil yerelde 19000 portunda Metro ile çalışıyor.",
+   "scope": "dere-mobil"
+  },
+  {
+   "key": "dere-deploy",
+   "kind": "fact",
+   "text": "dere-mobil EAS Build ile derlenip mağazalara gönderiliyor.",
+   "scope": "dere-mobil"
+  },
+  {
+   "key": "dere-e2e",
+   "kind": "fact",
+   "text": "dere-mobil'de uçtan uca testler Maestro ile yazılıyor.",
+   "scope": "dere-mobil"
+  },
+  {
+   "key": "dere-state",
+   "kind": "fact",
+   "text": "dere-mobil'de istemci durumu Redux Toolkit ile yönetiliyor.",
+   "scope": "dere-mobil"
+  },
+  {
+   "key": "dere-stil",
+   "kind": "fact",
+   "text": "dere-mobil'in arayüzü NativeWind ile yazılıyor, renkler tek dosyada.",
+   "scope": "dere-mobil"
+  },
+  {
+   "key": "dere-i18n",
+   "kind": "fact",
+   "text": "dere-mobil'de çeviri için i18next kullanılıyor ve Türkçe ile İngilizce destekleniyor.",
+   "scope": "dere-mobil"
+  },
+  {
+   "key": "dere-hata",
+   "kind": "fact",
+   "text": "dere-mobil'de istemci hataları Bugsnag'e raporlanıyor, kaynak haritaları otomatik yükleniyor.",
+   "scope": "dere-mobil"
+  },
+  {
+   "key": "dere-router",
+   "kind": "decision",
+   "text": "dere-mobil'de sayfa yönlendirmesi için Expo Router kullanılmasına karar verildi.",
+   "scope": "dere-mobil"
+  },
+  {
+   "key": "dere-paket-eski",
+   "kind": "fact",
+   "text": "dere-mobil'de paket yöneticisi olarak yarn kullanılıyordu, kurulumlar yavaştı.",
+   "scope": "dere-mobil",
+   "entity": "dere-mobil",
+   "attribute": "paket-yoneticisi"
+  },
+  {
+   "key": "dere-paket-yeni",
+   "kind": "fact",
+   "text": "dere-mobil'de artık paket yöneticisi bun, kilit dosyası da ona göre tutuluyor.",
+   "scope": "dere-mobil",
+   "entity": "dere-mobil",
+   "attribute": "paket-yoneticisi"
+  },
+  {
+   "key": "liman-dagster",
+   "kind": "fact",
+   "text": "liman-analitik'te zamanlanmış işler Dagster 1.9 üzerinde çalışıyor.",
+   "scope": "liman-analitik"
+  },
+  {
+   "key": "liman-ambar",
+   "kind": "fact",
+   "text": "liman-analitik'in veri ambarı DuckDB ve günlük yaklaşık 12 milyon satır yükleniyor.",
+   "scope": "liman-analitik"
+  },
+  {
+   "key": "liman-deploy",
+   "kind": "fact",
+   "text": "liman-analitik AWS ECS Fargate'e deploy ediliyor, imajlar ECR'den çekiliyor.",
+   "scope": "liman-analitik"
+  },
+  {
+   "key": "liman-log",
+   "kind": "fact",
+   "text": "liman-analitik iş loglarını CloudWatch'a yazıyor ve otuz gün sonra siliyor.",
+   "scope": "liman-analitik"
+  },
+  {
+   "key": "liman-test",
+   "kind": "fact",
+   "text": "liman-analitik'te testler pytest ile koşuluyor ve kapsam eşiği yüzde seksende tutuluyor.",
+   "scope": "liman-analitik"
+  },
+  {
+   "key": "liman-sir",
+   "kind": "fact",
+   "text": "liman-analitik'in sırları AWS Secrets Manager'dan okunuyor, kod içinde anahtar tutulmuyor.",
+   "scope": "liman-analitik"
+  },
+  {
+   "key": "liman-metrik-port",
+   "kind": "fact",
+   "text": "liman-analitik metriklerini 9200 portundan Prometheus'a açıyor.",
+   "scope": "liman-analitik"
+  },
+  {
+   "key": "liman-python-karari",
+   "kind": "decision",
+   "text": "liman-analitik'te Python sürümü 3.13 olarak sabitlendi, bağımlılıklar uv ile kilitleniyor.",
+   "scope": "liman-analitik"
+  },
+  {
+   "key": "liman-ders",
+   "kind": "lesson",
+   "text": "liman-analitik'te bellek limiti konmayan bir görev, düğümdeki diğer işleri açlığa düşürdü.",
+   "scope": "liman-analitik",
+   "pattern": "Konteynere bellek limiti koymadan büyük dosya işlemek",
+   "why_wrong": "Görev belleği şişirdi ve aynı düğümdeki diğer işler öldürüldü."
+  },
+  {
+   "key": "liman-semaya-gorev",
+   "kind": "task",
+   "text": "liman-analitik'te DuckDB şema göçünü tamamlayıp eski tabloları arşivle.",
+   "scope": "liman-analitik",
+   "state": "open",
+   "due": "2026-12-12"
+  }
+ ]
+}
