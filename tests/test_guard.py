@@ -395,6 +395,23 @@ class EngineFiles(VcsCase):
         self.assertEqual(set(pol["protected"]) - set(old["protected"]), {"bellek", ".bellek/motor/**"})
         self.assertNotIn("decision", stop(self.root))
 
+    def test_update_commits_refreshed_launcher(self):
+        """0.55.1'den beri `update` vault kökü başlatıcısını da tazeler; bu kendi yazımıdır, commit edilir (önceden
+        commit listesinden çıkarıldığı için tazelenen başlatıcı doctor'da 'motor komutu dışında değişti' görünüyordu)."""
+        lp = self.root / "bellek"
+        lp.write_text(install._LAUNCHER_MARK + " eski\nexec python3 x\n", encoding="utf-8", newline="")
+        # Eski sürümün setup'ı yazmıştır: güvenilen tabanda eski başlatıcı durur (kullanıcı commit'i olsaydı
+        # tazeleme "tabana geri dönüş" sayılır, hata görünmezdi).
+        vcs.commit(self.root, NOW, "eski sürümün setup'ı", trusted=(vcs.LAUNCHER_FILE,))
+        self.assertEqual(vcs.guarded(self.root), [])
+        env = {**os.environ, **ISOLATED}
+        r = subprocess.run([sys.executable, str(BIN), "update", "--vault", str(self.root), "--json"],
+                           capture_output=True, text=True, timeout=240, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr[-800:])
+        self.assertEqual(lp.read_text(encoding="utf-8"), install.ROOT_LAUNCHER)
+        self.assertEqual(vcs.guarded(self.root), [], "tazelenen başlatıcı update'in kendi yazımıdır")
+        self.assertEqual(head(self.root, "bellek").decode("utf-8"), install.ROOT_LAUNCHER)
+
     def test_rollback_from_agent_not_committed(self):
         install.update(self.root)
         vcs.commit(self.root, NOW, "güncel", trusted=(vcs.MOTOR_DIR,))

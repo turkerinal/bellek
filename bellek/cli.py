@@ -1303,7 +1303,7 @@ def cmd_update(args) -> int:
         # motoru kimin değiştirdiğini ayırt eder.
         who = "" if _interactive_human() else " (ajan oturumundan)"
         _engine_commit(root, utcnow(), f"bellek: motor {res['current']} → {res['available']}{who}", pre,
-                       tuple(w for w in vcs.ENGINE_WRITES if w != vcs.LAUNCHER_FILE))
+                       vcs.ENGINE_WRITES)  # 0.55.1'den beri vault kökü başlatıcısı da tazelenir
         res["policy"] = _policy_report(root)
     hosts_line = ""
     if res.get("refreshed") is not None:
@@ -1579,7 +1579,7 @@ def cmd_install(args) -> int:
         # seed=False: `update`'i yürüten motor taban kaydını bilmiyorsa (0.7.0 öncesi) kayıt burada doğmaz;
         # yoksa o motorun ardından attığı motor commit'i "motor dışı" sayılırdı (vcs._sync_locked).
         _engine_commit(root, utcnow(), "bellek: host dosyaları tazelendi", pre,
-                       (*host_writes, vcs.POLICY_FILE, *vcs.SKILL_WRITES), seed=False)
+                       (*host_writes, vcs.POLICY_FILE, vcs.LAUNCHER_FILE, *vcs.SKILL_WRITES), seed=False)
         if args.json:
             print(json.dumps(done, ensure_ascii=False))
         else:

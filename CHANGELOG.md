@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.55.2 — 2026-12-04
+
+- **Refreshed launcher is committed.** 0.55.1 rewrote the vault `./bellek` launcher during `update` but left it out of
+  the engine's own commit, so `doctor` reported it as changed outside a bellek command. `update` and
+  `install --refresh` now commit it like the other files they write; a launcher that was already tampered with before
+  the command is still not trusted.
+
 ## 0.55.1 — 2026-12-04
 
 - **`bellek update` refreshes the vault launcher.** The root `./bellek` script (and `bellek.cmd` on Windows) was only
