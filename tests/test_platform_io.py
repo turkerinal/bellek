@@ -1076,3 +1076,30 @@ class RootLauncherOnGitBash(unittest.TestCase):
         out = self._run("Linux")
         self.assertTrue(out.startswith("python3 ") and out.endswith("bellek write x y"), out)
         self.assertTrue(self._run("Darwin").startswith("python3 "))
+
+
+class RefreshRewritesRootLauncher(unittest.TestCase):
+    """`bellek update` host dosyalarını tazeliyor ama vault kökü `./bellek`'i bırakıyordu: 0.55.0'ın Git Bash düzeltmesi
+    güncellenen (Linux'tan senkronlanan) vault'lara hiç ulaşmazdı. Tazeleme bizim başlatıcımızı yeniler; kullanıcının
+    kendi `bellek` dosyasına ve olmayan başlatıcıya dokunmaz."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def test_old_launcher_refreshed(self):
+        from bellek.hosts import install
+        old = '#!/bin/sh\n# bellek kısayolu: vault kökünden `./bellek <komut>` (gömülü motoru çağırır)\nexec python3 x\n'
+        (self.root / "bellek").write_text(old, encoding="utf-8", newline="")
+        done = install.refresh_hosts(self.root, [])
+        self.assertEqual((self.root / "bellek").read_text(encoding="utf-8"), install.ROOT_LAUNCHER)
+        self.assertIn(str((self.root / "bellek").resolve()), done)
+        self.assertEqual(install.refresh_hosts(self.root, []), [], "değişmeyen başlatıcı raporlanmaz")
+
+    def test_foreign_or_missing_launcher_untouched(self):
+        from bellek.hosts import install
+        install.refresh_hosts(self.root, [])
+        self.assertFalse((self.root / "bellek").exists())
+        (self.root / "bellek").write_text("#!/bin/sh\necho benim\n", encoding="utf-8", newline="")
+        install.refresh_hosts(self.root, [])
+        self.assertEqual((self.root / "bellek").read_text(encoding="utf-8"), "#!/bin/sh\necho benim\n")

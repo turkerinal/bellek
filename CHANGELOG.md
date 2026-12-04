@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.55.1 — 2026-12-04
+
+- **`bellek update` refreshes the vault launcher.** The root `./bellek` script (and `bellek.cmd` on Windows) was only
+  written by `setup`, so the 0.55.0 Git Bash fix never reached updated or synced vaults. `update` now rewrites the
+  launcher bellek wrote; a user's own `bellek` file or a missing launcher is left alone.
+
 ## 0.55.0 — 2026-12-04
 
 - **Windows and macOS support (S-118).** One codebase now runs on Linux, Windows 11 and macOS. Platform differences

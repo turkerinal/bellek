@@ -313,6 +313,21 @@ def refresh_hosts(vault: Path, hosts: list[str] | None = None) -> list[str]:
     prune_backups(vault)  # önceki sürümlerin biriktirdiği `.bak.N` (raporlanmaz: host dosyası değişmedi)
     from .. import vault as V
     agents = [str(vault / "AGENTS.md")] if V.ensure_agents(vault) else []  # 0.7.4'e kadar güncellemede yenilenmiyordu
+    # Vault kökü başlatıcısı 0.55.0'a kadar güncellemede yenilenmiyordu (Git Bash `py -3` düzeltmesi ulaşmazdı).
+    # Yalnız bizim yazdığımız başlatıcı yenilenir: kullanıcının kendi `bellek` dosyasına ve olmayana dokunulmaz.
+    lp = vault / "bellek"
+    try:
+        ours = lp.is_file() and lp.read_text(encoding="utf-8").startswith(_LAUNCHER_MARK)
+    except (OSError, UnicodeDecodeError):
+        ours = False
+    if ours:
+        targets.append(str(lp))
+        before.setdefault(str(lp), stamp(str(lp)))
+        write_root_launcher(vault, python=py, portable=True)
+        if sys.platform == "win32":
+            cmd = str(vault / "bellek.cmd")
+            before.setdefault(cmd, stamp(cmd))
+            targets.append(cmd)
     # Yalnız gerçekten değişen (ya da yeni) dosyalar raporlanır.
     return [p for p in dict.fromkeys(targets) if stamp(p) != before.get(p)] + agents
 
@@ -418,6 +433,7 @@ def _strip_ours(hooks: dict) -> dict:
 
 CLAUDE_ALLOW = ["Bash(./bellek:*)", "Bash(./bellek *)", "Bash(python3 .bellek/motor/bin/bellek:*)",
                 "Bash(python3 .bellek/motor/bin/bellek *)"]
+_LAUNCHER_MARK = "#!/bin/sh\n# bellek kısayolu:"
 ROOT_LAUNCHER = """#!/bin/sh
 # bellek kısayolu: vault kökünden `./bellek <komut>` (gömülü motoru çağırır)
 # Windows Git Bash/MSYS/Cygwin'de python3 yoktur (ya da Microsoft Store yer tutucusudur): Python başlatıcısı `py -3`.

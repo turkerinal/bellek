@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bellek"
-version = "0.55.0"
+version = "0.55.1"
 description = "Markdown-canonical, deterministic, local memory for agent CLIs (Claude Code, OpenCode, Codex, Kiro, Antigravity, Pi, OMP, Hermes)"
 readme = "README.md"
 license = {text = "MIT"}
