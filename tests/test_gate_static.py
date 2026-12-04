@@ -75,16 +75,27 @@ class Static(unittest.TestCase):
             for m in imports(p):
                 self.assertFalse(m.startswith(".hosts") or m.startswith("bellek.hosts"), f"{p.name} → {m}")
 
-    # Yerel süreçler arası iletişim (S-79): yalnız unix soketi; ağ ailesi yasak (aşağıdaki test).
+    # Yerel süreçler arası iletişim (S-79): POSIX'te unix soketi; Windows'ta (AF_UNIX yok) yalnız geri döngü TCP
+    # (0.57.0). Ağ yasak: her TCP bind/connect `vektor.LOOPBACK` (127.0.0.1) sabitine gider; ad çözme, tüm
+    # arayüzler ve URL açma yoktur.
     LOCAL_IPC_MODULES = {"vektor.py", "vektor_sunucu.py"}
 
-    def test_local_ipc_is_unix_only(self):  # D2: soket var ama ağ yok
+    def test_local_ipc_is_loopback_only(self):  # D2: soket var ama ağ yok
+        import re as _re
+        from bellek import vektor as _v
+        self.assertEqual(_v.LOOPBACK, "127.0.0.1")
         for name in self.LOCAL_IPC_MODULES:
             src = (PKG / name).read_text(encoding="utf-8")
             self.assertIn("AF_UNIX", src, name)
-            for bad in ("AF_INET", "create_connection", "urlopen", "getaddrinfo"):
+            for bad in ("create_connection", "urlopen", "getaddrinfo", "gethostbyname", "0.0.0.0", "INADDR_ANY",
+                        "AF_INET6", "SO_REUSEADDR"):
                 self.assertNotIn(bad, src, f"{name}: {bad}")
+            for call in _re.findall(r"\.(?:bind|connect)\(\(([^,]+),", src):
+                self.assertIn("LOOPBACK", call, f"{name}: geri döngü dışı TCP adresi: {call}")
             self.assertEqual({m.split(".")[0] for m in imports(PKG / name)} & (NETWORK - {"socket"}), set(), name)
+
+    def test_vcredist_has_no_network_import(self):  # indirme PowerShell'de; Python tarafı ağ modülü yüklemez
+        self.assertEqual({m.split(".")[0] for m in imports(PKG / "vcredist.py")} & NETWORK, set())
 
     def test_no_network_in_core(self):  # D2
         for p in CORE + sorted((PKG / "hosts").glob("*.py")):

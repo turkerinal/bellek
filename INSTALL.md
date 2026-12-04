@@ -72,8 +72,12 @@ git --version
 
 If either is missing, tell the user and STOP. Never install system packages without the user's approval. Tested on
 Linux and Windows 11 (full test suite, nightly task end to end); macOS is written and unit-tested but has not been run on
-a real Mac. On Windows use `py -3` instead of `python3` and run the commands from Git Bash (Claude Code hooks need it);
-vector search is not available on Windows (keyword search is used).
+a real Mac. On Windows use `py -3` instead of `python3` and run the commands from Git Bash (Claude Code hooks need it).
+Vector search works on Windows too (local `127.0.0.1` transport) but needs the Microsoft Visual C++ 2015-2022 runtime,
+which a fresh Windows 11 lacks: on Windows add `--vcredist` to the `setup` line below **if the user agreed to vector
+search** — it installs only that official Microsoft package (winget, or Microsoft's download checked for a valid
+Microsoft signature) and Windows shows the user one administrator prompt. Tell the user before running it. Inside WSL,
+follow the Linux steps unchanged.
 
 ## 2. Get the source and install — one command block
 

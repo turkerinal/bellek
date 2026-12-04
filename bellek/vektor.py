@@ -91,10 +91,21 @@ def load_config() -> dict | None:
 _TEMP_ROOTS = ("/tmp", "/var/tmp", "/dev/shm")
 
 
+LOOPBACK = "127.0.0.1"  # TCP taşıması yalnız geri döngü adresine bağlanır/bağlar; ağ arayüzü asla
+# Windows'ta dinlenmeyen yerel porta bağlanma ~2,03 sn sürüyor (win11-test, 5/5 ölçüm): bağlanmadan önce uç nokta
+# dosyası ve sunucu sürecinin canlılığı denetlenir, bağlanma süresi de bu sınırla kesilir.
+CONNECT_TIMEOUT = 0.3
+
+
+def tcp_mode() -> bool:
+    """Taşıma: POSIX'te UNIX soketi; Windows'ta (CPython'da `socket.AF_UNIX` yok, Win11'de ölçüldü) yerel TCP +
+    uç nokta dosyası (port, anahtar, pid). `BELLEK_VEKTOR_TCP=1` aynı TCP yolunu Linux'ta sınamak içindir."""
+    return os.name == "nt" or os.environ.get("BELLEK_VEKTOR_TCP") == "1"
+
+
 def supported() -> bool:
-    """Vektör sunucusu UNIX soketi ister. Windows CPython'da `socket.AF_UNIX` yok (Win11'de ölçüldü); adlandırılmış
-    kanal (multiprocessing.connection) kanca bütçesini dondurabildiği için Windows'ta vektör araması kapsam dışıdır."""
-    return os.name != "nt" and hasattr(socket, "AF_UNIX")
+    """Vektör araması bu platformda çalışabilir mi? POSIX: UNIX soketi gerekir. Windows: yerel TCP (0.57.0)."""
+    return os.name == "nt" or hasattr(socket, "AF_UNIX")
 
 
 def _is_under(p: str, base: str, mod=os.path) -> bool:
@@ -153,19 +164,107 @@ def socket_path(root: Path) -> Path:
 
 
 def log_path(root: Path) -> Path:
+    """Sunucu günlüğü. Windows'ta vault dışında (uç nokta dosyasının yanında): sunucunun açık tuttuğu günlük, vault
+    klasörünün silinmesini engellerdi (açık dosya Windows'ta silinemez)."""
+    if os.name == "nt":
+        return socket_path(root).with_suffix(".log")
     return Path(root) / ".index" / "vektor-sunucu.log"
+
+
+def endpoint_path(root: Path) -> Path:
+    """TCP taşımasında sunucunun yazdığı uç nokta dosyası: {"port", "token", "pid"} (kullanıcıya özel dizinde, 0600)."""
+    return socket_path(root).with_suffix(".port")
+
+
+def read_endpoint(root: Path) -> dict | None:
+    return read_endpoint_file(endpoint_path(root))
+
+
+def read_endpoint_file(path: Path) -> dict | None:
+    """Uç nokta dosyasını doğrulayarak okur; bozuk/eksik alan ya da dosya yoksa None."""
+    try:
+        d = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(d, dict):
+        return None
+    port, token, pid = d.get("port"), d.get("token"), d.get("pid")
+    if not (isinstance(port, int) and 0 < port < 65536 and isinstance(token, str) and len(token) >= 16
+            and isinstance(pid, int) and pid > 0):
+        return None
+    return d
+
+
+def pid_alive(pid: int) -> bool:
+    """Süreç yaşıyor mu? Windows'ta `os.kill(pid, 0)` süreci SONLANDIRIR; orada OpenProcess + GetExitCodeProcess."""
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        h = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return ctypes.get_last_error() == 5  # erişim reddi: süreç var (başka kullanıcının)
+        try:
+            code = wintypes.DWORD()
+            if not k32.GetExitCodeProcess(h, ctypes.byref(code)):
+                return False
+            return code.value == 259  # STILL_ACTIVE
+        finally:
+            k32.CloseHandle(h)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def connect(root: Path, timeout: float) -> tuple[socket.socket, str | None] | None:
+    """Sunucuya bağlı soket ve (TCP'de) istek anahtarı; sunucu yoksa hızlıca None (kanca bütçesi)."""
+    if tcp_mode():
+        ep = read_endpoint(root)
+        if ep is None or not pid_alive(ep["pid"]):
+            return None
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(min(timeout, CONNECT_TIMEOUT))
+        try:
+            s.connect((LOOPBACK, ep["port"]))
+        except OSError:
+            s.close()
+            return None
+        s.settimeout(timeout)
+        return s, ep["token"]
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(timeout)
+    try:
+        s.connect(str(socket_path(root)))
+    except OSError:
+        s.close()
+        return None
+    return s, None
 
 
 def request(root: Path, req: dict, timeout: float) -> dict | None:
     """Sunucuya tek istek. Bağlanamazsa, zaman aşarsa, yanıt bozuksa ya da platform desteklemiyorsa None."""
     if not supported():
         return None
-    path = socket_path(root)
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.settimeout(timeout)
     try:
-        s.connect(str(path))
-        s.sendall((json.dumps({"v": PROTOCOL, **req}, ensure_ascii=False) + "\n").encode("utf-8"))
+        got = connect(root, timeout)
+    except (OSError, AttributeError):  # AttributeError: AF_UNIX'siz platform (eski davranışla uyum)
+        return None
+    if got is None:
+        return None
+    s, token = got
+    msg = {"v": PROTOCOL, **req}
+    if token is not None:
+        msg["t"] = token
+    try:
+        s.sendall((json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8"))
         buf = b""
         while not buf.endswith(b"\n"):
             chunk = s.recv(1 << 16)
@@ -197,13 +296,18 @@ def spawn(root: Path, cfg: dict) -> bool:
     motor = Path(__file__).resolve().parent.parent
     env = {**os.environ, "PYTHONPATH": str(motor), "BELLEK_VEKTOR": "1"}
     try:
+        log_path(root).parent.mkdir(parents=True, exist_ok=True)
         log = open(log_path(root), "ab")
     except OSError:
         log = subprocess.DEVNULL
+    cmd = [cfg["python"], "-m", "bellek", "vektor", "serve", "--vault", str(Path(root).resolve())]
     try:
-        subprocess.Popen([cfg["python"], "-m", "bellek", "vektor", "serve", "--vault", str(Path(root).resolve())],
-                         stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env, cwd=str(motor),
-                         start_new_session=True, close_fds=True)
+        if os.name == "nt":  # çalışma dizini vault dışında: süreç dizini Windows'ta klasör silmeyi engeller
+            log_path(root).parent.mkdir(parents=True, exist_ok=True)
+            _popen_detached_windows(cmd, log, env, str(socket_path(root).parent))
+        else:
+            subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env, cwd=str(motor),
+                             start_new_session=True, close_fds=True)
         return True
     except OSError:
         try:  # başlatılamadıysa kilit kalmasın (yığılan bayat .spawn dosyaları)
@@ -214,6 +318,27 @@ def spawn(root: Path, cfg: dict) -> bool:
     finally:
         if log is not subprocess.DEVNULL:
             log.close()
+
+
+_DETACHED_PROCESS = 0x00000008
+_CREATE_NEW_PROCESS_GROUP = 0x00000200
+_CREATE_BREAKAWAY_FROM_JOB = 0x01000000
+
+
+def _popen_detached_windows(cmd: list[str], log, env: dict, cwd: str):
+    """Windows: konsolsuz, ayrı süreç grubu. Ajan kancayı "kapanınca öldür" iş nesnesinde (job) çalıştırıyorsa sunucu
+    kancayla ölmesin diye işten kopar; iş kopmaya izin vermezse (erişim reddi) kopmadan başlatılır."""
+    flags = _DETACHED_PROCESS | _CREATE_NEW_PROCESS_GROUP
+    kw = dict(stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env, cwd=cwd, close_fds=True)
+    try:
+        return subprocess.Popen(cmd, creationflags=flags | _CREATE_BREAKAWAY_FROM_JOB, **kw)
+    except OSError:
+        return subprocess.Popen(cmd, creationflags=flags, **kw)
+
+
+def venv_python(venv: Path) -> Path:
+    """Sanal ortamın yorumlayıcısı: Windows'ta `Scripts\\python.exe`, POSIX'te `bin/python`."""
+    return venv / "Scripts" / "python.exe" if os.name == "nt" else venv / "bin" / "python"
 
 
 def search(root: Path, query: str, ids: list[str], tau: float, k: int, timeout: float) -> list[tuple[str, float]] | None:
@@ -299,9 +424,12 @@ def install(root: Path, *, device: str = "cpu", python: str | None = None, now: 
     if not supported():
         return {"ok": False, "stage": "platform", "device": device,
                 "reason": "bu platformda vektör araması desteklenmiyor (UNIX soketi yok); arama sözcüksel kalır"}
+    from . import vcredist
+    if vcredist.eksik():  # ~450 MB indirmeden önce: onnxruntime bu kitaplık olmadan yüklenemez (temiz Win11'de ölçüldü)
+        return {"ok": False, "stage": "vcredist", "device": device, "reason": vcredist.NEDEN}
     py = python or sys.executable
     venv = data_dir() / "venv"
-    vpy = venv / "bin" / "python"
+    vpy = venv_python(venv)
     motor = str(Path(__file__).resolve().parent.parent)
     had_venv = venv.exists()
     had_cache = model_cache_dir().exists()

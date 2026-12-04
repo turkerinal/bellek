@@ -35,7 +35,9 @@ can also manage it directly:
   idle). A vault in a temporary directory (`/tmp`, `/var/tmp`, `/dev/shm`, `$TMPDIR`) is a test or trial vault: vector
   search is off there unless `BELLEK_VEKTOR=1`, and its server stops after 5 min idle.
 - **Privacy:** the model is downloaded only at install time; the server doesn't go to the network and talks only over a
-  user-private unix socket. Vectors are derived data (`.index/vektor.db`), not written to the vault.
+  user-private unix socket (Windows: TCP bound only to `127.0.0.1`, with a random per-start token in a `0600` endpoint
+  file; requests without it are refused). Windows needs the Microsoft Visual C++ runtime (`vektor kur --vcredist`
+  installs the official package). Vectors are derived data (`.index/vektor.db`), not written to the vault.
 - **Effect (blind holdout v3):** hook recall@5 0.58 → 0.75; `bellek recall` 0.70 → 0.87.
 - If the server is absent or late, search continues with the lexical result. To turn it off (and keep `setup` offline),
   set `BELLEK_VEKTOR=0`.

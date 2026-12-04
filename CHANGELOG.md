@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.57.0 — 2026-12-05
+
+- **Vector search on Windows.** Windows CPython has no `AF_UNIX`, so the warm embedding server now speaks TCP bound
+  only to `127.0.0.1` on a random port there. It writes a `0600` endpoint file (port, random token, pid) next to the
+  socket path; every request carries the token (checked with `hmac.compare_digest`) and requests without it are closed
+  unanswered. Linux/macOS keep the UNIX socket; `BELLEK_VEKTOR_TCP=1` runs the TCP path on Linux for tests.
+- **No hook stall when the server is gone.** Connecting to a closed local port takes ~2 s on Windows (measured), so the
+  client first checks the endpoint file and that the server pid is alive (`OpenProcess`, never `os.kill` on Windows)
+  and caps the connect at 0.3 s. Measured on a clean Windows 11 VM: hook 195 ms with a killed server or a stale
+  endpoint, 197 ms with a live one; semantic recall finds "Pamuk" for "evcil hayvanın ismi".
+- **Visual C++ runtime.** onnxruntime needs it and a fresh Windows 11 lacks it. `vektor kur` now stops before the
+  ~450 MB download and says so; `--vcredist` (or answering yes in a terminal, or the setup wizard's default) installs
+  the official Microsoft package via winget, else from `aka.ms/vs/17/release` after checking a valid Microsoft
+  Authenticode signature (one administrator prompt). Verified on a clean VM without winget: setup with `--vcredist`
+  installed the runtime and vector search in 119 s.
+- **Windows housekeeping.** The server opens `vektor.db` per request and keeps its log and working directory outside the
+  vault, so the vault folder can be deleted while it runs (verified; the server then exits and removes its endpoint
+  file). Server lock uses `msvcrt` on Windows; `vektor durum` shows RAM on Windows and the transport.
+- The static gate now allows TCP only to the `LOOPBACK` constant (no name resolution, `0.0.0.0`, IPv6 or
+  `SO_REUSEADDR`); `vcredist.py` imports no network module (PowerShell downloads).
+
 ## 0.56.0 — 2026-12-04
 
 - **First-run setup wizard.** Bare `bellek setup` in a human terminal now asks, in order: (1) the language — Türkçe,

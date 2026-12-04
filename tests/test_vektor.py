@@ -59,7 +59,8 @@ class StoreTest(VaultCase):
 class SocketTest(VaultCase):
     def setUp(self):
         super().setUp()
-        self.run = Path(tempfile.mkdtemp(prefix="bv-", dir="/tmp"))
+        # POSIX: kısa yol (unix soket yolu ≤108 bayt); Windows'ta /tmp yok, uç nokta dosyası geçici dizine yazılır
+        self.run = Path(tempfile.mkdtemp(prefix="bv-", dir=None if os.name == "nt" else "/tmp"))
         cfgdir = self.tmp / "cfg"
         (cfgdir / "bellek").mkdir(parents=True)
         (cfgdir / "bellek" / "vektor.json").write_text(json.dumps({"enabled": True, "python": "/yok/python"}), encoding="utf-8", newline="")
@@ -141,6 +142,7 @@ class SocketTest(VaultCase):
         self.assertEqual(vektor.request(self.root, {"op": "ping"}, 1), {"ok": True})
         return th
 
+    @unittest.skipIf(os.name == "nt", "UNIX soketi devralma: Windows'ta taşıma TCP (TcpSocketTest sınar)")
     def test_exits_when_socket_taken_over(self):
         """Soketi başka süreç devraldıysa (yol silinip yeniden bağlandı) eski sunucu erişilemez kalır; kapanmalı ve
         yeni sahibin soketini silmemeli."""
@@ -197,6 +199,185 @@ class SocketTest(VaultCase):
             res = recall.search(self.root, "evcil hayvanımızın ismi", scope="global", now=NOW, log=False)
         self.assertEqual(res.hits, [])
         sp.assert_called_once()
+
+
+@unittest.skipIf(np is None, "numpy yok")
+class TcpSocketTest(SocketTest):
+    """Windows taşıması (0.57.0): yerel TCP + uç nokta dosyası. `BELLEK_VEKTOR_TCP=1` ile aynı yol Linux'ta da sınanır;
+    SocketTest'in bütün testleri bu taşımada da koşar."""
+
+    def setUp(self):
+        super().setUp()
+        self.tcp_env = mock.patch.dict(os.environ, {"BELLEK_VEKTOR_TCP": "1"})
+        self.tcp_env.start()
+
+    def tearDown(self):
+        self.tcp_env.stop()
+        super().tearDown()
+
+    def test_exits_when_socket_taken_over(self):
+        """Uç nokta dosyasını başka bir sunucu devraldıysa eski sunucu kapanır ve yeni sahibin dosyasını silmez."""
+        from bellek import vektor_sunucu as S
+        self.w(draft("Kedimizin adı Pamuk."))
+        with mock.patch.object(S, "VAULT_CHECK_S", 0.1, create=True):
+            th = self._start(S, io.StringIO())
+            ep = vektor.endpoint_path(self.root)
+            yeni = {"port": 9, "token": "x" * 32, "pid": os.getpid()}
+            ep.write_text(json.dumps(yeni), encoding="utf-8", newline="")
+            th.join(5)
+            alive = th.is_alive()
+            kalan = vektor.read_endpoint(self.root)
+        self.assertFalse(alive, "uç noktası devralınan sunucu açık kaldı")
+        self.assertEqual(kalan, yeni, "eski sunucu yeni sahibin uç nokta dosyasını sildi")
+
+    def test_endpoint_is_loopback_private_and_token_required(self):
+        from bellek import vektor_sunucu as S
+        self.w(draft("Kedimizin adı Pamuk."))
+        th = self._start(S, io.StringIO())
+        try:
+            ep = vektor.read_endpoint(self.root)
+            self.assertEqual(ep["pid"], os.getpid())
+            self.assertGreaterEqual(len(ep["token"]), 32)
+            if os.name != "nt":
+                self.assertEqual(vektor.endpoint_path(self.root).stat().st_mode & 0o777, 0o600)
+            # anahtarsız istek: sunucu yanıt vermeden kapatır
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.settimeout(2)
+            s.connect((vektor.LOOPBACK, ep["port"]))
+            s.sendall(b'{"v": 1, "op": "stat"}\n')
+            self.assertEqual(s.recv(4096), b"")
+            s.close()
+            # yanlış anahtar da reddedilir
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.settimeout(2)
+            s.connect((vektor.LOOPBACK, ep["port"]))
+            s.sendall(json.dumps({"v": 1, "op": "stat", "t": "y" * 48}).encode() + b"\n")
+            self.assertEqual(s.recv(4096), b"")
+            s.close()
+            self.assertEqual(vektor.request(self.root, {"op": "ping"}, 1), {"ok": True})
+        finally:
+            vektor.request(self.root, {"op": "quit"}, 1)
+            th.join(5)
+        self.assertIsNone(vektor.read_endpoint(self.root), "kapanan sunucu uç nokta dosyasını bırakmamalı")
+
+    def test_dead_server_endpoint_fails_fast_without_connecting(self):
+        """Windows'ta dinlenmeyen porta bağlanma ~2 sn sürer (ölçüldü): ölü pid'li uç noktada hiç bağlanılmaz."""
+        ep = vektor.endpoint_path(self.root)
+        ep.parent.mkdir(parents=True, exist_ok=True)
+        ep.write_text(json.dumps({"port": 9, "token": "x" * 32, "pid": 2 ** 22 + 12345}), encoding="utf-8", newline="")
+        with mock.patch.object(vektor.socket, "socket", side_effect=AssertionError("bağlanılmamalıydı")):
+            t0 = time.monotonic()
+            self.assertIsNone(vektor.request(self.root, {"op": "ping"}, 2))
+        self.assertLess(time.monotonic() - t0, 0.2)
+
+    def test_live_pid_but_closed_port_is_bounded(self):
+        """Pid canlı ama port dinlenmiyorsa bağlanma CONNECT_TIMEOUT ile kesilir (kanca bütçesi)."""
+        k = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        k.bind((vektor.LOOPBACK, 0))
+        port = k.getsockname()[1]
+        k.close()
+        ep = vektor.endpoint_path(self.root)
+        ep.parent.mkdir(parents=True, exist_ok=True)
+        ep.write_text(json.dumps({"port": port, "token": "x" * 32, "pid": os.getpid()}), encoding="utf-8", newline="")
+        t0 = time.monotonic()
+        self.assertIsNone(vektor.request(self.root, {"op": "ping"}, 5))
+        self.assertLess(time.monotonic() - t0, vektor.CONNECT_TIMEOUT + 0.5)
+
+    def test_bad_endpoint_files_are_ignored(self):
+        ep = vektor.endpoint_path(self.root)
+        ep.parent.mkdir(parents=True, exist_ok=True)
+        for bozuk in ("{", "[]", '{"port": 0, "token": "xxxxxxxxxxxxxxxxxxxx", "pid": 1}',
+                      '{"port": 80, "token": "kisa", "pid": 1}', '{"port": 80, "token": "xxxxxxxxxxxxxxxxxxxx"}'):
+            ep.write_text(bozuk, encoding="utf-8", newline="")
+            self.assertIsNone(vektor.read_endpoint(self.root), bozuk)
+            self.assertIsNone(vektor.request(self.root, {"op": "ping"}, 0.5))
+
+
+class WindowsSpawnTest(unittest.TestCase):
+    def test_detached_popen_breaks_away_from_job_and_falls_back(self):
+        calls = []
+
+        def fake_popen(cmd, **kw):
+            calls.append(kw["creationflags"])
+            if kw["creationflags"] & vektor._CREATE_BREAKAWAY_FROM_JOB:
+                raise PermissionError("iş kopmaya izin vermiyor")
+            return "proc"
+
+        with mock.patch("subprocess.Popen", side_effect=fake_popen):
+            self.assertEqual(vektor._popen_detached_windows(["py"], None, {}, "."), "proc")
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(calls[0] & vektor._CREATE_BREAKAWAY_FROM_JOB)
+        self.assertTrue(calls[1] & vektor._DETACHED_PROCESS)
+        self.assertFalse(calls[1] & vektor._CREATE_BREAKAWAY_FROM_JOB)
+
+    def test_venv_python_per_platform(self):
+        v = Path("v")  # yamadan önce: os.name="nt" iken Path() Linux'ta WindowsPath kurmaya çalışır
+        beklenen = v / "Scripts" / "python.exe"
+        with mock.patch.object(vektor.os, "name", "nt"):
+            got = vektor.venv_python(v)
+        self.assertEqual(got, beklenen)
+        if os.name != "nt":
+            self.assertEqual(vektor.venv_python(v), v / "bin" / "python")
+
+    def test_pid_alive(self):
+        self.assertTrue(vektor.pid_alive(os.getpid()))
+        self.assertFalse(vektor.pid_alive(2 ** 22 + 12345))
+
+
+class MemTest(unittest.TestCase):
+    def test_mem_mb_reports_rss_on_every_platform(self):
+        """`vektor durum` RAM satırı: Linux'ta /proc, Windows'ta GetProcessMemoryInfo (0.57.0 öncesi Windows'ta None)."""
+        from bellek import vektor_sunucu as S
+        m = S.mem_mb()
+        self.assertGreater(m.get("VmRSS") or 0, 1)
+        self.assertGreaterEqual(m.get("VmHWM") or 0, m["VmRSS"])
+
+
+class VcRedistTest(unittest.TestCase):
+    def test_eksik_and_install_stops_before_download(self):
+        from bellek import vcredist
+        self.assertFalse(vcredist.eksik(loader=lambda d: None))
+
+        def yok(d):
+            if d == "msvcp140.dll":
+                raise OSError("yok")
+        self.assertTrue(vcredist.eksik(loader=yok))
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(vcredist, "eksik", return_value=True), \
+                mock.patch("subprocess.run") as run:
+            res = vektor.install(Path(d), quiet=True)
+        self.assertEqual(res["stage"], "vcredist")
+        self.assertIn("Visual C++", res["reason"])
+        run.assert_not_called()
+
+    def test_kur_prefers_winget_then_signed_download(self):
+        import subprocess
+        from bellek import vcredist
+        durum = {"eksik": True}
+        seen = []
+
+        def run(cmd, **kw):
+            seen.append(cmd[0])
+            if cmd[0] == "winget":
+                return subprocess.CompletedProcess(cmd, 1, "", "kaynak yok")
+            durum["eksik"] = False
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        res = vcredist.kur(run=run, which=lambda n: "C:/winget.exe", denetle=lambda: durum["eksik"])
+        self.assertEqual((res["ok"], res["yol"]), (True, "indirme"))
+        self.assertEqual(seen, ["winget", "powershell"])
+        betik = vcredist._ps_betigi("x64")
+        self.assertIn("https://aka.ms/vs/17/release/vc_redist.x64.exe", betik)
+        self.assertIn("Get-AuthenticodeSignature", betik)
+        self.assertIn("O=Microsoft Corporation", betik)
+        self.assertIn("-Verb RunAs", betik)
+        self.assertEqual(vcredist.kur(run=run, which=lambda n: None, denetle=lambda: False)["yol"], "gerekmez")
+
+    def test_kur_reports_failure(self):
+        import subprocess
+        from bellek import vcredist
+        res = vcredist.kur(run=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 97, "", "imza geçersiz"),
+                           which=lambda n: None, denetle=lambda: True)
+        self.assertFalse(res["ok"])
+        self.assertIn("97", res["neden"])
 
 
 class TestHygiene(unittest.TestCase):

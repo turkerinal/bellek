@@ -9,9 +9,10 @@ Protokol (JSON satırı): {"op": "ping"|"search"|"stat"|"quit", ...}. Boşta `id
 
 from __future__ import annotations
 
-import fcntl
+import hmac
 import json
 import os
+import secrets
 import socket
 import sqlite3
 import sys
@@ -20,12 +21,38 @@ from pathlib import Path
 from typing import Callable
 
 from . import _io
-from . import frontmatter, vektor
+from . import frontmatter, locking, vektor
 
 Embed = Callable[[list[str]], "object"]  # metinler → (n, dim) float32 dizi (normalize)
 
 
+def _mem_mb_windows() -> dict:
+    """Windows: çalışma kümesi (RSS karşılığı) ve tepesi, K32GetProcessMemoryInfo ile."""
+    import ctypes
+    from ctypes import wintypes
+
+    class PMC(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                    ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
+    try:
+        k32 = ctypes.WinDLL("kernel32")
+        k32.GetCurrentProcess.restype = wintypes.HANDLE
+        k32.K32GetProcessMemoryInfo.argtypes = (wintypes.HANDLE, ctypes.POINTER(PMC), wintypes.DWORD)
+        c = PMC()
+        c.cb = ctypes.sizeof(PMC)
+        if not k32.K32GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(c), c.cb):
+            return {}
+        return {"VmRSS": round(c.WorkingSetSize / 1048576, 1), "VmHWM": round(c.PeakWorkingSetSize / 1048576, 1)}
+    except (OSError, AttributeError):
+        return {}
+
+
 def mem_mb() -> dict:
+    if os.name == "nt":
+        return _mem_mb_windows()
     out = {}
     try:
         with open(f"/proc/{os.getpid()}/status", encoding="utf-8") as f:
@@ -49,13 +76,22 @@ class Store:
         self.ids: list[str] = []
         self.hashes: dict[str, str] = {}
         self.mat = np.zeros((0, vektor.MODEL_DIM), dtype=np.float32)
-        self.db = sqlite3.connect(str(self.root / ".index" / "vektor.db"))
-        self.db.execute("CREATE TABLE IF NOT EXISTS vec(id TEXT PRIMARY KEY, h TEXT NOT NULL, model TEXT NOT NULL, v BLOB NOT NULL)")
-        self.db.commit()
+        self.db_path = self.root / ".index" / "vektor.db"
+        con = self._db()
+        try:
+            con.execute("CREATE TABLE IF NOT EXISTS vec(id TEXT PRIMARY KEY, h TEXT NOT NULL, model TEXT NOT NULL, v BLOB NOT NULL)")
+            con.commit()
+        finally:
+            con.close()
         self.embedded_total = 0
 
+    def _db(self) -> sqlite3.Connection:
+        # İstek başına açılıp kapanır: Windows'ta açık dosya klasörün silinmesini engeller (kullanıcı vault'u ya da
+        # geçici deneme kasasını silemezdi; win11-test'te WinError 32 ölçüldü). Açma maliyeti istek başına ~1 ms.
+        return sqlite3.connect(str(self.db_path))
+
     def close(self) -> None:
-        self.db.close()
+        pass
 
     def _doc_text(self, row) -> str:
         tags: list[str] = []
@@ -81,7 +117,14 @@ class Store:
         want = {r["id"]: r for r in rows}
         if set(want) == set(self.ids) and all(self.hashes.get(i) == want[i]["content_hash"] for i in self.ids):
             return 0
-        cached = {r[0]: (r[1], r[2], r[3]) for r in self.db.execute("SELECT id, h, model, v FROM vec")}
+        db = self._db()
+        try:
+            return self._sync(db, np, want)
+        finally:
+            db.close()
+
+    def _sync(self, db, np, want: dict) -> int:
+        cached = {r[0]: (r[1], r[2], r[3]) for r in db.execute("SELECT id, h, model, v FROM vec")}
         todo = [i for i, r in want.items()
                 if not (i in cached and cached[i][0] == r["content_hash"] and cached[i][1] == self.model)]
         if todo:
@@ -90,13 +133,13 @@ class Store:
                 vecs = np.asarray(self.embed_docs([self._doc_text(want[i]) for i in part]), dtype=np.float32)
                 for i, v in zip(part, vecs):
                     cached[i] = (want[i]["content_hash"], self.model, v.astype(np.float32).tobytes())
-                    self.db.execute("INSERT OR REPLACE INTO vec(id, h, model, v) VALUES(?,?,?,?)",
+                    db.execute("INSERT OR REPLACE INTO vec(id, h, model, v) VALUES(?,?,?,?)",
                                     (i, want[i]["content_hash"], self.model, cached[i][2]))
             self.embedded_total += len(todo)
         gone = [i for i in cached if i not in want]
         if gone:
-            self.db.executemany("DELETE FROM vec WHERE id=?", [(i,) for i in gone])
-        self.db.commit()
+            db.executemany("DELETE FROM vec WHERE id=?", [(i,) for i in gone])
+        db.commit()
         self.ids = sorted(want)
         self.hashes = {i: want[i]["content_hash"] for i in self.ids}
         self.mat = (np.stack([np.frombuffer(cached[i][2], dtype=np.float32) for i in self.ids])
@@ -183,6 +226,8 @@ def _owns(sock: Path, ino: int) -> bool:
 
 
 def _alive(path: Path) -> bool:
+    """UNIX soketinde eski (kilitsiz) bir sunucu yanıt veriyor mu? TCP taşımasında bu denetim uç nokta dosyasıyla
+    yapılır (`_Dinleyici`)."""
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.settimeout(0.5)
     try:
@@ -193,6 +238,75 @@ def _alive(path: Path) -> bool:
         return False
     finally:
         s.close()
+
+
+class _Dinleyici:
+    """Sunucu soketi: POSIX'te UNIX soketi (yol + inode sahipliği), Windows'ta yerel TCP (yalnız 127.0.0.1, rastgele
+    port) + 0600 uç nokta dosyası {"port", "token", "pid"}. TCP'de her istek anahtarı taşır; anahtarsız istek yanıtsız
+    reddedilir (aynı makinedeki başka kullanıcı porta bağlanabilir ama kayıt aratamaz)."""
+
+    def __init__(self, sock: Path):
+        self.sock = sock
+        self.tcp = vektor.tcp_mode()
+        self.token: str | None = None
+        self.ino = 0
+        self.port = 0
+
+    def ac(self) -> socket.socket:
+        if self.tcp:
+            srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # Windows: başka süreç aynı portu ele geçiremesin
+                srv.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            srv.bind((vektor.LOOPBACK, 0))
+            srv.listen(16)
+            self.port = srv.getsockname()[1]
+            self.token = secrets.token_hex(24)
+            ep = self.sock.with_suffix(".port")
+            tmp = ep.with_name(f".{ep.name}.{os.getpid()}.tmp")
+            fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | _io.O_BINARY, 0o600)
+            with os.fdopen(fd, "wb") as f:
+                f.write(json.dumps({"port": self.port, "token": self.token, "pid": os.getpid()}).encode("utf-8"))
+            os.replace(tmp, ep)
+            return srv
+        if self.sock.exists():
+            self.sock.unlink()
+        old = os.umask(0o077)
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            srv.bind(str(self.sock))
+        finally:
+            os.umask(old)
+        srv.listen(16)
+        self.ino = os.stat(self.sock).st_ino
+        return srv
+
+    def eski_canli(self) -> bool:
+        """Kilit alınmışken hâlâ yanıt veren eski bir sunucu var mı (yalnız kilitsiz eski sürüm olabilir)?"""
+        if self.tcp:
+            return False  # TCP taşıması kilitle birlikte geldi: kilitsiz eski TCP sunucusu yoktur
+        return self.sock.exists() and _alive(self.sock)
+
+    def adres(self) -> str:
+        return f"{vektor.LOOPBACK}:{self.port}" if self.tcp else str(self.sock)
+
+    def sahip(self) -> bool:
+        if self.tcp:
+            ep = vektor.read_endpoint_file(self.sock.with_suffix(".port"))
+            return ep is not None and ep["pid"] == os.getpid() and ep["port"] == self.port
+        return _owns(self.sock, self.ino)
+
+    def yetkili(self, req: dict) -> bool:
+        if not self.tcp:
+            return True
+        t = req.get("t")
+        return isinstance(t, str) and hmac.compare_digest(t, self.token or "")
+
+    def temizle(self) -> None:
+        if self.sahip():  # devralındıysa yeni sahibin dosyası silinmez
+            try:
+                (self.sock.with_suffix(".port") if self.tcp else self.sock).unlink()
+            except OSError:
+                pass
 
 
 def serve(root: Path, *, idle_s: float, embed: tuple[Embed, Embed] | None = None, sock: Path | None = None,
@@ -209,8 +323,10 @@ def serve(root: Path, *, idle_s: float, embed: tuple[Embed, Embed] | None = None
         # tutuyordu.
         lock_fd = os.open(str(sock.with_suffix(".lock")), os.O_RDWR | os.O_CREAT | _io.O_BINARY, 0o600)
         try:
-            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            got = locking._try_lock(lock_fd, blocking=False)
         except OSError:
+            got = False
+        if not got:
             os.close(lock_fd)
             print("bellek vektor: sunucu zaten çalışıyor", file=out)
             return 0
@@ -218,6 +334,10 @@ def serve(root: Path, *, idle_s: float, embed: tuple[Embed, Embed] | None = None
             return _serve_locked(root, sock, idle_s=idle_s, embed=embed, model=model, threads=threads, out=out,
                                  device=device)
         finally:
+            try:
+                locking._unlock(lock_fd)
+            except OSError:
+                pass
             os.close(lock_fd)
     finally:
         # Başlatma kilidi her çıkış yolunda silinir (zaten çalışıyor, model yüklenemedi, boşta kapandı): yoksa
@@ -229,24 +349,16 @@ def serve(root: Path, *, idle_s: float, embed: tuple[Embed, Embed] | None = None
 
 
 def _serve_locked(root: Path, sock: Path, *, idle_s: float, embed, model: str, threads: int, out, device: str) -> int:
-    if sock.exists():
-        if _alive(sock):  # kilitsiz eski sürüm sunucusu
-            print("bellek vektor: sunucu zaten çalışıyor", file=out)
-            return 0
-        sock.unlink()
+    din = _Dinleyici(sock)
+    if din.eski_canli():  # kilitsiz eski sürüm sunucusu
+        print("bellek vektor: sunucu zaten çalışıyor", file=out)
+        return 0
     t0 = time.time()
     info = {"device": "cpu" if embed is None else "test"}
     docs, query = embed or fastembed_model(threads, device=device, info=info)
     store = Store(root, docs, query, model)
     n = store.sync()
-    old = os.umask(0o077)
-    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    try:
-        srv.bind(str(sock))
-    finally:
-        os.umask(old)
-    srv.listen(16)
-    my_ino = os.stat(sock).st_ino
+    srv = din.ac()
     # Yetim sunucu önlemi: boşta beklerken en geç `tick` saniyede bir uyanıp vault hâlâ duruyor mu bakar. Silinen
     # (geçici/test) vault için sunucu idle_s (2 saat) boyunca ~700 MB RAM tutmasın.
     tick = max(0.05, min(idle_s, VAULT_CHECK_S))
@@ -254,7 +366,7 @@ def _serve_locked(root: Path, sock: Path, *, idle_s: float, embed, model: str, t
     marker = root / ".bellek-vault"
     had_marker = marker.exists()
     print(f"bellek vektor: hazır ({time.time() - t0:.1f} sn, cihaz {info['device']}, {len(store.ids)} kayıt, {n} gömüldü, "
-          f"RAM {mem_mb().get('VmRSS')} MB, soket {sock})", file=out, flush=True)
+          f"RAM {mem_mb().get('VmRSS')} MB, soket {din.adres()})", file=out, flush=True)
     last = time.monotonic()
     try:
         while True:
@@ -264,7 +376,7 @@ def _serve_locked(root: Path, sock: Path, *, idle_s: float, embed, model: str, t
                 if not root.is_dir() or (had_marker and not marker.exists()):
                     print("bellek vektor: vault silinmiş, kapanıyor", file=out, flush=True)
                     return 0
-                if not _owns(sock, my_ino):
+                if not din.sahip():
                     print("bellek vektor: soket devralınmış, kapanıyor", file=out, flush=True)
                     return 0
                 if time.monotonic() - last >= idle_s:
@@ -282,6 +394,8 @@ def _serve_locked(root: Path, sock: Path, *, idle_s: float, embed, model: str, t
                             break
                         buf += chunk
                     req = json.loads(buf)
+                    if not isinstance(req, dict) or not din.yetkili(req):
+                        continue  # TCP: anahtarsız/yanlış anahtarlı istek yanıtsız kapanır
                     op = req.get("op")
                     if op == "ping":
                         resp = {"ok": True}
@@ -306,8 +420,4 @@ def _serve_locked(root: Path, sock: Path, *, idle_s: float, embed, model: str, t
     finally:
         srv.close()
         store.close()
-        if _owns(sock, my_ino):  # devralındıysa yeni sahibin soketi silinmez
-            try:
-                sock.unlink()
-            except OSError:
-                pass
+        din.temizle()

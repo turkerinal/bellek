@@ -238,7 +238,8 @@ python3 scripts/kurulum_sinama.py                  # temiz HOME uçtan uca kurul
 - Geliştirme modu (S-96) Claude Code 2.1.330 ve OpenCode 2.3.2'de canlı doğrulandı; Codex ve agy'de yalnız
   sözleşme testiyle.
 - Windows 11: tüm test takımı geçer, gece Görev Zamanlayıcısı görevi uçtan uca doğrulandı. Claude Code kancaları
-  Git Bash ister; vektör araması, `yetki` ve NTFS izin denetimi yoktur. Gece görevi yalnız kullanıcı oturumu açıkken
+  Git Bash ister; vektör araması çalışır (yerel `127.0.0.1` taşıması; Visual C++ çalışma kitaplığı gerekir,
+  `setup --vcredist` / `vektor kur --vcredist` kurar); `yetki` ve NTFS izin denetimi yoktur. Gece görevi yalnız kullanıcı oturumu açıkken
   çalışır. macOS (launchd) yalnız birim testleriyle sınandı; gerçek bir Mac'te koşulmadı.
 - Sayıların çoğu `PROVISIONAL`'dır; gerçek kullanımın ilk aylarında "gerçek vaka" defteri tutulup
   fixture'a eklenmelidir.

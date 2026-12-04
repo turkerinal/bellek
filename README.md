@@ -238,7 +238,8 @@ python3 scripts/kurulum_sinama.py                  # fresh-machine clean-HOME in
 - Development mode (S-96) was verified live on Claude Code 2.1.330 and OpenCode 2.3.2; on Codex and agy only with
   contract tests.
 - Windows 11: the full test suite passes and the nightly Task Scheduler task was verified end to end. Claude Code
-  hooks need Git Bash; vector search, `yetki` and NTFS permission checks are not available. The nightly task runs
+  hooks need Git Bash; vector search works (local `127.0.0.1` transport, needs the Visual C++ runtime, which
+  `setup --vcredist` / `vektor kur --vcredist` installs); `yetki` and NTFS permission checks are not available. The nightly task runs
   only while the user is logged on. macOS (launchd) is unit-tested only; it has not been run on a real Mac.
 - Most numbers are `PROVISIONAL`; during the first months of real use, a "real case" log should be kept and
   added to the fixtures.

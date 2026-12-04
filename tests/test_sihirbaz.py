@@ -92,12 +92,26 @@ class Calistir(unittest.TestCase):
         s, _ = self.run_w("", "", env={"LANG": "tr_TR.UTF-8", "BELLEK_VEKTOR": "0"})
         self.assertFalse(s["vektor"])
 
-    def test_windows_notlari_ve_vektor_yok(self):
-        t = {**TANI, "os": "Windows", "surum": "11", "vektor": False, "git_bash": False}
+    def test_windows_vcredist_eksikse_varsayilan_kurar(self):
+        t = {**TANI, "os": "Windows", "surum": "11", "vektor": True, "git_bash": False, "vcredist_eksik": True}
         s, out = self.run_w("", "", tani=t)
-        self.assertFalse(s["vektor"])
-        self.assertIn("vektör araması desteklenmiyor", out)
+        self.assertTrue(s["vektor"])
+        self.assertTrue(s["vcredist"])
+        self.assertIn("Visual C++", out)
+        self.assertIn("önce Visual C++ kitaplığı kurulur", out)
         self.assertIn("Git Bash", out)
+
+    def test_windows_vektor_kapatilirsa_vcredist_kurulmaz(self):
+        t = {**TANI, "os": "Windows", "surum": "11", "vektor": True, "git_bash": True, "vcredist_eksik": True}
+        s, _ = self.run_w("1", "o", "", "", "h", "", "", "", "e", tani=t)
+        self.assertFalse(s["vektor"])
+        self.assertFalse(s["vcredist"])
+
+    def test_windows_vcredist_varsa_not_yok(self):
+        t = {**TANI, "os": "Windows", "surum": "11", "vektor": True, "git_bash": True, "vcredist_eksik": False}
+        s, out = self.run_w("", "", tani=t)
+        self.assertFalse(s["vcredist"])
+        self.assertNotIn("Visual C++", out)
 
     def test_git_yoksa_git_kapali(self):
         s, out = self.run_w("", "", tani={**TANI, "git": None})

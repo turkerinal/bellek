@@ -1191,6 +1191,7 @@ def _setup_sihirbaz(args, root: Path) -> Path | None:
     args.no_openchamber = not s["openchamber"]
     args.global_bridge = s["global"]
     args.no_git = not s["git"]
+    args.vcredist = bool(s.get("vcredist"))
     args.dil = s["dil"]
     args.dil_adi = s["dil_adi"]
     return root
@@ -1244,6 +1245,11 @@ def cmd_setup(args) -> int:
             print(f"  vektör: zaten kurulu ({cur_v['python']}, cihaz {vektor.device_of(cur_v).upper()})")
         else:
             vnow = utcnow()
+            from . import vcredist
+            if getattr(args, "vcredist", False) and vcredist.eksik():
+                print("  Visual C++ çalışma kitaplığı kuruluyor (resmi Microsoft paketi; yönetici onayı istenebilir)…")
+                vc = vcredist.kur()
+                print("  Visual C++: " + (f"kuruldu ({vc['yol']})" if vc["ok"] else f"kurulamadı ({vc['neden']})"))
             vres = vektor.install(root, device="cpu", python=args.python, now=vnow, quiet=True)
             if vres["ok"]:
                 print(f"  vektör: kuruldu ({vres['python']}, cihaz {vres['device'].upper()}); sunucu oturum başında açılır")
@@ -1413,6 +1419,32 @@ def cmd_sistem(args) -> int:
     return 0
 
 
+def _vcredist_hazirla(izin: bool, sor=input) -> bool:
+    """Windows'ta vektör için VC++ çalışma kitaplığı. Eksik değilse True. Eksikse: `--vcredist` verildiyse ya da
+    etkileşimli kullanıcı onaylarsa resmi Microsoft paketini kurar (yönetici onayı penceresi açılır). Ajan/terminalsiz
+    yolda sormaz; False döner ve neden yazılır (kurulum ~450 MB indirmeden önce durur)."""
+    from . import vcredist
+    if not vcredist.eksik():
+        return True
+    if not izin and _interactive_human():
+        try:
+            c = sor("bellek vektor: Microsoft Visual C++ çalışma kitaplığı eksik (vektör araması için gerekli). "
+                    "Resmi Microsoft paketi kurulsun mu? Yönetici onayı istenir. [E/h]: ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            c = "h"
+        izin = c in ("", "e", "evet", "y", "yes")
+    if not izin:
+        print(f"bellek vektor: {vcredist.NEDEN}", file=sys.stderr)
+        return False
+    print("bellek vektor: Microsoft Visual C++ çalışma kitaplığı kuruluyor (resmi paket, imza denetimli)…", file=sys.stderr)
+    r = vcredist.kur()
+    if not r["ok"]:
+        print(f"bellek vektor: Visual C++ kitaplığı kurulamadı ({r['neden']}); arama sözcüksel kalır", file=sys.stderr)
+        return False
+    print(f"bellek vektor: Visual C++ kitaplığı hazır ({r['yol']})", file=sys.stderr)
+    return True
+
+
 def cmd_vektor(args) -> int:
     import shutil
     import subprocess
@@ -1431,7 +1463,8 @@ def cmd_vektor(args) -> int:
         cfg = vektor.load_config()
         st = vektor.request(root, {"op": "stat"}, 2.0) if cfg else None
         d = {"enabled": cfg is not None, "config": str(vektor.config_path()), "env_off": os.environ.get("BELLEK_VEKTOR") == "0",
-             "server": st, "socket": str(vektor.socket_path(root)), "model": vektor.MODEL_ID}
+             "server": st, "socket": str(vektor.endpoint_path(root) if vektor.tcp_mode() else vektor.socket_path(root)),
+             "transport": "tcp-loopback" if vektor.tcp_mode() else "unix", "model": vektor.MODEL_ID}
         d["temp_vault"] = vektor.is_temp_vault(root)
         d["supported"] = vektor.supported()
         if not d["supported"]:
@@ -1470,6 +1503,8 @@ def cmd_vektor(args) -> int:
     if args.gpu:
         print("bellek vektor: GPU (NVIDIA, CUDA 13): onnxruntime-gpu ve CUDA/cuDNN kitaplıkları sanal ortama iner "
               "(~2,4 GB); sunucu ~0,5 GB daha fazla RAM tutar.", file=sys.stderr)
+    if not _vcredist_hazirla(getattr(args, "vcredist", False)):
+        return 1
     res = vektor.install(root, device=device, python=args.python, now=utcnow(), quiet=False)
     if not res["ok"]:
         print(f"bellek vektor: kurulum adımı başarısız ({res['reason']}); ayar yazılmadı, arama sözcüksel kalır",
@@ -2626,6 +2661,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("op", choices=("kur", "durum", "serve", "kapat", "kaldir"))
     s.add_argument("--python", help="kur: sanal ortamın Python'u (varsayılan: bu Python)")
     s.add_argument("--gpu", action="store_true", help="kur: NVIDIA GPU ile (CUDA 13; açılmazsa CPU). Yalnız `kur`: CPU'ya döner")
+    s.add_argument("--vcredist", action="store_true", help="kur (Windows): eksikse Microsoft Visual C++ çalışma kitaplığını sormadan kur (yönetici onayı)")
 
     s = p("ses", cmd_ses, "isteğe bağlı Türkçe seslendirme (EMA Lightning, yerel OpenAI uyumlu sunucu): kur / durum / kaldir (S-84)")
     s.add_argument("op", choices=("kur", "durum", "kaldir"))
@@ -2691,6 +2727,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--no-gece", action="store_true", help="kurulumda gece LLM denetimini kurma (varsayılan: kur)")
     s.add_argument("--gece", action="store_true", help="uyumluluk bayrağı (gece LLM denetimi artık varsayılan açık)")
     s.add_argument("--no-openchamber", action="store_true", help="kurulumda OpenChamber çakışan araç ayarlarına dokunma (varsayılan: kuruluysa uygula)")
+    s.add_argument("--vcredist", action="store_true", help="Windows: vektör için eksikse Microsoft Visual C++ çalışma kitaplığını kur (resmi paket, yönetici onayı)")
     s.add_argument("--dil", help="kullanıcının dili: tr, en ya da dilin adı (ör. Deutsch); Core.md ve yapılandırmaya yazılır")
     s.add_argument("--sihirbaz", action="store_true", help="etkileşimli kurulum sihirbazını zorla aç (dil → işletim sistemi → varsayılanlar)")
     s.add_argument("--sorusuz", action="store_true", help="terminalde bile sihirbazı açma; bayraklarla/varsayılanlarla kur")

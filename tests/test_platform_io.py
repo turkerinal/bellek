@@ -403,16 +403,20 @@ class VektorUnsupportedPlatform(unittest.TestCase):
         self.assertEqual(res["stage"], "platform")
         run.assert_not_called()
 
-    def test_supported_follows_af_unix(self):
+    def test_supported_follows_af_unix_or_windows_tcp(self):
+        """POSIX'te UNIX soketi şart; Windows'ta (0.57.0) yerel TCP ile her zaman desteklenir."""
         import socket
         from unittest import mock
 
         from bellek import vektor
         with mock.patch.object(socket, "AF_UNIX", create=True):
-            self.assertEqual(vektor.supported(), os.name != "nt")
+            self.assertTrue(vektor.supported())
         with mock.patch.object(vektor, "socket") as s:
             del s.AF_UNIX
-            self.assertFalse(vektor.supported())
+            self.assertEqual(vektor.supported(), os.name == "nt")
+        with mock.patch.object(vektor.os, "name", "nt"):
+            self.assertTrue(vektor.supported())
+            self.assertTrue(vektor.tcp_mode())
 
     def test_temp_vault_check_handles_windows_separators(self):
         import ntpath

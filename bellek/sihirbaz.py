@@ -32,7 +32,8 @@ METIN = {
         "git_yok": "git YOK — vault git ile izlenmeyecek (sonradan: ./bellek git init)",
         "ajanlar": "Ajan CLI'leri",
         "yok": "bulunamadı",
-        "not_win_vektor": "Windows: vektör araması desteklenmiyor, arama sözcüksel olur.",
+        "not_win_vcredist": "Windows: vektör araması Microsoft Visual C++ çalışma kitaplığını ister; bu makinede yok. "
+                            "Vektör açıkken önce o kurulur (resmi Microsoft paketi, yönetici onayı istenir).",
         "not_win_bash": "Windows: Claude Code kancaları için Git Bash gerekir; bulunamadı.",
         "not_mac": "macOS: kod destekliyor ama gerçek Mac'te henüz sınanmadı.",
         "not_bilinmeyen": "Bu işletim sistemi sınanmadı; kurulum yine de denenecek.",
@@ -47,6 +48,7 @@ METIN = {
         "acik": "açık",
         "kapali": "kapalı",
         "desteklenmiyor": "bu sistemde yok",
+        "vc_ek": "açık (önce Visual C++ kitaplığı kurulur; yönetici onayı)",
         "secenek": "[Enter] Varsayılanlarla kur   [o] Özelleştir   [q] Vazgeç: ",
         "tus_ozel": ("o", "ö", "2"),
         "evet": ("e", "evet", "y", "yes"),
@@ -70,7 +72,8 @@ METIN = {
         "git_yok": "git MISSING — the vault will not be tracked (later: ./bellek git init)",
         "ajanlar": "Agent CLIs",
         "yok": "none found",
-        "not_win_vektor": "Windows: vector search is not supported; search stays lexical.",
+        "not_win_vcredist": "Windows: vector search needs the Microsoft Visual C++ runtime, which is missing here. "
+                            "With vector search on it is installed first (official Microsoft package, admin approval).",
         "not_win_bash": "Windows: Claude Code hooks need Git Bash; it was not found.",
         "not_mac": "macOS: supported in code but not yet tested on a real Mac.",
         "not_bilinmeyen": "This operating system is untested; setup will still try.",
@@ -85,6 +88,7 @@ METIN = {
         "acik": "on",
         "kapali": "off",
         "desteklenmiyor": "not on this system",
+        "vc_ek": "on (Visual C++ runtime installed first; admin approval)",
         "secenek": "[Enter] Install with defaults   [c] Customize   [q] Quit: ",
         "tus_ozel": ("c", "2"),
         "evet": ("y", "yes", "e", "evet"),
@@ -145,6 +149,11 @@ def sistem_tani(which=shutil.which, run=subprocess.run, env: dict | None = None)
         oc = bool(openchamber.durum()["kurulu"])
     except Exception:  # noqa: BLE001 — tanıma kurulumu düşürmez
         oc = False
+    try:
+        from . import vcredist
+        vc = vcredist.eksik()
+    except Exception:  # noqa: BLE001
+        vc = False
     return {
         "os": ad,
         "surum": surum,
@@ -155,13 +164,15 @@ def sistem_tani(which=shutil.which, run=subprocess.run, env: dict | None = None)
         "ajanlar": [c for c in AJAN_CLI if which(c)],
         "vektor": vektor.supported(),
         "openchamber": oc,
+        "vcredist_eksik": vc,
     }
 
 
 def _notlar(t: dict, m: dict) -> list[str]:
     out = []
     if t["os"] == "Windows":
-        out.append(m["not_win_vektor"])
+        if t.get("vcredist_eksik"):
+            out.append(m["not_win_vcredist"])
         if not t["git_bash"]:
             out.append(m["not_win_bash"])
     elif t["os"] == "macOS":
@@ -223,7 +234,8 @@ def _ozet(out, m: dict, s: dict, t: dict, vault: Path, projeler: Path | None) ->
     out(f"   {m['vault']}: {vault}")
     if projeler is not None:
         out(f"   {m['projeler']}: {projeler}")
-    out(f"   {m['v_vektor']}: {d('vektor', t['vektor'])}")
+    vk = m["vc_ek"] if s["vektor"] and t.get("vcredist_eksik") else d("vektor", t["vektor"])
+    out(f"   {m['v_vektor']}: {vk}")
     out(f"   {m['v_gece']}: {d('gece')}")
     if t["openchamber"]:
         out(f"   {m['v_openchamber']}: {d('openchamber')}")
@@ -258,6 +270,7 @@ def _devam(vault: Path, projeler: Path | None, kod: str, ad: str, *, inp, out, e
     out("")
     s = {"vektor": t["vektor"] and env.get("BELLEK_VEKTOR") != "0", "gece": True, "openchamber": t["openchamber"], "global": True,
          "git": bool(t["git"])}
+    s["vcredist"] = bool(s["vektor"] and t.get("vcredist_eksik"))
     out(m["kur_baslik"])
     _ozet(out, m, s, t, vault, projeler)
     c = _sor(inp, "   " + m["secenek"]).lower()
@@ -276,6 +289,7 @@ def _devam(vault: Path, projeler: Path | None, kod: str, ad: str, *, inp, out, e
         s["global"] = _evet_hayir(inp, m, m["v_global"], True)
         if t["git"]:
             s["git"] = _evet_hayir(inp, m, m["v_git"], True)
+        s["vcredist"] = bool(s["vektor"] and t.get("vcredist_eksik"))
         out("")
         _ozet(out, m, s, t, vault, projeler)
         if not _evet_hayir(inp, m, m["onay"].split(" [")[0], True):
@@ -301,7 +315,7 @@ def gerekli(args, interaktif: bool) -> bool:
     if getattr(args, "sorusuz", False) or not interaktif:
         return False
     bayraklar = ("host", "python", "no_git", "projects", "no_projects", "no_vektor", "vektor", "global_bridge",
-                 "no_gece", "gece", "no_openchamber", "dil", "json")
+                 "no_gece", "gece", "no_openchamber", "dil", "json", "vcredist")
     return not any(getattr(args, b, None) for b in bayraklar)
 
 
