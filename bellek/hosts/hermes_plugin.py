@@ -27,7 +27,8 @@ def _run(payload: dict) -> str:
         return ""
     try:
         r = subprocess.run([os.environ.get("BELLEK_PYTHON") or sys.executable, str(LAUNCHER), "hook", "--host", "hermes",
-                            "--vault", str(VAULT)], input=json.dumps(payload), capture_output=True, text=True, timeout=TIMEOUT)
+                            "--vault", str(VAULT)], input=json.dumps(payload, ensure_ascii=False), capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT)
         out = json.loads(r.stdout or "{}")
         if not isinstance(out, dict):
             return ""

@@ -25,6 +25,7 @@ import urllib.error
 import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
+from . import _io
 
 API = "https://api.github.com"
 TIMEOUT = 20  # sn: tek HTTP/gh çağrısı
@@ -77,8 +78,9 @@ def _env() -> dict:
 
 def _run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=kw.pop("timeout", TIMEOUT),
-                              stdin=subprocess.DEVNULL, env=kw.pop("env", None) or _env(), **kw)
+        return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=kw.pop("timeout", TIMEOUT), stdin=subprocess.DEVNULL,
+                              env=kw.pop("env", None) or _env(), **kw)
     except subprocess.TimeoutExpired:
         raise GithubError(f"komut zaman aşımına uğradı: {Path(cmd[0]).name}") from None
     except OSError as e:
@@ -289,13 +291,13 @@ def _askpass():
     d = Path(tempfile.mkdtemp(prefix="bellek-gh-"))
     try:
         p = d / "askpass.sh"
-        p.write_text('#!/bin/sh\nprintf \'%s\\n\' "$BELLEK_GH_TOKEN"\n', encoding="utf-8")
+        p.write_text('#!/bin/sh\nprintf \'%s\\n\' "$BELLEK_GH_TOKEN"\n', encoding="utf-8", newline="")
         p.chmod(0o700)
         env = _env()
         env.update({"GIT_ASKPASS": str(p), "BELLEK_GH_TOKEN": t, "GIT_TERMINAL_PROMPT": "0"})
         yield env
     finally:
-        shutil.rmtree(d, ignore_errors=True)
+        _io.rmtree(d, ignore_errors=True)
 
 
 def clone(slug: str, hedef: Path) -> dict:

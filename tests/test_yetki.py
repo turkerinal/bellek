@@ -12,7 +12,7 @@ from unittest import mock
 from bellek import audit, yetki
 from bellek.hosts import hook
 
-from .helpers import NOW, VaultCase
+from .helpers import NOW, VaultCase, assert_mode
 
 ALL = list(yetki.CATALOG)
 
@@ -74,6 +74,7 @@ class Sudoers(unittest.TestCase):
         finally:
             os.unlink(f.name)
 
+    @unittest.skipUnless(__import__("sys").platform == "linux", "yetki yalnız Linux (bash -n, sudoers)")
     def test_install_script_is_valid_and_checks_first(self):
         s = yetki.install_script(ALL, "kullanici")
         r = subprocess.run(["sh", "-n"], input=s, capture_output=True, text=True)
@@ -173,10 +174,10 @@ class Plan(Cfg):
             r = yetki.plan_install(["paket-onbellek"], "kullanici", self.tmp / "kur.sh")
         self.assertEqual(yetki.enabled(), ["paket-onbellek"])
         p = Path(r["betik"])
-        self.assertEqual(p.stat().st_mode & 0o777, 0o600)
+        assert_mode(self, p, 0o600)
         import hashlib
         self.assertEqual(hashlib.sha256(p.read_bytes()).hexdigest(), r["sha256"])
-        cfg = json.loads(yetki.config_file().read_text())
+        cfg = json.loads(yetki.config_file().read_text(encoding="utf-8"))
         self.assertNotIn("sifre", json.dumps(cfg))
 
     def test_kur_refuses_missing_command(self):
@@ -194,7 +195,7 @@ class Plan(Cfg):
         yetki._save_enabled(["paket-onbellek"])
         r = yetki.plan_uninstall(self.tmp / "kaldir.sh")
         self.assertEqual(yetki.enabled(), [])
-        self.assertIn(f"rm -f {yetki.SUDOERS_PATH}", Path(r["betik"]).read_text())
+        self.assertIn(f"rm -f {yetki.SUDOERS_PATH}", Path(r["betik"]).read_text(encoding="utf-8"))
 
     def test_unknown_names_in_config_ignored(self):
         yetki._save_enabled(["paket-onbellek", "rm-rf-kok"])
@@ -282,7 +283,7 @@ class Onay(Run):
     @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root altında kullanıcı dosyası da root'a aittir")
     def test_policy_file_trust(self):
         f = self.tmp / "pol.json"
-        f.write_text(json.dumps({"onay": "yok"}))
+        f.write_text(json.dumps({"onay": "yok"}), encoding="utf-8", newline="")
         os.chmod(f, 0o644)
         # Kullanıcıya ait dosya (testi root çalıştırmıyor): güvenilmez → onay gerekir.
         self.onay.stop()
@@ -291,12 +292,12 @@ class Onay(Run):
             self.assertTrue(yetki.onay_required(str(self.tmp / "yok.json")))
             with mock.patch.object(yetki.os, "stat", return_value=mock.Mock(st_uid=0, st_mode=0o100644)):
                 self.assertFalse(yetki.onay_required(str(f)))
-                f.write_text(json.dumps({"onay": "her-seferinde"}))
+                f.write_text(json.dumps({"onay": "her-seferinde"}), encoding="utf-8", newline="")
                 self.assertTrue(yetki.onay_required(str(f)))
-                f.write_text("{bozuk")
+                f.write_text("{bozuk", encoding="utf-8", newline="")
                 self.assertTrue(yetki.onay_required(str(f)))
             with mock.patch.object(yetki.os, "stat", return_value=mock.Mock(st_uid=0, st_mode=0o100666)):
-                f.write_text(json.dumps({"onay": "yok"}))
+                f.write_text(json.dumps({"onay": "yok"}), encoding="utf-8", newline="")
                 self.assertTrue(yetki.onay_required(str(f)), "herkesin yazabildiği dosyaya güvenilmez")
         finally:
             self.onay.start()

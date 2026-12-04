@@ -15,6 +15,7 @@ from unittest import mock
 from bellek import openchamber, vault as V
 from bellek.edge import advisor, openchamber_api, serve
 from bellek.hosts import devir, hook, install
+from .helpers import assert_mode
 
 
 class Base(unittest.TestCase):
@@ -22,7 +23,7 @@ class Base(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.home = Path(self.tmp.name)
-        p = mock.patch.dict(os.environ, {"HOME": str(self.home)})
+        p = mock.patch.dict(os.environ, {"HOME": str(self.home), "USERPROFILE": str(self.home)})
         p.start()
         self.addCleanup(p.stop)
         self.root = self.home / "v"
@@ -81,12 +82,12 @@ class Kurulum(Base):
     def test_uninstall_deny_kurallarini_ve_kullanici_allow_u_korur(self):
         s = self.root / ".claude" / "settings.json"
         s.parent.mkdir(parents=True, exist_ok=True)
-        s.write_text(json.dumps({"permissions": {"deny": ["Bash(rm -rf *)"], "allow": ["mcp__bellek_x"]}}))
+        s.write_text(json.dumps({"permissions": {"deny": ["Bash(rm -rf *)"], "allow": ["mcp__bellek_x"]}}), encoding="utf-8", newline="")
         install.install("claude", self.root, portable=True)
-        perms = json.loads(s.read_text())["permissions"]
+        perms = json.loads(s.read_text(encoding="utf-8"))["permissions"]
         self.assertIn("mcp__bellek_x", perms["allow"])
         install.install("claude", self.root, portable=True, uninstall=True)
-        perms = json.loads(s.read_text())["permissions"]
+        perms = json.loads(s.read_text(encoding="utf-8"))["permissions"]
         self.assertEqual(perms["deny"], ["Bash(rm -rf *)"])
         self.assertEqual(perms["allow"], ["mcp__bellek_x"])
 
@@ -101,16 +102,16 @@ class Kurulum(Base):
     def test_codex_features_tablosu_cogalmaz(self):
         c = self.root / ".codex"
         c.mkdir()
-        (c / "config.toml").write_text("[features]\nfoo = true\n\n[other]\nx = 1\n")
+        (c / "config.toml").write_text("[features]\nfoo = true\n\n[other]\nx = 1\n", encoding="utf-8", newline="")
         install.install("codex", self.root, portable=True)
-        t = tomllib.loads((c / "config.toml").read_text())
+        t = tomllib.loads((c / "config.toml").read_text(encoding="utf-8"))
         self.assertTrue(t["features"]["hooks"] and t["features"]["foo"] and t["other"]["x"] == 1)
-        before = (c / "config.toml").read_text()
+        before = (c / "config.toml").read_text(encoding="utf-8")
         install.install("codex", self.root, portable=True)
-        self.assertEqual((c / "config.toml").read_text(), before)
-        (c / "config.toml").write_text("[features]\nhooks = false\n")
+        self.assertEqual((c / "config.toml").read_text(encoding="utf-8"), before)
+        (c / "config.toml").write_text("[features]\nhooks = false\n", encoding="utf-8", newline="")
         install.install("codex", self.root, portable=True)
-        self.assertIs(tomllib.loads((c / "config.toml").read_text())["features"]["hooks"], True)
+        self.assertIs(tomllib.loads((c / "config.toml").read_text(encoding="utf-8"))["features"]["hooks"], True)
 
     def test_codex_features_satir_ici_ve_noktali(self):  # S-74 inceleme 4
         f = install._codex_features
@@ -133,23 +134,23 @@ class Kurulum(Base):
     def test_bozuk_json_acik_iletiyle_durur_dosya_degismez(self):
         s = self.root / ".claude" / "settings.json"
         s.parent.mkdir(parents=True, exist_ok=True)
-        s.write_text('{ // yorum\n "a": 1 }')
+        s.write_text('{ // yorum\n "a": 1 }', encoding="utf-8", newline="")
         with self.assertRaisesRegex(ValueError, "geçerli JSON değil"):
             install.install("claude", self.root, portable=True)
-        self.assertEqual(s.read_text(), '{ // yorum\n "a": 1 }')
+        self.assertEqual(s.read_text(encoding="utf-8"), '{ // yorum\n "a": 1 }')
 
     def test_opencode_eklentisi_secilen_yorumlayiciyi_kullanir(self):
         install.install("opencode", self.root, portable=True, python="/usr/bin/python3.12")
-        self.assertIn('|| "/usr/bin/python3.12"', (self.root / ".opencode/plugins/bellek.js").read_text())
+        self.assertIn('|| "/usr/bin/python3.12"', (self.root / ".opencode/plugins/bellek.js").read_text(encoding="utf-8"))
 
     def test_sembolik_bag_korunur(self):
         real = self.home / "dot.json"
-        real.write_text("{}")
+        real.write_text("{}", encoding="utf-8", newline="")
         link = self.home / "link.json"
         link.symlink_to(real)
         install._write(link, '{"a": 1}')
         self.assertTrue(link.is_symlink())
-        self.assertEqual(real.read_text(), '{"a": 1}')
+        self.assertEqual(real.read_text(encoding="utf-8"), '{"a": 1}')
 
     def test_embed_kopya_hatasinda_motor_yerinde_kalir(self):
         install.embed(self.root)
@@ -272,13 +273,13 @@ class Kenar(Base):
         cfg = self.home / "cfg"
         (cfg / "openchamber").mkdir(parents=True)
         p = cfg / "openchamber" / "settings.json"
-        p.write_text(json.dumps({"agentMemoryToolEnabled": True}))
+        p.write_text(json.dumps({"agentMemoryToolEnabled": True}), encoding="utf-8", newline="")
         p.chmod(0o600)
         for i in range(5):
-            (cfg / "openchamber" / f"settings.json.bellek-yedek-2020010{i}-000000").write_text("{}")
+            (cfg / "openchamber" / f"settings.json.bellek-yedek-2020010{i}-000000").write_text("{}", encoding="utf-8", newline="")
         r = openchamber.uygula(cfg)
         self.assertEqual(r["yol"], "dosya")
-        self.assertEqual(p.stat().st_mode & 0o777, 0o600)
+        assert_mode(self, p, 0o600)
         self.assertLessEqual(len(list((cfg / "openchamber").glob("settings.json.bellek-yedek-*"))), 3)
 
 

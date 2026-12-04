@@ -26,6 +26,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from . import _io
 
 SUDOERS_PATH = "/etc/sudoers.d/bellek-yetki"
 WRAP_DIR = "/usr/local/libexec/bellek-yetki"
@@ -419,7 +420,7 @@ def _save_enabled(names: list[str]) -> None:
         cfg.pop("yetki", None)
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="")
     tmp.replace(p)
 
 
@@ -505,8 +506,8 @@ def uninstall_script() -> str:
 def write_script(text: str, out: Path) -> tuple[Path, str]:
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
+    fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | _io.O_BINARY, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
         f.write(text)
     os.chmod(out, 0o600)
     return out, hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -541,7 +542,7 @@ def plan_uninstall(out: Path) -> dict:
         p = config_file()
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_name(p.name + ".tmp")
-        tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="")
         tmp.replace(p)
     return {"betik": str(path), "sha256": digest}
 
@@ -553,7 +554,8 @@ def sudo_allows(argv: list[str]) -> bool:
     if not shutil.which("sudo"):
         return False
     try:
-        r = subprocess.run(["sudo", "-n", "-l", *argv], capture_output=True, text=True, timeout=10)
+        r = subprocess.run(["sudo", "-n", "-l", *argv], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return False
     return r.returncode == 0
@@ -599,6 +601,9 @@ def check_args(name: str, extra: list[str] | None) -> list[str]:
 
 def _run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
     """Önizleme komutları: zaman aşımı/çalıştırılamama ham istisna değil `YetkiError` (temiz RET) olur."""
+    if kw.get("text") or kw.get("universal_newlines"):
+        kw.setdefault("encoding", "utf-8")
+        kw.setdefault("errors", "replace")
     try:
         return subprocess.run(cmd, **kw)
     except subprocess.TimeoutExpired:
@@ -664,7 +669,7 @@ def denetim_kurulu() -> dict:
     """Kurulu denetim betiği ve kanca bu sürümle aynı mı?"""
     def same(path: str, text: str) -> str:
         try:
-            return "güncel" if Path(path).read_text() == text.rstrip("\n") + "\n" else "ESKİ"
+            return "güncel" if Path(path).read_text(encoding="utf-8") == text.rstrip("\n") + "\n" else "ESKİ"
         except OSError:
             return "YOK"
     return {"betik": same(DENETIM_PATH, _DENETIM), "kanca": same(HOOK_PATH, _HOOK)}

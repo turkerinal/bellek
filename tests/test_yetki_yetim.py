@@ -17,6 +17,9 @@ from bellek import audit, yetki
 from .helpers import NOW, VaultCase
 from .test_yetki import NEDEN
 
+if __import__("sys").platform != "linux":  # yetki yalnız Linux'tadır (sudoers + bash/pacman sarmalayıcıları)
+    raise unittest.SkipTest("bellek yetki yalnız Linux'ta çalışır")
+
 SCRIPT = yetki.CATALOG["yetim-paketler"]["script"]
 
 # Durum dosyaları: $DEPS (bağımlılık olarak kurulu paketler), $YETIM (-Qdtq), $PLAN (-Rnsp), $KAYIT (işlemler).
@@ -39,21 +42,21 @@ class YetimWrapperTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.d, True)
         (self.d / "bin").mkdir()
         pac = self.d / "bin" / "pacman"
-        pac.write_text(FAKE_PACMAN)
+        pac.write_text(FAKE_PACMAN, encoding="utf-8", newline="")
         pac.chmod(0o755)
         self.sh = self.d / "yetim.sh"
         # Sarmalayıcı PATH'i /usr/bin'e sabitler; testte sahte pacman'ı öne almak için yalnız o satır değişir.
         self.denetim = self.d / "denetim"
-        self.denetim.write_text('#!/bin/sh\necho "denetim $*" >> "$KAYIT"\nexit ${DENETIM_RC:-0}\n')
+        self.denetim.write_text('#!/bin/sh\necho "denetim $*" >> "$KAYIT"\nexit ${DENETIM_RC:-0}\n', encoding="utf-8", newline="")
         self.denetim.chmod(0o755)
         self.sh.write_text(SCRIPT.replace("PATH=/usr/bin:/bin", f"PATH={self.d}/bin:/usr/bin:/bin")
-                                 .replace(yetki.DENETIM_PATH, str(self.denetim)))
+                                 .replace(yetki.DENETIM_PATH, str(self.denetim)), encoding="utf-8", newline="")
         self.kayit = self.d / "kayit"
-        self.kayit.write_text("")
+        self.kayit.write_text("", encoding="utf-8", newline="")
 
     def _run(self, kurulu, deps, yetim, plan, denetim_rc=0):
-        (self.d / "kurulu").write_text("\n".join(kurulu) + "\n")
-        (self.d / "deps").write_text("\n".join(deps) + "\n")
+        (self.d / "kurulu").write_text("\n".join(kurulu) + "\n", encoding="utf-8", newline="")
+        (self.d / "deps").write_text("\n".join(deps) + "\n", encoding="utf-8", newline="")
         env = {**os.environ, "KURULU": str(self.d / "kurulu"), "DEPS": str(self.d / "deps"),
                "YETIM": "\n".join(yetim), "PLAN": "\n".join(plan), "KAYIT": str(self.kayit),
                "DENETIM_RC": str(denetim_rc)}
@@ -63,7 +66,7 @@ class YetimWrapperTest(unittest.TestCase):
         r = self._run(kurulu=["fuse2", "squashfuse", "discount"], deps=["fuse2", "squashfuse", "discount"],
                       yetim=["discount"], plan=["discount"])
         self.assertEqual(r.returncode, 0, r.stderr)
-        log = self.kayit.read_text()
+        log = self.kayit.read_text(encoding="utf-8")
         self.assertIn("asexplicit fuse2", log)
         self.assertIn("asexplicit squashfuse", log)
         self.assertIn("-Rns --noconfirm discount", log)
@@ -72,12 +75,12 @@ class YetimWrapperTest(unittest.TestCase):
         r = self._run(kurulu=["fuse2", "x"], deps=["x"], yetim=["x"], plan=["x", "fuse2"])
         self.assertEqual(r.returncode, 2)
         self.assertIn("korunan paket", r.stderr)
-        self.assertNotIn("-Rns", self.kayit.read_text())
+        self.assertNotIn("-Rns", self.kayit.read_text(encoding="utf-8"))
 
     def test_dependency_check_runs_on_full_plan_before_removal(self):
         r = self._run(kurulu=["a", "b"], deps=["a", "b"], yetim=["a"], plan=["a", "b"])
         self.assertEqual(r.returncode, 0, r.stderr)
-        log = self.kayit.read_text().splitlines()
+        log = self.kayit.read_text(encoding="utf-8").splitlines()
         self.assertIn("denetim a b", log)
         self.assertLess(log.index("denetim a b"), next(i for i, l in enumerate(log) if l.startswith("-Rns")))
 
@@ -85,14 +88,14 @@ class YetimWrapperTest(unittest.TestCase):
         r = self._run(kurulu=["a"], deps=["a"], yetim=["a"], plan=["a"], denetim_rc=3)
         self.assertEqual(r.returncode, 2)
         self.assertIn("bağımlılık denetimi geçmedi", r.stderr)
-        self.assertNotIn("-Rns", self.kayit.read_text())
+        self.assertNotIn("-Rns", self.kayit.read_text(encoding="utf-8"))
 
     def test_missing_dependency_check_removes_nothing(self):
         self.denetim.unlink()
         r = self._run(kurulu=["a"], deps=["a"], yetim=["a"], plan=["a"])
         self.assertEqual(r.returncode, 2)
         self.assertIn("kurulu değil", r.stderr)
-        self.assertNotIn("-Rns", self.kayit.read_text())
+        self.assertNotIn("-Rns", self.kayit.read_text(encoding="utf-8"))
 
     def test_no_orphans(self):
         r = self._run(kurulu=[], deps=[], yetim=[], plan=[])
@@ -120,13 +123,13 @@ class DenetimScriptTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.d, True)
         (self.d / "bin").mkdir()
         pac = self.d / "bin" / "pacman"
-        pac.write_text(DENETIM_PACMAN)
+        pac.write_text(DENETIM_PACMAN, encoding="utf-8", newline="")
         pac.chmod(0o755)
         self.home = self.d / "home" / "u"
         (self.home / ".local" / "bin").mkdir(parents=True)
         self.sh = self.d / "denetim.sh"
         self.sh.write_text(yetki._DENETIM.replace("PATH=/usr/bin:/bin", f"PATH={self.d}/bin:/usr/bin:/bin")
-                           .replace("/home/* /root", f"{self.d}/home/*"))
+                           .replace("/home/* /root", f"{self.d}/home/*"), encoding="utf-8", newline="")
 
     def _run(self, pkgs, **env):
         e = {**os.environ, **{k: str(v) for k, v in env.items()}}
@@ -138,14 +141,14 @@ class DenetimScriptTest(unittest.TestCase):
         self.assertIn("isteğe bağlı bağımlılığı: shelly", r.stderr)
 
     def test_appimage_needs_libfuse(self):
-        (self.home / ".local" / "bin" / "Uygulama.AppImage").write_text("x")
+        (self.home / ".local" / "bin" / "Uygulama.AppImage").write_text("x", encoding="utf-8", newline="")
         r = self._run(["fuse2"], OPT_fuse2="None", FILES_fuse2="/usr/lib/libfuse.so.2")
         self.assertEqual(r.returncode, 3)
         self.assertIn("Uygulama.AppImage", r.stderr)
 
     def test_user_script_command_reference_blocks(self):
         sc = self.home / ".local" / "bin" / "gunluk"
-        sc.write_text("#!/bin/sh\njq -r . x.json\n")
+        sc.write_text("#!/bin/sh\njq -r . x.json\n", encoding="utf-8", newline="")
         r = self._run(["jq"], OPT_jq="None", FILES_jq="/usr/bin/jq")
         self.assertEqual(r.returncode, 3)
         self.assertIn("jq komutu kullanılıyor", r.stderr)
@@ -153,7 +156,7 @@ class DenetimScriptTest(unittest.TestCase):
     def test_desktop_entry_reference_blocks(self):
         app = self.home / ".local" / "share" / "applications"
         app.mkdir(parents=True)
-        (app / "x.desktop").write_text("[Desktop Entry]\nExec=/usr/bin/xeyes --geometry 10\n")
+        (app / "x.desktop").write_text("[Desktop Entry]\nExec=/usr/bin/xeyes --geometry 10\n", encoding="utf-8", newline="")
         r = self._run(["xeyes"], OPT_xeyes="None", FILES_xeyes="/usr/bin/xeyes")
         self.assertEqual(r.returncode, 3)
 

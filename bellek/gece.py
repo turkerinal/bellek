@@ -7,9 +7,10 @@
 - OpenAI uyumlu HTTP uç nokta (`--base URL` + `--key-env`/`--key-file`/`--provider`, S-107).
 
 Ayarlar ve anahtar YALNIZ kullanıcının yapılandırma dizininde (`~/.config/bellek/`, `XDG_CONFIG_HOME`
-saygılı) ve `0600` izinle saklanır; vault içine ASLA anahtar yazılmaz. Linux + `systemctl --user`
-varsa günlük user service + timer (`bellek-gece.service`, `bellek-gece.timer`, `Persistent=true`)
-kurulur; aksi hâlde `zamanlayici: yok` ile elle çalıştırma yönergesi basılır.
+saygılı) ve `0600` izinle saklanır; vault içine ASLA anahtar yazılmaz. Zamanlayıcı: Linux + `systemctl --user`
+varsa günlük user service + timer (`bellek-gece.service`, `bellek-gece.timer`, `Persistent=true`); Windows'ta
+Görev Zamanlayıcısı, macOS'ta launchd LaunchAgent (`zamanlayici.py`). Kurulamazsa `zamanlayici: yok` ile elle
+çalıştırma yönergesi basılır.
 
 Bu modül YAPMAZ: kayıt metni göndermez, vault içine anahtar/ayar yazmaz, sır basmaz.
 """
@@ -25,7 +26,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import bakim, gate, llm
+from . import bakim, gate, llm, zamanlayici
 
 SERVICE = "bellek-gece.service"
 TIMER = "bellek-gece.timer"
@@ -37,6 +38,9 @@ _URL_RE = re.compile(r"^(https?)://([^/\s?#]+)(/[^\s#?]*)?$")
 _SAAT_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 _ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _TOKEN_RE = re.compile(r"^[^\s\r\n\x00]+$")
+
+
+_PLATFORM = sys.platform  # testler Windows/macOS dallarını bununla sınar
 
 
 class GeceError(ValueError):
@@ -132,7 +136,7 @@ def _write_private(path: Path, text: str) -> Path:
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
     fd = bakim.open_private(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
             f.write(text)
         if bakim.enabled():
             os.chmod(tmp, bakim.PRIVATE_FILE)
@@ -158,7 +162,7 @@ def _env_val(s: str) -> str:
 
 def systemd_available() -> str | None:
     """Linux üzerinde çalışan bir `systemctl --user` oturumu varsa ikili yolunu döndürür."""
-    if not sys.platform.startswith("linux"):
+    if not _PLATFORM.startswith("linux"):
         return None
     ctl = shutil.which("systemctl")
     if not ctl:
@@ -197,8 +201,34 @@ def timer_text(saat: str) -> str:
     )
 
 
+def load_env_file(path: Path) -> dict[str, str]:
+    """`gece.env`'i (systemd EnvironmentFile biçimi, `_env_val` tırnaklaması) okur. Windows/macOS zamanlayıcısı
+    ortamı `night --env-file` ile bundan yükler."""
+    out: dict[str, str] = {}
+    for n, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        key, sep, val = line.partition("=")
+        if not sep or not _ENV_NAME_RE.match(key):
+            raise GeceError(f"{path}:{n}: geçersiz satır")
+        if len(val) >= 2 and val[0] == '"' and val[-1] == '"':
+            buf, i, body = [], 0, val[1:-1]
+            while i < len(body):
+                if body[i] == "\\" and i + 1 < len(body):
+                    i += 1
+                buf.append(body[i])
+                i += 1
+            val = "".join(buf)
+        out[key] = val
+    return out
+
+
 def manual_command(vault: Path, env_file: Path, saat: str) -> str:
     vault = Path(vault).resolve()
+    if not _PLATFORM.startswith("linux"):
+        py = zamanlayici.win_python() if _PLATFORM == "win32" else sys.executable
+        return (f'elle: "{py}" "{zamanlayici.motor_path(vault)}" night --llm --vault "{vault}" '
+                f'--env-file "{env_file}"')
     hh, mm = validate_saat(saat).split(":")
     run = f"set -a; . {_systemd_arg(str(env_file))}; set +a; {_systemd_arg(str(vault / 'bellek'))} night --llm --vault {_systemd_arg(str(vault))}"
     return f"elle: sh -c '{run}'\ncron: {int(mm)} {int(hh)} * * * sh -c '{run}'"
@@ -241,21 +271,31 @@ def _service_path(cli: str) -> str:
     """systemd --user PATH'i ~/.local/bin gibi dizinleri içermeyebilir: seçilen CLI ve Python'un dizinleri öne."""
     out: list[str] = []
     exe = shutil.which(cli)
-    for d in ([os.path.dirname(exe)] if exe else []) + [os.path.dirname(sys.executable),
-                                                         "/usr/local/bin", "/usr/bin", "/bin"]:
+    if _PLATFORM == "win32":  # görev kullanıcı ortamını alır; yine de CLI ve Python dizini öne, sonra mevcut PATH
+        rest = [d for d in os.environ.get("PATH", "").split(os.pathsep) if d]
+    else:
+        rest = ["/usr/local/bin", "/usr/bin", "/bin"]
+    for d in ([os.path.dirname(exe)] if exe else []) + [os.path.dirname(sys.executable)] + rest:
         if d and d not in out:
             out.append(d)
-    return ":".join(out)
+    return (";" if _PLATFORM == "win32" else ":").join(out)
 
 
 def _install_scheduler(root: Path, ep: Path, clean_saat: str, warnings: list[str]) -> str:
+    if _PLATFORM in ("win32", "darwin") and os.environ.get("BELLEK_GECE_ZAMANLAYICI") == "0":
+        warnings.append("BELLEK_GECE_ZAMANLAYICI=0: işletim sistemi zamanlayıcısı kurulmadı; elle çalıştırın")
+        return "yok"
+    if _PLATFORM == "win32":
+        return zamanlayici.install_windows(root, ep, clean_saat, warnings)
+    if _PLATFORM == "darwin":
+        return zamanlayici.install_mac(root, ep, clean_saat, warnings)
     ctl = systemd_available()
     scheduler = "yok"
     if ctl:
         sp, tp = service_path(), timer_path()
         sp.parent.mkdir(parents=True, exist_ok=True)
-        sp.write_text(service_text(root, ep), encoding="utf-8")
-        tp.write_text(timer_text(clean_saat), encoding="utf-8")
+        sp.write_text(service_text(root, ep), encoding="utf-8", newline="")
+        tp.write_text(timer_text(clean_saat), encoding="utf-8", newline="")
         r1 = subprocess.run([ctl, "--user", "daemon-reload"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         r2 = subprocess.run([ctl, "--user", "enable", "--now", TIMER], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if r1.returncode == 0 and r2.returncode == 0:
@@ -428,7 +468,11 @@ def install(root: Path, *, base: str | None = None, cli: str | None = None, mode
 
 
 def next_run(cfg: dict | None) -> str | None:
-    """systemd timer kuruluysa sonraki çalışma zamanını döndürür (yoksa None)."""
+    """systemd timer kuruluysa sonraki çalışma zamanını döndürür (yoksa None). Görev Zamanlayıcısı/launchd için
+    kurulu saatten yerel saatle hesaplanır."""
+    if cfg and cfg.get("scheduler") in ("schtasks", "launchd") and cfg.get("saat"):
+        from datetime import datetime
+        return zamanlayici.next_local(validate_saat(cfg["saat"]), datetime.now())
     if not cfg or cfg.get("scheduler") != "systemd" or not timer_path().exists():
         return None
     ctl = systemd_available()
@@ -437,7 +481,7 @@ def next_run(cfg: dict | None) -> str | None:
     try:
         r = subprocess.run(
             [ctl, "--user", "show", TIMER, "-p", "NextElapseUSecRealtime", "--value"],
-            capture_output=True, text=True, timeout=10,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -539,7 +583,11 @@ def uninstall(root: Path | None = None, now: str = "") -> dict:
         sp.exists() or tp.exists() or wants.is_symlink() or wants.exists()
         or bool(cfg and cfg.get("scheduler") == "systemd")
     )
-    ctl = shutil.which("systemctl") if sys.platform.startswith("linux") else None
+    if _PLATFORM == "win32" and (cfg is None or cfg.get("scheduler") == "schtasks"):
+        removed.extend(zamanlayici.uninstall_windows())
+    if _PLATFORM == "darwin":
+        removed.extend(zamanlayici.uninstall_mac())
+    ctl = shutil.which("systemctl") if _PLATFORM.startswith("linux") else None
     if managed_units and ctl:
         subprocess.run([ctl, "--user", "disable", "--now", TIMER], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         subprocess.run([ctl, "--user", "stop", SERVICE], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

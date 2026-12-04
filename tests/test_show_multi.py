@@ -38,8 +38,8 @@ class Single(Base):
         # Regresyon: tek kimlikli çıktı S-89 öncesi biçimin aynısı (bağımsız kurulmuş beklenen metin).
         meta, body, p = vault.read_note(self.root, self.a.id)
         derived = {"state": "active", "source_status": "fresh", "confidence": recall.confidence("tool", "fresh"),
-                   "superseded_by": [], "decisions": [], "path": str(p.relative_to(self.root))}
-        exp = (f"{p.relative_to(self.root)}\n{json.dumps(meta, ensure_ascii=False, indent=2)}\n\n{body}\n\n— türetilmiş —\n"
+                   "superseded_by": [], "decisions": [], "path": p.relative_to(self.root).as_posix()}
+        exp = (f"{p.relative_to(self.root).as_posix()}\n{json.dumps(meta, ensure_ascii=False, indent=2)}\n\n{body}\n\n— türetilmiş —\n"
                f"{json.dumps(derived, ensure_ascii=False, indent=2)}\n")
         for q in (self.a.id, self.label(self.a.id)):
             self.assertEqual(self.cli("show", q), (0, exp, ""))

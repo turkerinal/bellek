@@ -41,7 +41,7 @@ def _write_proposal(root, pid: str, *, expired: bool = False):
         "rationale": "benzer kayıt",
     }
     p = sub / f"{pid}.md"
-    p.write_text(frontmatter.dump(meta, "# Öneri\n"), encoding="utf-8")
+    p.write_text(frontmatter.dump(meta, "# Öneri\n"), encoding="utf-8", newline="")
     return p
 
 
@@ -130,7 +130,7 @@ class AttentionNotice(VaultCase):
         self.assertIn("Attention:", inject.build_card(self.root, "global", now=NOW).text)
 
         # prefs.json "dikkat": false -> satır çıkmaz; mod değişikliği ayarı korur.
-        (self.root / "prefs.json").write_text(json.dumps({"dikkat": False}), encoding="utf-8")
+        (self.root / "prefs.json").write_text(json.dumps({"dikkat": False}), encoding="utf-8", newline="")
         self.assertFalse(views.load_prefs(self.root)["dikkat"])
         card = inject.build_card(self.root, "global", now=NOW)
         self.assertNotIn("Attention:", card.text)
@@ -144,7 +144,7 @@ class AttentionNotice(VaultCase):
         p = self.root / ".index" / "dikkat.json"
         p.parent.mkdir(parents=True, exist_ok=True)
         for bad in ("{bozuk json", "[]", json.dumps({"ts": NOW, "ders_sorun": "iki", "ders_baseline": None, "karar_suphe": 1})):
-            p.write_text(bad, encoding="utf-8")
+            p.write_text(bad, encoding="utf-8", newline="")
             before = len(audit.read_counters(self.root))
             card = inject.build_card(self.root, "global", now=NOW)
             self.assertNotIn("Attention:", card.text)
@@ -180,7 +180,7 @@ class AttentionNotice(VaultCase):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(
             json.dumps({"ts": NOW, "ders_sorun": 0, "ders_baseline": None, "karar_suphe": 2}),
-            encoding="utf-8",
+            encoding="utf-8", newline=""
         )
 
         # Bol bütçede dikkat satırı görünür.
@@ -225,7 +225,7 @@ class AttentionNotice(VaultCase):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(
             json.dumps({"ts": NOW, "ders_sorun": 3, "ders_baseline": 1, "karar_suphe": 1}),
-            encoding="utf-8",
+            encoding="utf-8", newline=""
         )
         _write_proposal(self.root, "dup-review-1")
         with mock.patch.object(denetle, "ders_denetle", side_effect=AssertionError("ders_denetle çağrılmamalı")), \
@@ -306,7 +306,7 @@ class AttentionNotice(VaultCase):
         self.assertTrue(json.loads(out.getvalue())["dikkat"])
         self.assertTrue(views.load_prefs(self.root)["dikkat"])
 
-        (self.root / "prefs.json").write_text(json.dumps({"dikkat": "hayir"}), encoding="utf-8")
+        (self.root / "prefs.json").write_text(json.dumps({"dikkat": "hayir"}), encoding="utf-8", newline="")
         with self.assertRaises(ValueError):
             views.load_prefs(self.root)
         self.assertTrue(inject.dikkat_enabled(self.root), "bozuk prefs kartı düşürmez, açık sayılır")

@@ -92,7 +92,7 @@ class Protokol(Base):
         self.assertIn("bellek development mode", ctx(self.edit("p3", self.py)))
 
     def test_kapatilabilir(self):
-        (self.root / "prefs.json").write_text(json.dumps({"gelistirme": False}), encoding="utf-8")
+        (self.root / "prefs.json").write_text(json.dumps({"gelistirme": False}), encoding="utf-8", newline="")
         self.assertEqual(ctx(self.edit("p4", self.py)), "")
         self.assertNotIn("after the last test run", json.dumps(self.stop("p4")))
         (self.root / "prefs.json").unlink()
@@ -177,7 +177,7 @@ class TestKapisi(Base):
             lines.append(json.dumps({"type": "assistant", "message": {"content": [
                 {"type": "text", "text": "..."}, {"type": "tool_use", "id": f"tu{i}", "name": name, "input": inp}]}}))
         lines.append("{bozuk satır")
-        p.write_text("\n".join(lines), encoding="utf-8")
+        p.write_text("\n".join(lines), encoding="utf-8", newline="")
         return str(p)
 
     def test_claude_dokumden_okur(self):

@@ -274,7 +274,7 @@ def write_dikkat(root: Path, data: dict) -> Path:
     tmp = p.with_name(f".{p.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
     fd = bakim.open_private(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
             f.write(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
         tmp.replace(p)
     finally:
@@ -430,7 +430,7 @@ def run_llm(root: Path, now: str, *, cfg=None, dry_run: bool = False, max_pairs:
     finally:
         cpath.parent.mkdir(parents=True, exist_ok=True)
         tmp = cpath.with_suffix(".tmp")
-        tmp.write_text(json.dumps(cache, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+        tmp.write_text(json.dumps(cache, ensure_ascii=False, sort_keys=True), encoding="utf-8", newline="")
         os.replace(tmp, cpath)
     audit.log_event(root, now, {"turn_id": f"night-llm-{now}", "op": "night_llm", "id": f"night-llm-{now[:10]}",
                                 "path": "proposals/", "content_hash": "-", "policy_sha256": gate.policy_sha256(root),

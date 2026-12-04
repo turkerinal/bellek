@@ -78,7 +78,7 @@ class Cli(VaultCase):
             cfg = Path(d) / "bellek" / "config.json"
             cfg.parent.mkdir()
             for bad in ("{bad", "[]"):
-                cfg.write_text(bad)
+                cfg.write_text(bad, encoding="utf-8", newline="")
                 env = {**os.environ, "XDG_CONFIG_HOME": d}
                 env.pop("BELLEK_VAULT", None)
                 r = subprocess.run([sys.executable, str(BIN), "card"], capture_output=True, text=True, env=env,
@@ -94,21 +94,21 @@ class Cli(VaultCase):
             env = {**os.environ, "XDG_CONFIG_HOME": d}
             env.pop("BELLEK_VAULT", None)
             # Non-string vault
-            cfg.write_text(json.dumps({"vault": 123}))
+            cfg.write_text(json.dumps({"vault": 123}), encoding="utf-8", newline="")
             r = subprocess.run([sys.executable, str(BIN), "status"], capture_output=True, text=True, env=env,
                                stdin=subprocess.DEVNULL, cwd=d, timeout=60)
             self.assertEqual(r.returncode, 1, r.stderr)
             self.assertNotIn("iç hata", r.stderr)
             self.assertIn("metin", r.stderr)
             # Non-string projects
-            cfg.write_text(json.dumps({"vault": str(self.root), "projects": ["a"]}))
+            cfg.write_text(json.dumps({"vault": str(self.root), "projects": ["a"]}), encoding="utf-8", newline="")
             r2 = subprocess.run([sys.executable, str(BIN), "projects", "dir", "--vault", str(self.root)],
                                 capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, cwd=d, timeout=60)
             self.assertEqual(r2.returncode, 1, r2.stderr)
             self.assertNotIn("iç hata", r2.stderr)
             self.assertIn("metin", r2.stderr)
             # Valid string config still works
-            cfg.write_text(json.dumps({"vault": str(self.root), "projects": str(Path(d) / "projs")}))
+            cfg.write_text(json.dumps({"vault": str(self.root), "projects": str(Path(d) / "projs")}), encoding="utf-8", newline="")
             r3 = subprocess.run([sys.executable, str(BIN), "projects", "dir", "--vault", str(self.root)],
                                 capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, cwd=d, timeout=60)
             self.assertEqual(r3.returncode, 0, r3.stderr)
@@ -119,12 +119,12 @@ class Cli(VaultCase):
             cfg = Path(d) / "bellek" / "config.json"
             cfg.parent.mkdir()
             v = Path(d) / "v"
-            cfg.write_text(json.dumps({"vault": str(v), "projects": "/tmp/p", "x": 1}))
+            cfg.write_text(json.dumps({"vault": str(v), "projects": "/tmp/p", "x": 1}), encoding="utf-8", newline="")
             env = {**os.environ, "XDG_CONFIG_HOME": d}
             env.pop("BELLEK_VAULT", None)
             subprocess.run([sys.executable, str(BIN), "init", str(v), "--default"], env=env, capture_output=True,
                            stdin=subprocess.DEVNULL, timeout=60)
-            got = json.loads(cfg.read_text())
+            got = json.loads(cfg.read_text(encoding="utf-8"))
             self.assertEqual(got["projects"], "/tmp/p")
             self.assertEqual(got["x"], 1)
 
@@ -133,12 +133,12 @@ class Cli(VaultCase):
             cfg = Path(d) / "bellek" / "config.json"
             cfg.parent.mkdir()
             v2 = Path(d) / "v2"
-            cfg.write_text(json.dumps({"vault": str(Path(d) / "eski"), "projects": "/tmp/eski-p", "x": 1}))
+            cfg.write_text(json.dumps({"vault": str(Path(d) / "eski"), "projects": "/tmp/eski-p", "x": 1}), encoding="utf-8", newline="")
             env = {**os.environ, "XDG_CONFIG_HOME": d}
             env.pop("BELLEK_VAULT", None)
             subprocess.run([sys.executable, str(BIN), "init", str(v2), "--default"], env=env, capture_output=True,
                            stdin=subprocess.DEVNULL, timeout=60)
-            got = json.loads(cfg.read_text())
+            got = json.loads(cfg.read_text(encoding="utf-8"))
             self.assertEqual(got, {"vault": str(v2), "x": 1})  # eski vault'un projects'i taşınmaz
 
     def test_a6_eksik_arguman_ve_dosya(self):  # A-6
@@ -155,7 +155,7 @@ class Cli(VaultCase):
         self.assertEqual(r.returncode, 1)
         self.assertNotIn("Traceback", r.stderr)
         bad = Path(self.tmp) / "bozuk-skill.json"
-        bad.write_text("{bozuk")
+        bad.write_text("{bozuk", encoding="utf-8", newline="")
         r = self.cli("write", "--kind", "procedure", "--text", "metin uzun yeter", "--source-type", "tool", "--ref", "x:3",
                      "--skill-json", str(bad))
         self.assertEqual(r.returncode, 1)
@@ -165,7 +165,7 @@ class Cli(VaultCase):
         self.cli("write", "--kind", "fact", "--text", "dışa aktarılacak kayıt", "--source-type", "tool", "--ref", "x:1")
         bad = self.root / "notes" / "2026" / "01"
         bad.mkdir(parents=True, exist_ok=True)
-        (bad / "2026-01-01-bozuk.md").write_text("frontmatter yok")
+        (bad / "2026-01-01-bozuk.md").write_text("frontmatter yok", encoding="utf-8", newline="")
         (bad / "2026-01-02-ikili.md").write_bytes(b"\xff\xfe bozuk")
         r = self.cli("export")
         self.assertNotIn("Traceback", r.stderr)
@@ -182,7 +182,7 @@ class Cli(VaultCase):
         log.mkdir(exist_ok=True)
         (log / "counters.jsonl").write_text(
             '{"name":"x","value":"abc"}\n{"value":1}\n{"name":"ok","value":2}\n"bozuk"\n[1]\n'
-            '{"name":"y","value":1,"labels":"metin"}\n')
+            '{"name":"y","value":1,"labels":"metin"}\n', encoding="utf-8", newline="")
         r = self.cli("status")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("ok: 2", r.stdout)
@@ -240,7 +240,7 @@ class Canary(VaultCase):
 
     def test_a12_self_test_notsuz_arsivde_dusmez(self):  # A-12
         arc = self.tmp / "bos.tar.gz"
-        (self.tmp / "MANIFEST.json").write_text('{"files": {}}')
+        (self.tmp / "MANIFEST.json").write_text('{"files": {}}', encoding="utf-8", newline="")
         with tarfile.open(arc, "w:gz") as t:
             t.add(self.tmp / "MANIFEST.json", arcname="MANIFEST.json")
         r = self.cli("canary", str(arc), "--self-test")
@@ -260,8 +260,8 @@ class Backfill(VaultCase):
         d.mkdir(parents=True)
         lines = [{"type": "user", "sessionId": "abc12345", "cwd": str(proj), "timestamp": "2026-11-10T10:00:00Z",
                   "message": {"role": "user", "content": "Oturumdan içe aktarılacak istem"}}]
-        (d / "s.jsonl").write_text("\n".join(json.dumps(x) for x in lines) + "\n")
-        env = {**os.environ, "BELLEK_VAULT": str(self.root), "HOME": str(home)}
+        (d / "s.jsonl").write_text("\n".join(json.dumps(x) for x in lines) + "\n", encoding="utf-8", newline="")
+        env = {**os.environ, "BELLEK_VAULT": str(self.root), "HOME": str(home), "USERPROFILE": str(home)}
         r = subprocess.run([sys.executable, str(BIN), "backfill", "--json"], capture_output=True, text=True,
                            env=env, stdin=subprocess.DEVNULL, cwd=proj, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)

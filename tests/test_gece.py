@@ -8,7 +8,6 @@ import contextlib
 import io
 import json
 import os
-import stat
 import subprocess
 import sys
 import tempfile
@@ -19,14 +18,12 @@ from unittest import mock
 from bellek import cli, inject, llm, night
 from bellek.hosts import hook
 
-from .helpers import NOW, VaultCase, draft
+from .helpers import CLEAN_ENV, NOW, VaultCase, assert_mode, draft, fake_cli
 
 
 def _make_fake_systemctl(bindir: Path, log_file: Path, *, available: bool = True,
                          next_run: str = "Mon 2026-12-07 03:30:00 UTC") -> Path:
-    script = bindir / "systemctl"
-    code = f"""#!/usr/bin/env python3
-import sys
+    code = f"""import sys
 from pathlib import Path
 args = sys.argv[1:]
 with open({str(log_file)!r}, "a", encoding="utf-8") as f:
@@ -43,9 +40,12 @@ if "is-active" in args:
     sys.exit(0)
 sys.exit(0)
 """
-    script.write_text(code, encoding="utf-8")
-    script.chmod(0o755)
-    return script
+    return fake_cli(bindir, "systemctl", "", code)
+
+# Bu testler systemd yapıtlarını (birim dosyaları, EnvironmentFile, systemctl çağrıları) sınar; Windows Görev
+# Zamanlayıcısı ve macOS launchd dalları tests/test_zamanlayici.py'de.
+SYSTEMD_ONLY = unittest.skipUnless(sys.platform.startswith("linux"), "systemd zamanlayıcısı yalnız Linux'ta; "
+                                   "Windows/macOS: test_zamanlayici")
 
 
 class GeceCliTest(VaultCase):
@@ -60,13 +60,14 @@ class GeceCliTest(VaultCase):
         self.ctl_log = self.tmp / "systemctl.log"
         # Vault kökü başlatıcısı (kurulumda `setup` yazar; burada küçük kabuk betiği).
         lp = self.root / "bellek"
-        lp.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        lp.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8", newline="")
         lp.chmod(0o755)
         self.base_env = {
-            "HOME": str(self.home),
+            "HOME": str(self.home), "USERPROFILE": str(self.home),
             "XDG_CONFIG_HOME": str(self.cfg),
             "XDG_DATA_HOME": str(self.home / ".local" / "share"),
-            "PATH": f"{self.bindir}{os.pathsep}/usr/bin{os.pathsep}/bin",
+            "PATH": (f"{self.bindir}{os.pathsep}{CLEAN_ENV['PATH']}" if sys.platform == "win32"
+                     else f"{self.bindir}{os.pathsep}/usr/bin{os.pathsep}/bin"),
             "BELLEK_LLM_BASE": "",
             "BELLEK_LLM_KEY": "",
             "BELLEK_LLM_KEY_FILE": "",
@@ -87,6 +88,7 @@ class GeceCliTest(VaultCase):
                 rc = e.code if isinstance(e.code, int) else 2
         return rc, out.getvalue(), err.getvalue()
 
+    @SYSTEMD_ONLY
     def test_kur_key_env_writes_0600_and_installs_systemd_units(self):
         _make_fake_systemctl(self.bindir, self.ctl_log, available=True)
         secret = "sk-ornek-gizli-deger-987654321"
@@ -107,8 +109,7 @@ class GeceCliTest(VaultCase):
         llm_key = self.cfg / "bellek" / "llm.key"
         for p in (gece_env, gece_json, llm_key):
             self.assertTrue(p.is_file(), f"eksik dosya: {p}")
-            mode = stat.S_IMODE(p.stat().st_mode)
-            self.assertEqual(mode, 0o600, f"{p} 0600 olmalı, gelen {oct(mode)}")
+            assert_mode(self, p, 0o600)
 
         self.assertEqual(llm_key.read_text(encoding="utf-8").strip(), secret)
         env_txt = gece_env.read_text(encoding="utf-8")
@@ -161,7 +162,7 @@ class GeceCliTest(VaultCase):
     def test_kur_key_file_rejects_inside_vault_and_validation(self):
         _make_fake_systemctl(self.bindir, self.ctl_log, available=True)
         bad_key = self.root / "llm.key"
-        bad_key.write_text("sk-vault-ici\n", encoding="utf-8")
+        bad_key.write_text("sk-vault-ici\n", encoding="utf-8", newline="")
         rc, _, err = self.run_cli(
             "gece", "kur", "--base", "https://llm.example.test/v1",
             "--key-file", str(bad_key), "--vault", str(self.root),
@@ -171,7 +172,7 @@ class GeceCliTest(VaultCase):
 
         # Geçersiz saat / şema / URL kimlik bilgisi / çoklu kaynak / boş env.
         ext_key = self.tmp / "ext.key"
-        ext_key.write_text("sk-dis-anahtar\n", encoding="utf-8")
+        ext_key.write_text("sk-dis-anahtar\n", encoding="utf-8", newline="")
         ext_key.chmod(0o600)
         for bad_args in (
             ("gece", "kur", "--base", "https://llm.example.test/v1", "--key-file", str(ext_key), "--saat", "25:00"),
@@ -193,6 +194,7 @@ class GeceCliTest(VaultCase):
         self.assertEqual(rc, 0, err)
         self.assertTrue(ext_key.is_file(), "kullanıcının kendi --key-file dosyası silinmemeli")
 
+    @SYSTEMD_ONLY
     def test_durum_and_kaldir_lifecycle(self):
         _make_fake_systemctl(self.bindir, self.ctl_log, available=True, next_run="Tue 2026-12-08 03:30:00 UTC")
         rc, out, _ = self.run_cli("gece", "durum", "--vault", str(self.root))
@@ -239,7 +241,7 @@ class GeceCliTest(VaultCase):
         _make_fake_systemctl(self.bindir, self.ctl_log, available=False)
         llm_key = self.cfg / "bellek" / "llm.key"
         user_key = self.home / "user.key"
-        user_key.write_text("sk-user-key\n", encoding="utf-8")
+        user_key.write_text("sk-user-key\n", encoding="utf-8", newline="")
         user_key.chmod(0o600)
 
         # 1) --key-env ile kur -> yönetilen llm.key oluşur
@@ -291,16 +293,15 @@ class GeceCliTest(VaultCase):
         cfg_p = self.cfg / "bellek" / "gece.json"
         d = json.loads(cfg_p.read_text(encoding="utf-8"))
         d["key_managed"] = False
-        cfg_p.write_text(json.dumps(d), encoding="utf-8")
+        cfg_p.write_text(json.dumps(d), encoding="utf-8", newline="")
         rc, _, err = self.run_cli("gece", "kaldir", "--vault", str(self.root))
         self.assertEqual(rc, 0, err)
         self.assertFalse(llm_key.exists(), "yönetilen işaret varken uninstall llm.key'i silmeli")
 
+    @SYSTEMD_ONLY
     def test_install_scheduler_enable_failure_cleans_up(self):
         wants = self.cfg / "systemd" / "user" / "timers.target.wants" / "bellek-gece.timer"
-        script = self.bindir / "systemctl"
-        script.write_text(f"""#!/usr/bin/env python3
-import sys
+        fake_cli(self.bindir, "systemctl", "", f"""import sys
 from pathlib import Path
 args = sys.argv[1:]
 with open({str(self.ctl_log)!r}, "a", encoding="utf-8") as f:
@@ -315,8 +316,7 @@ if "disable" in args:
     wants.unlink(missing_ok=True)
     sys.exit(0)
 sys.exit(0)
-""", encoding="utf-8")
-        script.chmod(0o755)
+""")
         rc, _, err = self.run_cli(
             "gece", "kur", "--base", "https://llm.example.test/v1",
             "--key-env", "TEST_LLM_KEY", "--vault", str(self.root),
@@ -331,13 +331,14 @@ sys.exit(0)
         self.assertFalse((self.cfg / "systemd" / "user" / "bellek-gece.timer").exists())
         self.assertFalse(wants.is_symlink())
 
+    @SYSTEMD_ONLY
     def test_uninstall_disables_timer_without_unit_files(self):
         _make_fake_systemctl(self.bindir, self.ctl_log, available=True)
         # 1) cfg.scheduler == "systemd", birim dosyaları yok
         cfg_dir = self.cfg / "bellek"
         cfg_dir.mkdir(parents=True, exist_ok=True)
         (cfg_dir / "gece.json").write_text(
-            json.dumps({"enabled": True, "vault": str(self.root), "scheduler": "systemd"}), encoding="utf-8"
+            json.dumps({"enabled": True, "vault": str(self.root), "scheduler": "systemd"}), encoding="utf-8", newline=""
         )
         rc, _, err = self.run_cli("gece", "kaldir", "--vault", str(self.root))
         self.assertEqual(rc, 0, err)
@@ -434,9 +435,7 @@ sys.exit(0)
 
 def _make_fake_opencode(bindir: Path, log_file: Path | None = None, *, auth_list_out: str = "",
                         auth_list_rc: int = 0, run_error: str = "") -> Path:
-    script = bindir / "opencode"
-    code = f"""#!/usr/bin/env python3
-import json, os, sys
+    code = f"""import json, os, sys
 args = sys.argv[1:]
 lp = {str(log_file) if log_file else None!r}
 if lp:
@@ -454,15 +453,11 @@ if args[:1] == ["run"]:
     sys.exit(0)
 sys.exit(0)
 """
-    script.write_text(code, encoding="utf-8")
-    script.chmod(0o755)
-    return script
+    return fake_cli(bindir, "opencode", "", code)
 
 
 def _make_fake_claude(bindir: Path, log_file: Path | None = None, *, logged_in: bool = True) -> Path:
-    script = bindir / "claude"
-    code = f"""#!/usr/bin/env python3
-import json, os, sys
+    code = f"""import json, os, sys
 args = sys.argv[1:]
 lp = {str(log_file) if log_file else None!r}
 if lp:
@@ -474,9 +469,7 @@ if not {logged_in!r}:
 print(json.dumps({{"type": "result", "is_error": False, "result": "pong"}}))
 sys.exit(0)
 """
-    script.write_text(code, encoding="utf-8")
-    script.chmod(0o755)
-    return script
+    return fake_cli(bindir, "claude", "", code)
 
 
 def _make_opencode_db(data_home: Path, rows: list[tuple[str, str, int]]) -> Path:
@@ -508,22 +501,23 @@ class GeceCliAutoDetectTest(VaultCase):
         for d in (self.home, self.cfg, self.data, self.cache, self.bindir):
             d.mkdir(parents=True, exist_ok=True)
         # Hermetik PATH: makinedeki gerçek claude/opencode/agy sızmaz.
-        import shutil as _shutil
-        for tool in ("python3", "sh", "env", "git", "dirname"):
-            target = _shutil.which(tool)
-            if target and not (self.bindir / tool).exists():
-                (self.bindir / tool).symlink_to(target)
+        if sys.platform != "win32":
+            import shutil as _shutil
+            for tool in ("python3", "sh", "env", "git", "dirname"):
+                target = _shutil.which(tool)
+                if target and not (self.bindir / tool).exists():
+                    (self.bindir / tool).symlink_to(target)
         self.ctl_log = self.tmp / "systemctl.log"
         self.cli_log = self.tmp / "cli.jsonl"
         lp = self.root / "bellek"
-        lp.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        lp.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8", newline="")
         lp.chmod(0o755)
         self.base_env = {
-            "HOME": str(self.home),
+            "HOME": str(self.home), "USERPROFILE": str(self.home),
             "XDG_CONFIG_HOME": str(self.cfg),
             "XDG_DATA_HOME": str(self.data),
             "XDG_CACHE_HOME": str(self.cache),
-            "PATH": str(self.bindir),
+            "PATH": (f"{self.bindir}{os.pathsep}{CLEAN_ENV['PATH']}" if sys.platform == "win32" else str(self.bindir)),
             "BELLEK_VEKTOR": "0",
             "BELLEK_GUNCELLEME": "0",
             "BELLEK_LLM_BASE": "",
@@ -545,6 +539,7 @@ class GeceCliAutoDetectTest(VaultCase):
                 rc = e.code if isinstance(e.code, int) else 2
         return rc, out.getvalue(), err.getvalue()
 
+    @SYSTEMD_ONLY
     def test_autodetect_prefers_opencode_over_claude_and_never_prints_secrets(self):
         _make_fake_systemctl(self.bindir, self.ctl_log, available=True)
         _make_fake_opencode(self.bindir, self.cli_log)
@@ -597,6 +592,7 @@ class GeceCliAutoDetectTest(VaultCase):
         self.assertFalse((self.cfg / "systemd" / "user" / "bellek-gece.timer").exists())
         self.assertFalse((self.cfg / "bellek" / "gece.env").exists())
 
+    @SYSTEMD_ONLY
     def test_env_file_pins_path_of_chosen_cli_for_systemd(self):
         # systemd --user PATH'i ~/.local/bin gibi dizinleri içermeyebilir: seçilen CLI'nin dizini env dosyasına yazılır.
         _make_fake_systemctl(self.bindir, self.ctl_log, available=True)
@@ -636,7 +632,7 @@ class GeceCliAutoDetectTest(VaultCase):
         secret = "tok-auth-json-secret-9999"
         aj = self.data / "opencode" / "auth.json"
         aj.parent.mkdir(parents=True, exist_ok=True)
-        aj.write_text(json.dumps({"openai": {"type": "oauth", "access": secret}}), encoding="utf-8")
+        aj.write_text(json.dumps({"openai": {"type": "oauth", "access": secret}}), encoding="utf-8", newline="")
         rc, out, err = self.run_cli("gece", "kur", "--vault", str(self.root))
         self.assertEqual(rc, 0, f"out={out}\nerr={err}")
         self.assertIn("opencode", out)
@@ -664,15 +660,14 @@ class GeceCliAutoDetectTest(VaultCase):
             self.assertEqual(rc, 2, bad)
 
     def test_autodetect_none_or_only_agy_fails_cleanly(self):
-        agy = self.bindir / "agy"
-        agy.write_text("#!/bin/sh\necho SHOULD_NOT_RUN >&2\nexit 0\n", encoding="utf-8")
-        agy.chmod(0o755)
+        fake_cli(self.bindir, "agy", "echo SHOULD_NOT_RUN >&2\nexit 0\n")
         rc, _, err = self.run_cli("gece", "kur", "--vault", str(self.root))
         self.assertEqual(rc, 2)
         self.assertIn("OpenCode", err)
         self.assertIn("Claude", err)
         self.assertNotIn("SHOULD_NOT_RUN", err)
 
+    @SYSTEMD_ONLY
     def test_setup_without_flags_runs_gece_and_without_cli_prints_hint(self):
         _make_fake_systemctl(self.bindir, self.ctl_log, available=True)
         # 1) CLI yokken bayraksız setup: çıkış 0, zamanlayıcı yok, tek satır ipucu.

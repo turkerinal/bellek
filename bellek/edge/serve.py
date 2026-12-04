@@ -30,6 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from .. import _io
 from .. import audit, recall, schema, vault
 from ..locking import LockBusy
 
@@ -92,9 +93,9 @@ def _write_token(p: Path, replace: bool) -> None:
     dosya bırakamaz. İlk üretimde hard link (var olanın üstüne yazmaz: eşzamanlı iki başlatmada ikisi de
     aynı belirteci okur); link desteklenmiyorsa os.replace."""
     tmp = p.with_name(f".{p.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | _io.O_BINARY, 0o600)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
             f.write(secrets.token_urlsafe(32) + "\n")
             f.flush()
             os.fsync(f.fileno())

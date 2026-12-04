@@ -265,7 +265,7 @@ class Denetim(VaultCase):
         p = self.root / hatarapor.STORE
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps({"H-1": {"son": None}, "H-2": "bad", "H-3": {"durum": "acik", "sayi": "x"},
-                                 "H-4": {"id": "H-4", "durum": "acik", "son": "z"}}))
+                                 "H-4": {"id": "H-4", "durum": "acik", "son": "z"}}), encoding="utf-8", newline="")
         hatarapor.liste(self.root)
         doctor.check(self.root, NOW)
         n = hatarapor.bekleyen_not(self.root)

@@ -6,6 +6,7 @@ Yükler gerçek agy çalışmasından alınmıştır (camelCase, `toolCall.{name
 import json
 import os
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -27,7 +28,7 @@ class AgyCase(VaultCase):
         super().setUp()
         install.setup(self.root)
         self.w(draft("Kullanıcıya üstadım diye hitap edilir.", kind="preference"))
-        spec = json.loads((self.root / ".agents/hooks.json").read_text())["bellek"]
+        spec = json.loads((self.root / ".agents/hooks.json").read_text(encoding="utf-8"))["bellek"]
         self.spec = spec
 
     def cmd(self, ev: str) -> str:
@@ -220,7 +221,7 @@ class Gate(AgyCase):
 
     def test_gate_decision_is_logged(self):
         self.pre("write_file", {"Path": str(self.root / "notes" / "x.md"), "Content": "x"})
-        rows = [json.loads(x) for f in (self.root / "log").glob("*.jsonl") for x in f.read_text().splitlines()]
+        rows = [json.loads(x) for f in (self.root / "log").glob("*.jsonl") for x in f.read_text(encoding="utf-8").splitlines()]
         self.assertTrue(any(r.get("op") == "gate" and r.get("permit") is False for r in rows))
 
 
@@ -256,13 +257,13 @@ class Stop(AgyCase):
         # devam turunda hâlâ kayıt yok: yeniden engellenmez, deterministik episode yazılır
         second = self.stop(continuationActive=True, executionNum=1)
         self.assertEqual(second, {})
-        rows = [json.loads(x) for f in (self.root / "log").glob("*.jsonl") for x in f.read_text().splitlines()]
+        rows = [json.loads(x) for f in (self.root / "log").glob("*.jsonl") for x in f.read_text(encoding="utf-8").splitlines()]
         self.assertTrue(any(r.get("op") == "write" and r.get("authored_by") == "hook" for r in rows))
 
     def test_record_written_in_session_passes(self):
         self.post_edit("/tmp/baska.txt")
         key = session.session_key(self.CONV)
-        r = subprocess.run(["python3", str(self.root / ".bellek/motor/bin/bellek"), "write", "--vault", str(self.root),
+        r = subprocess.run([sys.executable, str(self.root / ".bellek/motor/bin/bellek"), "write", "--vault", str(self.root),
                             "--kind", "episode", "--text", "Deneme oturumu bir dosya yazdı.", "--source-type", "tool",
                             "--ref", "/tmp/baska.txt", "--session", key], capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -280,7 +281,7 @@ class Stop(AgyCase):
 
     def test_tamper_warning_continues_turn(self):
         (self.root / "notes").mkdir(exist_ok=True)
-        (self.root / "notes" / "2026-11-22-elle.md").write_text("---\nid: x\n---\nelle yazıldı\n")
+        (self.root / "notes" / "2026-11-22-elle.md").write_text("---\nid: x\n---\nelle yazıldı\n", encoding="utf-8", newline="")
         out = self.stop()
         self.assertEqual(out["decision"], "continue")
         self.assertIn("no log entry", out["reason"])
@@ -290,7 +291,7 @@ class Installer(AgyCase):
     def home(self):
         h = self.tmp / "home"
         h.mkdir(exist_ok=True)
-        return mock.patch.dict(os.environ, {"HOME": str(h)}), h
+        return mock.patch.dict(os.environ, {"HOME": str(h), "USERPROFILE": str(h)}), h
 
     def test_vault_install_shape(self):
         for ev in ("SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop"):
@@ -304,19 +305,23 @@ class Installer(AgyCase):
         with ctx:
             p = h / ".gemini" / "config" / "hooks.json"
             p.parent.mkdir(parents=True)
-            p.write_text(json.dumps({"mine": {"Stop": [{"type": "command", "command": "./x.sh"}]}}))
+            p.write_text(json.dumps({"mine": {"Stop": [{"type": "command", "command": "./x.sh"}]}}), encoding="utf-8", newline="")
             self.assertEqual(install.install("agy", self.root, global_bridge=True), [str(p)])
-            data = json.loads(p.read_text())
+            data = json.loads(p.read_text(encoding="utf-8"))
             self.assertIn("mine", data)
-            cmds = json.dumps(data["bellek"])
+            def walk(x):
+                if isinstance(x, dict):
+                    return ([x["command"]] if "command" in x else []) + [c for v in x.values() for c in walk(v)]
+                return [c for v in x for c in walk(v)] if isinstance(x, list) else []
+            cmds = " ".join(walk(data["bellek"]))  # JSON kaçışı çözülmüş komut metni
             self.assertIn("--bridge", cmds)
-            self.assertIn(f'--vault \\"{self.root}\\"', cmds)
+            self.assertIn(f'--vault "{self.root}"', cmds)
             self.assertEqual(data["bellek"]["PreToolUse"][0]["hooks"][0]["timeout"], install.AGY_TIMEOUT)
-            before = p.read_text()
+            before = p.read_text(encoding="utf-8")
             install.install("agy", self.root, global_bridge=True)  # yeniden kurulum: yinelenmez
-            self.assertEqual(p.read_text(), before)
+            self.assertEqual(p.read_text(encoding="utf-8"), before)
             install.install("agy", self.root, global_bridge=True, uninstall=True)
-            self.assertEqual(list(json.loads(p.read_text())), ["mine"])
+            self.assertEqual(list(json.loads(p.read_text(encoding="utf-8"))), ["mine"])
 
     def test_uninstall_removes_file_when_only_ours(self):
         ctx, h = self.home()
@@ -328,36 +333,36 @@ class Installer(AgyCase):
     def test_legacy_antigravity_name_and_format_are_replaced(self):
         legacy = {"bellek": {"PreInvocation": [{"type": "command", "command": "old", "timeout": 5}],
                              "Stop": [{"type": "command", "command": "old", "timeout": 5}]}}
-        (self.root / ".agents" / "hooks.json").write_text(json.dumps(legacy))
+        (self.root / ".agents" / "hooks.json").write_text(json.dumps(legacy), encoding="utf-8", newline="")
         install.install("antigravity", self.root, portable=True)
-        data = json.loads((self.root / ".agents" / "hooks.json").read_text())["bellek"]
+        data = json.loads((self.root / ".agents" / "hooks.json").read_text(encoding="utf-8"))["bellek"]
         self.assertIn("PreToolUse", data)
         self.assertNotIn("old", json.dumps(data))
 
     def test_installed_hosts_and_refresh(self):
         self.assertIn("agy", install.installed_hosts(self.root))
         install.refresh_hosts(self.root, ["agy"])
-        self.assertIn("PreToolUse", json.loads((self.root / ".agents/hooks.json").read_text())["bellek"])
+        self.assertIn("PreToolUse", json.loads((self.root / ".agents/hooks.json").read_text(encoding="utf-8"))["bellek"])
 
     def test_invalid_user_file_is_not_touched(self):
         ctx, h = self.home()
         with ctx:
             p = h / ".gemini" / "config" / "hooks.json"
             p.parent.mkdir(parents=True)
-            p.write_text("{ kırık")
+            p.write_text("{ kırık", encoding="utf-8", newline="")
             with self.assertRaises(ValueError):
                 install.install("agy", self.root, global_bridge=True)
-            self.assertEqual(p.read_text(), "{ kırık")
+            self.assertEqual(p.read_text(encoding="utf-8"), "{ kırık")
 
     def test_refresh_accepts_old_antigravity_name(self):
         """0.36'dan `bellek update`: eski motor kurulu hostu `antigravity` diye verir; tazeleme çökmeden `agy`ye geçer."""
         done = install.refresh_hosts(self.root, ["antigravity", "agy"])
         self.assertIsInstance(done, list)
         self.assertEqual(install._host_paths("antigravity", self.root), install._host_paths("agy", self.root))
-        r = subprocess.run(["python3", str(self.root / ".bellek/motor/bin/bellek"), "install", "--refresh", "--host",
+        r = subprocess.run([sys.executable, str(self.root / ".bellek/motor/bin/bellek"), "install", "--refresh", "--host",
                             "antigravity", "--vault", str(self.root)], capture_output=True, text=True, timeout=120)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("PreToolUse", json.loads((self.root / ".agents/hooks.json").read_text())["bellek"])
+        self.assertIn("PreToolUse", json.loads((self.root / ".agents/hooks.json").read_text(encoding="utf-8"))["bellek"])
 
     def test_hooks_file_is_engine_protected_config(self):
         self.assertIn(".agents/hooks.json", vcs.HOST_SET)
@@ -365,7 +370,7 @@ class Installer(AgyCase):
 
 class Doctor(AgyCase):
     def run_doctor(self, home):
-        with mock.patch.dict(os.environ, {"HOME": str(home)}):
+        with mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}):
             return doctor.check(self.root, NOW)
 
     def test_healthy_and_silent_when_not_installed(self):
@@ -379,19 +384,19 @@ class Doctor(AgyCase):
 
     def test_missing_pretooluse_is_warned(self):
         p = self.root / ".agents" / "hooks.json"
-        d = json.loads(p.read_text())
+        d = json.loads(p.read_text(encoding="utf-8"))
         d["bellek"].pop("PreToolUse")
-        p.write_text(json.dumps(d))
+        p.write_text(json.dumps(d), encoding="utf-8", newline="")
         rep = self.run_doctor(self.tmp)
         self.assertTrue(any("PreToolUse yok" in w for w in rep["warnings"]), rep["warnings"])
 
     def test_bridge_without_bridge_flag_next_to_vault_hooks_is_warned(self):
         home = self.tmp / "h3"
         (home / ".gemini" / "config").mkdir(parents=True)
-        with mock.patch.dict(os.environ, {"HOME": str(home)}):
+        with mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}):
             install.install("agy", self.root, global_bridge=True)
         p = home / ".gemini" / "config" / "hooks.json"
-        p.write_text(p.read_text().replace(" --bridge", ""))
+        p.write_text(p.read_text(encoding="utf-8").replace(" --bridge", ""), encoding="utf-8", newline="")
         rep = self.run_doctor(home)
         self.assertTrue(any("--bridge" in w for w in rep["warnings"]), rep["warnings"])
 

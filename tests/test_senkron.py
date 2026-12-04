@@ -229,13 +229,13 @@ class TwoDevices(SyncCase):
         self.write(self.a, "A çakışma limanı.")
         pin = self.a / "pinned" / "Core.md"
         pin.parent.mkdir(parents=True, exist_ok=True)
-        pin.write_text("A sürümü\n", encoding="utf-8")
+        pin.write_text("A sürümü\n", encoding="utf-8", newline="")
         vcs.commit(self.a, NOW, "bellek: pinned A")
         self.sync(self.a, push=True)
         self.write(self.b, "B çakışma feneri.")
         pin_b = self.b / "pinned" / "Core.md"
         pin_b.parent.mkdir(parents=True, exist_ok=True)
-        pin_b.write_text("B sürümü\n", encoding="utf-8")
+        pin_b.write_text("B sürümü\n", encoding="utf-8", newline="")
         vcs.commit(self.b, NOW, "bellek: pinned B")
         tip = self.tip()
 
@@ -269,7 +269,7 @@ class Tamper(SyncCase):
         p = self.a / ra.path
         meta, body = frontmatter.parse(p.read_text(encoding="utf-8"))
         meta["text"] = "Elle değiştirilmiş liman kaydı."
-        p.write_text(frontmatter.dump(meta, body), encoding="utf-8")
+        p.write_text(frontmatter.dump(meta, body), encoding="utf-8", newline="")
         rep = doctor.check(self.a, NOW)
         self.assertEqual(rep["info"]["tampered"], [ra.path])
         self.assertTrue(rep["errors"])
@@ -282,7 +282,7 @@ class Tamper(SyncCase):
         src = self.a / ra.path
         raw = src.read_text(encoding="utf-8").replace(ra.id, "2026-11-15-elle-sahte")
         fake = self.a / "notes" / "2026" / "11" / "2026-11-15-elle-sahte.md"
-        fake.write_text(raw, encoding="utf-8")
+        fake.write_text(raw, encoding="utf-8", newline="")
         self.assertEqual(git(self.a, "add", "-A").returncode, 0)
         self.assertEqual(git(self.a, "commit", "-qm", "elle sahte kayıt").returncode, 0)
         rep = doctor.check(self.a, NOW)

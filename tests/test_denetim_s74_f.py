@@ -22,12 +22,12 @@ class AtomicSymlink(unittest.TestCase):
             (d / "real").mkdir()
             (d / "v").mkdir()
             real = d / "real" / "AGENTS.md"
-            real.write_text("eski")
+            real.write_text("eski", encoding="utf-8", newline="")
             link = d / "v" / "AGENTS.md"
             link.symlink_to(real)
             vault._atomic_text(link, "yeni")
             self.assertTrue(link.is_symlink())
-            self.assertEqual(real.read_text(), "yeni")
+            self.assertEqual(real.read_text(encoding="utf-8"), "yeni")
             self.assertEqual([p.name for p in (d / "real").iterdir()], ["AGENTS.md"])
 
 
@@ -90,7 +90,7 @@ class AgentsMarkers(unittest.TestCase):
     def test_end_before_start_no_crash(self):
         t = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, t, True)
-        (t / "AGENTS.md").write_text("x\n" + vault.AGENTS_BLOCK_END + "\n" + vault.AGENTS_BLOCK_START + "\nold\n")
+        (t / "AGENTS.md").write_text("x\n" + vault.AGENTS_BLOCK_END + "\n" + vault.AGENTS_BLOCK_START + "\nold\n", encoding="utf-8", newline="")
         self.assertFalse(vault.ensure_agents(t))
 
 
@@ -100,19 +100,19 @@ class AtomicNew(VaultCase):
         vault._atomic_write_new(p, "1")
         with self.assertRaises(FileExistsError):
             vault._atomic_write_new(p, "2")
-        self.assertEqual(p.read_text(), "1")
+        self.assertEqual(p.read_text(encoding="utf-8"), "1")
         self.assertEqual([f.name for f in p.parent.iterdir() if f.name.endswith(".tmp")], [])
 
 
 class NightFixes(VaultCase):
     def test_bad_proposal_does_not_abort(self):
-        (self.root / "proposals" / "bad.md").write_text("not frontmatter\n")
-        (self.root / "proposals" / "n.md").write_text('---\n{"id": "n", "expires_at": null}\n---\nx\n')
+        (self.root / "proposals" / "bad.md").write_text("not frontmatter\n", encoding="utf-8", newline="")
+        (self.root / "proposals" / "n.md").write_text('---\n{"id": "n", "expires_at": null}\n---\nx\n', encoding="utf-8", newline="")
         night.run(self.root, NOW)  # istisna yok
 
     def test_no_pile_up_when_gate_blocks(self):
         src = self.root / "s.txt"
-        src.write_text("kullanici kahve sever sutsuz sade icer\n")
+        src.write_text("kullanici kahve sever sutsuz sade icer\n", encoding="utf-8", newline="")
 
         def w(text, now):
             return vault.write(self.root, [vault.Draft(kind="fact", text=text, source={
@@ -144,7 +144,7 @@ class BackfillRobust(unittest.TestCase):
         f = t / "s.jsonl"
         f.write_text('123\n"x"\n{"type":"user","message":"hi","sessionId":"a"}\n'
                      + json.dumps({"type": "user", "sessionId": "a",
-                                   "message": {"role": "user", "content": "merhaba dunya"}}) + "\n")
+                                   "message": {"role": "user", "content": "merhaba dunya"}}) + "\n", encoding="utf-8", newline="")
         s = backfill.summarize_session(f)
         self.assertEqual(s["prompts"], ["merhaba dunya"])
         self.assertIn("- çalışma dizini: -", backfill.draft_for(s).body)
@@ -153,7 +153,7 @@ class BackfillRobust(unittest.TestCase):
 class DoctorFixes(VaultCase):
     def test_tmp_in_proposals_reported_and_cleaned(self):
         t = self.root / "proposals" / ".x.md.1.ab.tmp"
-        t.write_text("x")
+        t.write_text("x", encoding="utf-8", newline="")
         rep = doctor.check(self.root, NOW)
         self.assertTrue(any("yarım tmp" in w for w in rep["warnings"]))
         doctor.check(self.root, NOW, fix_safe=True)
@@ -162,7 +162,7 @@ class DoctorFixes(VaultCase):
     def test_bad_counter_row_does_not_crash(self):
         (self.root / "log").mkdir(exist_ok=True)
         (self.root / "log" / "counters.jsonl").write_text(
-            '{"name":"failopen_total","value":null}\n[1]\n{"name":"index_fail","value":"x"}\n')
+            '{"name":"failopen_total","value":null}\n[1]\n{"name":"index_fail","value":"x"}\n', encoding="utf-8", newline="")
         doctor.check(self.root, NOW)
 
     def test_chain_depth_iterative(self):
@@ -182,7 +182,7 @@ class SkillSymlink(VaultCase):
     def test_symlinked_derived_dir_is_not_removed(self):
         target = self.tmp / "outside"
         target.mkdir()
-        (target / "SKILL.md").write_text(skill.MARKER.format(id="x") + "\n\n## Adımlar\n")
+        (target / "SKILL.md").write_text(skill.MARKER.format(id="x") + "\n\n## Adımlar\n", encoding="utf-8", newline="")
         (self.root / "skills").mkdir(exist_ok=True)
         link = self.root / "skills" / "eski"
         os.symlink(target, link)
@@ -223,7 +223,7 @@ class EchoMessage(VaultCase):
 
 class OpenCodeUri(VaultCase):
     def test_path_with_uri_metacharacters_is_escaped(self):
-        d = self.tmp / "da?ta#%20" / "opencode"
+        d = self.tmp / ("da%3Fta#%20" if os.name == "nt" else "da?ta#%20") / "opencode"  # Windows adında ? geçersiz
         d.mkdir(parents=True)
         conn = sqlite3.connect(d / "opencode.db")
         conn.execute("CREATE TABLE credential (integration_id text, value text, active integer, time_updated integer)")

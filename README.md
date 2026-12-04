@@ -152,7 +152,7 @@ Installed by default by `bellek setup` (opt-out `--no-vektor`, or separately `./
 
 ## Nightly LLM review (`bellek gece`)
 
-Enabled by default by `bellek setup` (opt-out `--no-gece`, or anytime via `./bellek gece kur`): auto-detects your existing **OpenCode** or **Claude Code** login (no API key needed; `agy` is not used; force with `--cli opencode|claude [--model <model>]`), runs once per night (`03:30` `systemd --user` timer on Linux or manual instructions elsewhere) with `0600` settings under `~/.config/bellek/`, hooks silenced (`BELLEK_KANCA=0`), and a default cap of 20 CLI calls/night. Record texts go to that same provider; failures surface on the next session card (`./bellek gece durum`, turn off with `./bellek gece kaldir`). Custom OpenAI-compatible endpoints remain supported as an alternative: `./bellek gece kur --base <URL> [--model <model>] --key-env <ENV>|--key-file <PATH>|--provider <account>`.
+Enabled by default by `bellek setup` (opt-out `--no-gece`, or anytime via `./bellek gece kur`): auto-detects your existing **OpenCode** or **Claude Code** login (no API key needed; `agy` is not used; force with `--cli opencode|claude [--model <model>]`), runs once per night (`03:30`: `systemd --user` timer on Linux, a Task Scheduler task on Windows, a launchd LaunchAgent on macOS; manual instructions if none can be installed) with `0600` settings under `~/.config/bellek/`, hooks silenced (`BELLEK_KANCA=0`), and a default cap of 20 CLI calls/night. Record texts go to that same provider; failures surface on the next session card (`./bellek gece durum`, turn off with `./bellek gece kaldir`). Custom OpenAI-compatible endpoints remain supported as an alternative: `./bellek gece kur --base <URL> [--model <model>] --key-env <ENV>|--key-file <PATH>|--provider <account>`.
 
 ## Daily use
 
@@ -173,7 +173,7 @@ bellek recap --days 7 && bellek views                 # recent events, current/ 
 bellek prefs ekonomik                                 # normal | ekonomik | manuel
 bellek prefs --short-ids off                          # short IDs [@xxxx] on card & hook context (on by default; show/dispute/archive/restore/unut/task resolve them)
 bellek prefs --dikkat off                             # turn off the session-card pending-attention line (on by default; or `"dikkat": false` in prefs.json)
-bellek gece kur|durum|kaldir                          # nightly LLM review (OpenCode/Claude Code login or --base endpoint; ~/.config/bellek/ 0600, systemd timer)
+bellek gece kur|durum|kaldir                          # nightly LLM review (OpenCode/Claude Code login or --base endpoint; ~/.config/bellek/ 0600; systemd / Task Scheduler / launchd)
 bellek update --check && bellek update                # refresh the embedded engine (rolls back on failure)
 bellek rollback
 bellek doctor && bellek status
@@ -231,7 +231,9 @@ python3 scripts/kurulum_sinama.py                  # fresh-machine clean-HOME in
   (Codex/Pi/OMP additionally at the request-body level with a local fake model).
 - Development mode (S-96) was verified live on Claude Code 2.1.330 and OpenCode 2.3.2; on Codex and agy only with
   contract tests.
-- Not run on Windows (`py -3` selection and msvcrt locking are written).
+- Windows 11: the full test suite passes and the nightly Task Scheduler task was verified end to end. Claude Code
+  hooks need Git Bash; vector search, `yetki` and NTFS permission checks are not available. The nightly task runs
+  only while the user is logged on. macOS (launchd) is unit-tested only; it has not been run on a real Mac.
 - Most numbers are `PROVISIONAL`; during the first months of real use, a "real case" log should be kept and
   added to the fixtures.
 

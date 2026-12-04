@@ -14,6 +14,10 @@ en iyi çaba bir ÖNLEME katmanı koyar. Sezgiseldir ve bilinçli olarak sınır
 - Görülmeyenler: çözümlenemeyen değişken (`$X/notes`), betik dosyası (`python3 x.py`, `sh x.sh`),
   başka araçla yazılmış dolaylı yollar. Bunlar için güvence S-43'tür.
 
+Windows: kapı bash anlamını modeller (Claude Code Bash aracını Git Bash'te koşturur); `/c/x` gibi MSYS yolları
+`_win_word` ile yerel yola çevrilir. PowerShell/cmd anlamı kapsam dışıdır; hangi hostun Windows'ta hangi kabuğu
+kullandığı Claude Code dışında doğrulanmadı.
+
 Bu modül YAPMAZ: karar vermez (yol başına karar `gate`'tedir), dosya yazmaz.
 """
 
@@ -83,7 +87,7 @@ def command_text(tool_input) -> str | None:
     if isinstance(v, str):
         return v
     if isinstance(v, list) and v and all(isinstance(x, str) for x in v):
-        if Path(v[0]).name in SHELLS:
+        if _cmd(v[0]) in SHELLS:
             for i, a in enumerate(v[1:-1], 1):
                 if a.startswith("-") and not a.startswith("--") and "c" in a[1:]:
                     return v[i + 1]
@@ -99,6 +103,20 @@ class _Ctx:
 
     def __init__(self, cwd: Path | None, env: dict | None = None):
         self.cwd, self.env = cwd, dict(env or {})
+
+
+_NT = os.name == "nt"
+
+
+def _cmd(word: str) -> str:
+    """Komut sözcüğünün adı (`/usr/bin/rm` → `rm`). Windows (Git Bash): NTFS harf duyarsızdır ve `.exe` örtüktür;
+    `RM.EXE`, `rm.exe` ve `rm` aynı programdır, ad küçük harfe indirilir ve `.exe` atılır."""
+    name = Path(word).name
+    if _NT:
+        name = name.lower()
+        if name.endswith(".exe"):
+            name = name[:-4]
+    return name
 
 
 def write_targets(script: str, cwd: str, vault: Path | None = None) -> list[str]:
@@ -238,9 +256,9 @@ def _line(line: str, cwd: Path, out: list, vault, depth: int, bodies: list[str])
         feeder = segs[k - 1] if k else []
         # `echo '…' | sh`: önceki bölümün metni kabuğa girer (E-3).
         sh = _unwrap([w for w in seg if not _REDIR.match(w)], cwd)
-        if feeder and sh and Path(sh[0]).name in SHELLS and _flag_value(sh[1:], "c") is None:
+        if feeder and sh and _cmd(sh[0]) in SHELLS and _flag_value(sh[1:], "c") is None:
             fw = _unwrap(feeder, cwd)
-            if fw and Path(fw[0]).name in ("echo", "printf"):
+            if fw and _cmd(fw[0]) in ("echo", "printf"):
                 texts = [a for a in fw[1:] if not a.startswith("-")]
                 for t in [" ".join(texts), *texts]:
                     _script(t, cwd, out, vault, depth + 1)
@@ -281,7 +299,7 @@ def _feed_words(seg: list[str]) -> list[str]:
         else:
             w.append(t)
     w = _unwrap(w)
-    if not w or Path(w[0]).name in CONTENT_READERS:
+    if not w or _cmd(w[0]) in CONTENT_READERS:
         return []
     return [a for a in w[1:] if not a.startswith("-") and not (set(a) <= _OPS)]
 
@@ -330,7 +348,7 @@ def _segment(seg: list[str], cwd: Path, out: list, vault, depth: int, bodies: li
             if a.startswith("-") and "=" in a:
                 _add(a.split("=", 1)[1], cwd, out, vault)
         return cwd
-    name = Path(words[0]).name
+    name = _cmd(words[0])
     args = words[1:]
     if name in ("cd", "pushd"):
         dest = next((a for a in args if not a.startswith("-")), os.path.expanduser("~"))
@@ -346,7 +364,7 @@ def _segment(seg: list[str], cwd: Path, out: list, vault, depth: int, bodies: li
         return cwd
     if name == "xargs":
         inner = _unwrap(_drop_opts(args), cwd)
-        if inner and (Path(inner[0]).name in WRITE_ALL | WRITE_DEST | COMPRESSORS or inner[0] in ("sed", "perl")
+        if inner and (_cmd(inner[0]) in WRITE_ALL | WRITE_DEST | COMPRESSORS or _cmd(inner[0]) in ("sed", "perl")
                       or _unresolvable_cmd(inner[0])):
             # hedef stdin'den gelir: boru besleyicisi, here-string ve vault içi okunabilir girdi dosyası (`< F`, `-a F`)
             extra = [w for h in herestr for w in h.split()]
@@ -360,7 +378,7 @@ def _segment(seg: list[str], cwd: Path, out: list, vault, depth: int, bodies: li
                     files.append(args[k + 1])
             for f in files:
                 extra += _read_candidates(f, cwd, vault)
-            add = _add_destructive if (inner and Path(inner[0]).name in DESTRUCTIVE_ALL) else _add
+            add = _add_destructive if (inner and _cmd(inner[0]) in DESTRUCTIVE_ALL) else _add
             for w in [*line_words, *extra]:
                 if not w.startswith("-") and w not in ("xargs",):
                     add(w, cwd, out, vault)
@@ -534,7 +552,7 @@ def _find_exec(cmd: list[str], cwd: "_Ctx", out: list, vault, depth: int) -> Non
     w = _unwrap(cmd, cwd)
     if not w or depth > _MAX_DEPTH:
         return
-    if Path(w[0]).name in SHELLS:
+    if _cmd(w[0]) in SHELLS:
         args = w[1:]
         for k, a in enumerate(args[:-1]):
             if a.startswith("-") and not a.startswith("--") and "c" in a[1:]:
@@ -568,9 +586,9 @@ def _unwrap(words: list[str], ctx: "_Ctx | None" = None) -> list[str]:
             return w
         if ctx is not None:
             w[0] = _expand(w[0], ctx)
-        if Path(w[0]).name not in WRAPPERS:
+        if _cmd(w[0]) not in WRAPPERS:
             return w
-        name, w = Path(w[0]).name, w[1:]
+        name, w = _cmd(w[0]), w[1:]
         while w and w[0].startswith("-"):
             opt, w = w[0], w[1:]
             if name in ("sudo", "doas") and opt in ("-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U") and w:
@@ -806,10 +824,39 @@ def _expand(word: str, ctx: "_Ctx") -> str:
     return _VAR.sub(sub, w)
 
 
+_MSYS_DRIVE = re.compile(r"^/([A-Za-z])(/.*)?$")
+_DRIVE_REL = re.compile(r"^([A-Za-z]):(?![\\/])(.*)$")
+
+
+def _win_word(w: str, cwd) -> str | None:
+    """Windows'ta (Git Bash) kabuk sözcüğünün yerel yolu; çözülemezse ya da vault olamazsa None.
+
+    Kapı bash anlamını modeller (Claude Code Windows'ta Bash aracını Git Bash'te koşturur; PowerShell/cmd anlamı
+    kapsam dışıdır). `/c/x` → `C:\\x` (MSYS sürücü bağlama); `/tmp`, `/usr` gibi sürücüsüz yollar Git kurulumunun
+    altıdır, vault olamaz → None; `C:x` sürücüye göreli: cwd aynı sürücüdeyse ona eklenir, değilse bilinmez → None."""
+    from pathlib import PureWindowsPath as W
+    m = _MSYS_DRIVE.match(w)
+    if m:
+        return str(W(m.group(1).upper() + ":" + (m.group(2) or "/")))
+    if w.startswith("/") and not w.startswith("//"):
+        return None
+    m = _DRIVE_REL.match(w)
+    if m:
+        if cwd is None or W(str(cwd)).drive.upper() != m.group(1).upper() + ":":
+            return None
+        return str(W(str(cwd)) / m.group(2))
+    if W(w).is_absolute():
+        return str(W(w))
+    return str(W(str(cwd)) / w) if cwd is not None else None
+
+
 def _resolve(word: str, ctx: "_Ctx") -> Path | None:
     w = _expand(word, ctx)
     if "$" in w or "`" in w or not w or w == "-":
         return None
+    if os.name == "nt":
+        r = _win_word(w, ctx.cwd)
+        return Path(r) if r is not None else None
     p = Path(w)
     if p.is_absolute():
         return p

@@ -1,6 +1,37 @@
 # Changelog
 
-## Unreleased
+## 0.55.0 — 2026-12-04
+
+- **Windows and macOS support (S-118).** One codebase now runs on Linux, Windows 11 and macOS. Platform differences
+  live in small helpers; Linux behaviour is unchanged. The full test suite passes on Linux and on a Windows 11 VM;
+  macOS is covered by unit tests only and has not been run on a real Mac.
+  - **Nightly audit on Windows and macOS.** `gece kur` registers a per-user Task Scheduler task from XML on Windows
+    (no admin or password; `StartWhenAvailable` catches up a missed run; `pythonw.exe`, so no console window) and a
+    `~/Library/LaunchAgents/com.bellek.gece.plist` loaded with `launchctl bootstrap` on macOS. `gece kaldir` removes
+    both, `gece durum` shows the next run. The environment comes from the same `0600` `gece.env` through the new
+    `night --env-file`. Run from an elevated (administrator) shell, `gece kur` warns: the task runs unelevated and
+    cannot read files created there (measured on Win11). `BELLEK_GECE_ZAMANLAYICI=0` skips the OS scheduler. Verified
+    end to end on Windows 11 (task triggered, status file written, removal checked).
+  - **Agent and hooks on Windows.** The vault `./bellek` script calls `py -3` under Git Bash/MSYS/Cygwin (Claude
+    Code's shell on Windows has no `python3`) and `python3` elsewhere, so a synced vault works on both. A
+    `bellek.cmd` launcher is written next to it (`%` escaped, non-ASCII paths in the console OEM code page). The
+    portable OpenCode plugin defaults to the same interpreter as the hook command (`py` on Windows). Interpreter paths
+    with spaces (`C:\Program Files\...`) are quoted in hook commands.
+  - **Safety gates.** The shell gate maps Git Bash paths (`/c/Users/...`, `C:/...`) to native paths and matches
+    `rm.exe`, `RM.EXE`, `bash.exe -c` as `rm`/`bash`. Text passed to external CLIs never goes through `cmd.exe`: npm
+    `.cmd` wrappers are resolved to `node cli.js` (BatBadBut); unsafe text is refused if they cannot be resolved. The
+    decision gate recognizes settings under `%APPDATA%`/`%LOCALAPPDATA%`.
+  - **Processes and files.** Timeouts kill the whole process tree (`taskkill /T`). Appends to logs and counters are
+    serialized under `.locks/append.lock` (Windows `O_APPEND` is not atomic; a counter was lost under 8 parallel
+    writers). Directory removal handles read-only git objects (`_io.rmtree`; direct `shutil.rmtree` is banned by a
+    static test). Old session state is pruned after the lock is released.
+  - **Encoding and paths.** CLI and hook entry points use UTF-8 streams; all text I/O and subprocess calls state
+    `encoding="utf-8"`; Windows `file:///C:/...` URIs and absolute skill paths (`C:\...`, UNC, `~\...`) are read;
+    vault-relative output uses `/`. The vault `.gitattributes` gets `* -text`, so `core.autocrlf` does not rewrite
+    notes or logs. `senkron.anonim_okunur` also isolates `USERPROFILE`.
+  - **Vector search.** Not available on Windows (no `AF_UNIX`); `vektor durum` says so instead of crashing and recall
+    falls back to keyword search. On Linux/macOS a socket path over the limit (107/103 bytes) moves to
+    `/tmp/bellek-<uid>/`.
 
 ## 0.54.0 — 2026-12-04
 

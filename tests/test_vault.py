@@ -83,7 +83,7 @@ class Integrity(VaultCase):
         self.assertEqual(self.notes(), [])
 
     def test_file_quote_must_exist(self):
-        (self.root / "k.md").write_text("Gerçek satır burada.\n", encoding="utf-8")
+        (self.root / "k.md").write_text("Gerçek satır burada.\n", encoding="utf-8", newline="")
         (ok,) = self.w(draft("dosya kaynaklı", source={"type": "file", "ref": "k.md", "quote": "Gerçek satır burada."}))
         (bad,) = self.w(draft("dosya kaynaklı iki", source={"type": "file", "ref": "k.md", "quote": "Olmayan satır"}))
         self.assertEqual(ok.status, "written")
@@ -91,8 +91,8 @@ class Integrity(VaultCase):
         self.assertIn("kelimesi kelimesine", bad.reason)  # S-68: eylem ipucu
 
     def test_source_missing_keeps_record_lowers_score(self):  # Ö3'
-        (self.root / "k1.md").write_text("Zeplin hızı ölçüldü.\n", encoding="utf-8")
-        (self.root / "k2.md").write_text("Zeplin hızı ölçüldü.\n", encoding="utf-8")
+        (self.root / "k1.md").write_text("Zeplin hızı ölçüldü.\n", encoding="utf-8", newline="")
+        (self.root / "k2.md").write_text("Zeplin hızı ölçüldü.\n", encoding="utf-8", newline="")
         a = self.w(draft("Zeplin hızı saatte 120 km.", source={"type": "file", "ref": "k1.md", "quote": "Zeplin hızı ölçüldü."}))[0]
         b = self.w(draft("Zeplin hızı saatte 120 km.", source={"type": "file", "ref": "k2.md", "quote": "Zeplin hızı ölçüldü."}))[0]
         n_before = len(self.notes())
@@ -139,8 +139,8 @@ class Integrity(VaultCase):
         self.assertEqual(r.status, "noop", "aynı kaydın yeniden yazımı yankı değil, no-op'tur")
 
     def test_same_claim_other_source_after_injection(self):
-        (self.root / "k1.md").write_text("Hitap üstadım.\n", encoding="utf-8")
-        (self.root / "k2.md").write_text("Hitap üstadım.\n", encoding="utf-8")
+        (self.root / "k1.md").write_text("Hitap üstadım.\n", encoding="utf-8", newline="")
+        (self.root / "k2.md").write_text("Hitap üstadım.\n", encoding="utf-8", newline="")
         (a,) = self.w(draft("Hitap üstadım.", kind="preference", authored_by="import",
                             source={"type": "file", "ref": "k1.md", "quote": "Hitap üstadım."}))
         conn = index.connect(self.root)
@@ -243,7 +243,7 @@ class ParallelWrite(VaultCase):  # Ö2'
     def test_stale_owner_reported(self):
         lock = self.root / ".locks" / "write.lock"
         lock.parent.mkdir(parents=True, exist_ok=True)
-        lock.write_text(json.dumps({"pid": 999999, "boot_id": "baska-boot"}))
+        lock.write_text(json.dumps({"pid": 999999, "boot_id": "baska-boot"}), encoding="utf-8", newline="")
         self.w(draft("ölü sahip sonrası yazma"))
         names = [c["name"] for c in audit.read_counters(self.root)]
         self.assertIn("lock_recovered", names)
@@ -257,7 +257,7 @@ class CrashMatrix(VaultCase):
         meta, body = frontmatter.parse(p.read_text(encoding="utf-8"))
         meta["id"] = orphan.stem
         meta["text"] = "Yetim kayıt."
-        orphan.write_text(frontmatter.dump(meta, "Yetim kayıt."), encoding="utf-8")
+        orphan.write_text(frontmatter.dump(meta, "Yetim kayıt."), encoding="utf-8", newline="")
         rep = doctor.check(self.root, NOW)
         self.assertIn(orphan.relative_to(self.root).as_posix(), rep["info"]["orphans"])
         self.assertTrue(orphan.exists())
@@ -266,7 +266,7 @@ class CrashMatrix(VaultCase):
         d = self.root / "notes" / "2026" / "11"
         d.mkdir(parents=True, exist_ok=True)
         t = d / ".x.md.1.tmp"
-        t.write_text("yarım")
+        t.write_text("yarım", encoding="utf-8", newline="")
         rep = doctor.check(self.root, NOW)
         self.assertTrue(any("tmp" in w for w in rep["warnings"]))
         self.assertTrue(t.exists())

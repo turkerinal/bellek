@@ -22,7 +22,7 @@ def _allow_raw(root):
     p = root / "policy.json"
     pol = json.loads(p.read_text(encoding="utf-8"))
     pol["telemetry"] = {"recall_query_text": True}
-    p.write_text(json.dumps(pol), encoding="utf-8")
+    p.write_text(json.dumps(pol), encoding="utf-8", newline="")
 
 
 # ---------------------------------------------------------------- N0: kalıcı recall telemetrisi
@@ -107,7 +107,7 @@ class SchemaGate(VaultCase):
                 "source": {"type": "tool", "ref": "x", "hash": "sha256:00"}, "schema": sv, "yeni_alan": {"a": 1}}
         p = self.root / "notes" / "2026" / "11" / f"{nid}.md"
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(frontmatter.dump(meta, ""), encoding="utf-8")
+        p.write_text(frontmatter.dump(meta, ""), encoding="utf-8", newline="")
         return p
 
     def test_validate_schema_field(self):
@@ -167,7 +167,7 @@ class SchemaGate(VaultCase):
         self.assertEqual(r.status, "written")
 
     def test_vault_marker_newer_refuses_write(self):
-        (self.root / ".bellek-vault").write_text("2\n", encoding="utf-8")
+        (self.root / ".bellek-vault").write_text("2\n", encoding="utf-8", newline="")
         self.assertEqual(vault.vault_schema(self.root), 2)
         (r,) = self.w(draft("Yazılmamalı."))
         self.assertEqual(r.status, "rejected")
@@ -177,7 +177,7 @@ class SchemaGate(VaultCase):
         self.assertTrue(any("vault şeması 2" in e for e in rep["errors"]), rep["errors"])
 
     def test_unreadable_marker_refuses_write(self):
-        (self.root / ".bellek-vault").write_text("bilinmiyor\n", encoding="utf-8")
+        (self.root / ".bellek-vault").write_text("bilinmiyor\n", encoding="utf-8", newline="")
         self.assertIsNone(vault.vault_schema(self.root))
         (r,) = self.w(draft("Yazılmamalı."))
         self.assertEqual(r.status, "rejected")
@@ -212,7 +212,7 @@ class CardBudgetPressure(VaultCase):
         pin = self.root / "pinned"
         pin.mkdir(exist_ok=True)
         for i in range(6):
-            (pin / f"P{i}.md").write_text(f"# Pin {i}\n\n" + ("uzun sabit metin parçası " * 200), encoding="utf-8")
+            (pin / f"P{i}.md").write_text(f"# Pin {i}\n\n" + ("uzun sabit metin parçası " * 200), encoding="utf-8", newline="")
         old = "2026-11-01T00:00:00Z"
         (self.gp,) = self.w(draft("Kullanıcı kısa yanıt sever (global tercih).", kind="preference"), now=old)
         (self.gl,) = self.w(draft("Testleri çalıştırmadan bitti deme (global ders).", kind="lesson",
@@ -266,9 +266,9 @@ class DocStaysFresh(VaultCase):
         pin = self.root / "pinned"
         pin.mkdir(exist_ok=True)
         p = pin / "Core.md"
-        p.write_text("# Çekirdek\n\nilk sürüm zeplin metni\n", encoding="utf-8")
+        p.write_text("# Çekirdek\n\nilk sürüm zeplin metni\n", encoding="utf-8", newline="")
         index.rebuild(self.root, NOW)
-        p.write_text("# Çekirdek\n\nikinci sürüm zeplin metni, düzenlendi\n", encoding="utf-8")
+        p.write_text("# Çekirdek\n\nikinci sürüm zeplin metni, düzenlendi\n", encoding="utf-8", newline="")
         index.catch_up(self.root, NOW)
         index.catch_up(self.root, NOW)
         conn = index.connect(self.root)

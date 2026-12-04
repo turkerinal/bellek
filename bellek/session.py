@@ -69,7 +69,7 @@ def save(root: Path, st: dict) -> None:
     tmp = p.with_name(f".{p.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
     fd = bakim.open_private(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
             f.write(json.dumps(st, ensure_ascii=False, sort_keys=True))
         tmp.replace(p)
     finally:
@@ -103,11 +103,16 @@ def old_sessions(root: Path, cutoff: float) -> list[str]:
     return sorted(k for k, m in age.items() if m.get("json", m.get("lock", cutoff)) < cutoff)
 
 
+# Windows açık dosyayı silmez: kilit dosyası ancak kilit bırakıldıktan sonra silinebilir.
+_OPEN_FILES_UNDELETABLE = os.name == "nt"
+
+
 def prune(root: Path, cutoff: float) -> list[str]:
     """Eski oturumların durum ve kilit dosyalarını, eski yarım tmp'leri siler; silinen anahtarlar."""
     from .locking import LockTimeout
     gone = []
     for key in old_sessions(root, cutoff):
+        lock_path = None
         try:
             with locked(root, key, timeout=0) as lk:
                 p = _path(root, key)
@@ -115,12 +120,20 @@ def prune(root: Path, cutoff: float) -> list[str]:
                     if p.exists() and p.stat().st_mtime >= cutoff:
                         continue  # kilidi beklerken oturum yeniden etkinleşti
                     p.unlink(missing_ok=True)
-                    lk.path.unlink(missing_ok=True)
+                    if _OPEN_FILES_UNDELETABLE:
+                        lock_path = lk.path  # durum silindi: oturum gitti; kilit dosyası bırakınca
+                    else:
+                        lk.path.unlink(missing_ok=True)
                 except OSError:
-                    continue  # Windows: açık kilit dosyası silinemez; sonraki temizlikte
+                    continue
                 gone.append(key)
         except (LockTimeout, OSError):
             continue  # etkin oturum (kanca şu an çalışıyor) ya da dizin okunamıyor
+        if lock_path is not None:
+            try:
+                lock_path.unlink(missing_ok=True)
+            except OSError:
+                pass  # bu arada başka süreç açtı: boş kilit dosyası zararsız, sonraki temizlikte
     for f in _stale_tmps(root, cutoff):
         f.unlink(missing_ok=True)
     return gone

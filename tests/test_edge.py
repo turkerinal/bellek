@@ -14,7 +14,7 @@ from unittest import mock
 from bellek import audit, backfill, index, recall
 from bellek.edge import advisor, serve
 
-from .helpers import NOW, VaultCase, draft
+from .helpers import NOW, VaultCase, assert_mode, draft
 
 
 def minimal_pdf(text: str) -> bytes:
@@ -56,7 +56,7 @@ class Serve(VaultCase):
     def setUp(self):
         super().setUp()
         self.tok = serve.ensure_token(self.root)
-        self.assertEqual(oct((self.root / ".bellek/serve-token").stat().st_mode & 0o777), "0o600")
+        assert_mode(self, self.root / ".bellek/serve-token", 0o600)
         ready = threading.Event()
         holder = {}
 
@@ -213,28 +213,28 @@ class ServeToken(VaultCase):
     def test_empty_or_blank_token_file_regenerated(self):
         self.p().parent.mkdir(parents=True, exist_ok=True)
         for junk in ("", "\n", "   \n\t"):
-            self.p().write_text(junk)
+            self.p().write_text(junk, encoding="utf-8", newline="")
             os.chmod(self.p(), 0o644)
             tok = serve.ensure_token(self.root)
             self.assertRegex(tok, r"^[A-Za-z0-9_-]{43}$")
-            self.assertEqual(self.p().read_text().strip(), tok)
+            self.assertEqual(self.p().read_text(encoding="utf-8").strip(), tok)
             if os.name != "nt":
                 self.assertEqual(self.p().stat().st_mode & 0o777, 0o600)
         self.assertEqual(serve.ensure_token(self.root), tok, "geçerli belirteç korunur")
 
     def test_weak_loose_or_linked_token_refused(self):
         self.p().parent.mkdir(parents=True, exist_ok=True)
-        self.p().write_text("kisa\n")
+        self.p().write_text("kisa\n", encoding="utf-8", newline="")
         os.chmod(self.p(), 0o600)
         with self.assertRaises(serve.TokenError):
             serve.ensure_token(self.root)
         with self.assertRaises(serve.TokenError):
             serve.serve(self.root, 0)  # soket açılmadan reddeder
-        self.p().write_text("a" * 40 + " b\n")
+        self.p().write_text("a" * 40 + " b\n", encoding="utf-8", newline="")
         with self.assertRaises(serve.TokenError):
             serve.ensure_token(self.root)
         if os.name != "nt":
-            self.p().write_text("A" * 43 + "\n")
+            self.p().write_text("A" * 43 + "\n", encoding="utf-8", newline="")
             os.chmod(self.p(), 0o640)
             with self.assertRaises(serve.TokenError) as cm:
                 serve.ensure_token(self.root)
@@ -243,7 +243,7 @@ class ServeToken(VaultCase):
             self.assertEqual(serve.ensure_token(self.root), "A" * 43)
             self.p().unlink()
             other = self.tmp / "baska"
-            other.write_text("B" * 43 + "\n")
+            other.write_text("B" * 43 + "\n", encoding="utf-8", newline="")
             os.chmod(other, 0o600)
             os.symlink(other, self.p())
             with self.assertRaises(serve.TokenError):
@@ -267,7 +267,7 @@ class ServeToken(VaultCase):
         if os.name == "nt":
             self.skipTest("POSIX izinleri")
         self.p().parent.mkdir(parents=True, exist_ok=True)
-        self.p().write_text("A" * 43 + "\n")
+        self.p().write_text("A" * 43 + "\n", encoding="utf-8", newline="")
         os.chmod(self.p(), 0o644)
         import subprocess, sys
         from pathlib import Path
@@ -322,7 +322,7 @@ class Backfill(VaultCase):
             {"type": "assistant", "sessionId": "abc12345", "timestamp": "2026-11-10T10:05:00Z",
              "message": {"content": [{"type": "tool_use", "name": "Edit", "input": {"file_path": "/x/a.py"}}]}},
         ]
-        (d / "s.jsonl").write_text("\n".join(json.dumps(x) for x in lines) + "\nbozuk satır\n", encoding="utf-8")
+        (d / "s.jsonl").write_text("\n".join(json.dumps(x) for x in lines) + "\nbozuk satır\n", encoding="utf-8", newline="")
         res = backfill.run(self.root, d, now=NOW)
         self.assertEqual((res["sessions"], res["written"]), (1, 1))
         txt = next((self.root / "notes").rglob("*.md")).read_text(encoding="utf-8")
@@ -346,12 +346,12 @@ class StaleRatioActiveOnly(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp(prefix="bellek-stale-"))
         try:
             root = vault.init_vault(tmp / "v")
-            (root / "SURUM").write_text("0.1.0\n")
+            (root / "SURUM").write_text("0.1.0\n", encoding="utf-8", newline="")
             src = {"type": "file", "ref": "SURUM", "quote": "0.1.0"}
             old = vault.write(root, [vault.Draft(kind="fact", text="Sürüm 0.1.0.", source=src, entity="x", attribute="sürüm")],
                               now="2026-11-12T12:00:00Z", turn_id="t")
             old_id = old[0].id if hasattr(old[0], "id") else old[0]["id"]
-            (root / "SURUM").write_text("0.2.0\n")
+            (root / "SURUM").write_text("0.2.0\n", encoding="utf-8", newline="")
             rep = doctor.check(root, "2026-11-12T12:01:00Z")
             self.assertEqual(rep["info"]["source_status"].get("stale"), 1)
             self.assertTrue(any("bayat kaynak" in w for w in rep["warnings"]))

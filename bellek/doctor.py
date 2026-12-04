@@ -8,6 +8,7 @@ dokunmaz ve kararı insana bırakır (çelişki, yetim not).
 
 from __future__ import annotations
 
+import hashlib
 import re
 import subprocess
 from datetime import datetime
@@ -130,9 +131,10 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
         row = by_id.get(nid)
         if not row or row.get("path") != rel:
             continue
-        raw = (root / rel).read_text(encoding="utf-8")
+        data = (root / rel).read_bytes()  # bayt: read_text CRLF'yi LF'ye çevirip tahrifatı gizlerdi (index bayta bakar)
+        raw = data.decode("utf-8", errors="replace")
         if row.get("file_sha256"):
-            same = textnorm.sha256_text(raw) == row["file_sha256"]
+            same = hashlib.sha256(data).hexdigest() == row["file_sha256"]
         else:
             meta, body = frontmatter.parse(raw)
             same = schema.content_hash(meta, body) == row.get("content_hash")
@@ -143,7 +145,7 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
         report["errors"].append(f"authored kayıt yazımdan sonra değişmiş (D14): {tampered[:5]} — "
                                 "`git checkout -- <yol>` ile geri al; düzeltme yeni kayıtla (`--supersedes`) yapılır")
     # `_atomic_write_new` artıkları yalnız notes/'ta değil, öneri ve reddedilen skill dizinlerinde de kalır.
-    tmps = sorted(str(p.relative_to(root)) for sub in ("notes", "proposals", "skills") if (root / sub).is_dir()
+    tmps = sorted(p.relative_to(root).as_posix() for sub in ("notes", "proposals", "skills") if (root / sub).is_dir()
                   for p in (root / sub).rglob(".*.tmp"))
     if tmps:
         report["warnings"].append(f"yarım tmp dosyası: {len(tmps)}")

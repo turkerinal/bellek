@@ -64,7 +64,7 @@ def build(root: Path, corpus: dict) -> dict[str, str]:
     for rel, content in corpus.get("sources", {}).items():
         p = root / rel
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(content, encoding="utf-8")
+        p.write_text(content, encoding="utf-8", newline="")
     for pid, alias in corpus.get("projects", {}).items():
         projects.add(root, pid, [alias], pid, now)
     common = corpus.get("common_suffix", "")
@@ -115,7 +115,7 @@ def _after(root: Path, now: str, op: dict, keymap: dict) -> None:
     elif kind == "delete_source":
         (root / op["ref"]).unlink()
     elif kind == "edit_source":
-        (root / op["ref"]).write_text(op["content"], encoding="utf-8")
+        (root / op["ref"]).write_text(op["content"], encoding="utf-8", newline="")
     elif kind == "inject":
         conn = index.connect(root)
         try:

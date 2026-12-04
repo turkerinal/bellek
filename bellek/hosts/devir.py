@@ -27,6 +27,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .. import _proc
 from .. import constants as C
 
 TARGETS = ("claude", "opencode", "agy")
@@ -125,6 +126,17 @@ AGY_MODES = {"oku": "plan", "yaz": None}
 
 def command(to: str, prompt: str, *, model: str | None, mode: str, resume: str | None,
             timeout: int | None = None) -> list[str]:
+    """Dış CLI argv'si. İstem/görev metni argv'de taşınır: Windows `.cmd` sarmalayıcısında cmd.exe'ye uğramasın diye
+    `_proc.safe_argv`'den geçer (BatBadBut); güvenle geçirilemiyorsa `DevirError`."""
+    cmd = _command(to, prompt, model=model, mode=mode, resume=resume, timeout=timeout)
+    try:
+        return _proc.safe_argv(cmd[0], cmd[1:])
+    except _proc.UnsafeCmdArgs as e:
+        raise DevirError(str(e)) from None
+
+
+def _command(to: str, prompt: str, *, model: str | None, mode: str, resume: str | None,
+             timeout: int | None = None) -> list[str]:
     exe = shutil.which(to)
     if not exe:
         raise DevirError(f"{to} bulunamadı (PATH'te yok)")
@@ -229,8 +241,8 @@ def opencode_model(session: str, cwd: Path, env: dict) -> str | None:
     if not exe or not session:
         return None
     try:
-        p = subprocess.run([exe, "session", "export", session], cwd=str(cwd), env=env, capture_output=True,
-                           text=True, timeout=60, stdin=subprocess.DEVNULL)
+        p = subprocess.run(_proc.safe_argv(exe, ["session", "export", session]), cwd=str(cwd), env=env, capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=60, stdin=subprocess.DEVNULL)
         m = (json.loads(p.stdout).get("info") or {}).get("model") or {}
     except (OSError, ValueError, subprocess.SubprocessError, AttributeError):
         return None
@@ -245,25 +257,7 @@ def model_matches(requested: str | None, actual: str | None) -> bool | None:
     return any(req == a.strip().lower() or req in a.strip().lower() for a in actual.split(","))
 
 
-def _run_group(cmd, cwd, env, timeout):
-    """subprocess.run gibi, ama çocuk kendi süreç grubunda: zaman aşımında bütün grup (araç/MCP torunları) öldürülür."""
-    import signal
-    kw = {"start_new_session": True} if os.name != "nt" else {}
-    proc = subprocess.Popen(cmd, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True, **kw)
-    try:
-        out, err = proc.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired as e:
-        try:
-            if os.name != "nt":
-                os.killpg(proc.pid, signal.SIGKILL)
-            else:
-                proc.kill()
-        except OSError:
-            pass
-        out, err = proc.communicate()
-        raise subprocess.TimeoutExpired(cmd, timeout, output=out, stderr=err) from e
-    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+_run_group = _proc.run_group  # zaman aşımında bütün süreç ağacı öldürülür (Windows: taskkill /T)
 
 
 def run(to: str, task: str, *, cwd: Path, model: str | None = None, mode: str = "oku",

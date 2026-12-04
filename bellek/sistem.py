@@ -294,7 +294,8 @@ def _probe_nvidia(which=None, run=None) -> list[dict]:
         t0 = time.monotonic()
         r = run(
             [exe, "--query-gpu=name,memory.total,memory.used,driver_version", "--format=csv,noheader"],
-            capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=timeout, stdin=subprocess.DEVNULL,
         )
         if r.returncode != 0 or not (r.stdout or "").strip():
             return []
@@ -328,7 +329,8 @@ def _probe_nvidia(which=None, run=None) -> list[dict]:
         rem = timeout - (time.monotonic() - t0)
         if rem > 0.05:
             try:
-                r2 = run([exe], capture_output=True, text=True, timeout=rem, stdin=subprocess.DEVNULL)
+                r2 = run([exe], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                         timeout=rem, stdin=subprocess.DEVNULL)
                 if r2.returncode == 0 and r2.stdout:
                     m = _CUDA_RE.search(r2.stdout)
                     if m:
@@ -406,7 +408,8 @@ def _probe_lspci_gpus(which=None, run=None) -> list[dict]:
         exe = which("lspci")
         if not exe:
             return []
-        r = run([exe], capture_output=True, text=True, timeout=float(LSPCI_TIMEOUT), stdin=subprocess.DEVNULL)
+        r = run([exe], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=float(LSPCI_TIMEOUT), stdin=subprocess.DEVNULL)
         if r.returncode != 0 or not r.stdout:
             return []
         out: list[dict] = []
@@ -504,7 +507,7 @@ def _atomic_write_json(path: Path, data: dict) -> Path:
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
     fd = bakim.open_private(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
             f.write(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
         tmp.replace(path)
     finally:

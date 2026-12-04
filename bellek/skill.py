@@ -11,9 +11,9 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 from pathlib import Path
 
+from . import _io
 from . import frontmatter, index
 from . import constants as C
 
@@ -116,7 +116,7 @@ def sync(root: Path, now: str) -> dict:
             if not same:
                 tmp = p.with_name(f".SKILL.{os.getpid()}.{os.urandom(4).hex()}.tmp")  # eşzamanlı sync'ler ezmesin
                 try:
-                    tmp.write_text(content, encoding="utf-8")
+                    tmp.write_text(content, encoding="utf-8", newline="")
                     tmp.replace(p)
                 finally:
                     tmp.unlink(missing_ok=True)
@@ -134,7 +134,7 @@ def sync(root: Path, now: str) -> dict:
             except (OSError, UnicodeDecodeError):
                 continue  # okunamayan dosya kullanıcıya aittir; silinmez
             if derived and not sub.is_symlink():
-                shutil.rmtree(sub)
+                _io.rmtree(sub)
                 removed.append(sub.name)
     return {"ok": ok, "rejected": rejected, "removed": sorted(set(removed))}
 

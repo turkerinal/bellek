@@ -2,7 +2,6 @@
 
 import json
 import os
-import stat
 import subprocess
 import sys
 import tempfile
@@ -13,58 +12,60 @@ from unittest import mock
 from bellek import audit, index, recall, vcs
 from bellek.hosts import devir, hook, skills_builtin
 
-from .helpers import NOW, VaultCase, draft
+from .helpers import NOW, VaultCase, draft, fake_cli
 from .test_tamper import tamper
 from .test_vcs import VcsCase, git
 
 BIN = Path(__file__).resolve().parents[1] / "bin" / "bellek"
 
-FAKE = r'''#!{py}
-import json, os, sys, time
+FAKE = r'''import json, os, sys, time
 name = os.path.basename(sys.argv[0])
 rec = os.environ.get("FAKE_LOG")
 if rec:
-    with open(rec, "a") as f:
-        f.write(json.dumps({{"name": name, "argv": sys.argv[1:], "cwd": os.getcwd(),
-                            "env": {{k: v for k, v in os.environ.items() if k.startswith(("CLAUDE", "OPENCODE", "BELLEK_DEVIR", "ANTIGRAVITY"))}}}}) + "\n")
+    with open(rec, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"name": name, "argv": sys.argv[1:], "cwd": os.getcwd(),
+                            "env": {k: v for k, v in os.environ.items() if k.startswith(("CLAUDE", "OPENCODE", "BELLEK_DEVIR", "ANTIGRAVITY"))}}) + "\n")
 mode = os.environ.get("FAKE_MODE", "ok")
 if mode == "sleep":
     time.sleep(30)
 if mode == "fail":
     sys.stderr.write("kimlik doğrulaması yok\n"); sys.exit(3)
 if mode == "oc_no_route" and name == "opencode" and sys.argv[1] == "run":
-    print(json.dumps({{"type": "error", "sessionID": "ses_x", "error": {{"type": "provider.no-route",
-                      "message": "Model unavailable: prov/yok"}}}})); sys.exit(1)
+    print(json.dumps({"type": "error", "sessionID": "ses_x", "error": {"type": "provider.no-route",
+                      "message": "Model unavailable: prov/yok"}})); sys.exit(1)
 fake_model = os.environ.get("FAKE_MODEL")
 if name == "agy":
     if mode == "agy_denied":
-        print(json.dumps({{"conversation_id": "agy-7", "status": "SUCCESS", "response": "",
-                          "denied_actions": [{{"tool": "run_command", "reason": "plan mode"}}]}}))
+        print(json.dumps({"conversation_id": "agy-7", "status": "SUCCESS", "response": "",
+                          "denied_actions": [{"tool": "run_command", "reason": "plan mode"}]}))
     elif mode == "agy_error":
-        print(json.dumps({{"conversation_id": "agy-8", "status": "ERROR", "error": "model unavailable",
-                          "response": ""}})); sys.exit(1)
+        print(json.dumps({"conversation_id": "agy-8", "status": "ERROR", "error": "model unavailable",
+                          "response": ""})); sys.exit(1)
     else:
         print("agy: uyarı satırı")
-        print(json.dumps({{"conversation_id": "agy-123", "status": "SUCCESS", "response": "AGY-SONUC: tamam",
-                          "num_turns": 1}}))
+        print(json.dumps({"conversation_id": "agy-123", "status": "SUCCESS", "response": "AGY-SONUC: tamam",
+                          "num_turns": 1}))
 elif name == "claude":
     used = fake_model or (sys.argv[sys.argv.index("--model") + 1] if "--model" in sys.argv else "claude-opus-5-5")
-    used = {{"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5"}}.get(used, used)
-    print(json.dumps({{"type": "result", "result": "CLAUDE-SONUC: liste ters çevrildi", "session_id": "cl-123",
-                      "is_error": mode == "is_error", "num_turns": 2, "modelUsage": {{used: {{}}}}}}))
+    used = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5"}.get(used, used)
+    print(json.dumps({"type": "result", "result": "CLAUDE-SONUC: liste ters çevrildi", "session_id": "cl-123",
+                      "is_error": mode == "is_error", "num_turns": 2, "modelUsage": {used: {}}}))
 elif sys.argv[1:3] == ["session", "export"]:
     saved = os.environ.get("FAKE_LOG", "") + ".ocmodel"
-    m = (fake_model or (open(saved).read() if os.path.exists(saved) else "") or "prov/deepseek-v4.1-flash").split("/")
-    print(json.dumps({{"info": {{"model": {{"providerID": m[0], "id": m[1]}}}}}}))
+    m = (fake_model or (open(saved, encoding="utf-8").read() if os.path.exists(saved) else "") or "prov/deepseek-v4.1-flash").split("/")
+    print(json.dumps({"info": {"model": {"providerID": m[0], "id": m[1]}}}))
 else:
     if "-m" in sys.argv:
         os.environ["FAKE_OC_MODEL"] = sys.argv[sys.argv.index("-m") + 1]
-        open(os.environ["FAKE_LOG"] + ".ocmodel", "w").write(os.environ["FAKE_OC_MODEL"])
-    for e in ({{"type": "step_start", "sessionID": "ses_9"}},
-              {{"type": "text", "sessionID": "ses_9", "part": {{"text": "OPENCODE-SONUC: tamam"}}}},
-              {{"type": "step_finish", "sessionID": "ses_9"}}):
+        open(os.environ["FAKE_LOG"] + ".ocmodel", "w", encoding="utf-8").write(os.environ["FAKE_OC_MODEL"])
+    for e in ({"type": "step_start", "sessionID": "ses_9"},
+              {"type": "text", "sessionID": "ses_9", "part": {"text": "OPENCODE-SONUC: tamam"}},
+              {"type": "step_finish", "sessionID": "ses_9"}):
         print(json.dumps(e))
 '''
+
+# Windows'ta npm `.cmd` sarmalayıcısı `_proc.safe_argv` ile `[node, cli.js, ...]`'e çözülür: argümanlar 2'den başlar.
+ARGS = 2 if os.name == "nt" else 1
 
 
 class DevirCase(VaultCase):
@@ -73,9 +74,7 @@ class DevirCase(VaultCase):
         self.bin = self.tmp / "bin"
         self.bin.mkdir()
         for name in ("claude", "opencode", "agy"):
-            p = self.bin / name
-            p.write_text(FAKE.format(py=sys.executable), encoding="utf-8")
-            p.chmod(p.stat().st_mode | stat.S_IEXEC)
+            fake_cli(self.bin, name, "", FAKE)
         self.log = self.tmp / "fake.jsonl"
         clean = {k: v for k, v in os.environ.items()
                  if not k.startswith(("CLAUDE", "OPENCODE", "BELLEK_DEVIR", "ANTIGRAVITY"))}
@@ -89,7 +88,7 @@ class DevirCase(VaultCase):
         super().tearDown()
 
     def calls(self):
-        return [json.loads(x) for x in self.log.read_text().splitlines()] if self.log.exists() else []
+        return [json.loads(x) for x in self.log.read_text(encoding="utf-8").splitlines()] if self.log.exists() else []
 
     def cli(self, *args, code=0, env=None):
         e = {**os.environ, "BELLEK_VAULT": str(self.root), **(env or {})}
@@ -141,7 +140,7 @@ class Commands(DevirCase):
         self.assertNotIn("--disallowedTools", devir.command("claude", "p", model=None, mode="yaz", resume=None))
         self.assertEqual(oku[oku.index("--resume") + 1], "cl-1")
         self.assertEqual(oku[oku.index("--model") + 1], "sonnet")
-        self.assertEqual(oku[1:3], ["-p", "p"])
+        self.assertEqual(oku[ARGS:ARGS + 2], ["-p", "p"])
 
     def test_opencode_flags(self):
         oku = devir.command("opencode", "p", model="prov/glm-5.3", mode="oku", resume="ses_1")
@@ -250,7 +249,7 @@ class Agy(DevirCase):
     def test_flags_both_modes(self):
         for mode, want in (("oku", "plan"), ("yaz", None)):
             cmd = devir.command("agy", "p", model="gemini-4-neon-low", mode=mode, resume="c-1", timeout=60)
-            self.assertEqual(cmd[1:3], ["-p", "p"])
+            self.assertEqual(cmd[ARGS:ARGS + 2], ["-p", "p"])
             self.assertIn("--sandbox", cmd)
             if want:
                 self.assertEqual(cmd[cmd.index("--mode") + 1], want)

@@ -52,8 +52,8 @@ class ExtraCase(VaultCase):
         self.repo = Path(tempfile.mkdtemp(prefix="bellek-extra-kaynak-"))
         self.addCleanup(shutil.rmtree, self.repo, ignore_errors=True)
         (self.repo / "paketler" / "demo-paket").mkdir(parents=True)
-        (self.repo / "paketler" / "demo-paket" / "AGENTS.md").write_text("# Demo kurulum\n", encoding="utf-8")
-        (self.repo / "katalog.json").write_text(json.dumps(KATALOG, ensure_ascii=False), encoding="utf-8")
+        (self.repo / "paketler" / "demo-paket" / "AGENTS.md").write_text("# Demo kurulum\n", encoding="utf-8", newline="")
+        (self.repo / "katalog.json").write_text(json.dumps(KATALOG, ensure_ascii=False), encoding="utf-8", newline="")
         self._git("init", "-q")
         self._git("add", ".")
         self._git("-c", "user.name=test", "-c", "user.email=test@localhost", "commit", "-q", "-m", "ilk")
@@ -129,8 +129,8 @@ class Komutlar(ExtraCase):
         # var olan hedef: izin yok
         self.cli("extra", "kur", "demo-paket", "--hedef", str(hedef), code=2)
         # kullanıcı dosyası korunur, paket dosyası tazelenir
-        (hedef / "kullanici.txt").write_text("bana ait\n", encoding="utf-8")
-        (hedef / "AGENTS.md").write_text("eski\n", encoding="utf-8")
+        (hedef / "kullanici.txt").write_text("bana ait\n", encoding="utf-8", newline="")
+        (hedef / "AGENTS.md").write_text("eski\n", encoding="utf-8", newline="")
         self.cli("extra", "kur", "demo-paket", "--hedef", str(hedef), "--guncelle")
         self.assertEqual((hedef / "kullanici.txt").read_text(encoding="utf-8"), "bana ait\n")
         self.assertIn("Demo kurulum", (hedef / "AGENTS.md").read_text(encoding="utf-8"))
@@ -197,7 +197,7 @@ class Kesif(ExtraCase):
         (ozel / "demo-paket").mkdir(parents=True)
         (cfg_home / "bellek").mkdir(parents=True)
         (cfg_home / "bellek" / "config.json").write_text(
-            json.dumps({"vault": str(self.root), "projects": str(ozel)}), encoding="utf-8"
+            json.dumps({"vault": str(self.root), "projects": str(ozel)}), encoding="utf-8", newline=""
         )
         with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(cfg_home)}):
             txt, _ = self._goster("demo paket kotası", session="k-ozel")
@@ -207,7 +207,7 @@ class Kesif(ExtraCase):
         extra.guncelle(self.root, NOW)
         g = {f"oturum-{i}": ["x"] for i in range(205)}
         (self.root / ".bellek" / "extra" / "gosterilen.json").write_text(
-            json.dumps(g), encoding="utf-8")
+            json.dumps(g), encoding="utf-8", newline="")
         self._goster("demo paket kotası", session="yeni")
         d = json.loads((self.root / ".bellek" / "extra" / "gosterilen.json").read_text(encoding="utf-8"))
         self.assertLessEqual(len(d), 200)
@@ -231,7 +231,7 @@ class Tazele(ExtraCase):
         extra.guncelle(self.root, NOW)
         note = json.loads((self.root / ".bellek" / "extra" / "katalog.json").read_text(encoding="utf-8"))
         note["guncellendi"] = "2026-11-01T00:00:00Z"  # > 24 saat
-        (self.root / ".bellek" / "extra" / "katalog.json").write_text(json.dumps(note), encoding="utf-8")
+        (self.root / ".bellek" / "extra" / "katalog.json").write_text(json.dumps(note), encoding="utf-8", newline="")
         res = extra.tazele_gerekirse(self.root, NOW)
         self.assertTrue(res["tazelendi"])
         self.assertEqual(res["neden"], "eski")

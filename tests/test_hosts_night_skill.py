@@ -129,15 +129,15 @@ class Hooks(VaultCase):
     def test_install_merges_and_uninstalls(self):
         p = self.root / ".claude" / "settings.local.json"
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "baska-araç"}]}]}, "x": 1}))
+        p.write_text(json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "baska-araç"}]}]}, "x": 1}), encoding="utf-8", newline="")
         install.install("claude", self.root)
-        data = json.loads(p.read_text())
+        data = json.loads(p.read_text(encoding="utf-8"))
         self.assertEqual(data["x"], 1)
         cmds = [h["command"] for g in data["hooks"]["Stop"] for h in g["hooks"]]
         self.assertIn("baska-araç", cmds)
         self.assertTrue(any(install._ours(c) for c in cmds))
         install.install("claude", self.root, uninstall=True)
-        data = json.loads(p.read_text())
+        data = json.loads(p.read_text(encoding="utf-8"))
         cmds = [h["command"] for g in data["hooks"]["Stop"] for h in g["hooks"]]
         self.assertEqual(cmds, ["baska-araç"])
 
@@ -259,11 +259,11 @@ class PortableSetup(VaultCase):
         motor = self.root / ".bellek" / "motor"
         self.assertTrue((motor / "bin" / "bellek").exists())
         self.assertTrue((motor / "bellek" / "vault.py").exists())
-        cs = json.loads((self.root / ".claude" / "settings.json").read_text())
+        cs = json.loads((self.root / ".claude" / "settings.json").read_text(encoding="utf-8"))
         cmd = cs["hooks"]["SessionStart"][0]["hooks"][0]["command"]
         self.assertIn("$CLAUDE_PROJECT_DIR", cmd)
         self.assertNotIn(str(self.root), cmd, "Claude kancası mutlak yol taşımaz (taşınabilir)")
-        js = (self.root / ".opencode" / "plugins" / "bellek.js").read_text()
+        js = (self.root / ".opencode" / "plugins" / "bellek.js").read_text(encoding="utf-8")
         self.assertIn("import.meta.url", js)
         self.assertNotIn("__LAUNCHER__", js)
         for d in (".claude/skills", ".agents/skills", ".opencode/skills", ".kiro/skills"):
@@ -293,8 +293,8 @@ class PortableSetup(VaultCase):
 class Features(VaultCase):
     def test_docs_pinned_private_task_contract(self):
         (self.root / "pinned").mkdir()
-        (self.root / "pinned" / "kimlik.md").write_text("# Kimlik\n\nHitap: üstadım.\n", encoding="utf-8")
-        (self.root / "obsidian.md").write_text("# Sunucu\n\nHetzner portu 2222.\n", encoding="utf-8")
+        (self.root / "pinned" / "kimlik.md").write_text("# Kimlik\n\nHitap: üstadım.\n", encoding="utf-8", newline="")
+        (self.root / "obsidian.md").write_text("# Sunucu\n\nHetzner portu 2222.\n", encoding="utf-8", newline="")
         self.w(draft("Maaş bilgisi gizli tutulur.", kind="fact", extra={"visibility": "private"}))
         from bellek import inject, recall
         index.catch_up(self.root, NOW)
@@ -304,7 +304,7 @@ class Features(VaultCase):
         self.assertEqual([h.id for h in recall.search(self.root, "hetzner portu", scope="global", now=NOW, log=False).hits], ["doc:obsidian.md"])
         self.assertEqual(recall.search(self.root, "maaş bilgisi", scope="global", now=NOW, log=False).hits, [])
         self.assertTrue(recall.search(self.root, "maaş bilgisi", scope="global", now=NOW, log=False, include_private=True).hits)
-        (self.root / "obsidian.md").write_text("# Sunucu\n\nHetzner portu 2200 oldu.\n", encoding="utf-8")
+        (self.root / "obsidian.md").write_text("# Sunucu\n\nHetzner portu 2200 oldu.\n", encoding="utf-8", newline="")
         index.catch_up(self.root, NOW)
         hit = recall.search(self.root, "hetzner portu", scope="global", now=NOW, log=False).hits[0]
         self.assertIn("2200", hit.block or hit.text + str(hit.block))
@@ -343,7 +343,7 @@ class Night(VaultCase):
 
     def test_ttl_sweep_moves_not_deletes(self):
         p = self.root / "proposals" / "2026-01-01-eski.md"
-        p.write_text(frontmatter.dump({"id": "2026-01-01-eski", "action": "merge", "targets": ["x"], "expires_at": "2026-01-08T00:00:00Z"}, "eski"))
+        p.write_text(frontmatter.dump({"id": "2026-01-01-eski", "action": "merge", "targets": ["x"], "expires_at": "2026-01-08T00:00:00Z"}, "eski"), encoding="utf-8", newline="")
         night.sweep(self.root, NOW)
         self.assertFalse(p.exists())
         self.assertTrue((self.root / "proposals" / ".expired" / p.name).exists())
@@ -360,7 +360,7 @@ class Night(VaultCase):
                     "evidence": [{"id": a.id, "content_hash": "sha256:x"}, {"id": b.id, "content_hash": "sha256:y"}]}
             f = self.root / "proposals" / f"{pid}.md"
             f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(frontmatter.dump(meta, "inceleme"))
+            f.write_text(frontmatter.dump(meta, "inceleme"), encoding="utf-8", newline="")
             return f
         p1 = prop("dup-review-1")
         night.sweep(self.root, "2026-11-12T14:00:00Z")
@@ -416,11 +416,11 @@ class Import(VaultCase):
         old = self.tmp / "eski"
         comp = old / "🔮 850-Companion"
         comp.mkdir(parents=True)
-        (comp / "Core.md").write_text("# Core\n\n## Tercihler\n- Hitap: üstadım.\n- İsimsiz kal.\n", encoding="utf-8")
-        (comp / "Threads.md").write_text("## Active Threads\n- Holdout fixture yazılacak.\n", encoding="utf-8")
-        (comp / "Last-Session.md").write_text("# Son\n\n## 2026-11-12 21:00 · kurulum · abcd1234\n- Kurulum yapıldı.\n", encoding="utf-8")
+        (comp / "Core.md").write_text("# Core\n\n## Tercihler\n- Hitap: üstadım.\n- İsimsiz kal.\n", encoding="utf-8", newline="")
+        (comp / "Threads.md").write_text("## Active Threads\n- Holdout fixture yazılacak.\n", encoding="utf-8", newline="")
+        (comp / "Last-Session.md").write_text("# Son\n\n## 2026-11-12 21:00 · kurulum · abcd1234\n- Kurulum yapıldı.\n", encoding="utf-8", newline="")
         (old / "notes").mkdir()
-        (old / "notes" / "renk.md").write_text('---\n{"kind": "preference", "title": "Renk"}\n---\n# Renk\n\nLacivert sever.\n', encoding="utf-8")
+        (old / "notes" / "renk.md").write_text('---\n{"kind": "preference", "title": "Renk"}\n---\n# Renk\n\nLacivert sever.\n', encoding="utf-8", newline="")
         before = sorted(p.read_bytes() for p in old.rglob("*.md"))
         res = importer.run(old, self.root, now=NOW)
         self.assertEqual(res["rejected"], [])
@@ -451,13 +451,13 @@ class Canary(VaultCase):
         self.assertEqual(res["verdict"], "green")
         full = self.tmp / "dolu"
         full.mkdir()
-        (full / "x").write_text("x")
+        (full / "x").write_text("x", encoding="utf-8", newline="")
         self.assertEqual(backup.canary(arc, full, NOW)["exit_code"], 10)
         import tarfile
         with tarfile.open(arc, "r:gz") as t:
             t.extractall(self.tmp / "ac", filter="data")
         victim = next((self.tmp / "ac" / "notes").rglob("*.md"))
-        victim.write_text(victim.read_text(encoding="utf-8") + "X", encoding="utf-8")
+        victim.write_text(victim.read_text(encoding="utf-8") + "X", encoding="utf-8", newline="")
         bad = self.tmp / "bozuk.tar.gz"
         with tarfile.open(bad, "w:gz") as t:
             for f in sorted((self.tmp / "ac").rglob("*")):

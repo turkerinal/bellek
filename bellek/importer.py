@@ -179,7 +179,7 @@ def copy_companion(old: Path, new: Path) -> list[str]:
         if dst.exists() and dst.read_text(encoding="utf-8") != STARTERS.get(name):
             continue  # kullanıcının dokunduğu dosya korunur
         dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+        dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8", newline="")
         done.append(dst.relative_to(new).as_posix())
     return done
 

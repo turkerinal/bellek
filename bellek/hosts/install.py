@@ -21,6 +21,7 @@ import shutil
 import sys
 from pathlib import Path
 
+from .. import _io
 from . import skills_builtin
 
 MARK = " hook --host "  # komutta başlatıcı yolu tırnaklı olabilir; ayırt edici parça bu
@@ -88,7 +89,26 @@ def _write(p: Path, text: str, *, backup: bool = False) -> bool:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(f".{p.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
     try:
-        tmp.write_text(text, encoding="utf-8")
+        tmp.write_text(text, encoding="utf-8", newline="")
+        os.replace(tmp, p)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return True
+
+
+def _write_bytes(p: Path, data: bytes) -> bool:
+    """İçerik aynıysa dosyaya dokunmaz; değiştiyse atomik olarak ham bayt yazar."""
+    try:
+        if p.read_bytes() == data:
+            return False
+    except OSError:
+        pass
+    if p.is_symlink():
+        p = p.resolve()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(f".{p.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
+    try:
+        tmp.write_bytes(data)
         os.replace(tmp, p)
     finally:
         tmp.unlink(missing_ok=True)
@@ -123,7 +143,7 @@ def embed(vault: Path, source: Path | None = None) -> Path:
     # Yeni motor önce yan dizine kurulur, sonra yer değiştirilir: kopya yarıda kesilirse vault motorsuz kalmaz.
     new = Path(vault) / ".bellek" / "motor.new"
     if new.exists():
-        shutil.rmtree(new)
+        _io.rmtree(new)
     build_from = dst if self_copy else src_repo  # özkaynak: hedef henüz yerinde, kopya bitene dek dokunulmaz
     try:
         shutil.copytree(build_from / "bellek", new / "bellek", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
@@ -131,20 +151,20 @@ def embed(vault: Path, source: Path | None = None) -> Path:
         if (build_from / "bin" / "bellek").is_file():
             shutil.copy2(build_from / "bin" / "bellek", new / "bin" / "bellek")
         else:  # `pip install .` (düzenlenemez): bin/ site-packages'a gelmez; başlatıcı buradan yazılır
-            (new / "bin" / "bellek").write_text(MOTOR_LAUNCHER, encoding="utf-8")
+            (new / "bin" / "bellek").write_text(MOTOR_LAUNCHER, encoding="utf-8", newline="")
             (new / "bin" / "bellek").chmod(0o755)
         for f in ("LICENSE", "README.md"):
             if (build_from / f).exists():
                 shutil.copy2(build_from / f, new / f)
-        (new / "VERSION").write_text(read_version(build_from) + "\n", encoding="utf-8")
+        (new / "VERSION").write_text(read_version(build_from) + "\n", encoding="utf-8", newline="")
         source_txt = old_source if self_copy else str(src_repo.resolve())
-        (new / "SOURCE").write_text((source_txt or str(dst.resolve())) + "\n", encoding="utf-8")
+        (new / "SOURCE").write_text((source_txt or str(dst.resolve())) + "\n", encoding="utf-8", newline="")
     except BaseException:
-        shutil.rmtree(new, ignore_errors=True)
+        _io.rmtree(new, ignore_errors=True)
         raise
     if dst.exists():
         if prev.exists():
-            shutil.rmtree(prev)
+            _io.rmtree(prev)
         dst.rename(prev)
     new.rename(dst)
     return dst
@@ -167,7 +187,7 @@ def _refresh_with_motor(vault: Path, hosts: list[str]) -> subprocess.CompletedPr
     cmd = [sys.executable, str(motor / "bin" / "bellek"), "install", "--refresh", "--vault", str(vault), "--json"]
     for h in hosts:
         cmd += ["--host", h]
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
 
 
 def update(vault: Path, source: Path | None = None, check_only: bool = False) -> dict:
@@ -188,7 +208,7 @@ def update(vault: Path, source: Path | None = None, check_only: bool = False) ->
     try:
         smoke = subprocess.run([sys.executable, str(motor / "bin" / "bellek"), "hook", "--host", "claude", "--vault", str(vault)],
                                input='{"hook_event_name":"SessionStart","session_id":"guncelleme-duman"}',
-                               capture_output=True, text=True, timeout=60,
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
                                # Duman testi gerçek oturum değildir: tek seferlik sistem notunu tüketmez (S-111).
                                env={**os.environ, "BELLEK_SISTEM": "0"})
     except subprocess.TimeoutExpired:
@@ -312,7 +332,7 @@ def rollback(vault: Path) -> dict:
         raise FileNotFoundError("geri alınacak önceki motor yok (.bellek/motor.prev)")
     bad = vault / ".bellek" / "motor.bad"
     if bad.exists():
-        shutil.rmtree(bad)
+        _io.rmtree(bad)
     if motor.exists():
         motor.rename(bad)
     prev.rename(motor)
@@ -343,8 +363,16 @@ def _global_launcher(vault: Path | None) -> Path:
     return LAUNCHER
 
 
+def _quote_py(py: str) -> str:
+    """Boşluklu yorumlayıcı YOLUNU tırnaklar (`C:\\Program Files\\...\\python.exe` tırnaksız bölünür). `py -3` gibi
+    çok sözcüklü önek yol değildir, dokunulmaz; boşluksuz yol da değişmez (Linux komutları bayt bayt aynı)."""
+    if py.startswith('"') or not any(ch.isspace() for ch in py) or not ("/" in py or "\\" in py):
+        return py
+    return f'"{py}"'
+
+
 def _cmd(host: str, vault: Path, portable: bool, python: str | None = None, *, global_bridge: bool = False) -> str:
-    py = python or (DEFAULT_PY if portable else sys.executable)
+    py = _quote_py(python or (DEFAULT_PY if portable else sys.executable))
     if portable and host == "claude":
         return f'{py} "$CLAUDE_PROJECT_DIR/{EMBED_DIR}/bin/bellek" hook --host claude --vault "$CLAUDE_PROJECT_DIR"'
     if portable and host in ("codex", "kiro", "agy"):
@@ -392,8 +420,61 @@ CLAUDE_ALLOW = ["Bash(./bellek:*)", "Bash(./bellek *)", "Bash(python3 .bellek/mo
                 "Bash(python3 .bellek/motor/bin/bellek *)"]
 ROOT_LAUNCHER = """#!/bin/sh
 # bellek kısayolu: vault kökünden `./bellek <komut>` (gömülü motoru çağırır)
+# Windows Git Bash/MSYS/Cygwin'de python3 yoktur (ya da Microsoft Store yer tutucusudur): Python başlatıcısı `py -3`.
+case "$(uname -s 2>/dev/null)" in
+  MINGW*|MSYS*|CYGWIN*) exec py -3 "$(dirname "$0")/.bellek/motor/bin/bellek" "$@" ;;
+esac
 exec python3 "$(dirname "$0")/.bellek/motor/bin/bellek" "$@"
 """
+
+
+def _cmd_py(python: str | None = None, *, portable: bool = True) -> str:
+    """Windows `bellek.cmd` yorumlayıcı öneki (kanca komutu `_cmd` ile aynı seçim)."""
+    py = python or ("py -3" if portable else sys.executable)
+    if py.startswith('"') and py.endswith('"'):
+        return py
+    if "/" in py or "\\" in py or os.sep in py:
+        return f'"{py}"'
+    return py
+
+
+def _oem_codepage() -> str:
+    """cmd.exe'nin toplu iş dosyasını çözdüğü kod sayfası (varsayılan konsol: OEM; Türkçe Windows'ta cp857)."""
+    try:
+        import ctypes
+        return f"cp{ctypes.windll.kernel32.GetOEMCP()}"  # type: ignore[attr-defined]
+    except (AttributeError, OSError):
+        return "ascii"
+
+
+def _windows_launcher_bytes(python: str | None = None, *, portable: bool = True) -> bytes:
+    """Windows vault kökü başlatıcısı (`bellek.cmd`, CRLF satır sonlu ham baytlar). Toplu iş dosyasında `%`
+    açılımdır (`%%` yazılır); cmd.exe baytları OEM kod sayfasıyla çözer, ASCII dışı yol o kod sayfasında yazılır."""
+    py = _cmd_py(python, portable=portable).replace("%", "%%")
+    text = f'@echo off\r\n{py} "%~dp0.bellek\\motor\\bin\\bellek" %*\r\n'
+    if text.isascii():
+        return text.encode("ascii")
+    cp = _oem_codepage()
+    try:
+        return text.encode(cp)
+    except (UnicodeEncodeError, LookupError):
+        raise ValueError(f"bellek.cmd: yorumlayıcı yolu {py!r} konsolun kod sayfasında ({cp}) yazılamıyor; ASCII bir "
+                         "yol ya da `--python \"py -3\"` kullanın") from None
+
+
+def write_root_launcher(vault: Path, *, python: str | None = None, portable: bool = True) -> list[str]:
+    """Vault kökü başlatıcısını (`bellek`; Windows'ta ayrıca `bellek.cmd`) yazar."""
+    vault = Path(vault)
+    lp = vault / "bellek"
+    if not lp.exists() or lp.read_text(encoding="utf-8") != ROOT_LAUNCHER:
+        _write(lp, ROOT_LAUNCHER)
+        lp.chmod(0o755)
+    written = [str(lp)]
+    if sys.platform == "win32":
+        cmd_lp = vault / "bellek.cmd"
+        _write_bytes(cmd_lp, _windows_launcher_bytes(python=python, portable=portable))
+        written.append(str(cmd_lp))
+    return written
 
 
 def _load_json(path: Path) -> dict:
@@ -453,7 +534,7 @@ def _opencode_plugin(vault: Path | None, portable: bool, python: str | None = No
     if portable:
         # Vault, eklentinin kendi konumundan türetilir: <vault>/.opencode/plugins/bellek.js
         src = src.replace('const PYTHON = process.env.BELLEK_PYTHON || "__PYTHON__"',
-                          f'const PYTHON = process.env.BELLEK_PYTHON || {json.dumps((python or "python3").split()[0])}')
+                          f'const PYTHON = process.env.BELLEK_PYTHON || {json.dumps((python or DEFAULT_PY).split()[0])}')
         src = src.replace('import { execFile } from "node:child_process"',
                           'import { execFile } from "node:child_process"\nimport { dirname, join } from "node:path"\n'
                           'import { fileURLToPath } from "node:url"\n'
@@ -555,7 +636,7 @@ def install(host: str, vault: Path, *, global_bridge: bool = False, uninstall: b
         d = vault / ".hermes" / "plugins" / "bellek"
         if uninstall:
             if d.exists():
-                shutil.rmtree(d)
+                _io.rmtree(d)
         else:
             _write(d / "__init__.py", (Path(__file__).parent / "hermes_plugin.py").read_text(encoding="utf-8"))
             _write(d / "plugin.yaml", HERMES_YAML)
@@ -686,11 +767,7 @@ def setup(vault: Path, hosts: tuple[str, ...] = HOSTS, python: str | None = None
     done = [str(embed(vault))]
     for h in hosts:
         done += install(h, vault, portable=True, python=python)
-    lp = vault / "bellek"
-    if not lp.exists() or lp.read_text(encoding="utf-8") != ROOT_LAUNCHER:
-        _write(lp, ROOT_LAUNCHER)
-        lp.chmod(0o755)
-    done.append(str(lp))
+    done += write_root_launcher(vault, python=python, portable=True)
     pin = vault / "pinned"
     if not pin.exists() or not any(pin.glob("*.md")):
         for name, text in COMPANION.items():
@@ -699,11 +776,11 @@ def setup(vault: Path, hosts: tuple[str, ...] = HOSTS, python: str | None = None
     done += install_skills(vault)
     gem = vault / "GEMINI.md"
     if not gem.exists():
-        gem.write_text("@AGENTS.md\n", encoding="utf-8")
+        gem.write_text("@AGENTS.md\n", encoding="utf-8", newline="")
     gi = vault / ".gitignore"
     txt = gi.read_text(encoding="utf-8") if gi.exists() else ""
     for line in (".index/", ".locks/", "__pycache__/", "*.bak.*"):
         if line not in txt.split("\n"):
             txt += ("" if txt.endswith("\n") or not txt else "\n") + line + "\n"
-    gi.write_text(txt, encoding="utf-8")
+    gi.write_text(txt, encoding="utf-8", newline="")
     return done

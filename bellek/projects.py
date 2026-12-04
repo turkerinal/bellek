@@ -172,8 +172,8 @@ def git_out(path: Path, *args: str) -> str | None:
     safe = ("-c", "log.showSignature=false", "-c", "color.ui=false")
     try:
         r = subprocess.run(["git", *safe, "-C", str(path), *args], capture_output=True, text=True,
-                           timeout=C.get("live_git_timeout_seconds"), env=env,
-                           stdin=subprocess.DEVNULL)
+                           encoding="utf-8", errors="replace", timeout=C.get("live_git_timeout_seconds"),
+                           env=env, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
     return r.stdout.strip() if r.returncode == 0 else None
@@ -201,7 +201,7 @@ def _live_cache_put(root: Path, sha: str, info: dict) -> None:
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_name(f"{p.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")  # eşzamanlı kancalar aynı tmp'yi ezmesin
         try:
-            tmp.write_text(json.dumps({k: d[k] for k in keys}, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+            tmp.write_text(json.dumps({k: d[k] for k in keys}, ensure_ascii=False, sort_keys=True), encoding="utf-8", newline="")
             tmp.replace(p)
         finally:
             tmp.unlink(missing_ok=True)

@@ -13,6 +13,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from . import _io
 
 COUNTERS = {
     "stale_oran": "doctor kaynak taraması; stale+missing / file-kaynaklı",
@@ -80,12 +81,29 @@ def log_path(vault: Path, p: str) -> str:
     return p
 
 
+# Windows CRT'de O_APPEND atomik değildir (sona git + yaz iki adım): eşzamanlı eklemeler üst üste yazar.
+_NT = os.name == "nt"
+
+
 def _append_line(path: Path, obj: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     line = (json.dumps(obj, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8")
+    if not _NT:
+        _append_bytes(path, line)
+        return
+    from .locking import LockTimeout, WaitLock
+    try:
+        # `log/x.jsonl` → vault/.locks/append.lock (git dışı); kısa kritik bölüm, 5 sn'den uzun beklenmez.
+        with WaitLock(Path(path).parent.parent / ".locks" / "append.lock", timeout=5.0):
+            _append_bytes(path, line)
+    except LockTimeout:
+        _append_bytes(path, line)  # satırı düşürmekten iyidir (fail-open)
+
+
+def _append_bytes(path: Path, line: bytes) -> None:
     # 0600: günlük oturum kimliklerini, yolları ve sayaç etiketlerini taşır. İzin yalnız YENİ dosyaya uygulanır;
     # var olan gevşek dosyayı doctor bildirir, `--fix-safe` sıkılaştırır (git yalnız çalıştırma bitini saklar).
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | _io.O_BINARY, 0o600)
     try:
         os.write(fd, line)
         os.fsync(fd)

@@ -49,8 +49,8 @@ class _DenetleBase(VaultCase):
         self.repo = self.tmp / "fake-repo"
         (self.repo / "tests").mkdir(parents=True)
         (self.repo / "bellek").mkdir(parents=True)
-        (self.repo / "tests" / "test_ornek.py").write_text("assert True\n", encoding="utf-8")
-        (self.repo / "bellek" / "ornek.py").write_text("X = 1\n", encoding="utf-8")
+        (self.repo / "tests" / "test_ornek.py").write_text("assert True\n", encoding="utf-8", newline="")
+        (self.repo / "bellek" / "ornek.py").write_text("X = 1\n", encoding="utf-8", newline="")
 
     def run_cli(self, *args, code=0, json_out=False):
         env = {**CLEAN_ENV, "BELLEK_VAULT": str(self.root)}
@@ -62,14 +62,14 @@ class _DenetleBase(VaultCase):
     def write_map(self, data):
         p = self.root / denetle.MAP_REL
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8", newline="")
 
 
 class DersSiniflandirma(_DenetleBase):
     def test_dort_sinif_ve_etkin_suzgec(self):
         # 1) source_type=file (var olan dosya) -> kanitli
         ref_file = self.root / "kural_kaynagi.txt"
-        ref_file.write_text("mutlaka tek seferde test kos\n", encoding="utf-8")
+        ref_file.write_text("mutlaka tek seferde test kos\n", encoding="utf-8", newline="")
         (r_ref,) = self.w(_lesson(
             "Tek seferde test koşulur.",
             source={"type": "file", "ref": "kural_kaynagi.txt:1", "quote": "mutlaka tek seferde test kos"},
@@ -77,7 +77,7 @@ class DersSiniflandirma(_DenetleBase):
 
         # 2) source_type=file (sonradan silinen dosya) -> kanit_kayip
         gone_file = self.root / "silinecek_kural.txt"
-        gone_file.write_text("eski kural satiri burada\n", encoding="utf-8")
+        gone_file.write_text("eski kural satiri burada\n", encoding="utf-8", newline="")
         (r_kayip,) = self.w(_lesson(
             "Silinen kaynağa bağlı ders.",
             source={"type": "file", "ref": "silinecek_kural.txt", "quote": "eski kural satiri burada"},
@@ -90,7 +90,7 @@ class DersSiniflandirma(_DenetleBase):
         # 4) gövdede vault-göreli proje kural dosyası -> kanitli
         proj_rules = self.root / "projects" / "demo" / "Kurallar.md"
         proj_rules.parent.mkdir(parents=True, exist_ok=True)
-        proj_rules.write_text("# Kurallar\n", encoding="utf-8")
+        proj_rules.write_text("# Kurallar\n", encoding="utf-8", newline="")
         (r_vault_rule,) = self.w(_lesson(
             "Proje kuralına uyulur.",
             body="Ayrıntı `projects/demo/Kurallar.md` dosyasında yazılı.",
@@ -106,7 +106,7 @@ class DersSiniflandirma(_DenetleBase):
         (r_map_kanit,) = self.w(_lesson("Eşleme üzerinden teste bağlanan ders."))
 
         # 8) kanitsiz (hiç kanıt yok; düz belge README.md ve olmayan yol kanıt sayılmaz)
-        (self.repo / "README.md").write_text("# demo\n", encoding="utf-8")
+        (self.repo / "README.md").write_text("# demo\n", encoding="utf-8", newline="")
         (r_kanitsiz,) = self.w(_lesson(
             "README.md güncel tutulur ve tests/olmayan_test.py beklenmez.",
             pattern="notes/2026/11/ornek.md elle düzenlendi",
@@ -236,13 +236,13 @@ class DersEslemeHatalari(_DenetleBase):
         self.w(_lesson("Tek kanıtsız ders."))
         p = self.root / denetle.MAP_REL
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text("{bozuk json", encoding="utf-8")
+        p.write_text("{bozuk json", encoding="utf-8", newline="")
         rep = denetle.ders_denetle(self.root, repo_root=self.repo)
         self.assertEqual(rep["sayim"]["kanitsiz"], 1)
         self.assertEqual(len(rep["bozuk_esleme"]), 1)
         self.assertIsNone(rep["bozuk_esleme"][0]["id"])
 
-        p.write_text("[]", encoding="utf-8")
+        p.write_text("[]", encoding="utf-8", newline="")
         rep2 = denetle.ders_denetle(self.root, repo_root=self.repo)
         self.assertEqual(len(rep2["bozuk_esleme"]), 1)
         self.assertIn("JSON nesnesi", rep2["bozuk_esleme"][0]["neden"])
@@ -288,7 +288,7 @@ class DersBaselineVeCli(_DenetleBase):
         # Önce mevcut 2'yi baseline yap, sonra bir kanıtlı dersin dosyasını sil (3 > 2 -> 1).
         self.run_cli("ders", "denetle", "--baseline-yaz", code=0)
         f = self.root / "gecici_kanit.txt"
-        f.write_text("kanit satiri burada\n", encoding="utf-8")
+        f.write_text("kanit satiri burada\n", encoding="utf-8", newline="")
         self.w(_lesson("Dosyaya bağlı ders.", source={"type": "file", "ref": "gecici_kanit.txt", "quote": "kanit satiri burada"}))
         self.run_cli("ders", "denetle", code=0)
         f.unlink()
@@ -302,7 +302,7 @@ class DersBaselineVeCli(_DenetleBase):
         self.run_cli("ders", "denetle", code=0)
 
         # 7) Bozuk baseline dosyası -> çökmez, çıkış 0, not ekler.
-        (self.root / denetle.BASELINE_REL).write_text("{bozuk", encoding="utf-8")
+        (self.root / denetle.BASELINE_REL).write_text("{bozuk", encoding="utf-8", newline="")
         rep_bad = self.run_cli("ders", "denetle", code=0, json_out=True)
         self.assertIsNone(rep_bad["baseline"])
         self.assertTrue(any("temel çizgi" in n for n in rep_bad["notlar"]))
@@ -384,7 +384,7 @@ class KararDenetimi(_DenetleBase):
     def test_ek_bicimler_kod_blogu_esittir_kok_bayrak_proje(self):
         proj_dir = self.tmp / "proj-a"
         (proj_dir / "src").mkdir(parents=True)
-        (proj_dir / "src" / "app.py").write_text("x = 1\n", encoding="utf-8")
+        (proj_dir / "src" / "app.py").write_text("x = 1\n", encoding="utf-8", newline="")
         projects.add(self.root, "proj-a", [str(proj_dir)], "Proje A", NOW)
 
         (d_multi,) = self.w(_decision(
@@ -476,8 +476,8 @@ class KararTasarimSurumVeKaldirma(_DenetleBase):
     def setUp(self):
         super().setUp()
         (self.repo / "docs").mkdir(parents=True, exist_ok=True)
-        (self.repo / "docs" / "DECISIONS.md").write_text(self.FAKE_DECISIONS, encoding="utf-8")
-        (self.repo / "CHANGELOG.md").write_text(self.FAKE_CHANGELOG, encoding="utf-8")
+        (self.repo / "docs" / "DECISIONS.md").write_text(self.FAKE_DECISIONS, encoding="utf-8", newline="")
+        (self.repo / "CHANGELOG.md").write_text(self.FAKE_CHANGELOG, encoding="utf-8", newline="")
 
     def test_tasarim_kaydi_guncel_bayat_ek_ve_bilinmeyen(self):
         (d_ok,) = self.w(_decision("Temel kural S-10 ve S-04 hâlâ geçerlidir."))
@@ -705,7 +705,7 @@ class D14SaltOkunur(_DenetleBase):
 
     def test_notes_dosyalari_asla_yazmak_icin_acilmaz(self):
         f = self.root / "kaynak.txt"
-        f.write_text("kanit satiri\n", encoding="utf-8")
+        f.write_text("kanit satiri\n", encoding="utf-8", newline="")
         self.w(
             _lesson("Kaynaklı ders.", source={"type": "file", "ref": "kaynak.txt", "quote": "kanit satiri"}),
             _lesson("Kanıtsız ders."),

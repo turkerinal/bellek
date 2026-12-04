@@ -190,8 +190,8 @@ class Sayim(Base):
     def test_host_dagilimi(self):
         sd = self.root / ".index" / "sessions"
         sd.mkdir(parents=True, exist_ok=True)
-        (sd / "s1.json").write_text(json.dumps({"host": "claude", "prompts": ["GİZLİ istem"]}))
-        (sd / "s2.json").write_text(json.dumps({"host": "opencode"}))
+        (sd / "s1.json").write_text(json.dumps({"host": "claude", "prompts": ["GİZLİ istem"]}), encoding="utf-8", newline="")
+        (sd / "s2.json").write_text(json.dumps({"host": "opencode"}), encoding="utf-8", newline="")
         d = kullanim.report(self.root, NOW)
         self.assertEqual(d["hosts"], {"claude": 4, "bilinmiyor": 1, "opencode": 1})
         self.assertNotIn("GİZLİ", json.dumps(d, ensure_ascii=False))
@@ -318,7 +318,7 @@ class EskiVeBos(Base):
 
     def test_sqlite_uri_quoting_special_chars(self):
         from bellek import denetle, vault
-        qroot = self.tmp / "vault?x=1#frag"
+        qroot = self.tmp / ("vault%3Fx=1#frag" if os.name == "nt" else "vault?x=1#frag")  # Windows adında ? geçersiz
         vault.init_vault(qroot)
         index.rebuild(qroot, NOW)
         stray = self.tmp / "vault"

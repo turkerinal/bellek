@@ -16,7 +16,7 @@ from .test_vcs import ISOLATED, VcsCase, git
 def tamper(path, **changes):
     meta, body = frontmatter.parse(path.read_text(encoding="utf-8"))
     meta.update(changes)
-    path.write_text(frontmatter.dump(meta, body), encoding="utf-8")  # Bash `sed -i` eşdeğeri
+    path.write_text(frontmatter.dump(meta, body), encoding="utf-8", newline="")  # Bash `sed -i` eşdeğeri
 
 
 class DoctorDetects(VaultCase):
@@ -37,7 +37,7 @@ class DoctorDetects(VaultCase):
             rows = [json.loads(x) for x in lp.read_text(encoding="utf-8").splitlines() if x.strip()]
             for row in rows:
                 row.pop("file_sha256", None)
-            lp.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in rows), encoding="utf-8")
+            lp.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in rows), encoding="utf-8", newline="")
         self.assertEqual(doctor.check(self.root, NOW)["info"]["tampered"], [])
         tamper(self.root / r.path, text="Sunucu portu 22.")
         self.assertEqual(doctor.check(self.root, NOW)["info"]["tampered"], [r.path])
@@ -57,7 +57,7 @@ class GitExcludesTampered(VcsCase):
         original = git(self.root, "show", f"HEAD:{r.path}")
         tamper(self.root / r.path, text="Sunucu portu 9999.")
         (self.root / "pinned").mkdir(exist_ok=True)
-        (self.root / "pinned" / "x.md").write_text("# x\n")
+        (self.root / "pinned" / "x.md").write_text("# x\n", encoding="utf-8", newline="")
         res = vcs.commit(self.root, NOW, "karışık")
         self.assertTrue(res["committed"])
         self.assertEqual(res["tampered"], [r.path])

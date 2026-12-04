@@ -36,7 +36,7 @@ class GitCase(VaultCase):
     def put(self, rel, text):
         p = self.root / rel
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text, encoding="utf-8")
+        p.write_text(text, encoding="utf-8", newline="")
 
     def cli(self, *args, code=0):
         env = {**os.environ, "BELLEK_VAULT": str(self.root)}

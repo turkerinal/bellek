@@ -6,6 +6,7 @@ Her sınıfın notu, hangi satırı/davranışı kapsadığını söyler. Ölç�
 import json
 import multiprocessing
 import os
+import sys
 import threading
 import time
 import unittest
@@ -62,7 +63,7 @@ class LockOwnerRecovery(VaultCase):
     def _owner(self, pid):
         p = self.root / ".locks" / "write.lock"
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps({"pid": pid, "boot_id": locking.boot_id()}))
+        p.write_text(json.dumps({"pid": pid, "boot_id": locking.boot_id()}), encoding="utf-8", newline="")
         return p
 
     def _dead_pid(self):
@@ -97,8 +98,9 @@ class LockOwnerRecovery(VaultCase):
     def test_clean_exit_clears_owner(self):
         p = self.root / ".locks" / "write.lock"
         with WriteLock(p):
-            self.assertIn(str(os.getpid()), p.read_text())
-        self.assertEqual(p.read_text(), "")
+            if os.name != "nt":  # Windows bayt kilidi zorunludur: kilitli bayt tutulurken okunamaz
+                self.assertIn(str(os.getpid()), p.read_text(encoding="utf-8"))
+        self.assertEqual(p.read_text(encoding="utf-8"), "")
 
 
 # ---------------------------------------------------------------- atomik yazım (vault.py:111-128)
@@ -107,7 +109,7 @@ class AtomicWrite(VaultCase):
     def test_existing_target_untouched_and_no_tmp_left(self):
         p = self.root / "notes" / "2026" / "11" / "x.md"
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text("özgün\n", encoding="utf-8")
+        p.write_text("özgün\n", encoding="utf-8", newline="")
         with self.assertRaises(FileExistsError):
             vault._atomic_write_new(p, "yeni\n")
         self.assertEqual(p.read_text(encoding="utf-8"), "özgün\n")
@@ -117,7 +119,7 @@ class AtomicWrite(VaultCase):
         # Çökmüş bir yazımın bıraktığı tmp, pid yeniden kullanılınca O_EXCL ile her yazmayı düşürmemeli.
         p = self.root / "notes" / "2026" / "11" / "y.md"
         p.parent.mkdir(parents=True, exist_ok=True)
-        (p.parent / f".{p.name}.{os.getpid()}.tmp").write_text("yarım", encoding="utf-8")
+        (p.parent / f".{p.name}.{os.getpid()}.tmp").write_text("yarım", encoding="utf-8", newline="")
         vault._atomic_write_new(p, "tam\n")
         self.assertEqual(p.read_text(encoding="utf-8"), "tam\n")
 
@@ -172,9 +174,9 @@ class DocYamlFrontmatter(VaultCase):
         d = self.root / "Notlar"
         d.mkdir()
         (d / "a.md").write_text('---\ntitle: "Mavi Pusula"\nscope: kariyer\npin: true\n  girintili: yok\n- liste\n---\n'
-                                "Görüşme cuma günü.\n", encoding="utf-8")
-        (d / "b.md").write_text("---\ngenerated: true\n---\nüretilmiş görünüm\n", encoding="utf-8")
-        (d / "c.md").write_text("---\nscope: GEÇERSİZ KAPSAM\n---\n# Başlıklı\ngövde\n", encoding="utf-8")
+                                "Görüşme cuma günü.\n", encoding="utf-8", newline="")
+        (d / "b.md").write_text("---\ngenerated: true\n---\nüretilmiş görünüm\n", encoding="utf-8", newline="")
+        (d / "c.md").write_text("---\nscope: GEÇERSİZ KAPSAM\n---\n# Başlıklı\ngövde\n", encoding="utf-8", newline="")
         index.rebuild(self.root, NOW)
         conn = index.connect(self.root)
         try:
@@ -203,13 +205,15 @@ class GateCaseInsensitive(VaultCase):
 
     def test_case_sensitive_fs_no_false_positive(self):
         # Linux: kullanıcının kendi `Notes/` ya da `Projects/` klasörü vault'un notes/ dizini değildir.
+        if not sys.platform.startswith("linux"):
+            self.skipTest("NTFS/APFS varsayılan olarak harf duyarsız")
         self.assertFalse(gate.case_insensitive_fs(self.root), "test ortamı harf duyarlı olmalı")
         self.assertTrue(gate.decide(self.root, "policy", {"target": "Notes/x.md"}).permit)
         self.assertFalse(gate.decide(self.root, "policy", {"target": "notes/x.md"}).permit)
 
     def test_detection_on_real_case_insensitive_marker(self):
         # Duyarsız FS taklidi: büyük harfli işaret de var → algılanır.
-        (self.root / ".BELLEK-VAULT").write_text("1\n")
+        (self.root / ".BELLEK-VAULT").write_text("1\n", encoding="utf-8", newline="")
         self.assertTrue(gate.case_insensitive_fs(self.root))
 
 

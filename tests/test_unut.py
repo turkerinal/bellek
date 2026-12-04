@@ -144,7 +144,7 @@ class UnutGizle(VaultCase):
         code, _, err = run_cli(self.root, "unut", "2026-01-01-yok", "--neden", REASON)
         self.assertEqual(code, 1)
         self.assertIn("bilinmeyen", err)
-        (self.root / "serbest.md").write_text("# Serbest belge\n\ngizli parola burada\n", encoding="utf-8")
+        (self.root / "serbest.md").write_text("# Serbest belge\n\ngizli parola burada\n", encoding="utf-8", newline="")
         index.catch_up(self.root, NOW)
         doc = self.conn.execute("SELECT id FROM notes_meta WHERE kind='doc' LIMIT 1").fetchone()
         self.assertIsNotNone(doc)
@@ -261,7 +261,7 @@ class UnutYenidenIceAlim(VaultCase):
         d.mkdir()
         line = {"type": "user", "sessionId": "abc12345", "cwd": "/x", "timestamp": "2026-11-10T10:00:00Z",
                 "message": {"role": "user", "content": f"Sunucu kurulumu {MARKER}"}}
-        (d / "s.jsonl").write_text(json.dumps(line) + "\n", encoding="utf-8")
+        (d / "s.jsonl").write_text(json.dumps(line) + "\n", encoding="utf-8", newline="")
         self.assertEqual(backfill.run(self.root, d, now=NOW)["written"], 1)
         (nid,) = self._active()
         self._forget(nid)

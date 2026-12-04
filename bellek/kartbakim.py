@@ -237,7 +237,7 @@ def run_card(root: Path, now: str, *, cfg=None, dry_run: bool = False, max_actio
     finally:
         cpath.parent.mkdir(parents=True, exist_ok=True)
         tmp = cpath.with_suffix(".tmp")
-        tmp.write_text(json.dumps(cache, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+        tmp.write_text(json.dumps(cache, ensure_ascii=False, sort_keys=True), encoding="utf-8", newline="")
         os.replace(tmp, cpath)
     audit.log_event(root, now, {"turn_id": f"night-kart-{now}", "op": "night_kart", "id": f"night-kart-{now[:10]}",
                                 "path": "notes/", "content_hash": "-", "policy_sha256": gate.policy_sha256(root),

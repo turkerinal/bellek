@@ -135,7 +135,7 @@ class CardAndCli(VaultCase):
         self.assertIn("`./bellek show <id>`", card.text)  # üstbilgi aynı; show kısa kimliği çözer
 
     def test_explicit_false_turns_off_everywhere(self):
-        (self.root / "prefs.json").write_text(json.dumps({"short_ids": False}), encoding="utf-8")
+        (self.root / "prefs.json").write_text(json.dumps({"short_ids": False}), encoding="utf-8", newline="")
         self.assertFalse(views.load_prefs(self.root)["short_ids"])
         self.assertFalse(inject.short_ids_enabled(self.root))
         card = inject.build_card(self.root, "global")
@@ -156,7 +156,7 @@ class CardAndCli(VaultCase):
         self.cli("prefs", "normal")
         self.assertTrue(views.load_prefs(self.root)["short_ids"])
         self.assertEqual(views.load_prefs(self.root)["mode"], "normal")
-        (self.root / "prefs.json").write_text(json.dumps({"short_ids": "evet"}), encoding="utf-8")
+        (self.root / "prefs.json").write_text(json.dumps({"short_ids": "evet"}), encoding="utf-8", newline="")
         with self.assertRaises(ValueError):
             views.load_prefs(self.root)
         self.assertTrue(inject.short_ids_enabled(self.root), "bozuk prefs kartı düşürmez, varsayılan açık sayılır")
@@ -165,7 +165,7 @@ class CardAndCli(VaultCase):
         from bellek import index
         (fact,) = self.w(draft("Kuvars gözlemevi portu 4444 olarak seçildi.", kind="fact"))
         (top,) = self.w(draft("Kuvars aracında varsayılan model hafif olsun.", kind="preference", extra={"topic": "kuvars"}))
-        (self.root / "KuvarsNotu.md").write_text("# Kuvars\n\nKuvars gözlemevi serbest belgesi.\n", encoding="utf-8")
+        (self.root / "KuvarsNotu.md").write_text("# Kuvars\n\nKuvars gözlemevi serbest belgesi.\n", encoding="utf-8", newline="")
         index.rebuild(self.root, NOW)
         lf, lt = self.label(fact.id), self.label(top.id)
 
@@ -206,7 +206,7 @@ class CardAndCli(VaultCase):
     def test_pinned_doc_keeps_full_id(self):
         from bellek import index
         (self.root / "pinned").mkdir(exist_ok=True)
-        (self.root / "pinned" / "Core.md").write_text("# Çekirdek\n\nSabit not gövdesi.\n", encoding="utf-8")
+        (self.root / "pinned" / "Core.md").write_text("# Çekirdek\n\nSabit not gövdesi.\n", encoding="utf-8", newline="")
         index.rebuild(self.root, NOW)
         card = inject.build_card(self.root, "global", short_ids=True)
         self.assertIn("- [doc:pinned/", card.text)

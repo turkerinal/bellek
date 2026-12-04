@@ -1,0 +1,105 @@
+"""Çapraz platform alt süreç yardımcıları (ağsız, bağımlılıksız).
+
+Windows'ta npm, CLI'leri `.cmd` sarmalayıcısı olarak kurar (claude.cmd, opencode.cmd). CreateProcess bir `.cmd`'yi
+cmd.exe ile çalıştırır ve CPython argümanları cmd.exe için güvenli kaçırmaz (BatBadBut, CVE-2024-24576 sınıfı):
+`"`, `&`, `|`, `<`, `>`, `^`, `%`, `!` ya da satır sonu taşıyan bir argüman (kayıt metni, LLM istemi) komut
+çalıştırabilir. `safe_argv` npm sarmalayıcısını doğrudan `node <betik.js>` (ya da gömülü `.exe`) çağrısına çözer;
+çözemezse yalnız düz belirteçlere izin verir, gerisini `UnsafeCmdArgs` ile reddeder. POSIX'te ve `.exe`'de argv
+olduğu gibi kalır.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import signal
+import subprocess
+from pathlib import PureWindowsPath
+
+
+class UnsafeCmdArgs(ValueError):
+    """Argüman `.cmd`/`.bat` sarmalayıcısına güvenle geçirilemez."""
+
+
+_SAFE_TOKEN = re.compile(r"^[A-Za-z0-9_.:/\\=@+,-]*$")
+# Sarmalayıcının hedefi: %dp0% / %~dp0 ile başlayan tırnaklı .js/.mjs/.cjs/.exe yolu; ardından %* gelir.
+_TARGET = re.compile(r'"%~?dp0%?\\?([^"%]+?\.(?:js|mjs|cjs|exe))"(?=[^\r\n]*%\*)', re.I)
+
+
+def _shim_target(shim: str) -> list[str] | None:
+    """npm cmd-shim'ini [node, betik] ya da [exe] olarak çözer; çözülemezse None."""
+    try:
+        with open(shim, encoding="utf-8", errors="replace") as f:
+            text = f.read(65536)
+    except OSError:
+        return None
+    hits = _TARGET.findall(text)
+    if not hits:
+        return None
+    base = os.path.dirname(shim)
+    target = os.path.join(base, *PureWindowsPath(hits[-1]).parts)
+    if not os.path.isfile(target):
+        return None
+    if target.lower().endswith(".exe"):
+        return [target]
+    node = os.path.join(base, "node.exe")
+    if not os.path.isfile(node):
+        node = shutil.which("node") or ""
+    return [node, target] if node else None
+
+
+def safe_argv(exe: str, args: list[str], *, nt: bool | None = None) -> list[str]:
+    """`[exe, *args]`'ı Windows `.cmd`/`.bat` sarmalayıcısında cmd.exe'ye uğramadan çalışacak biçime getirir."""
+    args = [str(a) for a in args]
+    if not (os.name == "nt" if nt is None else nt) or not str(exe).lower().endswith((".cmd", ".bat")):
+        return [exe, *args]
+    resolved = _shim_target(str(exe))
+    if resolved:
+        return [*resolved, *args]
+    bad = next((a for a in args if not _SAFE_TOKEN.match(a)), None)
+    if bad is not None:
+        raise UnsafeCmdArgs(f"{PureWindowsPath(exe).name} bir .cmd sarmalayıcısı ve çözülemedi: metin cmd.exe "
+                            "üzerinden güvenle geçirilemez (CLI'nin yerel .exe sürümünü kurun ya da node'u PATH'e "
+                            "ekleyin)")
+    return [exe, *args]
+
+
+_NT = os.name == "nt"
+
+
+def kill_tree(proc: subprocess.Popen) -> None:
+    """Sürecin bütün ağacını öldürür. POSIX: süreç grubu (`start_new_session=True` ile açılmış olmalı). Windows:
+    `taskkill /F /T` (System32'deki mutlak yol: PATH'teki sahte `taskkill` çağrılmaz); olmazsa doğrudan çocuk."""
+    try:
+        if _NT:
+            tk = os.path.join(os.environ.get("SystemRoot") or "C:\\Windows", "System32", "taskkill.exe")
+            r = subprocess.run([tk, "/F", "/T", "/PID", str(proc.pid)], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+            if r.returncode != 0:
+                proc.kill()
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+
+def run_group(cmd, cwd, env, timeout):
+    """subprocess.run gibi, ama çocuk kendi süreç grubunda/ağacında: zaman aşımında bütün ağaç (araç/MCP torunları)
+    öldürülür. Öldürmeden sonraki okuma da sınırlıdır: ağaçtan kaçan bir torun boruyu tutsa da süresiz beklenmez."""
+    kw = {} if _NT else {"start_new_session": True}
+    proc = subprocess.Popen(cmd, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", **kw)
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired as e:
+        kill_tree(proc)
+        try:
+            out, err = proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            out, err = "", ""
+        raise subprocess.TimeoutExpired(cmd, timeout, output=out, stderr=err) from e
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)

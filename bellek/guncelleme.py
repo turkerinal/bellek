@@ -100,7 +100,7 @@ def ayar_yaz(kontrol: bool | None = None, depo: str | None = None) -> dict:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(f".{p.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
     try:
-        tmp.write_text(json.dumps(d, indent=1, sort_keys=True), encoding="utf-8")
+        tmp.write_text(json.dumps(d, indent=1, sort_keys=True), encoding="utf-8", newline="")
         os.replace(tmp, p)
     finally:
         tmp.unlink(missing_ok=True)
@@ -120,7 +120,7 @@ def durum_yaz(st: dict) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(f".{p.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
     try:
-        tmp.write_text(json.dumps(st, indent=1, sort_keys=True), encoding="utf-8")
+        tmp.write_text(json.dumps(st, indent=1, sort_keys=True), encoding="utf-8", newline="")
         os.replace(tmp, p)
     finally:
         tmp.unlink(missing_ok=True)
@@ -145,7 +145,8 @@ def _ls_remote(url: str) -> str:
     from .vcs import clean_environ
     env = {**clean_environ(), "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C", "GIT_ASKPASS": "true", "GIT_CONFIG_NOSYSTEM": "1"}
     r = subprocess.run(["git", "-c", "credential.helper=", "ls-remote", "--tags", "--refs", url],
-                       capture_output=True, text=True, timeout=LS_REMOTE_TIMEOUT, env=env, stdin=subprocess.DEVNULL)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       timeout=LS_REMOTE_TIMEOUT, env=env, stdin=subprocess.DEVNULL)
     if r.returncode != 0:
         raise RuntimeError("ls-remote başarısız")
     return r.stdout
@@ -245,7 +246,8 @@ def uygula(root: Path, run=None) -> dict:
 
     def adim(ad: str, cmd: list[str], **kw) -> bool:
         try:
-            r = run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL, **kw)
+            r = run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    stdin=subprocess.DEVNULL, **kw)
             kod, cikti = r.returncode, ((r.stdout or "") + (r.stderr or "")).strip()
         except (OSError, subprocess.SubprocessError) as e:
             kod, cikti = 1, f"{type(e).__name__}: {e}"

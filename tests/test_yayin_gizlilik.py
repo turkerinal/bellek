@@ -22,7 +22,7 @@ class YayinGizlilik(unittest.TestCase):
         self.depo.mkdir()
         self.git("init", "-q")
         self.yasak = self.tmp / "yasak.txt"
-        self.yasak.write_text("# yorum\n\\bgizliad\\b\nozel-saglayici\n", encoding="utf-8")
+        self.yasak.write_text("# yorum\n\\bgizliad\\b\nozel-saglayici\n", encoding="utf-8", newline="")
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -35,7 +35,7 @@ class YayinGizlilik(unittest.TestCase):
         for ad, metin in files.items():
             p = self.depo / ad
             p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(metin, encoding="utf-8")
+            p.write_text(metin, encoding="utf-8", newline="")
         self.git("add", "-A")
         self.git("commit", "-qm", "x")
 

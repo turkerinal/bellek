@@ -36,7 +36,7 @@ class GitEnv(Base):
         for d in (a, b):
             d.mkdir()
             subprocess.run(["git", "init", "-q", str(d)], check=True)
-        (a / "x.txt").write_text("a")
+        (a / "x.txt").write_text("a", encoding="utf-8", newline="")
         with mock.patch.dict(os.environ, {"GIT_DIR": str(b / ".git"), "GIT_INDEX_FILE": str(b / "idx")}):
             self.assertNotIn("GIT_DIR", vcs._env())
             self.assertEqual(vcs.pending(a), ["x.txt"])
@@ -84,7 +84,7 @@ class Vcs(Base):
 
     def test_b2_satir_sonsuz_log_supheli(self):
         log = self.v / "log" / "2026-11-12.jsonl"
-        log.write_text("")
+        log.write_text("", encoding="utf-8", newline="")
         vcs.commit(self.v, NOW, "x")
         with open(log, "ab") as f:
             f.write(b'{"forged": 1}')
@@ -94,7 +94,7 @@ class Vcs(Base):
         self.assertIn("newline", g["log/2026-11-12.jsonl"])
 
     def test_b15_pending_unicode(self):
-        (self.v / "şifre notu.txt").write_text("x")
+        (self.v / "şifre notu.txt").write_text("x", encoding="utf-8", newline="")
         self.assertIn("şifre notu.txt", vcs.pending(self.v))
 
 
@@ -123,7 +123,7 @@ class Senkron(Base):
         subprocess.run(["git", "-C", str(bare), "symbolic-ref", "HEAD", f"refs/heads/{br}"], check=True)
         b = self.tmp / "b"
         subprocess.run(["git", "clone", "-q", str(bare), str(b)], check=True)
-        (b / "extra.txt").write_text("hi")
+        (b / "extra.txt").write_text("hi", encoding="utf-8", newline="")
         git(b, "add", "-A")
         git(b, "commit", "-qm", "b")
         git(b, "push", "-q", "origin", "HEAD")
@@ -145,7 +145,7 @@ class Senkron(Base):
         subprocess.run(["git", "-C", str(bare), "symbolic-ref", "HEAD", f"refs/heads/{br}"], check=True)
         b = self.tmp / "b"
         subprocess.run(["git", "clone", "-q", str(bare), str(b)], check=True)
-        (b / "extra.txt").write_text("hi")
+        (b / "extra.txt").write_text("hi", encoding="utf-8", newline="")
         git(b, "add", "-A")
         git(b, "commit", "-qm", "b")
         git(b, "push", "-q", "origin", "HEAD")
@@ -183,13 +183,19 @@ class Github(Base):
                 github.split_slug(s)
 
     def test_b4_gh_kimliksiz_token_rest_yoluna_duser(self):
+        from .helpers import fake_cli
         d = self.tmp / "bin"
         d.mkdir()
-        g = d / "gh"
-        g.write_text('#!/bin/sh\ncase "$1" in auth) exit 1;; api) echo "HTTP 404 Not Found" >&2; exit 1;; esac\nexit 1\n')
-        g.chmod(0o755)
+        fake_cli(
+            d, "gh",
+            'case "$1" in auth) exit 1;; api) echo "HTTP 404 Not Found" >&2; exit 1;; esac\nexit 1\n',
+            'import sys\n'
+            'if sys.argv[1:2] == ["api"]:\n'
+            '    sys.stderr.write("HTTP 404 Not Found\\n")\n'
+            'sys.exit(1)\n',
+        )
         calls = []
-        with mock.patch.dict(os.environ, {"PATH": f"{d}:{os.environ['PATH']}", "GH_TOKEN": "ghp_x"}):
+        with mock.patch.dict(os.environ, {"PATH": f"{d}{os.pathsep}{os.environ['PATH']}", "GH_TOKEN": "ghp_x"}):
             with mock.patch.object(github, "_rest", side_effect=lambda m, p, b=None: calls.append(p) or
                                    {"private": True, "size": 1}):
                 st = github.repo_state("o", "r")
@@ -198,7 +204,7 @@ class Github(Base):
 
     def test_b18_clone_hedef_dosya(self):
         f = self.tmp / "dosya"
-        f.write_text("x")
+        f.write_text("x", encoding="utf-8", newline="")
         with self.assertRaises(github.GithubError):
             github.clone("o/r", f)
 
@@ -219,7 +225,7 @@ class Backup(Base):
     def test_b6_b7_sembolik_bag_ve_kendini_icerme(self):
         v = vault.init_vault(self.tmp / "v")
         out = self.tmp / "dis.txt"
-        out.write_text("dışarıda")
+        out.write_text("dışarıda", encoding="utf-8", newline="")
         (v / "notes" / "link.md").symlink_to(out)
         dest = v / "yedek.tgz"
         backup.create(v, dest, NOW)

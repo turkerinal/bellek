@@ -84,7 +84,7 @@ class Cli(VaultCase):
         self.run_cli("task", "done", tid2, "--evidence", "README.md")
         self.assertEqual(self.run_cli("task", "list", json_out=True), [])
         self.assertEqual(self.run_cli("task", "list", "--all", json_out=True)[0]["task_state"], "done")
-        (self.root / "x.py").write_text("print(1)\n")
+        (self.root / "x.py").write_text("print(1)\n", encoding="utf-8", newline="")
         self.run_cli("receipt", "--summary", "İş bitti\nayrıntı", "--ref", "x.py", "--learned", "Kanıtla kapat")
         recap = self.run_cli("recap", "--days", "3650", json_out=True)
         self.assertTrue(any(r["kind"] == "episode" and r["text"] == "İş bitti" for r in recap))
@@ -124,7 +124,7 @@ class Cli(VaultCase):
         cwd = self.tmp / "init-cwd"
         cwd.mkdir()
         agents = cwd / "AGENTS.md"
-        agents.write_text("# proje\n", encoding="utf-8")
+        agents.write_text("# proje\n", encoding="utf-8", newline="")
         target = self.tmp / "init-target"
         env = {k: v for k, v in os.environ.items() if k not in ("BELLEK_VAULT", "CLAUDECODE")}
         r = subprocess.run([sys.executable, str(BIN), "init", "--vault", str(target)],
@@ -154,7 +154,7 @@ class Cli(VaultCase):
 
         # 1) Bozuk prefs.json kurtarılır ve prefs.json.bad olarak saklanır
         corrupt = '{\n  "mode": '
-        (self.root / "prefs.json").write_text(corrupt, encoding="utf-8")
+        (self.root / "prefs.json").write_text(corrupt, encoding="utf-8", newline="")
         res = views.save_prefs(self.root, mode="ekonomik")
         self.assertEqual(res["mode"], "ekonomik")
         self.assertEqual((self.root / "prefs.json.bad").read_text(encoding="utf-8"), corrupt)

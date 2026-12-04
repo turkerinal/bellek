@@ -26,7 +26,6 @@ import math
 import os
 import re
 import shutil
-import signal
 import subprocess
 import urllib.error
 import urllib.parse
@@ -34,6 +33,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import _proc
 from . import bakim
 from . import constants as C
 
@@ -438,27 +438,20 @@ def _post(cfg: Config, path: str, body: dict) -> dict:
     raise RuntimeError(last) from None
 
 
-def _run_cli_proc(cmd: list[str], cwd: Path, env: dict[str, str], timeout: float) -> subprocess.CompletedProcess:
-    """Alt CLI sürecini kendi süreç grubunda, kapalı stdin ile çalıştırır; zaman aşımında grubu öldürür."""
-    kw = {"start_new_session": True} if os.name != "nt" else {}
-    proc = subprocess.Popen(cmd, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **kw)
-    try:
-        out, err = proc.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired as e:
-        try:
-            if os.name != "nt":
-                os.killpg(proc.pid, signal.SIGKILL)
-            else:
-                proc.kill()
-        except OSError:
-            pass
-        out, err = proc.communicate()
-        raise subprocess.TimeoutExpired(cmd, timeout, output=out, stderr=err) from e
-    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+_run_cli_proc = _proc.run_group  # kendi süreç grubunda, kapalı stdin; zaman aşımında bütün ağaç öldürülür
 
 
 def _cli_command(cli: str, prompt: str, model: str = "") -> list[str]:
+    """İstem (kayıt metni) argv'de taşınır: Windows `.cmd` sarmalayıcısında cmd.exe'ye uğramasın diye
+    `_proc.safe_argv`'den geçer (BatBadBut); güvenle geçirilemiyorsa CLI yok sayılır (`LLMUnavailable`)."""
+    cmd = _cli_command_raw(cli, prompt, model)
+    try:
+        return _proc.safe_argv(cmd[0], cmd[1:])
+    except _proc.UnsafeCmdArgs as e:
+        raise LLMUnavailable(str(e)) from None
+
+
+def _cli_command_raw(cli: str, prompt: str, model: str = "") -> list[str]:
     if cli not in CLI_BACKENDS:
         raise LLMUnavailable(f"desteklenmeyen LLM CLI: {cli}")
     exe = shutil.which(cli)

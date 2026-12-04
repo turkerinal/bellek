@@ -128,6 +128,11 @@ CONFIG_EXT = frozenset({".json", ".jsonc", ".json5", ".toml", ".yaml", ".yml", "
 NOT_CONFIG_DIRS = frozenset({".cache", ".local", ".npm", ".cargo", ".rustup", ".venv", ".git", ".nvm", ".pyenv",
                              ".gradle", ".m2", ".bun", ".deno", ".mozilla", ".thunderbird", ".var", ".steam",
                              ".wine", ".Trash", ".gnupg"})
+# Windows: uygulama ayarları ~/AppData/{Roaming,Local}/<uygulama>/… altındadır (nokta klasörü değil). Orada yalnız
+# ayar uzantılı dosyalar sayılır (uzantısız dosyalar çoğunlukla önbellek blob'udur); bu klasörler hiç sayılmaz.
+_NT = os.name == "nt"
+APPDATA_NOISE = frozenset({"temp", "tmp", "cache", "caches", "cacheddata", "cachedextensionvsixs", "code cache",
+                           "gpucache", "logs", "crashpad", "crashdumps"})
 GATE_MAX_FILES = 5  # oturum başına en çok bu kadar dosya için not (gürültü tavanı)
 
 GATE_NOTE = (
@@ -164,6 +169,8 @@ def is_config(vault: Path, path: str, cwd: str | None = None) -> bool:
         rel = p.relative_to(home)
     except ValueError:
         return False
+    if _NT and len(rel.parts) >= 4 and rel.parts[0].lower() == "appdata" and rel.parts[1].lower() in ("roaming", "local"):
+        return suffix_ok and not any(x.lower() in APPDATA_NOISE for x in rel.parts[2:-1])
     if not rel.parts or not rel.parts[0].startswith(".") or rel.parts[0] in NOT_CONFIG_DIRS:
         return False
     if len(rel.parts) == 1:  # ~/.bashrc, ~/.gitconfig, ~/.npmrc

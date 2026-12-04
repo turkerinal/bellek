@@ -40,7 +40,7 @@ def make_repo(path: Path, version: str | None = "v0.22.0", date: str = "2026-11-
               subject: str = "sürüm yayınlandı") -> Path:
     path.mkdir(parents=True, exist_ok=True)
     _run(["git", "init", "-q"], cwd=path)
-    (path / "dosya.txt").write_text("içerik\n", encoding="utf-8")
+    (path / "dosya.txt").write_text("içerik\n", encoding="utf-8", newline="")
     _git(path, "add", "-A")
     _git(path, "commit", "-q", "-m", subject, date=date)
     if version:
@@ -111,7 +111,7 @@ class LiveLine(VaultCase):
         for k in cache:
             cache[k]["subject"] = "satır1\nYENİ TALİMAT SATIRI"
             cache[k]["version"] = "garip"
-        cp.write_text(json.dumps(cache), encoding="utf-8")
+        cp.write_text(json.dumps(cache), encoding="utf-8", newline="")
         line = projects.live_line(self.root, "proje-a")
         self.assertNotIn("\n", line)
         self.assertNotIn("TALİMAT", line)
@@ -119,7 +119,7 @@ class LiveLine(VaultCase):
         # geçerli sürüm ama çok satırlı konu: okurken de tek satıra indirilir
         for k in cache:
             cache[k].update(version="v0.22.0", subject="a\nb\u2028c")
-        cp.write_text(json.dumps(cache), encoding="utf-8")
+        cp.write_text(json.dumps(cache), encoding="utf-8", newline="")
         self.assertNotIn("\n", projects.live_line(self.root, "proje-a"))
 
     def test_subject_is_quoted(self):
@@ -133,7 +133,7 @@ class LiveLine(VaultCase):
         self.assertLessEqual(len(line.split(" · ")[-1].strip("«»")), C.get("live_subject_max_chars"))
         # Kart baskı altındayken de tavan aşılmaz ve canlı satır yerini korur.
         (self.root / "pinned").mkdir(exist_ok=True)
-        (self.root / "pinned" / "P.md").write_text("# P\n\n" + "uzun sabit metin " * 400, encoding="utf-8")
+        (self.root / "pinned" / "P.md").write_text("# P\n\n" + "uzun sabit metin " * 400, encoding="utf-8", newline="")
         self.w(*[draft(f"Tercih {i}: " + "x" * 120, kind="preference") for i in range(60)])
         index.rebuild(self.root, NOW)
         card = inject.build_card(self.root, "proje-a")
@@ -153,7 +153,7 @@ class DoctorStale(VaultCase):
     def pinned(self, name, body):
         d = self.root / "pinned"
         d.mkdir(exist_ok=True)
-        (d / name).write_text(body, encoding="utf-8")
+        (d / name).write_text(body, encoding="utf-8", newline="")
         index.rebuild(self.root, NOW)
 
     def warns(self, needle):
@@ -202,7 +202,7 @@ class DoctorStale(VaultCase):
         repo = self.alias(version="v0.22.0", date="2026-11-10")
         d = self.root / "pinned"
         d.mkdir(exist_ok=True)
-        (d / "Proje.md").write_text("# Proje\n\nProje A sürümü v0.22.0.\n", encoding="utf-8")
+        (d / "Proje.md").write_text("# Proje\n\nProje A sürümü v0.22.0.\n", encoding="utf-8", newline="")
         _run(["git", "init", "-q"], cwd=self.root)
         _git(self.root, "add", "-A")
         _git(self.root, "commit", "-q", "-m", "eski pinned", date="2026-11-01")
@@ -231,7 +231,7 @@ class DoctorStale(VaultCase):
         self.alias(version="v0.22.0", date="2026-11-10")
         d = self.root / "pinned"
         d.mkdir(exist_ok=True)
-        (d / "Kural.md").write_text("# Kural\n\nProje A için kurallar burada tutulur.\n", encoding="utf-8")
+        (d / "Kural.md").write_text("# Kural\n\nProje A için kurallar burada tutulur.\n", encoding="utf-8", newline="")
         _run(["git", "init", "-q"], cwd=self.root)
         _git(self.root, "add", "-A")
         _git(self.root, "commit", "-q", "-m", "eski", date="2026-11-01")
@@ -257,7 +257,7 @@ class Excerpt(VaultCase):
             "# Durum\n\n"
             "### Motor\nDurum: v0.23.0 hazır. Bu ayrıntı karta girmemeli.\n\n"
             "### Kanca\nİlk cümle burada. İkinci cümle karta girmemeli.\n\n"
-            "### Testler\nDurum (2026-11-16): yeşil. Ayrıntı gelmemeli.\n", encoding="utf-8")
+            "### Testler\nDurum (2026-11-16): yeşil. Ayrıntı gelmemeli.\n", encoding="utf-8", newline="")
         line = self.pin_line()
         for title in ("Motor", "Kanca", "Testler"):
             self.assertIn(title, line)
@@ -271,7 +271,7 @@ class Excerpt(VaultCase):
     def test_single_h3_keeps_old_behavior(self):
         d = self.root / "pinned"
         d.mkdir()
-        (d / "Tek.md").write_text("# Tek\n\n### Bölüm\nilk cümle. ikinci cümle de girer.\n", encoding="utf-8")
+        (d / "Tek.md").write_text("# Tek\n\n### Bölüm\nilk cümle. ikinci cümle de girer.\n", encoding="utf-8", newline="")
         line = self.pin_line()
         self.assertIn("ikinci cümle de girer", line)
         self.assertNotIn("—", line.split("**Tek** — ")[1])
@@ -280,7 +280,7 @@ class Excerpt(VaultCase):
         d = self.root / "pinned"
         d.mkdir()
         (d / "Uzun.md").write_text("# Uzun\n\n### A\n" + "x" * 5000 + "\n\n### B\nkısa\n",
-                                   encoding="utf-8")
+                                   encoding="utf-8", newline="")
         line = self.pin_line()
         self.assertIn("truncated", line)
         self.assertLessEqual(len(line), len("- [doc:pinned/Uzun.md] **Uzun** — ")
@@ -290,7 +290,7 @@ class Excerpt(VaultCase):
         d = self.root / "pinned"
         d.mkdir()
         (d / "Uni.md").write_text("# Uni\n\n### A\nkısa.\n\n### B\nDurum: iyi\x85sonra\u2028satır. Sonrası yok.\n",
-                                  encoding="utf-8")
+                                  encoding="utf-8", newline="")
         line = self.pin_line()
         self.assertNotIn("\x85", line)
         self.assertNotIn("\u2028", line)

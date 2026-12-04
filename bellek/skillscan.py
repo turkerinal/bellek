@@ -17,6 +17,7 @@ import os
 import shutil
 import time
 from pathlib import Path
+from . import _io
 
 # OpenCode belgesindeki küresel kaynaklar: ~/.claude/skills ve ~/.agents/skills uyumluluk yoludur,
 # ~/.config/opencode/skills ise kullanıcının kendi bilinçli seçimidir (otomatik yasaklama önerilmez).
@@ -157,6 +158,16 @@ def _yur(source: Path, etiket: str, disinda: list[dict]) -> None:
                 yigin.append((alt, derinlik + 1))
 
 
+def _mutlak(girdi: str, mod=os.path) -> bool:
+    """Mutlak ya da `~` ile başlayan yol mu (platformun kuralıyla)? Windows'ta `C:\\x`, `C:/x`, UNC ve `~\\x` de;
+    `C:x` sürücüye göreli sayılır. URL ve göreli yol değildir."""
+    if "://" in girdi:
+        return False
+    if girdi.startswith("~/") or (mod.sep == "\\" and girdi.startswith("~\\")):
+        return True
+    return mod.isabs(girdi) and (mod.sep != "\\" or bool(mod.splitdrive(girdi)[0]))
+
+
 def kaynaklar(cfg: Path | None = None, home: Path | None = None) -> list[tuple[str, Path]]:
     """OpenCode belgesindeki küresel kaynaklar, düşükten yükseğe öncelik sırasıyla. Config'teki `skills`
     dizilerinden yalnız mutlak ve ~/ yolları alınır (göreli yollar etkin çalışma dizinine bağlıdır)."""
@@ -166,7 +177,7 @@ def kaynaklar(cfg: Path | None = None, home: Path | None = None) -> list[tuple[s
     out.append(("opencode", cfg / "opencode" / "skills"))
     skills = _load(cfg / "opencode" / "opencode.json").get("skills")
     for girdi in (skills if isinstance(skills, list) else []):
-        if isinstance(girdi, str) and (girdi.startswith("/") or girdi.startswith("~/")):
+        if isinstance(girdi, str) and _mutlak(girdi):
             out.append(("config", Path(girdi).expanduser()))
     return out
 
@@ -264,9 +275,9 @@ def uygula(cfg: Path | None = None, home: Path | None = None) -> dict:
         shutil.copy2(target, target.with_name(f"{target.name}.bellek-yedek-{time.strftime('%Y%m%d-%H%M%S')}"))
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_name(f"{target.name}.{os.getpid()}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | _io.O_BINARY, 0o600)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
             f.write(json.dumps(oc, ensure_ascii=False, indent=2) + "\n")
         if target.is_file():  # özgün dosyanın izni korunur (API anahtarı taşıyabilir: 0600 gevşemesin)
             os.chmod(tmp, target.stat().st_mode & 0o777)

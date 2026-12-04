@@ -6,6 +6,7 @@ Canlı tetik (2026-11-14): auto mode'da `touch log/x.tmp` ve `echo … > notes/x
 """
 
 import json
+import os
 import subprocess
 import unittest
 from pathlib import Path
@@ -13,7 +14,7 @@ from pathlib import Path
 from bellek import audit, shellgate
 from bellek.hosts import hook, install
 
-from .helpers import NOW, VaultCase
+from .helpers import NOW, VaultCase, sh
 
 
 def denied(out):
@@ -72,12 +73,12 @@ class Targets(VaultCase):
 
     def test_cd_changes_base(self):
         self.hit("cd notes && touch a.md", "notes/a.md")
-        self.hit("cd /tmp; cd " + str(self.root) + "; rm log/x", "log/x")
+        self.hit("cd /tmp; cd " + sh(self.root) + "; rm log/x", "log/x")
         self.none_in_vault("cd /tmp && touch notes/a.md")
 
     def test_glob_expanded_against_vault(self):
         self.hit("rm -rf *", "notes")
-        (self.root / "notes" / "q.md").write_text("x")
+        (self.root / "notes" / "q.md").write_text("x", encoding="utf-8", newline="")
         self.hit("rm notes/*.md", "notes/q.md")
 
     def test_nested_shells_and_substitutions(self):
@@ -110,7 +111,7 @@ class Targets(VaultCase):
         for cmd in ("git add -A", "git commit -m x", "git checkout -- notes", "git reset --hard",
                     "git stash", "git clean -fd", "git branch -D x", "git config user.name y", "git push",
                     "git remote add o https://e/x", "git remote set-url origin u", "git remote remove o"):
-            self.assertTrue(any("/.git/" in x for x in self.t(cmd)), cmd)
+            self.assertTrue(any(f"{os.sep}.git{os.sep}" in x for x in self.t(cmd)), cmd)
         for cmd in ("git status", "git log -1", "git diff", "git show HEAD", "git branch", "git tag",
                     "git config --get user.name", "git remote -v", "git remote", "git remote get-url origin",
                     "git remote show origin"):  # S-81: okuma (eskiden yanlış RET)
@@ -122,7 +123,7 @@ class Targets(VaultCase):
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
         subprocess.run(["git", "init", "-q", str(sub)], check=True)
         self.none_in_vault("git -C .bellek/kaynak commit -m x")
-        self.none_in_vault(f"cd {sub} && git add -A")
+        self.none_in_vault(f"cd {sh(sub)} && git add -A")
 
     def test_unresolved_variable_is_not_guessed(self):
         self.none_in_vault("rm $X/notes/a")
@@ -130,13 +131,13 @@ class Targets(VaultCase):
     def test_unknown_cd_makes_relative_paths_unknown_not_vault(self):
         # Canlı yanlış pozitif (2026-11-14): `cd $S && sed -i … .opencode/plugins/x.js` vault yolu sanıldı.
         self.none_in_vault("cd $S && sed -i 's/a/b/' .opencode/plugins/probe.js")
-        self.hit("cd $S && rm " + str(self.root) + "/notes/a", "notes/a")  # mutlak yol yine denetlenir
+        self.hit("cd $S && rm " + sh(self.root) + "/notes/a", "notes/a")  # mutlak yol yine denetlenir
 
     def test_assigned_variables_are_tracked(self):
         self.none_in_vault("S=/tmp/x; cd $S && touch notes/a")
-        self.hit(f"V={self.root}; echo x > $V/log/y", "log/y")
-        self.hit(f"export V={self.root}/notes && rm ${{V}}/a", "notes/a")
-        self.hit(f"cd /tmp && D={self.root} && cd $D && touch log/z", "log/z")
+        self.hit(f"V={sh(self.root)}; echo x > $V/log/y", "log/y")
+        self.hit(f"export V={sh(self.root)}/notes && rm ${{V}}/a", "notes/a")
+        self.hit(f"cd /tmp && D={sh(self.root)} && cd $D && touch log/z", "log/z")
 
     def test_command_text_shapes(self):
         self.assertEqual(shellgate.command_text({"command": "ls"}), "ls")
@@ -149,13 +150,13 @@ class Targets(VaultCase):
         self.hit("echo 'x > notes/a; touch log/b", "log/b")
 
     def test_variable_command_word_expanded_and_unresolvable_fail_closed(self):
-        self.hit(f"R=rm; $R -rf {self.root}/notes", "notes")
-        self.hit(f"A=sh; $A -c 'rm -rf {self.root}/notes'", "notes")
-        self.hit(f"P=python3; $P -c \"open('{self.root}/notes/a.md','w').write('x')\"", "notes/a.md")
-        self.hit(f"E=env; R=rm; $E $R -rf {self.root}/notes", "notes")
-        self.hit(f"$UNKNOWN -rf {self.root}/notes", "notes")
-        self.hit(f"$(echo rm) -rf {self.root}/notes", "notes")
-        self.hit(f"`echo rm` -rf {self.root}/notes", "notes")
+        self.hit(f"R=rm; $R -rf {sh(self.root)}/notes", "notes")
+        self.hit(f"A=sh; $A -c 'rm -rf {sh(self.root)}/notes'", "notes")
+        self.hit(f"P=python3; $P -c \"open('{sh(self.root)}/notes/a.md','w').write('x')\"", "notes/a.md")
+        self.hit(f"E=env; R=rm; $E $R -rf {sh(self.root)}/notes", "notes")
+        self.hit(f"$UNKNOWN -rf {sh(self.root)}/notes", "notes")
+        self.hit(f"$(echo rm) -rf {sh(self.root)}/notes", "notes")
+        self.hit(f"`echo rm` -rf {sh(self.root)}/notes", "notes")
         # Harmless commands stay allowed (no protected targets)
         self.none_in_vault("echo $HOME")
         self.none_in_vault("for f in *; do echo $f; done")
@@ -191,14 +192,14 @@ class HookShellGate(VaultCase):
                     "touch scratch.txt", "git status"):
             self.assertEqual(json.loads(self.pre(cmd)), {}, cmd)
         rows = [r for p in (self.root / "log").glob("*.jsonl") if p.name != "counters.jsonl"
-                for r in map(json.loads, p.read_text().splitlines()) if r.get("op") == "gate"]
+                for r in map(json.loads, p.read_text(encoding="utf-8").splitlines()) if r.get("op") == "gate"]
         self.assertEqual(rows, [], "izin verilen kabuk çağrıları günlüğe yazılmamalı")
         self.assertTrue(before)
 
     def test_denial_logged_and_counted(self):
         self.pre("rm -f policy.json")
         rows = [r for p in (self.root / "log").glob("*.jsonl") if p.name != "counters.jsonl"
-                for r in map(json.loads, p.read_text().splitlines()) if r.get("op") == "gate"]
+                for r in map(json.loads, p.read_text(encoding="utf-8").splitlines()) if r.get("op") == "gate"]
         self.assertTrue(rows and rows[-1]["permit"] is False and rows[-1]["id"] == "gate:Bash")
         self.assertTrue(any(c["name"] == "gate_blocked" and c["labels"].get("via") == "shell"
                             for c in audit.read_counters(self.root)))
@@ -223,10 +224,10 @@ class HookShellGate(VaultCase):
             self.assertFalse(m.fullmatch(name), name)
 
     def test_variable_command_word_denied_and_harmless_allowed(self):
-        self.assertTrue(denied(self.pre(f"R=rm; $R -rf {self.root}/notes")))
-        self.assertTrue(denied(self.pre(f"A=sh; $A -c 'rm -rf {self.root}/notes'")))
-        self.assertTrue(denied(self.pre(f"P=python3; $P -c \"open('{self.root}/notes/a.md','w').write('x')\"")))
-        self.assertTrue(denied(self.pre(f"$UNKNOWN -rf {self.root}/notes")))
+        self.assertTrue(denied(self.pre(f"R=rm; $R -rf {sh(self.root)}/notes")))
+        self.assertTrue(denied(self.pre(f"A=sh; $A -c 'rm -rf {sh(self.root)}/notes'")))
+        self.assertTrue(denied(self.pre(f"P=python3; $P -c \"open('{sh(self.root)}/notes/a.md','w').write('x')\"")))
+        self.assertTrue(denied(self.pre(f"$UNKNOWN -rf {sh(self.root)}/notes")))
         # Harmless commands with variables must stay allowed
         for cmd in ("$PYTHON x.py", "echo $HOME", "for f in *; do echo $f; done"):
             self.assertEqual(json.loads(self.pre(cmd)), {}, cmd)
@@ -236,33 +237,33 @@ class HookShellGate(VaultCase):
         sibling = parent / "sibling-proj"
         sibling.mkdir(exist_ok=True)
         for cmd in (
-            f"rm -rf {self.root}",
-            f"rmdir {self.root}",
-            f"find {self.root} -delete",
-            f"mv {self.root} /tmp/elsewhere",
-            f"rm -rf {parent}",
-            f"rmdir {parent}",
-            f"mv {parent} /tmp/elsewhere",
-            f"mv -t /tmp/elsewhere {parent}",
-            f"rename 's/a/b/' {parent}",
-            f"find {parent} -delete",
-            f"find {parent} -exec rm -rf {{}} +",
-            f"chmod -R 000 {parent}",
-            f"chown -R root {parent}",
-            f"shred {parent}",
-            f"truncate -s 0 {parent}",
+            f"rm -rf {sh(self.root)}",
+            f"rmdir {sh(self.root)}",
+            f"find {sh(self.root)} -delete",
+            f"mv {sh(self.root)} /tmp/elsewhere",
+            f"rm -rf {sh(parent)}",
+            f"rmdir {sh(parent)}",
+            f"mv {sh(parent)} /tmp/elsewhere",
+            f"mv -t /tmp/elsewhere {sh(parent)}",
+            f"rename 's/a/b/' {sh(parent)}",
+            f"find {sh(parent)} -delete",
+            f"find {sh(parent)} -exec rm -rf {{}} +",
+            f"chmod -R 000 {sh(parent)}",
+            f"chown -R root {sh(parent)}",
+            f"shred {sh(parent)}",
+            f"truncate -s 0 {sh(parent)}",
         ):
             self.assertTrue(denied(self.pre(cmd)), f"expected deny: {cmd}")
         # Harmless ops in parent dir and sibling project must stay allowed
         for cmd in (
-            f"cp /tmp/a.txt {parent}/",
-            f"mv /tmp/a.txt {parent}/",
-            f"mv -t {parent}/ /tmp/a.txt",
-            f"touch {parent}/newfile.txt",
-            f"mkdir -p {parent}/newdir",
-            f"rm -rf {sibling}/tmp.txt",
-            f"touch {sibling}/app.py",
-            f"chmod 755 {parent}",
+            f"cp /tmp/a.txt {sh(parent)}/",
+            f"mv /tmp/a.txt {sh(parent)}/",
+            f"mv -t {sh(parent)}/ /tmp/a.txt",
+            f"touch {sh(parent)}/newfile.txt",
+            f"mkdir -p {sh(parent)}/newdir",
+            f"rm -rf {sh(sibling)}/tmp.txt",
+            f"touch {sh(sibling)}/app.py",
+            f"chmod 755 {sh(parent)}",
         ):
             self.assertEqual(json.loads(self.pre(cmd)), {}, f"expected allow: {cmd}")
 
@@ -274,8 +275,10 @@ class ReadOnlyNotWrites(unittest.TestCase):
 
     def test_find_exec_tar_git_remote(self):
         from bellek import shellgate as S
-        K, V = "/srv/kx", Path("/srv/vault")
-        hit = lambda c, cwd="/tmp": any(t.startswith(K) for t in S.write_targets(c, cwd, V))
+        import os
+        # Windows'ta sürücüsüz POSIX yolu (/srv) Git kurulumunun altıdır ve hedef sayılmaz: sürücülü yol kullanılır.
+        K, V = ("C:/srv/kx", Path("C:/srv/vault")) if os.name == "nt" else ("/srv/kx", Path("/srv/vault"))
+        hit = lambda c, cwd="/tmp": any(t.startswith(str(Path(K))) for t in S.write_targets(c, cwd, V))
         for c in (f"find {K} -name .git -type f -exec sh -c 'echo \"$1: $(cat \"$1\")\"' _ {{}} \\;",
                   f"find {K} -exec cat {{}} +", f"find {K} -exec grep -l x {{}} \\;",
                   f"tar -C {K} -cf /tmp/a.tar -T /tmp/l", f"tar -tf /tmp/a.tar -C {K}"):

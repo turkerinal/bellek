@@ -42,7 +42,7 @@ Tell the user plainly what will happen by default before running anything:
   GPU remains an optional manual choice later (`./bellek vektor kur --gpu`).
 - **Nightly LLM review (default ON; opt-out `--no-gece`):** uses the user's own existing **OpenCode** or **Claude Code**
   login (no API key needed; `agy` is not used) to review duplicate records and card overflow once per night (`03:30`,
-  `systemd --user` timer on Linux or manual instructions elsewhere), protected by a per-night call cap (default 20 CLI
+  `systemd --user` timer on Linux, Task Scheduler on Windows, launchd on macOS; otherwise manual instructions), protected by a per-night call cap (default 20 CLI
   calls/night). Record texts are sent to that same model provider during the nightly run; actions are reversible
   (`restore`) and can be turned off anytime with `./bellek gece kaldir`. If neither OpenCode nor Claude Code is logged
   in, setup succeeds and prints one line on how to enable later.
@@ -71,7 +71,9 @@ git --version
 ```
 
 If either is missing, tell the user and STOP. Never install system packages without the user's approval. Tested on
-Linux; macOS is expected to work but untested; Windows has not been run (use WSL).
+Linux and Windows 11 (full test suite, nightly task end to end); macOS is written and unit-tested but has not been run on
+a real Mac. On Windows use `py -3` instead of `python3` and run the commands from Git Bash (Claude Code hooks need it);
+vector search is not available on Windows (keyword search is used).
 
 ## 2. Get the source and install — one command block
 

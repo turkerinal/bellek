@@ -155,7 +155,7 @@ class Cli(VaultCase):
         self.assertEqual(show["meta"]["topic"] if "meta" in show else show.get("topic"), "agy")
 
     def test_assign_preserves_text_and_source(self):
-        (self.root / "README.md").write_text("neon\n", encoding="utf-8")
+        (self.root / "README.md").write_text("neon\n", encoding="utf-8", newline="")
         (a,) = self.w(pref("agy modeli neon-low", source={"type": "file", "ref": "README.md", "quote": "neon"}))
         self.assertEqual(a.status, "written", a.reason)
         out = self.run_cli("konu", "ata", a.id, "--konu", "agy", json_out=True)

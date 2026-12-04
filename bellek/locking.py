@@ -1,6 +1,7 @@
 """Süreçler arası tek yazar kilidi (D1).
 
-POSIX'te `fcntl.flock(LOCK_EX | LOCK_NB)`, Windows'ta `msvcrt.locking(LK_NBLCK)`.
+POSIX'te `fcntl.flock(LOCK_EX | LOCK_NB)`, Windows'ta `msvcrt.locking(LK_NBLCK)` (bekleyen kilit de LK_NBLCK
+döngüsüdür: LK_LOCK ~10 sn sonra hata verir).
 Alınamazsa BEKLEMEZ: `LockBusy` yükselir; CLI bunu `exit 75` (EX_TEMPFAIL) yapar.
 
 İşletim sistemi kilidi süreç ölünce kendiliğinden bırakır; dolayısıyla "bayat kilit"
@@ -15,6 +16,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from . import _io
 
 
 class LockBusy(RuntimeError):
@@ -23,7 +25,7 @@ class LockBusy(RuntimeError):
 
 def boot_id() -> str:
     try:
-        return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip()
     except OSError:
         return ""
 
@@ -32,7 +34,11 @@ def _pid_alive(pid: int) -> bool:
     if pid <= 0:
         return False
     if sys.platform == "win32":
-        return True  # Windows'ta güvenilir ucuz kontrol yok; kurtarma yalnız boot_id ile
+        # os.kill Windows'ta sinyal yollamaz, süreci SONLANDIRIR: çekirdeğe sorulur. Sorulamazsa temkinli.
+        try:
+            return _win_pid_alive(pid)
+        except (OSError, AttributeError, ImportError, ValueError):
+            return True
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -40,6 +46,28 @@ def _pid_alive(pid: int) -> bool:
     except PermissionError:
         return True
     return True
+
+
+def _win_pid_alive(pid: int) -> bool:
+    """Windows: OpenProcess + GetExitCodeProcess. Erişim reddi = başka kullanıcının canlı süreci."""
+    import ctypes
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    k32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    h = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return ctypes.get_last_error() == 5  # ERROR_ACCESS_DENIED; 87 (geçersiz parametre) = böyle süreç yok
+    try:
+        code = wintypes.DWORD()
+        if not k32.GetExitCodeProcess(h, ctypes.byref(code)):
+            return True
+        return code.value == 259  # STILL_ACTIVE
+    finally:
+        k32.CloseHandle(h)
 
 
 class WriteLock:
@@ -53,7 +81,7 @@ class WriteLock:
 
     def __enter__(self) -> "WriteLock":
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)  # yalnız yeni dizinin izni
-        fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
+        fd = os.open(self.path, os.O_RDWR | os.O_CREAT | _io.O_BINARY, 0o600)
         try:
             if sys.platform == "win32":
                 import msvcrt
@@ -157,7 +185,7 @@ class WaitLock:
         deadline = None if self.timeout is None else time.monotonic() + max(0.0, self.timeout)
         delay = 0.005
         while True:
-            fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
+            fd = os.open(self.path, os.O_RDWR | os.O_CREAT | _io.O_BINARY, 0o600)
             try:
                 got = _try_lock(fd, blocking=deadline is None)
             except BaseException:
@@ -189,8 +217,16 @@ def _try_lock(fd: int, blocking: bool) -> bool:
     if sys.platform == "win32":
         import msvcrt
         if blocking:
-            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
-            return True
+            # LK_LOCK süresiz beklemez (~10 sn sonra OSError 36): bloklayan kilit LK_NBLCK döngüsüdür.
+            delay = 0.005
+            while True:
+                try:
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                    return True
+                except OSError:
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    time.sleep(delay)
+                    delay = min(delay * 2, 0.05)
         try:
             msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
         except OSError:

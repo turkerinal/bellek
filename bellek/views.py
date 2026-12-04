@@ -73,7 +73,7 @@ def build(root: Path) -> dict:
         p = cur / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         if not p.exists() or p.read_text(encoding="utf-8") != content:
-            p.write_text(content, encoding="utf-8")
+            p.write_text(content, encoding="utf-8", newline="")
             written += 1
     removed = 0
     for p in sorted(cur.rglob("*.md")):

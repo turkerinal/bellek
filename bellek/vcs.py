@@ -140,7 +140,8 @@ def _net_env(root: Path | str | None = None) -> dict:
     if key not in _SSH_BATCH:
         cmd = ["git", "-C", key, "config", "--get", "core.sshCommand"] if key else ["git", "config", "--get", "core.sshCommand"]
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL, env=e)
+            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                               timeout=5, stdin=subprocess.DEVNULL, env=e)
             _SSH_BATCH[key] = not r.stdout.strip()
         except (OSError, subprocess.SubprocessError):
             _SSH_BATCH[key] = False
@@ -156,6 +157,7 @@ def _run(cmd: list[str], *, data: bytes | None = None, text: bool = False,
     limit = _timeout() if timeout is None else (timeout if remaining() is None else min(timeout, _timeout()))
     stdin = subprocess.PIPE if data is not None else subprocess.DEVNULL
     with subprocess.Popen(cmd, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=text,
+                          encoding="utf-8" if text else None, errors="replace" if text else None,
                           env=_net_env(root) if net else _env()) as p:
         try:
             out, err = p.communicate(data, timeout=limit)
@@ -188,7 +190,7 @@ def _git_bytes(root: Path, *args: str, data: bytes) -> subprocess.CompletedProce
 
 def _has_identity(root: Path) -> bool:
     r = subprocess.run(["git", *SAFE_CFG, "-C", str(root), "config", "user.email"], capture_output=True, text=True,
-                       timeout=_timeout(), stdin=subprocess.DEVNULL, env=_env())
+                       encoding="utf-8", errors="replace", timeout=_timeout(), stdin=subprocess.DEVNULL, env=_env())
     return r.returncode == 0 and bool(r.stdout.strip())
 
 
@@ -199,26 +201,33 @@ def ensure_ignores(root: Path) -> list[str]:
     add = [x for x in IGNORES if x not in cur]
     if add:
         body = "\n".join(cur).rstrip("\n")
-        gi.write_text((body + "\n" if body else "") + "\n".join(add) + "\n", encoding="utf-8")
+        gi.write_text((body + "\n" if body else "") + "\n".join(add) + "\n", encoding="utf-8", newline="")
     return add
 
 
-# Çok cihazlı senkron (S-59): aynı gün dosyasına iki cihaz satır eklediğinde git çakışma işareti
-# bırakmasın. Birleşim sürücüsü yalnız EKLEME yapar; satır kaybı/bozulması yine denetimde yakalanır
-# (guarded: taban satırları korunmalı). Satır `.gitattributes` SONUNDA olmalı: aynı deseni ezen önceki
-# kural varsa son eşleşme kazanır.
+# Satır sonu bütünlüğü ve çok cihazlı senkron (S-59):
+# - `* -text`: Windows'ta `core.autocrlf=true` varsayılandır; notlar (`file_sha256`) ve günlükler (blob
+#   oid) birebir bayt özetiyle denetlendiğinden git hiçbir dosyada CRLF/LF dönüşümü yapmamalıdır. `* text
+#   eol=lf` vault'taki ikili dosyaları bozabileceği, hedefli uzantı listesi ise uzantısız betikleri (`bellek`)
+#   kaçırabileceği için `-text` seçildi; `diff` ve `merge` nitelikleri etkilenmez.
+# - `log/*.jsonl merge=union`: aynı gün dosyasına iki cihaz satır eklediğinde çakışma işareti bırakmasın
+#   (guarded: taban satırları korunmalı). Bu satır `.gitattributes` SONUNDA olmalı: aynı deseni ezen önceki
+#   kural varsa son eşleşme kazanır.
 ATTRIBUTES_FILE = ".gitattributes"
-ATTRIBUTES = ("log/*.jsonl merge=union",)
+ATTRIBUTES = ("* -text", "log/*.jsonl merge=union")
 
 
 def ensure_attributes(root: Path) -> list[str]:
-    """Eksik birleştirme satırlarını ekler (var olanlara dokunmaz); eklenenleri döndürür."""
+    """Eksik nitelik satırlarını ekler (kullanıcı satırlarına dokunmaz, `merge=union` sonda kalır)."""
     ga = Path(root) / ATTRIBUTES_FILE
     cur = ga.read_text(encoding="utf-8").splitlines() if ga.exists() else []
     add = [x for x in ATTRIBUTES if x not in cur]
     if add:
-        body = "\n".join(cur).rstrip("\n")
-        ga.write_text((body + "\n" if body else "") + "\n".join(add) + "\n", encoding="utf-8")
+        last = ATTRIBUTES[-1]
+        kept = [ln for ln in cur if ln != last]
+        tail = [x for x in add if x != last] + [last]
+        body = "\n".join(kept).rstrip("\n")
+        ga.write_text((body + "\n" if body else "") + "\n".join(tail) + "\n", encoding="utf-8", newline="\n")
     return add
 
 
@@ -1089,7 +1098,7 @@ def _save_state(root: Path, st: dict) -> None:
         if st.get("remotes"):
             body["remotes"] = st["remotes"]  # senkronla bütünleşen uzak uçlar (yalnız bilgi)
         tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(body, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.write_text(json.dumps(body, ensure_ascii=False, indent=1), encoding="utf-8", newline="")
         os.replace(tmp, p)
     except OSError as e:  # kayıt yazılamazsa taban ilerlemez: sonraki denetim aynı commit'leri yeniden inceler
         print(f"bellek: git tabanı kaydedilemedi: {e}", file=sys.stderr)

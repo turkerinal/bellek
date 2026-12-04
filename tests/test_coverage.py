@@ -182,7 +182,7 @@ class CorruptSession(VaultCase):
             sid = f"bad{i}"
             p = self.root / ".index" / "sessions" / f"{session.session_key(sid)}.json"
             p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(garbage, encoding="utf-8")
+            p.write_text(garbage, encoding="utf-8", newline="")
             out = json.loads(hook_run(self.root, {"hook_event_name": "UserPromptSubmit", "session_id": sid,
                                                   "prompt": "sunucu portu kaç"}))
             self.assertIn("2222", out.get("hookSpecificOutput", {}).get("additionalContext", ""), garbage)
@@ -203,7 +203,7 @@ class BackupScope(VaultCase):
         keep = [".bellek/motor/bin/bellek", "pinned/Core.md"]
         for rel in junk + keep:
             (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
-            (self.root / rel).write_text("x\n", encoding="utf-8")
+            (self.root / rel).write_text("x\n", encoding="utf-8", newline="")
         arc = self.tmp / "y.tar.gz"
         backup.create(self.root, arc, NOW)
         with tarfile.open(arc, "r:gz") as t:
@@ -230,10 +230,10 @@ class DoctorThresholds(VaultCase):
 
     def test_stale_ratio_warn_from_constants(self):
         src = self.root / "kaynak.md"
-        src.write_text("port 2222 olarak ayarlı\n", encoding="utf-8")
+        src.write_text("port 2222 olarak ayarlı\n", encoding="utf-8", newline="")
         self.w(draft("Port 2222.", source={"type": "file", "ref": "kaynak.md", "quote": "port 2222"}),
                draft("Port açık.", source={"type": "file", "ref": "kaynak.md", "quote": "olarak ayarlı"}))
-        src.write_text("port 2222 değişti\n", encoding="utf-8")  # ikinci alıntı bayat: oran 0,5
+        src.write_text("port 2222 değişti\n", encoding="utf-8", newline="")  # ikinci alıntı bayat: oran 0,5
         warn = lambda r: [w for w in r["warnings"] if "bayat kaynak" in w]  # noqa: E731
         with self._patched(stale_ratio_warn=0.9):
             self.assertEqual(warn(doctor.check(self.root, NOW)), [])
@@ -271,7 +271,7 @@ class DoctorThresholds(VaultCase):
         self.assertLessEqual(rep["info"]["card"]["chars"] + 2 + rep["info"]["card"]["tail_chars"],
                              C.get("hook_output_max_chars"))
         # prefs.json ile kart bütçesi tavanı aşacak kadar büyütülürse uyarı çıkar.
-        (self.root / "prefs.json").write_text(json.dumps({"mode": "normal", "card_chars": 9000}), encoding="utf-8")
+        (self.root / "prefs.json").write_text(json.dumps({"mode": "normal", "card_chars": 9000}), encoding="utf-8", newline="")
         self.assertEqual(len(warn(doctor.check(self.root, NOW))), 1)
         # Tavan sabitten gelir: düşürülünce varsayılan bütçe bile uyarır (gömülü sayı yok).
         (self.root / "prefs.json").unlink()
@@ -398,7 +398,7 @@ class BrokenNoteOnDisk(VaultCase):
     def test_broken_note_isolated_and_reported(self):
         self.w(draft("Sunucu portu 2222 olarak ayarlandı."))
         bad = self.root / "notes" / "2026" / "11" / "2026-11-12-bozuk.md"
-        bad.write_text("---\n{\"kind\": \"fact\"\n---\n", encoding="utf-8")
+        bad.write_text("---\n{\"kind\": \"fact\"\n---\n", encoding="utf-8", newline="")
         index.catch_up(self.root, NOW)
         conn = index.connect(self.root)
         errs = [r["path"] for r in conn.execute("SELECT path FROM index_errors")]

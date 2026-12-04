@@ -2,7 +2,6 @@
 
 import json
 import os
-import stat
 import subprocess
 import sys
 import unittest
@@ -12,24 +11,23 @@ from unittest import mock
 from bellek import index, karar, session, vault
 from bellek.hosts import devir, hook, skills_builtin
 
-from .helpers import NOW, VaultCase
+from .helpers import NOW, VaultCase, fake_cli
 
 BIN = Path(__file__).resolve().parents[1] / "bin" / "bellek"
 
 # Sahte CLI: argv'yi kaydeder, FAKE_TEXT'i kendi biçiminde (claude JSON / opencode olay akışı) döndürür.
-FAKE = r'''#!{py}
-import json, os, sys
+FAKE = r'''import json, os, sys
 name = os.path.basename(sys.argv[0])
-with open(os.environ["FAKE_LOG"], "a") as f:
-    f.write(json.dumps({{"name": name, "argv": sys.argv[1:], "cwd": os.getcwd()}}) + "\n")
+with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as f:
+    f.write(json.dumps({"name": name, "argv": sys.argv[1:], "cwd": os.getcwd()}) + "\n")
 text = os.environ.get("FAKE_TEXT", "")
 if name == "claude":
-    print(json.dumps({{"type": "result", "result": text, "session_id": "cl-1", "is_error": False,
-                      "modelUsage": {{"claude-sonnet-5-5": {{}}}}}}))
+    print(json.dumps({"type": "result", "result": text, "session_id": "cl-1", "is_error": False,
+                      "modelUsage": {"claude-sonnet-5-5": {}}}))
 elif sys.argv[1:3] == ["session", "export"]:
-    print(json.dumps({{"info": {{"model": {{"providerID": "prov", "id": "m1"}}}}}}))
+    print(json.dumps({"info": {"model": {"providerID": "prov", "id": "m1"}}}))
 else:
-    print(json.dumps({{"type": "text", "sessionID": "ses_k", "part": {{"text": text}}}}))
+    print(json.dumps({"type": "text", "sessionID": "ses_k", "part": {"text": text}}))
 '''
 
 
@@ -87,7 +85,7 @@ class Base(VaultCase):
         super().setUp()
         self.home = self.tmp / "ev"
         self.home.mkdir()
-        self._home = mock.patch.dict(os.environ, {"HOME": str(self.home)})
+        self._home = mock.patch.dict(os.environ, {"HOME": str(self.home), "USERPROFILE": str(self.home)})
         self._home.start()
 
     def tearDown(self):
@@ -101,7 +99,9 @@ class ConfigDetection(Base):
         repo = self.tmp / "proje"
         (repo / ".git").mkdir(parents=True)
         yes = [h / ".config" / "opencode" / "opencode.json", h / ".bashrc", h / ".gitconfig",
-               h / ".config" / "systemd" / "user" / "x.timer", h / ".config" / "foo" / "config", Path("/etc/fstab")]
+               h / ".config" / "systemd" / "user" / "x.timer", h / ".config" / "foo" / "config"]
+        if os.name != "nt":  # /etc POSIX'e özgü (Windows %APPDATA% kapsamı henüz yok)
+            yes.append(Path("/etc/fstab"))
         no = [h / ".cache" / "x.json", h / ".local" / "share" / "opencode" / "auth.json", h / "notlar.json",
               repo / "pyproject.toml", repo / ".env", self.root / ".opencode" / "opencode.json",
               h / ".config" / "app" / "veri.db", h / ".config" / "app" / ".gizli"]
@@ -152,7 +152,7 @@ class HookGate(Base):
 
     def test_can_be_turned_off(self):
         cfg = str(self.home / ".config" / "x.json")
-        (self.root / "prefs.json").write_text(json.dumps({"karar_kapisi": False}), encoding="utf-8")
+        (self.root / "prefs.json").write_text(json.dumps({"karar_kapisi": False}), encoding="utf-8", newline="")
         self.assertEqual(ctx(self.edit("k5", cfg)), "")
         (self.root / "prefs.json").unlink()
         with mock.patch.dict(os.environ, {"BELLEK_KARAR": "0"}):
@@ -192,9 +192,7 @@ class Sina(VaultCase):
         self.bin = self.tmp / "bin"
         self.bin.mkdir()
         for name in ("claude", "opencode"):
-            p = self.bin / name
-            p.write_text(FAKE.format(py=sys.executable), encoding="utf-8")
-            p.chmod(p.stat().st_mode | stat.S_IEXEC)
+            fake_cli(self.bin, name, "", FAKE)
         self.log = self.tmp / "fake.jsonl"
         clean = {k: v for k, v in os.environ.items()
                  if not k.startswith(("CLAUDE", "OPENCODE", "BELLEK_DEVIR", "ANTIGRAVITY"))}
@@ -208,7 +206,7 @@ class Sina(VaultCase):
         return r
 
     def calls(self):
-        return [json.loads(x) for x in self.log.read_text().splitlines()] if self.log.exists() else []
+        return [json.loads(x) for x in self.log.read_text(encoding="utf-8").splitlines()] if self.log.exists() else []
 
     def test_from_opencode_runs_fresh_read_only_opencode(self):
         r = self.cli("--amac", "uzun iş başarısı", "--oneri", "eşik %80", "--kanit", "maliyet düşer (ölçüldü)",
@@ -243,7 +241,7 @@ class Sina(VaultCase):
 
     def test_prefs_hakem(self):
         (self.root / "prefs.json").write_text(json.dumps({"karar_hakem": {"to": "opencode", "model": "prov/m1"}}),
-                                              encoding="utf-8")
+                                              encoding="utf-8", newline="")
         self.cli("--amac", "a", "--oneri", "b", "--no-record", CLAUDECODE="1", FAKE_TEXT="VERDICT: BROKEN")
         run = [c for c in self.calls() if c["argv"][:1] == ["run"]][0]["argv"]
         self.assertEqual(run[run.index("-m") + 1], "prov/m1")

@@ -70,7 +70,7 @@ class History(VcsCase):
         log = next((self.root / "log").glob("????-??-??.jsonl"))
         rel = log.relative_to(self.root).as_posix()
         lines = log.read_text(encoding="utf-8").splitlines(keepends=True)
-        log.write_text("".join(lines[1:]), encoding="utf-8")
+        log.write_text("".join(lines[1:]), encoding="utf-8", newline="")
         agent_commit(self.root)
         out = stop(self.root)
         self.assertTrue(blocked(out), out)
@@ -209,8 +209,8 @@ class History(VcsCase):
         agent_commit(self.root)
         self.assertFalse(blocked(stop(self.root)))
         now = git(self.root, "rev-parse", "HEAD")
-        self.assertEqual(json.loads((self.root / vcs.STATE_FILE).read_text())["head"], now)
-        (self.root / vcs.STATE_FILE).write_text("{bozuk")
+        self.assertEqual(json.loads((self.root / vcs.STATE_FILE).read_text(encoding="utf-8"))["head"], now)
+        (self.root / vcs.STATE_FILE).write_text("{bozuk", encoding="utf-8", newline="")
         self.assertEqual(vcs.history_check(self.root), [])
         self.assertEqual(vcs.trusted_base(self.root), now)
 
@@ -254,7 +254,7 @@ class LegacyUpdate(VcsCase):
 
     def embed(self, text="9.9.9\n"):
         """Güncellemenin gömme adımı: motor dosyaları çalışma ağacında değişmiş, henüz commit yok."""
-        (self.root / self.VERSION).write_text(text)
+        (self.root / self.VERSION).write_text(text, encoding="utf-8", newline="")
 
     def test_old_engine_update_flow_is_clean(self):
         self.state.unlink()  # eski sürüm vault'u: kayıt hiç olmadı
@@ -285,7 +285,7 @@ class LegacyUpdate(VcsCase):
         self.refresh()
         head = git(self.root, "rev-parse", "HEAD")
         self.assertNotEqual(head, self.base_of_setup())
-        self.assertEqual(json.loads(self.state.read_text())["head"], head)
+        self.assertEqual(json.loads(self.state.read_text(encoding="utf-8"))["head"], head)
         self.assertEqual(vcs.history_check(self.root), [])
 
     def base_of_setup(self):

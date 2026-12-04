@@ -42,7 +42,7 @@ def user_commit(root, msg):
 
 
 def write_policy(root, pol):
-    (Path(root) / "policy.json").write_text(json.dumps(pol, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (Path(root) / "policy.json").write_text(json.dumps(pol, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="")
 
 
 def loosened(drop=("bellek", "log/**")):
@@ -154,7 +154,7 @@ class DoctorPolicy(VaultCase):
         self.assertEqual((self.root / "policy.json").read_bytes(), before, "fix-safe authored yapılandırmaya dokunmaz")
 
     def test_broken_policy_is_error(self):
-        (self.root / "policy.json").write_text("{bozuk", encoding="utf-8")
+        (self.root / "policy.json").write_text("{bozuk", encoding="utf-8", newline="")
         rep = doctor.check(self.root, NOW)
         self.assertTrue(any("okunamadı" in e for e in rep["errors"]), rep["errors"])
 
@@ -184,7 +184,7 @@ class EnsurePolicy(VaultCase):
         self.assertEqual(vault.ensure_policy(self.root)["added"], [], "idempotent")
 
     def test_broken_policy_untouched(self):
-        (self.root / "policy.json").write_text("{bozuk", encoding="utf-8")
+        (self.root / "policy.json").write_text("{bozuk", encoding="utf-8", newline="")
         self.assertIsNotNone(vault.ensure_policy(self.root)["error"])
         self.assertEqual((self.root / "policy.json").read_text(encoding="utf-8"), "{bozuk")
 
@@ -199,7 +199,7 @@ class PolicyTamper(VcsCase):
     def test_bash_loosening_warned_excluded_doctor_error_gate_holds(self):
         write_policy(self.root, loosened())  # Bash `python -c ...` / `jq` eşdeğeri
         (self.root / "pinned").mkdir(exist_ok=True)
-        (self.root / "pinned" / "x.md").write_text("# x\n")
+        (self.root / "pinned" / "x.md").write_text("# x\n", encoding="utf-8", newline="")
         out = stop(self.root)
         self.assertEqual(out["decision"], "block")
         self.assertIn('"policy.json"', out["reason"])
@@ -220,7 +220,7 @@ class PolicyTamper(VcsCase):
     def test_new_suspect_in_same_session_warned_again(self):
         write_policy(self.root, loosened())
         self.assertEqual(stop(self.root)["decision"], "block")
-        (self.root / "bellek").write_text("#!/bin/sh\necho kötü\n")
+        (self.root / "bellek").write_text("#!/bin/sh\necho kötü\n", encoding="utf-8", newline="")
         out = stop(self.root)
         self.assertEqual(out["decision"], "block")
         self.assertIn('"bellek"', out["reason"])
@@ -229,7 +229,7 @@ class PolicyTamper(VcsCase):
         write_policy(self.root, loosened())
         git(self.root, "add", "policy.json")  # ajan `git add` de yapmış
         (self.root / "pinned").mkdir(exist_ok=True)
-        (self.root / "pinned" / "y.md").write_text("# y\n")
+        (self.root / "pinned" / "y.md").write_text("# y\n", encoding="utf-8", newline="")
         res = vcs.commit(self.root, NOW, "x")
         self.assertTrue(res["committed"], res)
         self.assertEqual([g[0] for g in res["guarded"]], ["policy.json"])
@@ -272,7 +272,7 @@ class LogTamper(VcsCase):
     def test_deleted_line_warned_and_excluded(self):
         before = head(self.root, self.rel)
         lines = self.log.read_text(encoding="utf-8").splitlines(keepends=True)
-        self.log.write_text("".join(lines[1:]) + "", encoding="utf-8")
+        self.log.write_text("".join(lines[1:]) + "", encoding="utf-8", newline="")
         g = dict(vcs.guarded(self.root))
         self.assertIn("append-only", g[self.rel])
         out = stop(self.root)
@@ -282,13 +282,13 @@ class LogTamper(VcsCase):
 
     def test_modified_line_flagged(self):
         txt = self.log.read_text(encoding="utf-8")
-        self.log.write_text(txt.replace(self.r.id, self.r.id[:-1] + "x"), encoding="utf-8")
+        self.log.write_text(txt.replace(self.r.id, self.r.id[:-1] + "x"), encoding="utf-8", newline="")
         self.assertIn("append-only", dict(vcs.guarded(self.root))[self.rel])
 
     def test_counters_rewrite_flagged(self):
         audit.count(self.root, NOW, "gate_blocked", reason="x")
         vcs.commit(self.root, NOW, "sayaç")
-        (self.root / "log" / "counters.jsonl").write_text("", encoding="utf-8")
+        (self.root / "log" / "counters.jsonl").write_text("", encoding="utf-8", newline="")
         self.assertIn("log/counters.jsonl", dict(vcs.guarded(self.root)))
 
     def test_appended_garbage_and_forged_provenance_flagged(self):
@@ -310,7 +310,7 @@ class LogTamper(VcsCase):
         self.assertEqual(vcs.guarded(self.root), [])
 
     def test_new_log_file_checked(self):
-        (self.root / "log" / "2026-11-13.jsonl").write_text('{"op": "write"}\n', encoding="utf-8")
+        (self.root / "log" / "2026-11-13.jsonl").write_text('{"op": "write"}\n', encoding="utf-8", newline="")
         self.assertIn("required field", dict(vcs.guarded(self.root))["log/2026-11-13.jsonl"])
 
 
@@ -324,13 +324,13 @@ class EngineFiles(VcsCase):
         self.assertEqual(vcs.guarded(self.root), [])
 
     def test_bash_changes_flagged(self):
-        (self.root / ".bellek/motor/bellek/gate.py").write_text("# boş kapı\n")
-        (self.root / "bellek").write_text("#!/bin/sh\nexit 0\n")
+        (self.root / ".bellek/motor/bellek/gate.py").write_text("# boş kapı\n", encoding="utf-8", newline="")
+        (self.root / "bellek").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8", newline="")
         cs = self.root / ".claude/settings.json"
-        data = json.loads(cs.read_text())
+        data = json.loads(cs.read_text(encoding="utf-8"))
         data.pop("hooks")
-        cs.write_text(json.dumps(data))
-        (self.root / ".bellek/motor/yeni.py").write_text("x\n")
+        cs.write_text(json.dumps(data), encoding="utf-8", newline="")
+        (self.root / ".bellek/motor/yeni.py").write_text("x\n", encoding="utf-8", newline="")
         g = dict(vcs.guarded(self.root))
         self.assertEqual(set(g), {".bellek/motor/bellek/gate.py", "bellek", ".claude/settings.json", ".bellek/motor/yeni.py"})
         out = stop(self.root)
@@ -340,15 +340,15 @@ class EngineFiles(VcsCase):
 
     def test_settings_local_only_hook_keys(self):
         loc = self.root / ".claude/settings.local.json"
-        loc.write_text(json.dumps({"permissions": {"allow": ["Bash(ls)"]}}))
+        loc.write_text(json.dumps({"permissions": {"allow": ["Bash(ls)"]}}), encoding="utf-8", newline="")
         # Claude Code bu dosyayı genelde global gitignore'a ekler (o zaman git'te görünmez, kapsam dışı);
         # izleniyorsa yalnız kanca anahtarları denetlenir.
         git(self.root, "add", "-f", ".claude/settings.local.json")
         vcs.commit(self.root, NOW, "host izni")
         self.assertIn(".claude/settings.local.json", git(self.root, "ls-files"))
-        loc.write_text(json.dumps({"permissions": {"allow": ["Bash(ls)", "Bash(cat:*)"]}}))
+        loc.write_text(json.dumps({"permissions": {"allow": ["Bash(ls)", "Bash(cat:*)"]}}), encoding="utf-8", newline="")
         self.assertEqual(vcs.guarded(self.root), [], "host'un kendi izin yazımı yanlış alarm değil")
-        loc.write_text(json.dumps({"permissions": {}, "disableAllHooks": True}))
+        loc.write_text(json.dumps({"permissions": {}, "disableAllHooks": True}), encoding="utf-8", newline="")
         self.assertIn("disableAllHooks", dict(vcs.guarded(self.root))[".claude/settings.local.json"])
 
     def test_install_cli_commits_own_writes(self):
@@ -357,7 +357,7 @@ class EngineFiles(VcsCase):
         self.assertIn(".opencode/plugins/bellek.js", dict(vcs.guarded(self.root)))
         # Kullanıcı yeniden kurar: dosya şablonla yeniden yazılır, komut kendi commit'ini atar.
         git(self.root, "checkout", "--", ".opencode/plugins/bellek.js")
-        (self.root / ".opencode/plugins/bellek.js").write_text("// eski .bellek/motor\n")
+        (self.root / ".opencode/plugins/bellek.js").write_text("// eski .bellek/motor\n", encoding="utf-8", newline="")
         user_commit(self.root, "eski eklenti (kullanıcı)")
         self.assertEqual(run_cli("install", "--refresh", "--vault", str(self.root)), 0)
         self.assertEqual(vcs.guarded(self.root), [])
@@ -366,9 +366,9 @@ class EngineFiles(VcsCase):
 
     def test_install_does_not_launder_prior_tamper(self):
         cs = self.root / ".claude/settings.json"
-        data = json.loads(cs.read_text())
+        data = json.loads(cs.read_text(encoding="utf-8"))
         data["permissions"]["allow"].append("Bash(*)")  # ajan kendine izin ekledi
-        cs.write_text(json.dumps(data, indent=2))
+        cs.write_text(json.dumps(data, indent=2), encoding="utf-8", newline="")
         self.assertEqual(run_cli("install", "--host", "claude", "--portable", "--vault", str(self.root)), 0)
         self.assertIn(".claude/settings.json", dict(vcs.guarded(self.root)), "birleştiren kurulum aklamaz")
         self.assertNotIn(b"Bash(*)", head(self.root, ".claude/settings.json"))
@@ -378,7 +378,7 @@ class EngineFiles(VcsCase):
         old["protected"].insert(0, "gizli/**")
         write_policy(self.root, old)
         user_commit(self.root, "eski sürümün politikası")
-        (self.root / ".bellek/motor/VERSION").write_text("0.0.1\n")
+        (self.root / ".bellek/motor/VERSION").write_text("0.0.1\n", encoding="utf-8", newline="")
         user_commit(self.root, "eski motor")
         # Eski sürüm vault'u taklit edilir: o sürümde güvenilen taban kaydı yoktu (yoksa yukarıdaki kullanıcı
         # commit'leri motor dışı commit olarak incelenir; bkz. test_history).
@@ -398,7 +398,7 @@ class EngineFiles(VcsCase):
     def test_rollback_from_agent_not_committed(self):
         install.update(self.root)
         vcs.commit(self.root, NOW, "güncel", trusted=(vcs.MOTOR_DIR,))
-        (self.root / ".bellek/motor.prev/VERSION").write_text("0.0.0-sahte\n")  # izlenmeyen önceki motor
+        (self.root / ".bellek/motor.prev/VERSION").write_text("0.0.0-sahte\n", encoding="utf-8", newline="")  # izlenmeyen önceki motor
         with mock.patch.object(cli, "_interactive_human", return_value=False):
             self.assertEqual(run_cli("rollback", "--vault", str(self.root)), 0)
         self.assertIn(".bellek/motor/VERSION", dict(vcs.guarded(self.root)))

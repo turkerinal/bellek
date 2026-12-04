@@ -30,12 +30,12 @@ class Skillscan(VaultCase):
             yol.mkdir(parents=True, exist_ok=True)
             yol = yol / "SKILL.md"
         tanim = f"description: {aciklama}\n" if aciklama is not None else ""
-        yol.write_text(f"---\nname: {ad}\n{tanim}{fazla}---\n\ngövde\n", encoding="utf-8")
+        yol.write_text(f"---\nname: {ad}\n{tanim}{fazla}---\n\ngövde\n", encoding="utf-8", newline="")
         return yol
 
     def oc_yaz(self, veri):
         (self.cfg / "opencode").mkdir(parents=True, exist_ok=True)
-        (self.cfg / "opencode" / "opencode.json").write_text(veri if isinstance(veri, str) else json.dumps(veri), encoding="utf-8")
+        (self.cfg / "opencode" / "opencode.json").write_text(veri if isinstance(veri, str) else json.dumps(veri), encoding="utf-8", newline="")
 
     def kesfet(self):
         return skillscan.kesif(self.cfg, self.home)
@@ -109,7 +109,7 @@ class Skillscan(VaultCase):
         self.oc_yaz({"model": "x/y", "policies": [{"action": "skill.use", "resource": "import-memory", "effect": "deny"}]})
         res = skillscan.uygula(self.cfg, self.home)
         self.assertEqual(res["degisen"], ["tarayici"])
-        oc = json.loads((self.cfg / "opencode" / "opencode.json").read_text())
+        oc = json.loads((self.cfg / "opencode" / "opencode.json").read_text(encoding="utf-8"))
         self.assertEqual(oc["model"], "x/y")
         self.assertIn({"action": "skill.use", "resource": "tarayici", "effect": "deny"}, oc["policies"])
         self.assertIn({"action": "skill.use", "resource": "import-memory", "effect": "deny"}, oc["policies"])
@@ -122,7 +122,7 @@ class Skillscan(VaultCase):
         self.skill_yaz("claude", "tarayici", aciklama=FREMDE)
         self.oc_yaz({})
         self.assertEqual(skillscan.uygula(self.cfg, self.home)["degisen"], ["tarayici"])
-        oc = json.loads((self.cfg / "opencode" / "opencode.json").read_text())
+        oc = json.loads((self.cfg / "opencode" / "opencode.json").read_text(encoding="utf-8"))
         self.assertEqual(oc["permissions"], [{"action": "skill", "resource": "tarayici", "effect": "deny"}])
         self.assertNotIn("policies", oc)
 
@@ -130,7 +130,7 @@ class Skillscan(VaultCase):
         self.skill_yaz("claude", "tarayici", aciklama=FREMDE)
         self.oc_yaz("{bozuk")
         self.assertFalse(skillscan.uygula(self.cfg, self.home)["ok"])
-        self.assertEqual((self.cfg / "opencode" / "opencode.json").read_text(), "{bozuk")
+        self.assertEqual((self.cfg / "opencode" / "opencode.json").read_text(encoding="utf-8"), "{bozuk")
         (self.cfg / "opencode" / "opencode.json").unlink()
         self.assertTrue(skillscan.uygula(self.cfg, self.home)["ok"])
         self.assertTrue((self.cfg / "opencode" / "opencode.json").is_file())
@@ -139,18 +139,18 @@ class Skillscan(VaultCase):
         self.skill_yaz("claude", "pdf", aciklama=TEMIZ)
         self.oc_yaz("{bozuk")  # dokunmayacaksa bozukluk bile fark etmez
         self.assertEqual(skillscan.uygula(self.cfg, self.home), {"ok": True, "degisen": [], "neden": None})
-        self.assertEqual((self.cfg / "opencode" / "opencode.json").read_text(), "{bozuk")
+        self.assertEqual((self.cfg / "opencode" / "opencode.json").read_text(encoding="utf-8"), "{bozuk")
 
     def test_ortam_degiskenleriyle_gercek_ev_okunmaz(self):
         self.skill_yaz("claude", "tarayici", aciklama=FREMDE)
-        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.cfg), "HOME": str(self.home)}):
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.cfg), "HOME": str(self.home), "USERPROFILE": str(self.home)}):
             self.assertEqual([b["kimlik"] for b in skillscan.bulgular()], ["tarayici"])
             self.assertTrue(skillscan.uygula()["ok"])
 
     def test_uygula_preserves_symlink_and_updates_target(self):
         self.skill_yaz("claude", "tarayici", aciklama=FREMDE)
         real_target = self.tmp / "dotfiles-opencode.json"
-        real_target.write_text(json.dumps({"model": "a/b"}) + "\n", encoding="utf-8")
+        real_target.write_text(json.dumps({"model": "a/b"}) + "\n", encoding="utf-8", newline="")
         link = self.cfg / "opencode" / "opencode.json"
         link.parent.mkdir(parents=True, exist_ok=True)
         link.symlink_to(real_target)

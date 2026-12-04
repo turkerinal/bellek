@@ -62,7 +62,7 @@ class SocketTest(VaultCase):
         self.run = Path(tempfile.mkdtemp(prefix="bv-", dir="/tmp"))
         cfgdir = self.tmp / "cfg"
         (cfgdir / "bellek").mkdir(parents=True)
-        (cfgdir / "bellek" / "vektor.json").write_text(json.dumps({"enabled": True, "python": "/yok/python"}))
+        (cfgdir / "bellek" / "vektor.json").write_text(json.dumps({"enabled": True, "python": "/yok/python"}), encoding="utf-8", newline="")
         self.env = mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.run), "XDG_CONFIG_HOME": str(cfgdir),
                                                 "BELLEK_VEKTOR": "1"})
         self.env.start()
@@ -293,15 +293,16 @@ class MergeTest(VaultCase):
 
 
 class ConfigTest(unittest.TestCase):
+    @unittest.skipUnless(vektor.supported(), "vektör araması bu platformda kapsam dışı (UNIX soketi yok)")
     def test_env_off_and_bad_config(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "bellek" / "vektor.json"
             p.parent.mkdir()
             with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": d, "BELLEK_VEKTOR": "1"}):
                 self.assertIsNone(vektor.load_config())
-                p.write_text("{bozuk")
+                p.write_text("{bozuk", encoding="utf-8", newline="")
                 self.assertIsNone(vektor.load_config())
-                p.write_text(json.dumps({"enabled": True, "python": "/x/python"}))
+                p.write_text(json.dumps({"enabled": True, "python": "/x/python"}), encoding="utf-8", newline="")
                 self.assertTrue(vektor.enabled())
                 with mock.patch.dict(os.environ, {"BELLEK_VEKTOR": "0"}):
                     self.assertFalse(vektor.enabled())
@@ -338,6 +339,7 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(C.get("vektor_idle_s"), 7200)  # S-83: kullanıcı 120 dk istedi
 
 
+@unittest.skipUnless(vektor.supported(), "vektör araması bu platformda kapsam dışı (UNIX soketi yok)")
 class SetupVektorTest(unittest.TestCase):
     """setup varsayılan CPU vektör kurulumu, --no-vektor / BELLEK_VEKTOR=0, --vektor uyumluluğu ve fail-open."""
 
@@ -356,7 +358,7 @@ class SetupVektorTest(unittest.TestCase):
             if src and not (self.bindir / tool).exists():
                 (self.bindir / tool).symlink_to(src)
         self.env = mock.patch.dict(os.environ, {
-            "HOME": str(self.home),
+            "HOME": str(self.home), "USERPROFILE": str(self.home),
             "PATH": str(self.bindir),
             "XDG_CONFIG_HOME": str(self.home / ".config"),
             "XDG_DATA_HOME": str(self.home / ".local" / "share"),
@@ -392,7 +394,7 @@ class SetupVektorTest(unittest.TestCase):
                 if "venv" in cmd:
                     vpy = Path(cmd[-1]) / "bin" / "python"
                     vpy.parent.mkdir(parents=True, exist_ok=True)
-                    vpy.write_text("#!/bin/sh\n", encoding="utf-8")
+                    vpy.write_text("#!/bin/sh\n", encoding="utf-8", newline="")
                     return subprocess.CompletedProcess(cmd, 0, "", "")
                 if "-c" in cmd:
                     mc = vektor.model_cache_dir()
@@ -403,6 +405,17 @@ class SetupVektorTest(unittest.TestCase):
             return real_run(cmd, *a, **kw)
 
         return fake_run
+
+    def test_setup_on_unsupported_platform_skips_quietly(self):
+        # Windows: vektör kapsam dışıdır; kurulum denenmez, fail-open sayacı ve "vektör atlandı" commit'i yazılmaz.
+        from bellek import audit
+        with mock.patch.object(vektor, "supported", return_value=False), \
+                mock.patch.object(vektor, "install") as inst, mock.patch.object(audit, "count") as cnt:
+            rc, out, err = self._run_cli("setup", str(self.vault), "--host", "claude", "--no-projects")
+        self.assertEqual(rc, 0, f"out={out}\nerr={err}")
+        inst.assert_not_called()
+        self.assertFalse([c for c in cnt.call_args_list if c.kwargs.get("where") == "setup:vektor"])
+        self.assertIn("vektör: bu platformda desteklenmiyor", out)
 
     def test_setup_without_flags_runs_cpu_install_and_writes_config(self):
         seen = []
@@ -433,7 +446,7 @@ class SetupVektorTest(unittest.TestCase):
             if isinstance(cmd, (list, tuple)) and cmd and "-m" in cmd and "venv" in cmd:
                 vpy = Path(cmd[-1]) / "bin" / "python"
                 vpy.parent.mkdir(parents=True, exist_ok=True)
-                vpy.write_text("#!/bin/sh\n", encoding="utf-8")
+                vpy.write_text("#!/bin/sh\n", encoding="utf-8", newline="")
                 return subprocess.CompletedProcess(cmd, 0, "", "")
             if isinstance(cmd, (list, tuple)) and cmd and "-m" in cmd and "pip" in cmd and "install" in cmd:
                 return subprocess.CompletedProcess(cmd, 1, "", "ERROR: No matching distribution found for fastembed\n")
@@ -489,12 +502,12 @@ class SetupVektorTest(unittest.TestCase):
         import subprocess
         venv_py = vektor.data_dir() / "venv" / "bin" / "python"
         venv_py.parent.mkdir(parents=True, exist_ok=True)
-        venv_py.write_text("#!/bin/sh\n", encoding="utf-8")
+        venv_py.write_text("#!/bin/sh\n", encoding="utf-8", newline="")
         mc = vektor.model_cache_dir()
         mc.mkdir(parents=True, exist_ok=True)
         (mc / "model_q4.onnx").write_bytes(b"ok")
         vektor.config_path().parent.mkdir(parents=True, exist_ok=True)
-        vektor.config_path().write_text(json.dumps({"enabled": True, "python": str(venv_py), "device": "cpu"}), encoding="utf-8")
+        vektor.config_path().write_text(json.dumps({"enabled": True, "python": str(venv_py), "device": "cpu"}), encoding="utf-8", newline="")
         seen = []
         real_run = subprocess.run
 

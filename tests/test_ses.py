@@ -282,7 +282,7 @@ class CliTest(unittest.TestCase):
 
     def test_systemctl_used_when_own_unit_exists(self):
         ses.unit_path().parent.mkdir(parents=True, exist_ok=True)
-        ses.unit_path().write_text("x")
+        ses.unit_path().write_text("x", encoding="utf-8", newline="")
         calls = []
         with mock.patch("subprocess.run", lambda cmd, **kw: calls.append(cmd) or subprocess.CompletedProcess(cmd, 0)), \
                 mock.patch("shutil.which", return_value="/usr/bin/systemctl"):

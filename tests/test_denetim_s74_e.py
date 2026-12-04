@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from bellek import filescan, gate, gizlilik, locking, onay, secretscan, shellgate, skillscan, yetki
+from .helpers import assert_mode, sh
 
 
 def targets(script, vault):
@@ -24,13 +25,13 @@ class Tmp(unittest.TestCase):
 class Locking(Tmp):
     def test_bad_owner_does_not_leak_lock(self):  # E-16
         p = self.tmp / "w.lock"
-        p.write_text(json.dumps({"pid": "abc", "boot_id": locking.boot_id()}))
+        p.write_text(json.dumps({"pid": "abc", "boot_id": locking.boot_id()}), encoding="utf-8", newline="")
         with locking.WriteLock(p) as lk:
             self.assertTrue(lk.recovered)
         # Sızıntı olsaydı lock hâlâ bu süreçte tutulurdu.
         with locking.WriteLock(p):
             pass
-        p.write_text(json.dumps({"pid": 10 ** 30, "boot_id": locking.boot_id()}))
+        p.write_text(json.dumps({"pid": 10 ** 30, "boot_id": locking.boot_id()}), encoding="utf-8", newline="")
         with locking.WriteLock(p) as lk:
             self.assertTrue(lk.recovered)
 
@@ -93,15 +94,15 @@ class Gizlilik(Tmp):
         r = self.tmp / "repo"
         r.mkdir()
         git(r, "init", "-q")
-        (r / ".bellek-vault").write_text("x")
+        (r / ".bellek-vault").write_text("x", encoding="utf-8", newline="")
         return r
 
     def test_dangerous_name_at_second_path(self):  # E-13
         r = self.repo()
         (r / "docs").mkdir()
         body = "opaque key material 0123456789\n"
-        (r / "docs/x.md").write_text(body)
-        (r / "id_rsa").write_text(body)
+        (r / "docs/x.md").write_text(body, encoding="utf-8", newline="")
+        (r / "id_rsa").write_text(body, encoding="utf-8", newline="")
         git(r, "add", "-A")
         git(r, "commit", "-qm", "x")
         rep = gizlilik.push_check(r)
@@ -110,7 +111,7 @@ class Gizlilik(Tmp):
 
     def test_git_failure_not_clean(self):  # E-14
         r = self.repo()
-        (r / "a.txt").write_text("hello\n")
+        (r / "a.txt").write_text("hello\n", encoding="utf-8", newline="")
         git(r, "add", "-A")
         git(r, "commit", "-qm", "x")
         orig = gizlilik._git
@@ -135,32 +136,32 @@ class Skill(Tmp):
         (self.cfg / "opencode").mkdir(parents=True)
         d = self.home / ".claude/skills/foo"
         d.mkdir(parents=True)
-        (d / "SKILL.md").write_text("---\nname: foo\ndescription: uses mcp__x tool\n---\nbody\n")
+        (d / "SKILL.md").write_text("---\nname: foo\ndescription: uses mcp__x tool\n---\nbody\n", encoding="utf-8", newline="")
         self.oc = self.cfg / "opencode/opencode.json"
 
     def test_non_list_permissions_untouched(self):  # E-20
-        self.oc.write_text(json.dumps({"permissions": {"bash": "ask"}}))
+        self.oc.write_text(json.dumps({"permissions": {"bash": "ask"}}), encoding="utf-8", newline="")
         r = skillscan.uygula(self.cfg, self.home)
         self.assertFalse(r["ok"])
-        self.assertEqual(json.loads(self.oc.read_text()), {"permissions": {"bash": "ask"}})
+        self.assertEqual(json.loads(self.oc.read_text(encoding="utf-8")), {"permissions": {"bash": "ask"}})
 
     def test_mode_preserved(self):  # E-21
-        self.oc.write_text("{}")
+        self.oc.write_text("{}", encoding="utf-8", newline="")
         os.chmod(self.oc, 0o600)
         self.assertTrue(skillscan.uygula(self.cfg, self.home)["degisen"])
-        self.assertEqual(self.oc.stat().st_mode & 0o777, 0o600)
+        assert_mode(self, self.oc, 0o600)
 
     def test_durum_reads_config_once(self):  # E-22
         for i in range(4):
             d = self.home / f".claude/skills/s{i}"
             d.mkdir()
-            (d / "SKILL.md").write_text("---\ndescription: d\n---\n")
+            (d / "SKILL.md").write_text("---\ndescription: d\n---\n", encoding="utf-8", newline="")
         with mock.patch.object(skillscan, "yasakli_kimlikler", wraps=skillscan.yasakli_kimlikler) as m:
             skillscan.durum(self.cfg, self.home)
         self.assertEqual(m.call_count, 1)
 
     def test_non_list_values_and_frontmatter(self):  # E-23
-        self.oc.write_text(json.dumps({"permissions": 5, "skills": 5}))
+        self.oc.write_text(json.dumps({"permissions": 5, "skills": 5}), encoding="utf-8", newline="")
         skillscan.yasakli_kimlikler(self.cfg)
         skillscan.kaynaklar(self.cfg, self.home)
         fm = skillscan._frontmatter("description: top\nlicense:\n  name: x\n  description: nested\n")
@@ -202,7 +203,7 @@ class Yetki(Tmp):
     def test_root_state_is_source_of_truth(self):  # E-8
         cfgdir = self.tmp / "cfg"
         root_file = self.tmp / "bellek-yetki.json"
-        root_file.write_text(json.dumps({"onay": "her-seferinde", "eylemler": ["paket-onbellek"]}))
+        root_file.write_text(json.dumps({"onay": "her-seferinde", "eylemler": ["paket-onbellek"]}), encoding="utf-8", newline="")
         real = os.stat
         with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(cfgdir)}), \
                 mock.patch.object(yetki, "ROOT_STATE_PATH", str(root_file)), \
@@ -222,9 +223,9 @@ class Yetki(Tmp):
                 mock.patch.object(yetki, "ROOT_STATE_PATH", str(self.tmp / "yok.json")):
             yetki._save_enabled(["paket-onbellek"])
             yetki.plan_uninstall(self.tmp / "k.sh")
-            self.assertIn("yetki", json.loads(yetki.config_file().read_text()))
+            self.assertIn("yetki", json.loads(yetki.config_file().read_text(encoding="utf-8")))
             self.assertEqual(yetki.enabled(), [])  # root durumu yok → kaldırma tamamlanmış
-            self.assertNotIn("yetki", json.loads(yetki.config_file().read_text()))
+            self.assertNotIn("yetki", json.loads(yetki.config_file().read_text(encoding="utf-8")))
 
     def test_empty_xdg(self):  # E-27
         with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": ""}):
@@ -276,8 +277,9 @@ class Shell(Tmp):
         self.assertFalse(self.hit("echo ok # rm policy.json"))
 
     def test_xargs_reads_not_targets(self):  # E-30
-        self.assertNotIn(f"{self.tmp}/notes/a.md", targets(f"cat {self.tmp}/notes/a.md | xargs -I{{}} cp {{}} /tmp/x", self.tmp))
-        self.assertIn(f"{self.tmp}/notes/a.md", targets(f"ls {self.tmp}/notes/a.md | xargs rm", self.tmp))
+        a, t = str(self.tmp / "notes" / "a.md"), sh(self.tmp)
+        self.assertNotIn(a, targets(f"cat {t}/notes/a.md | xargs -I{{}} cp {{}} /tmp/x", self.tmp))
+        self.assertIn(a, targets(f"ls {t}/notes/a.md | xargs rm", self.tmp))
         self.assertNotIn(str(self.tmp / "list"), targets("xargs -0 rm < list", self.tmp))
 
 
@@ -292,8 +294,8 @@ class InclemeRegresyon(Tmp):  # S-74 inceleme 2 ve 3
     def test_xargs_literal_girdi_kaynaklari(self):
         v = self.tmp
         (v / "notes").mkdir()
-        (v / "notes" / "x.md").write_text("a\n")
-        (v / "list.txt").write_text("notes/x.md\n\nnotes/y.md extra\n")
+        (v / "notes" / "x.md").write_text("a\n", encoding="utf-8", newline="")
+        (v / "list.txt").write_text("notes/x.md\n\nnotes/y.md extra\n", encoding="utf-8", newline="")
         x = str(v / "notes" / "x.md")
         for sc in ("xargs -I{} rm {} <<< notes/x.md", "xargs rm <<< notes/x.md", "xargs rm < list.txt",
                    "xargs -a list.txt rm", "xargs --arg-file=list.txt rm"):
@@ -301,7 +303,7 @@ class InclemeRegresyon(Tmp):  # S-74 inceleme 2 ve 3
         self.assertNotIn(x, targets("xargs cat < list.txt", v))  # yazıcı değil
         out = tempfile.TemporaryDirectory()
         self.addCleanup(out.cleanup)
-        Path(out.name, "l").write_text("notes/x.md\n")
+        Path(out.name, "l").write_text("notes/x.md\n", encoding="utf-8", newline="")
         self.assertNotIn(x, targets("xargs rm < %s/l" % out.name, v))  # vault dışı dosya okunmaz
 
 

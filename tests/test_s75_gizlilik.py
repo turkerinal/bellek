@@ -38,6 +38,25 @@ class Siniflama(unittest.TestCase):
         self.assertEqual(seen["env"]["GIT_ASKPASS"], "")
         self.assertNotEqual(seen["env"]["HOME"], "/home/k")  # ~/.netrc ve global ayar okunmaz
 
+    def test_anon_env_isolates_userprofile_on_nt(self):
+        iso = r"C:\bellek-iso"
+        with mock.patch.dict("os.environ", {"HOME": "/home/k", "USERPROFILE": r"C:\Users\k",
+                                            "HOMEDRIVE": "C:", "HOMEPATH": r"\Users\k", "GH_TOKEN": "x"},
+                             clear=False), \
+                mock.patch.object(senkron.os, "name", "nt"):
+            env_nt = senkron._anon_env(iso)
+        self.assertEqual(env_nt["HOME"], iso)
+        self.assertEqual(env_nt["USERPROFILE"], iso)
+        self.assertNotIn("HOMEDRIVE", env_nt)
+        self.assertNotIn("HOMEPATH", env_nt)
+        self.assertNotIn("GH_TOKEN", env_nt)
+
+        with mock.patch.dict("os.environ", {"HOME": "/home/k"}, clear=True), \
+                mock.patch.object(senkron.os, "name", "posix"):
+            env_posix = senkron._anon_env("/tmp/bellek-iso")
+        self.assertEqual(env_posix["HOME"], "/tmp/bellek-iso")
+        self.assertNotIn("USERPROFILE", env_posix)
+
     def test_probe_outcomes(self):
         def run_with(rc, err):
             with mock.patch.object(senkron.subprocess, "run",

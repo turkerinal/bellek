@@ -14,6 +14,9 @@ from bellek import audit, yetki
 from .helpers import NOW, VaultCase
 from .test_yetki import NEDEN
 
+if __import__("sys").platform != "linux":  # yetki yalnız Linux'tadır (sudoers + bash/pacman sarmalayıcıları)
+    raise unittest.SkipTest("bellek yetki yalnız Linux'ta çalışır")
+
 SCRIPT = yetki.CATALOG["resmi-paket-kur"]["script"]
 
 FAKE_PACMAN = r"""#!/bin/sh
@@ -40,7 +43,7 @@ class Sarmalayici(unittest.TestCase):
         b = self.tmp / "bin"
         b.mkdir()
         for name, body in (("pacman", FAKE_PACMAN), ("pacman-conf", FAKE_CONF)):
-            (b / name).write_text(body)
+            (b / name).write_text(body, encoding="utf-8", newline="")
             os.chmod(b / name, 0o755)
         for tool in ("grep", "sed", "cut", "sort", "tr", "printf", "cat"):
             src = shutil.which(tool)
@@ -50,7 +53,7 @@ class Sarmalayici(unittest.TestCase):
         # Yalnız PATH satırı sahte araçlara çevrilir; mantık birebir aynı betiktir.
         body = SCRIPT.replace("PATH=/usr/bin:/bin", f"PATH={b}")
         self.assertNotEqual(body, SCRIPT)
-        self.script.write_text(body)
+        self.script.write_text(body, encoding="utf-8", newline="")
         self.kayit = self.tmp / "kurulan"
 
     def tearDown(self):
@@ -63,7 +66,7 @@ class Sarmalayici(unittest.TestCase):
         return subprocess.run(["/bin/sh", str(self.script), *pkgs], capture_output=True, text=True, env=env)
 
     def installed(self):
-        return self.kayit.read_text().strip() if self.kayit.exists() else None
+        return self.kayit.read_text(encoding="utf-8").strip() if self.kayit.exists() else None
 
     def test_syntax(self):
         r = subprocess.run(["sh", "-n", str(self.script)], capture_output=True, text=True)

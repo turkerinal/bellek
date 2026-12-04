@@ -47,7 +47,7 @@ class RandomOps(VaultCase):
                 if rnd.random() < 0.25:
                     f = self.root / "kaynak" / f"{seed}-{i}.md"
                     f.parent.mkdir(exist_ok=True)
-                    f.write_text(f"Satır {words}\n", encoding="utf-8")
+                    f.write_text(f"Satır {words}\n", encoding="utf-8", newline="")
                     src = {"type": "file", "ref": f"kaynak/{seed}-{i}.md", "quote": f"Satır {words}"}
                     sources.append(f)
                 kw = {"entity": "nesne", "attribute": f"a{rnd.randint(0, 3)}"} if op == "keyed" else {}

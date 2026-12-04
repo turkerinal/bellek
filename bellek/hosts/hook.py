@@ -34,7 +34,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .. import audit, filescan, gate, gelistirme, index, karar, inject, projects, session, shellgate, vault, vcs, vektor, views
+from .. import _io, audit, filescan, gate, gelistirme, index, karar, inject, projects, session, shellgate, vault, vcs, vektor, views
 
 HOSTS = ("claude", "codex", "opencode", "kiro", "agy", "omp", "pi", "hermes")
 # `antigravity` (0.36'ya dek tahmine dayalı adaptör) agy'nin eski adıdır: aynı adaptöre çözülür.
@@ -86,24 +86,47 @@ def is_write_tool(tool: str, ti) -> bool:
     return False
 
 
+_PCT_SEQ = re.compile(r"(?:%[0-9A-Fa-f]{2})+")
+
+
+def _file_uri_to_path(v: str) -> str:
+    """`file://` URI'sini yerel dosya yoluna çevirir (ağ modülü/urllib kullanmadan, D2).
+
+    `file:///C:/Users/x/a.md` → `C:/Users/x/a.md` (Windows sürücü harfi önündeki `/` kalkar;
+    kalırsa `Path("/C:/...").resolve()` Windows'ta WinError 123 verir).
+    `file:///home/x/a.md` → `/home/x/a.md`.
+    """
+    if v[:7].lower() != "file://":
+        return v
+    rest = v[7:]
+    if rest[:10].lower() == "localhost/":
+        rest = rest[9:]
+    if "%" in rest:
+        rest = _PCT_SEQ.sub(lambda m: bytes.fromhex(m.group(0).replace("%", "")).decode("utf-8", "replace"), rest)
+    if (len(rest) >= 3 and rest[0] == "/" and rest[1].isascii() and rest[1].isalpha()
+            and rest[2] == ":" and (len(rest) == 3 or rest[3] in ("/", "\\"))):
+        rest = rest[1:]
+    return rest
+
+
 def _path_values(ti: dict) -> list[str]:
     out = []
     for k in PATH_KEYS:
         v = ti.get(k)
         if isinstance(v, str) and v:
-            out.append(v[7:] if v.startswith("file://") else v)
+            out.append(_file_uri_to_path(v))
         elif v and k in ("file_path", "notebook_path", "path"):
             out.append(str(v))  # yerleşik alanlarda metin olmayan değer de hedeftir (önceki davranış)
     for k in _LIST_KEYS:
         v = ti.get(k)
         for x in v if isinstance(v, list) else []:
             if isinstance(x, str) and x and k != "edits":
-                out.append(x[7:] if x.startswith("file://") else x)
+                out.append(_file_uri_to_path(x))
             elif isinstance(x, dict):
                 # Öğe anahtarları da PascalCase/camelCase gelebilir (agy `{"Path": ...}`): yol alanı adı normalize edilir.
                 for q, val in x.items():
                     if isinstance(q, str) and _snake(q) in PATH_KEYS and isinstance(val, str) and val:
-                        out.append(val[7:] if val.startswith("file://") else val)
+                        out.append(_file_uri_to_path(val))
     return out
 
 
@@ -1140,6 +1163,7 @@ def build_parser():
 
 
 def main(argv: list[str]) -> int:
+    _io.utf8_stdio()
     if os.environ.get("BELLEK_KANCA") == "0":
         return 0
     a = build_parser().parse_args(argv)

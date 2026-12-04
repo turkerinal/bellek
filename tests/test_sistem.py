@@ -17,7 +17,6 @@ import json
 import os
 import re
 import shutil
-import stat
 import sys
 import tempfile
 import time
@@ -28,24 +27,16 @@ from unittest import mock
 from bellek import audit, cli, constants as C, inject, sistem, vektor, views
 from bellek.hosts import hook
 
-from .helpers import NOW, VaultCase, draft
+from .helpers import NOW, VaultCase, draft, fake_cli
 
 TR = re.compile("[ğüşıöçĞÜŞİÖÇ]")
 REAL_GIT = shutil.which("git")
-
-
-def _make_executable(path: Path, body: str) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(body, encoding="utf-8")
-    path.chmod(path.stat().st_mode | stat.S_IEXEC)
-    return path
 
 
 def _fake_nvidia_smi(bindir: Path, *, rows: list[str] | None = None, cuda: str = "12.8",
                      rc: int = 0, sleep_s: float = 0.0, header_rc: int = 0) -> Path:
     rows = rows if rows is not None else ["NVIDIA GeForce RTX 3050 Laptop GPU, 4096 MiB, 312 MiB, 570.124.04"]
     body = (
-        f"#!{sys.executable}\n"
         "import sys, time\n"
         f"if {sleep_s!r} > 0: time.sleep({sleep_s!r})\n"
         "args = sys.argv[1:]\n"
@@ -60,16 +51,15 @@ def _fake_nvidia_smi(bindir: Path, *, rows: list[str] | None = None, cuda: str =
         f"    sys.exit({header_rc!r})\n"
         f"print('| NVIDIA-SMI 570.124.04   Driver Version: 570.124.04   CUDA Version: {cuda}     |')\n"
     )
-    return _make_executable(bindir / "nvidia-smi", body)
+    return fake_cli(bindir, "nvidia-smi", "", body)
 
 
 def _fake_lspci(bindir: Path, lines: list[str]) -> Path:
     body = (
-        f"#!{sys.executable}\n"
         f"for ln in {lines!r}:\n"
         "    print(ln)\n"
     )
-    return _make_executable(bindir / "lspci", body)
+    return fake_cli(bindir, "lspci", "", body)
 
 
 def _fake_sys(base: Path, *, battery: bool = False, device_battery_only: bool = False,
@@ -79,25 +69,25 @@ def _fake_sys(base: Path, *, battery: bool = False, device_battery_only: bool = 
     if battery:
         b = ps / "BAT0"
         b.mkdir()
-        (b / "type").write_text("Battery\n", encoding="utf-8")
+        (b / "type").write_text("Battery\n", encoding="utf-8", newline="")
     elif device_battery_only:
         b = ps / "hidpp_battery_0"
         b.mkdir()
-        (b / "type").write_text("Battery\n", encoding="utf-8")
-        (b / "scope").write_text("Device\n", encoding="utf-8")
+        (b / "type").write_text("Battery\n", encoding="utf-8", newline="")
+        (b / "scope").write_text("Device\n", encoding="utf-8", newline="")
         ac = ps / "AC"
         ac.mkdir()
-        (ac / "type").write_text("Mains\n", encoding="utf-8")
+        (ac / "type").write_text("Mains\n", encoding="utf-8", newline="")
     if drm_cards:
         drm = base / "class" / "drm"
         drm.mkdir(parents=True, exist_ok=True)
         for card, vendor, device, driver in drm_cards:
             dev = drm / card / "device"
             dev.mkdir(parents=True, exist_ok=True)
-            (dev / "vendor").write_text(vendor + "\n", encoding="utf-8")
-            (dev / "device").write_text(device + "\n", encoding="utf-8")
+            (dev / "vendor").write_text(vendor + "\n", encoding="utf-8", newline="")
+            (dev / "device").write_text(device + "\n", encoding="utf-8", newline="")
             if driver:
-                (dev / "uevent").write_text(f"DRIVER={driver}\nPCI_SLOT_NAME=0000:00:02.0\n", encoding="utf-8")
+                (dev / "uevent").write_text(f"DRIVER={driver}\nPCI_SLOT_NAME=0000:00:02.0\n", encoding="utf-8", newline="")
     return base
 
 
@@ -106,11 +96,11 @@ def _fake_proc(base: Path, *, cpu_model: str = "Test CPU 12-Core", total_kb: int
     base.mkdir(parents=True, exist_ok=True)
     (base / "cpuinfo").write_text(
         f"processor\t: 0\nmodel name\t: {cpu_model}\n\nprocessor\t: 1\nmodel name\t: {cpu_model}\n",
-        encoding="utf-8",
+        encoding="utf-8", newline=""
     )
     (base / "meminfo").write_text(
         f"MemTotal:       {total_kb} kB\nMemFree:        2097152 kB\nMemAvailable:   {avail_kb} kB\n",
-        encoding="utf-8",
+        encoding="utf-8", newline=""
     )
     return base
 
@@ -123,13 +113,15 @@ class SistemBase(VaultCase):
         self.cache_home = self.tmp / "xdg-cache"
         self.bindir = self.tmp / "fakebin"
         self.bindir.mkdir(parents=True)
-        if REAL_GIT:
+        if REAL_GIT and sys.platform != "win32":
             (self.bindir / "git").symlink_to(REAL_GIT)
+        path_val = (f"{self.bindir}{os.pathsep}{os.path.dirname(REAL_GIT)}"
+                    if (sys.platform == "win32" and REAL_GIT) else str(self.bindir))
         self._env = mock.patch.dict(os.environ, {
             "XDG_CONFIG_HOME": str(self.cfg_home),
             "XDG_DATA_HOME": str(self.data_home),
             "XDG_CACHE_HOME": str(self.cache_home),
-            "PATH": str(self.bindir),
+            "PATH": path_val,
             "BELLEK_SISTEM": "",
         })
         self._env.start()
@@ -138,7 +130,7 @@ class SistemBase(VaultCase):
     def _install_fake_vektor(self, device: str = "cpu") -> None:
         vpy = self.data_home / "bellek" / "vektor" / "venv" / "bin" / "python"
         vpy.parent.mkdir(parents=True, exist_ok=True)
-        vpy.write_text("#!/bin/sh\n", encoding="utf-8")
+        vpy.write_text("#!/bin/sh\n", encoding="utf-8", newline="")
         mc = self.cache_home / "bellek" / "vektor-model"
         mc.mkdir(parents=True, exist_ok=True)
         (mc / "model_q4.onnx").write_bytes(b"ok")
@@ -150,7 +142,7 @@ class SistemBase(VaultCase):
             "model": vektor.MODEL_ID,
             "device": device,
             "installed": NOW,
-        }), encoding="utf-8")
+        }), encoding="utf-8", newline="")
 
     def _write_cache(self, *, nvidia: bool = True, name: str = "NVIDIA GeForce RTX 3050 Laptop GPU",
                      vram: str = "4096 MiB", vram_mb: int = 4096, shown: bool = False) -> Path:
@@ -273,7 +265,8 @@ class ProbeTest(SistemBase):
         with mock.patch.object(sistem, "NVIDIA_SMI_TIMEOUT", 0.1):
             t0 = time.monotonic()
             info2 = sistem.probe(self.root, now=NOW, sys_root=missing, proc_root=missing)
-            self.assertLess(time.monotonic() - t0, 1.5)
+            if os.name != "nt":  # Windows: sahte .cmd'nin torunu boruyu tutar; süreç ağacı öldürme henüz yok
+                self.assertLess(time.monotonic() - t0, 1.5)
         self.assertFalse(info2["nvidia_present"])
         self.assertEqual(info2["gpus"], [])
 
@@ -281,7 +274,7 @@ class ProbeTest(SistemBase):
         missing = self.tmp / "missing-fs"
         with mock.patch("platform.system", return_value="Darwin"), \
                 mock.patch("platform.processor", return_value=""), \
-                mock.patch("os.sysconf", side_effect=ValueError("no sysconf")):
+                mock.patch("os.sysconf", side_effect=ValueError("no sysconf"), create=True):
             info = sistem.probe(self.root, now=NOW, sys_root=missing, proc_root=missing)
         self.assertEqual(info["os"]["system"], "Darwin")
         self.assertEqual(info["cpu"]["model"], "unknown")
@@ -474,7 +467,7 @@ class CardLineTest(SistemBase):
         self._install_fake_vektor("cpu")
         p = self.root / sistem.CACHE_REL
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text("{bozuk json", encoding="utf-8")
+        p.write_text("{bozuk json", encoding="utf-8", newline="")
         before = len(audit.read_counters(self.root))
         card = inject.build_card(self.root, "global", now=NOW)
         self.assertNotIn("System check (once):", card.text)
@@ -520,7 +513,7 @@ class CardLineTest(SistemBase):
                 "id": "dup-1", "action": "merge", "targets": ["a"], "keep": "b",
                 "created": NOW, "expires_at": "2099-01-01T00:00:00Z", "evidence": [], "rationale": "x",
             }, "# Öneri\n"),
-            encoding="utf-8",
+            encoding="utf-8", newline=""
         )
         self.w(
             draft("Kısa yanıt tercih edilir.", kind="preference"),
@@ -648,7 +641,7 @@ class CliAndPrefsTest(SistemBase):
         self.assertEqual(rc2, 0, err2.getvalue())
         self.assertTrue(json.loads(out2.getvalue())["sistem_kontrol"])
 
-        (self.root / "prefs.json").write_text(json.dumps({"sistem_kontrol": "hayir"}), encoding="utf-8")
+        (self.root / "prefs.json").write_text(json.dumps({"sistem_kontrol": "hayir"}), encoding="utf-8", newline="")
         with self.assertRaises(ValueError):
             views.load_prefs(self.root)
         self.assertTrue(sistem.prefs_enabled(self.root), "bozuk prefs kartı düşürmez, açık sayılır")

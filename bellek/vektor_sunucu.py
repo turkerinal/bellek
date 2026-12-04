@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from . import _io
 from . import frontmatter, vektor
 
 Embed = Callable[[list[str]], "object"]  # metinler → (n, dim) float32 dizi (normalize)
@@ -206,7 +207,7 @@ def serve(root: Path, *, idle_s: float, embed: tuple[Embed, Embed] | None = None
         # Vault başına tek sunucu: kilit model yüklemeden önce alınır. Yalnız ping'e güvenmek yetmiyordu: ilk sunucu
         # meşgulken 0,5 sn'lik ping düşünce ikinci sunucu soketi silip kuruyor, ilki erişilemez soketle 2 saat RAM
         # tutuyordu.
-        lock_fd = os.open(str(sock.with_suffix(".lock")), os.O_RDWR | os.O_CREAT, 0o600)
+        lock_fd = os.open(str(sock.with_suffix(".lock")), os.O_RDWR | os.O_CREAT | _io.O_BINARY, 0o600)
         try:
             fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:

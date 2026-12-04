@@ -19,10 +19,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from bellek import audit, vcs
+from bellek import audit, vcs, vektor
 from bellek.hosts import install
 
-from .helpers import CLEAN_ENV
+from .helpers import CLEAN_ENV, fake_cli, claude_hook_shell
 
 REPO = Path(__file__).resolve().parents[1]
 GIT = shutil.which("git")
@@ -33,52 +33,47 @@ def _hermetic_bin(bindir: Path, *, with_claude: bool = False, with_opencode: boo
     """Yalnız temel araçları (ve istenirse sahte CLI/`systemctl`) taşıyan yalıtılmış PATH dizini.
     Geliştirici makinesindeki `/usr/bin/claude` veya `/usr/bin/opencode` sızmasın diye kullanılır."""
     bindir.mkdir(parents=True, exist_ok=True)
-    tools = {"git": GIT, "python3": sys.executable, "sh": shutil.which("sh"), "env": shutil.which("env"),
-             "dirname": shutil.which("dirname")}
-    for name, target in tools.items():
-        if target and not (bindir / name).exists():
-            (bindir / name).symlink_to(target)
+    if sys.platform != "win32":
+        tools = {"git": GIT, "python3": sys.executable, "sh": shutil.which("sh"), "env": shutil.which("env"),
+                 "dirname": shutil.which("dirname")}
+        for name, target in tools.items():
+            if target and not (bindir / name).exists():
+                (bindir / name).symlink_to(target)
     if with_claude:
-        c = bindir / "claude"
         if claude_logged_in:
-            c.write_text(
-                f"#!{sys.executable}\nimport json, sys\n"
+            fake_cli(
+                bindir, "claude", "",
+                'import json, sys\n'
                 'print(json.dumps({"type": "result", "is_error": False, "result": "pong"}))\n',
-                encoding="utf-8",
             )
         else:
-            c.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-        c.chmod(0o755)
+            fake_cli(bindir, "claude", "exit 0\n")
     if with_opencode:
-        oc = bindir / "opencode"
-        oc.write_text(
-            f"#!{sys.executable}\nimport json, sys\n"
-            "args = sys.argv[1:]\n"
+        fake_cli(
+            bindir, "opencode", "",
+            'import json, sys\n'
+            'args = sys.argv[1:]\n'
             'if args[:2] == ["auth", "list"]:\n'
             '    print("openai  api")\n'
-            "    sys.exit(0)\n"
+            '    sys.exit(0)\n'
             'print(json.dumps({"type": "text", "sessionID": "s1", "part": {"text": \'{"etiket": "farkli", "guven": 0.9}\'}}))\n',
-            encoding="utf-8",
         )
-        oc.chmod(0o755)
     if with_systemctl:
-        ctl = bindir / "systemctl"
-        ctl.write_text(
-            f"#!{sys.executable}\nimport sys\n"
+        fake_cli(
+            bindir, "systemctl", "",
+            'import sys\n'
             'args = sys.argv[1:]\n'
             'if "show" in args and "NextElapseUSecRealtime" in " ".join(args):\n'
             '    print("Mon 2026-12-07 03:30:00 UTC")\n'
-            "sys.exit(0)\n",
-            encoding="utf-8",
+            'sys.exit(0)\n',
         )
-        ctl.chmod(0o755)
     return bindir
 
 
 def _clean_env(home: Path, bindir: Path | None = None) -> dict[str, str]:
     """Temiz kurulum ortamı: geçici HOME, yalıtılmış PATH, BELLEK_GUNCELLEME=0, üst ortamdan BELLEK_* yok."""
     if bindir is not None:
-        path_val = str(bindir)
+        path_val = f"{bindir}{os.pathsep}{CLEAN_ENV['PATH']}" if sys.platform == "win32" else str(bindir)
     else:
         path_parts = [p for p in CLEAN_ENV["PATH"].split(os.pathsep) if p]
         for exe in (GIT, sys.executable):
@@ -90,7 +85,7 @@ def _clean_env(home: Path, bindir: Path | None = None) -> dict[str, str]:
     return {
         **CLEAN_ENV,
         "PATH": path_val,
-        "HOME": str(home),
+        "HOME": str(home), "USERPROFILE": str(home),
     }
 
 
@@ -134,6 +129,11 @@ class KurulumUctanUca(unittest.TestCase):
 
     def _run(self, cmd, *, cwd: Path, env: dict[str, str] | None = None,
              stdin: str | None = None, shell: bool = False) -> subprocess.CompletedProcess:
+        if sys.platform == "win32" and not shell and isinstance(cmd, (list, tuple)) and cmd:
+            exe = Path(cmd[0])
+            if exe.name == "bellek" and exe.is_file():
+                cmd_wrapper = exe.with_suffix(".cmd")
+                cmd = [str(cmd_wrapper), *cmd[1:]] if cmd_wrapper.is_file() else [sys.executable, str(exe), *cmd[1:]]
         return subprocess.run(
             cmd,
             cwd=str(cwd),
@@ -142,6 +142,8 @@ class KurulumUctanUca(unittest.TestCase):
             shell=shell,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=60,
         )
 
@@ -151,8 +153,10 @@ class KurulumUctanUca(unittest.TestCase):
         return r.stdout.strip()
 
     def test_temiz_home_kurulum_claude_turu_ve_idempotency(self):
-        # Ortam yalıtımı: üst ortamdan hiçbir BELLEK_* sızmaz, BELLEK_GUNCELLEME=0 ve BELLEK_SISTEM=0.
-        self.assertEqual({k for k in self.env if k.startswith("BELLEK_")}, {"BELLEK_GUNCELLEME", "BELLEK_SISTEM", "BELLEK_VEKTOR"})
+        # Ortam yalıtımı: üst ortamdan hiçbir BELLEK_* sızmaz, BELLEK_GUNCELLEME=0 ve BELLEK_SISTEM=0;
+        # BELLEK_GECE_ZAMANLAYICI=0: Windows/macOS'ta gerçek Görev Zamanlayıcısı/launchd kaydı yapılmaz.
+        self.assertEqual({k for k in self.env if k.startswith("BELLEK_")},
+                         {"BELLEK_GUNCELLEME", "BELLEK_SISTEM", "BELLEK_VEKTOR", "BELLEK_GECE_ZAMANLAYICI"})
         self.assertEqual(self.env["BELLEK_GUNCELLEME"], "0")
         self.assertEqual(self.env["HOME"], str(self.home))
 
@@ -210,13 +214,8 @@ class KurulumUctanUca(unittest.TestCase):
         def run_claude_hook(event: str, payload: dict) -> dict:
             hook_cmd = settings["hooks"][event][0]["hooks"][0]["command"]
             self.assertIn("hook --host claude", hook_cmd)
-            r = self._run(
-                f"{hook_cmd} --event {event}",
-                cwd=self.vault,
-                env=hook_env,
-                stdin=json.dumps(payload),
-                shell=True,
-            )
+            args, use_shell = claude_hook_shell(f"{hook_cmd} --event {event}")
+            r = self._run(args, cwd=self.vault, env=hook_env, stdin=json.dumps(payload), shell=use_shell)
             self.assertEqual(r.returncode, 0, f"{event} stderr: {r.stderr[-600:]}")
             return json.loads(r.stdout)
 
@@ -325,7 +324,7 @@ class KurulumUctanUca(unittest.TestCase):
         orig_settings = '{"existingUserSetting": true}\n'
         cset = self.home / ".claude" / "settings.json"
         cset.parent.mkdir(parents=True)
-        cset.write_text(orig_settings, encoding="utf-8")
+        cset.write_text(orig_settings, encoding="utf-8", newline="")
 
         clone = self._run(["git", "clone", "--quiet", str(REPO), str(self.src)], cwd=self.home, env=offline_env)
         self.assertEqual(clone.returncode, 0, clone.stderr[-800:])
@@ -341,7 +340,8 @@ class KurulumUctanUca(unittest.TestCase):
         self.assertNotIn("OpenChamber", setup_r.stdout)
         vlines = [ln for ln in setup_r.stdout.splitlines() if "vektör:" in ln]
         self.assertEqual(len(vlines), 1, setup_r.stdout)
-        self.assertIn("bellek vektor kur", vlines[0])
+        # Windows'ta vektör kapsam dışı: kurulum önermek yerine desteklenmediğini söyler.
+        self.assertIn("bellek vektor kur" if vektor.supported() else "bu platformda desteklenmiyor", vlines[0])
 
         # Vault ve projeler dışındaki dosyalar TAM OLARAK config.json + claude settings + .bak.1 olmalı.
         self.assertEqual(
@@ -357,6 +357,7 @@ class KurulumUctanUca(unittest.TestCase):
 
         counters = audit.read_counters(self.vault)
         self.assertTrue(
+            not vektor.supported() or  # desteklenmeyen platformda kurulum denenmez, fail-open da olmaz
             any(c["name"] == "failopen_total" and c["labels"].get("where") == "setup:vektor" for c in counters),
             counters,
         )
@@ -410,7 +411,7 @@ class KurulumUctanUca(unittest.TestCase):
         oc_path = self.home / ".config" / "openchamber" / "settings.json"
         oc_path.parent.mkdir(parents=True)
         orig_oc = '{"locale": "tr", "agentMemoryToolEnabled": true, "agentNotifyToolEnabled": true}\n'
-        oc_path.write_text(orig_oc, encoding="utf-8")
+        oc_path.write_text(orig_oc, encoding="utf-8", newline="")
 
         clone = self._run(["git", "clone", "--quiet", str(REPO), str(self.src)], cwd=self.home, env=offline_env)
         self.assertEqual(clone.returncode, 0, clone.stderr[-800:])
@@ -423,12 +424,14 @@ class KurulumUctanUca(unittest.TestCase):
         self.assertEqual(setup_r.returncode, 0, f"out:\n{setup_r.stdout}\nerr:\n{setup_r.stderr}")
         vlines = [ln for ln in setup_r.stdout.splitlines() if "vektör:" in ln]
         self.assertEqual(len(vlines), 1, setup_r.stdout)
-        self.assertIn("bellek vektor kur", vlines[0])
+        # Windows'ta vektör kapsam dışı: kurulum önermek yerine desteklenmediğini söyler.
+        self.assertIn("bellek vektor kur" if vektor.supported() else "bu platformda desteklenmiyor", vlines[0])
         self.assertIn("opencode", setup_r.stdout)
         self.assertIn("bellek gece kaldir", setup_r.stdout)
         self.assertTrue((self.home / ".config" / "bellek" / "gece.env").is_file())
         self.assertTrue((self.home / ".config" / "bellek" / "gece.json").is_file())
-        self.assertTrue((self.home / ".config" / "systemd" / "user" / "bellek-gece.timer").is_file())
+        if sys.platform.startswith("linux"):  # zamanlayıcı yalnız Linux'ta (systemd)
+            self.assertTrue((self.home / ".config" / "systemd" / "user" / "bellek-gece.timer").is_file())
         self.assertIn("BELLEK_LLM_CLI=opencode", (self.home / ".config" / "bellek" / "gece.env").read_text(encoding="utf-8"))
 
         # OpenChamber ayarları uygulanmış ve yedek bırakılmış olmalı.
@@ -457,9 +460,8 @@ class KurulumUctanUca(unittest.TestCase):
             ".config/openchamber/settings.json",
             f".config/openchamber/{oc_baks[0].name}",
             ".config/opencode/plugins/bellek.js",
-            ".config/systemd/user/bellek-gece.service",
-            ".config/systemd/user/bellek-gece.timer",
-        ])
+        ] + ([".config/systemd/user/bellek-gece.service", ".config/systemd/user/bellek-gece.timer"]
+             if sys.platform.startswith("linux") else []))  # zamanlayıcı yalnız Linux'ta (systemd)
         self.assertEqual(_files_outside(self.home, self.vault, self.projects), want_outside)
 
         durum = self._run([str(self.vault / "bellek"), "gece", "durum", "--json"], cwd=self.vault, env=offline_env)
@@ -527,7 +529,7 @@ class KurulumUctanUca(unittest.TestCase):
         oc_path = self.home / ".config" / "openchamber" / "settings.json"
         oc_path.parent.mkdir(parents=True)
         orig_oc = '{"locale": "tr", "agentMemoryToolEnabled": true}\n'
-        oc_path.write_text(orig_oc, encoding="utf-8")
+        oc_path.write_text(orig_oc, encoding="utf-8", newline="")
 
         clone = self._run(["git", "clone", "--quiet", str(REPO), str(self.src)], cwd=self.home, env=offline_env)
         self.assertEqual(clone.returncode, 0, clone.stderr[-800:])

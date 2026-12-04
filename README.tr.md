@@ -152,7 +152,7 @@ Ayrıntılar: [docs/updates-and-errors.tr.md](docs/updates-and-errors.tr.md).
 
 ## Gece LLM denetimi (`bellek gece`)
 
-`bellek setup` ile varsayılan olarak açılır (atlamak: `--no-gece`; sonradan `./bellek gece kur`): giriş yapılmış **OpenCode** veya **Claude Code** oturumunu otomatik algılar (API anahtarı gerekmez; `agy` kullanılmaz; `--cli opencode|claude [--model <model>]` ile zorlanabilir), `~/.config/bellek/` altında `0600` ayar ve (Linux `systemd --user` varsa) günlük `03:30` zamanlayıcı kurar; kancalar susturulur (`BELLEK_KANCA=0`) ve abonelik kotası gece başına varsayılan 20 CLI çağrısıyla sınırlanır. Kayıt metinleri aynı sağlayıcıya gider; başarısız koşu sonraki oturum kartında görünür (`./bellek gece durum`, kapatmak: `./bellek gece kaldir`). Özel OpenAI uyumlu uç nokta alternatif olarak sürer: `./bellek gece kur --base <URL> [--model <model>] --key-env <ENV>|--key-file <YOL>|--provider <hesap>`.
+`bellek setup` ile varsayılan olarak açılır (atlamak: `--no-gece`; sonradan `./bellek gece kur`): giriş yapılmış **OpenCode** veya **Claude Code** oturumunu otomatik algılar (API anahtarı gerekmez; `agy` kullanılmaz; `--cli opencode|claude [--model <model>]` ile zorlanabilir), `~/.config/bellek/` altında `0600` ayar ve günlük `03:30` zamanlayıcı kurar (Linux'ta `systemd --user`, Windows'ta Görev Zamanlayıcısı, macOS'ta launchd LaunchAgent; kurulamazsa elle çalıştırma yönergesi); kancalar susturulur (`BELLEK_KANCA=0`) ve abonelik kotası gece başına varsayılan 20 CLI çağrısıyla sınırlanır. Kayıt metinleri aynı sağlayıcıya gider; başarısız koşu sonraki oturum kartında görünür (`./bellek gece durum`, kapatmak: `./bellek gece kaldir`). Özel OpenAI uyumlu uç nokta alternatif olarak sürer: `./bellek gece kur --base <URL> [--model <model>] --key-env <ENV>|--key-file <YOL>|--provider <hesap>`.
 
 ## Günlük kullanım
 
@@ -173,7 +173,7 @@ bellek recap --days 7 && bellek views                 # son olaylar, current/ g�
 bellek prefs ekonomik                                 # normal | ekonomik | manuel
 bellek prefs --short-ids off                          # kart ve kanca bağlamında kısa kimlik [@xxxx] (varsayılan açık; show/dispute/archive/restore/unut/task çözer)
 bellek prefs --dikkat off                             # oturum kartındaki bekleyen dikkat satırını kapat (varsayılan açık; ya da prefs.json'da `"dikkat": false`)
-bellek gece kur|durum|kaldir                          # gece LLM denetimi (OpenCode/Claude Code oturumu ya da --base uç nokta; ~/.config/bellek/ 0600, systemd)
+bellek gece kur|durum|kaldir                          # gece LLM denetimi (OpenCode/Claude Code oturumu ya da --base uç nokta; ~/.config/bellek/ 0600; systemd / Görev Zamanlayıcısı / launchd)
 bellek update --check && bellek update                # gömülü motoru yenile (başarısızsa geri alır)
 bellek rollback
 bellek doctor && bellek status
@@ -231,7 +231,9 @@ python3 scripts/kurulum_sinama.py                  # temiz HOME uçtan uca kurul
   canlı doğrulandı (Codex/Pi/OMP ayrıca yerel sahte modelle istek gövdesi düzeyinde).
 - Geliştirme modu (S-96) Claude Code 2.1.330 ve OpenCode 2.3.2'de canlı doğrulandı; Codex ve agy'de yalnız
   sözleşme testiyle.
-- Windows'ta koşulmadı (`py -3` seçimi ve msvcrt kilidi yazıldı).
+- Windows 11: tüm test takımı geçer, gece Görev Zamanlayıcısı görevi uçtan uca doğrulandı. Claude Code kancaları
+  Git Bash ister; vektör araması, `yetki` ve NTFS izin denetimi yoktur. Gece görevi yalnız kullanıcı oturumu açıkken
+  çalışır. macOS (launchd) yalnız birim testleriyle sınandı; gerçek bir Mac'te koşulmadı.
 - Sayıların çoğu `PROVISIONAL`'dır; gerçek kullanımın ilk aylarında "gerçek vaka" defteri tutulup
   fixture'a eklenmelidir.
 

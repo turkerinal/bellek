@@ -1,4 +1,7 @@
 import shutil
+import shutil
+import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,7 +20,142 @@ def src(ref="test:ref"):
 # TMPDIR: alt sürecin geçici dosyaları koşu kökünde açılsın (tests/__init__ çıkışta siler); BELLEK_GUNCELLEME=0:
 # ayrık güncelleme denetimi başlatılmasın.
 CLEAN_ENV = {"PATH": "/usr/bin:/bin", "BELLEK_VEKTOR": "0", "BELLEK_GUNCELLEME": "0", "BELLEK_SISTEM": "0",
-             "TMPDIR": tempfile.gettempdir()}
+             "BELLEK_GECE_ZAMANLAYICI": "0", "TMPDIR": tempfile.gettempdir()}
+
+
+def _windows_clean_env(env: dict) -> dict:
+    """Windows'ta "/usr/bin:/bin" anlamsızdır ve SystemRoot olmadan alt süreç (cmd, py, git) açılamaz. Kullanıcı
+    CLI'leri (claude, opencode) yine dışarıda kalsın diye PATH yalnız sistem dizinleri + bu Python + git'tir."""
+    import os
+    import sys
+
+    root = os.environ.get("SystemRoot", r"C:\Windows")
+    dirs = [os.path.join(root, "System32"), root, os.path.dirname(sys.executable)]
+    git = shutil.which("git")
+    if git:
+        dirs.append(os.path.dirname(git))
+    keep = ("SystemRoot", "SystemDrive", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "APPDATA",
+            "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "HOMEDRIVE", "HOMEPATH")
+    out = {k: os.environ[k] for k in keep if k in os.environ}
+    out.update(env)
+    out["PATH"] = os.pathsep.join(dict.fromkeys(dirs))
+    out["TEMP"] = out["TMP"] = env["TMPDIR"]
+    return out
+
+
+if __import__("os").name == "nt":
+    CLEAN_ENV = _windows_clean_env(CLEAN_ENV)
+
+
+def _sh_to_py(sh_body: str) -> str:
+    """Basit POSIX sh gövdesini (exit / echo / true / false) Windows'ta çalışacak Python betiğine çevirir."""
+    lines = ["import sys"]
+    for raw in sh_body.splitlines():
+        s = raw.strip()
+        if not s or s.startswith("#"):
+            continue
+        if s == "true":
+            continue
+        if s == "false":
+            lines.append("sys.exit(1)")
+            continue
+        if s == "exit":
+            lines.append("sys.exit(0)")
+            continue
+        if s.startswith("exit "):
+            code = s[5:].strip()
+            if code.lstrip("-").isdigit():
+                lines.append(f"sys.exit({int(code)})")
+                continue
+        if s == "echo" or s.startswith("echo "):
+            rest = s[4:].strip()
+            stream = "stdout"
+            if rest.endswith("1>&2"):
+                stream = "stderr"
+                rest = rest[:-4].strip()
+            elif rest.endswith(">&2"):
+                stream = "stderr"
+                rest = rest[:-3].strip()
+            if len(rest) >= 2 and rest[0] == rest[-1] and rest[0] in ("'", '"'):
+                rest = rest[1:-1]
+            lines.append(f"sys.{stream}.write({(rest + chr(10))!r})")
+            continue
+        raise ValueError(f"fake_cli: karmaşık sh_body için py_body verin: {raw!r}")
+    return "\n".join(lines) + "\n"
+
+
+def sh(p) -> str:
+    """Komut metnine gömülen yol: Git Bash'te kullanıcının yazacağı biçim (`C:/Users/<ad>/...`). Tırnaksız `C:\\x` bash'te
+    `C:x` olur (ters eğik çizgi kaçıştır); kapı bunu doğru modeller. Linux'ta metin değişmez."""
+    return Path(p).as_posix()
+
+
+def claude_hook_shell(cmd: str) -> tuple:
+    """Claude Code'un kanca kabuğu (code.claude.com/docs/en/hooks, "Exec form and shell form"): POSIX'te `sh -c`,
+    Windows'ta Git Bash (yoksa PowerShell). `(args, shell)` döner; Windows'ta Git Bash yoksa test atlanır.
+    `bash` PATH'ten aranmaz: Windows'ta o WSL'in `System32\\bash.exe`'si olabilir."""
+    if os.name != "nt":
+        return cmd, True
+    git = shutil.which("git")
+    bash = Path(git).resolve().parent.parent / "bin" / "bash.exe" if git else None
+    if bash is None or not bash.is_file():
+        raise unittest.SkipTest("Git Bash yok (Claude Code Windows'ta kanca komutunu Git Bash ile çalıştırır)")
+    return [str(bash), "-c", cmd], False
+
+
+_WIN_LAUNCHER: list = []
+
+
+def _win_fake_node(bindir: Path) -> None:
+    """Windows: `bindir/node.exe` = venv Python başlatıcısı (koşu başına bir kez kurulur, kopyalanır)."""
+    import subprocess
+    if not _WIN_LAUNCHER:
+        v = Path(tempfile.mkdtemp(prefix="bellek-fake-node-")) / "v"
+        subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(v)], check=True, capture_output=True)
+        _WIN_LAUNCHER.append(v)
+    v = _WIN_LAUNCHER[0]
+    if not (bindir / "node.exe").exists():
+        shutil.copy2(v / "Scripts" / "python.exe", bindir / "node.exe")
+    cfg = bindir.parent / "pyvenv.cfg"
+    if not cfg.exists():
+        shutil.copy2(v / "pyvenv.cfg", cfg)
+
+
+def fake_cli(bindir: Path, name: str, sh_body: str = "", py_body: str | None = None) -> Path:
+    """PATH üzerine konup adıyla bulunan sahte CLI oluşturur.
+
+    POSIX'te (Linux/macOS): `sh_body` varsa `#!/bin/sh`, yoksa `#!<sys.executable>` betiği (`0755`).
+    Windows'ta: npm biçimi — `name.cmd` cmd-shim'i, `node_modules/name/cli.js` (Python betiği) ve `node.exe` (venv başlatıcısı).
+    """
+    if not sh_body and py_body is None:
+        raise ValueError("fake_cli: sh_body veya py_body gerekli")
+    bindir = Path(bindir)
+    bindir.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "win32":
+        body = py_body if py_body is not None else _sh_to_py(sh_body)
+        # Gerçek npm kurulumunun biçimi: `name.cmd` cmd-shim'i + `node_modules/name/cli.js` + yanında `node.exe`.
+        # Ürün (`_proc.safe_argv`) sarmalayıcıyı `node.exe cli.js` çağrısına çözer; cmd.exe'ye uğramaz. Burada
+        # `node.exe`, venv'in Python başlatıcısıdır (yeniden adlandırılınca da çalışır; `pyvenv.cfg` bir üst dizinde
+        # beklenir) ve `cli.js` aslında Python betiğidir: test, üründe gerçek npm CLI'nin izleyeceği yolu sınar.
+        js = bindir / "node_modules" / name / "cli.js"
+        js.parent.mkdir(parents=True, exist_ok=True)
+        # Gerçek CLI kendi adını bilir; sahte betik adını `argv[0]` tabanından okur (`cli.js` değil, `name`).
+        head = f"import sys\nsys.stdout.reconfigure(encoding='utf-8')\nsys.argv[0] = {str(bindir / name)!r}\n"
+        js.write_text(head + body, encoding="utf-8", newline="\n")
+        _win_fake_node(bindir)
+        cmd = bindir / f"{name}.cmd"
+        cmd.write_bytes((f'@ECHO off\r\nSETLOCAL\r\nSET dp0=%~dp0\r\n"%dp0%\\node.exe"  '
+                         f'"%dp0%\\node_modules\\{name}\\cli.js" %*\r\n').encode("utf-8"))
+        return cmd
+    p = bindir / name
+    if sh_body:
+        content = sh_body if sh_body.startswith("#!") else "#!/bin/sh\n" + sh_body
+    else:
+        assert py_body is not None
+        content = py_body if py_body.startswith("#!") else f"#!{sys.executable}\n" + py_body
+    p.write_text(content, encoding="utf-8", newline="\n")
+    p.chmod(0o755)
+    return p
 
 
 def draft(text, kind="fact", **kw):
@@ -37,3 +175,14 @@ class VaultCase(unittest.TestCase):
 
     def notes(self):
         return sorted(p for p in (self.root / "notes").rglob("*.md"))
+
+
+def assert_mode(tc: unittest.TestCase, path, mode: int) -> None:
+    """POSIX izin bitlerini doğrular. Windows'ta izin bitleri yoktur (stat hep 0o666/0o444 döner) ve NTFS ACL
+    sıkılaştırması kapsam dışıdır (docs/DECISIONS.md, çapraz platform): orada denetim atlanır."""
+    import os
+    import stat
+    if os.name == "nt":
+        return
+    tc.assertEqual(oct(stat.S_IMODE(Path(path).stat().st_mode)), oct(mode), str(path))
+

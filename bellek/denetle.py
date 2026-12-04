@@ -405,7 +405,7 @@ def write_baseline(root: Path, kanitsiz: int, kanit_kayip: int, now: str) -> Pat
     tmp = p.with_name(f".{p.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
     fd = bakim.open_private(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
             f.write(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
         tmp.replace(p)
     finally:

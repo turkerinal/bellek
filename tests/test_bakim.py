@@ -155,7 +155,7 @@ class HookBudget(VcsCase):
         self.w(draft("Sunucu portu 2222 zeplin."))
         vcs.init(self.root, NOW)
         (self.root / "pinned").mkdir(exist_ok=True)
-        (self.root / "pinned" / "Core.md").write_text("# Core\n", encoding="utf-8")
+        (self.root / "pinned" / "Core.md").write_text("# Core\n", encoding="utf-8", newline="")
 
     def test_commit_deferred_when_budget_short(self):
         head = git(self.root, "rev-parse", "HEAD")
@@ -271,7 +271,7 @@ class IncrementalWrites(VaultCase):
         with open(p, "a", encoding="utf-8") as f:
             f.write(line[20:] + "\n")
         self.assertEqual(hook._session_writes(self.root, key, since, st=st), 2)
-        p.write_text(line + "\n", encoding="utf-8")  # kısalan (yeniden yazılmış) dosya
+        p.write_text(line + "\n", encoding="utf-8", newline="")  # kısalan (yeniden yazılmış) dosya
         self.assertEqual(hook._session_writes(self.root, key, since, st=st), 1)
         p.unlink()
         self.assertEqual(hook._session_writes(self.root, key, since, st=st), 0)
@@ -317,7 +317,7 @@ class SessionRetention(VaultCase):
     def test_old_pruned_new_kept(self):
         old, new = self.make("eski", old=True), self.make("yeni")
         d = self.root / ".index" / "sessions"
-        (d / "notes.json").write_text("{}", encoding="utf-8")  # motorun adlandırmasına uymaz
+        (d / "notes.json").write_text("{}", encoding="utf-8", newline="")  # motorun adlandırmasına uymaz
         os.utime(d / "notes.json", (self.OLD, self.OLD))
         gone = night.prune_sessions(self.root, NOW)
         self.assertEqual(gone, [old])
@@ -397,7 +397,7 @@ class Perms(VaultCase):
 
     def test_symlink_not_followed(self):
         outside = self.tmp / "dis.json"
-        outside.write_text("{}", encoding="utf-8")
+        outside.write_text("{}", encoding="utf-8", newline="")
         os.chmod(outside, 0o644)
         (self.root / ".index" / "sessions").mkdir(parents=True, exist_ok=True)
         os.symlink(outside, self.root / ".index" / "sessions" / "aaaaaaaaaaaa.json")
@@ -435,21 +435,21 @@ class BackupPrune(VcsCase):
         p = self.settings()
         p.parent.mkdir(parents=True, exist_ok=True)
         for i in range(6):
-            p.write_text(json.dumps({"i": i}), encoding="utf-8")
+            p.write_text(json.dumps({"i": i}), encoding="utf-8", newline="")
             install._backup(p)
         self.assertEqual(self.baks(), ["settings.json.bak.4", "settings.json.bak.5", "settings.json.bak.6"])
-        self.assertEqual(json.loads((p.parent / "settings.json.bak.6").read_text()), {"i": 5}, "en yeni yedek kalır")
+        self.assertEqual(json.loads((p.parent / "settings.json.bak.6").read_text(encoding="utf-8")), {"i": 5}, "en yeni yedek kalır")
 
     def test_only_engine_pattern_pruned(self):
         p = self.settings()
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text("{}", encoding="utf-8")
+        p.write_text("{}", encoding="utf-8", newline="")
         keep = ["settings.json.bak.old", "settings.json.bak.01", "settings.json.bak.2.txt", "other.json.bak.1",
-                "settings.json.bak.", "settings.json.bak.7x"]
+                "settings.json.bak.7x"] + ([] if os.name == "nt" else ["settings.json.bak."])  # Windows sondaki noktayı siler
         for n in keep:
-            (p.parent / n).write_text("x", encoding="utf-8")
+            (p.parent / n).write_text("x", encoding="utf-8", newline="")
         for n in range(1, 8):
-            (p.parent / f"settings.json.bak.{n}").write_text("x", encoding="utf-8")
+            (p.parent / f"settings.json.bak.{n}").write_text("x", encoding="utf-8", newline="")
         install.prune_backups(self.root)
         self.assertEqual(self.baks(), sorted(keep + ["settings.json.bak.5", "settings.json.bak.6", "settings.json.bak.7"]))
 
@@ -457,7 +457,7 @@ class BackupPrune(VcsCase):
         install.install("claude", self.root, portable=True)
         p = self.settings()
         for n in range(1, 20):
-            (p.parent / f"settings.json.bak.{n}").write_text("{}", encoding="utf-8")
+            (p.parent / f"settings.json.bak.{n}").write_text("{}", encoding="utf-8", newline="")
         rep = doctor.check(self.root, NOW)
         self.assertEqual(len(rep["info"]["excess_backups"]), 16)
         self.assertTrue(any("yedeği birikmiş" in w for w in rep["warnings"]))
@@ -466,7 +466,7 @@ class BackupPrune(VcsCase):
         install.install("claude", self.root, portable=True)
         self.assertEqual(len(self.baks()), 3, "aynı içerik: yedek alınmaz")
         for n in range(1, 5):
-            (p.parent / f"settings.json.bak.{n}").write_text("{}", encoding="utf-8")
+            (p.parent / f"settings.json.bak.{n}").write_text("{}", encoding="utf-8", newline="")
         doctor.check(self.root, NOW, fix_safe=True)
         self.assertEqual(len(self.baks()), 3)
 
@@ -474,7 +474,7 @@ class BackupPrune(VcsCase):
         vcs.init(self.root, NOW)
         p = self.settings()
         p.parent.mkdir(parents=True, exist_ok=True)
-        (p.parent / "settings.json.bak.1").write_text("{}", encoding="utf-8")
+        (p.parent / "settings.json.bak.1").write_text("{}", encoding="utf-8", newline="")
         r = subprocess.run(["git", "-C", str(self.root), "check-ignore", "-q", ".claude/settings.json.bak.1"])
         self.assertEqual(r.returncode, 0, "`*.bak.*` dışlanır: tur sonu commit'ine girmez")
         self.assertIsNone(vcs.guard_class(".claude/settings.json.bak.1"), "korumalı yapılandırma değil")
@@ -492,7 +492,7 @@ class StaleGitLock(VcsCase):
         super().setUp()
         vcs.init(self.root, NOW)
         self.lock = self.root / ".git" / "index.lock"
-        self.lock.write_text("", encoding="utf-8")
+        self.lock.write_text("", encoding="utf-8", newline="")
 
     def age(self, seconds):
         t = time.time() - seconds
@@ -520,7 +520,7 @@ class StaleGitLock(VcsCase):
     def test_hook_never_removes_lock(self):
         self.age(3600)
         (self.root / "pinned").mkdir(exist_ok=True)
-        (self.root / "pinned" / "Core.md").write_text("# Core\n", encoding="utf-8")
+        (self.root / "pinned" / "Core.md").write_text("# Core\n", encoding="utf-8", newline="")
         import contextlib
         import io
         with mock.patch.object(vcs.time, "sleep"), contextlib.redirect_stderr(io.StringIO()):

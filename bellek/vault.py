@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from . import _io
 from . import audit, frontmatter, gate, index, schema, secretscan, textnorm
 from . import similar as similar_mod
 from . import constants as C
@@ -105,7 +106,7 @@ def _atomic_text(path: Path, data: str) -> None:
         path = path.resolve()  # sembolik bağ (dotfiles) düz dosyayla değiştirilmez: hedefe yazılır
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
     try:
-        tmp.write_text(data, encoding="utf-8")
+        tmp.write_text(data, encoding="utf-8", newline="")
         tmp.replace(path)
     finally:
         tmp.unlink(missing_ok=True)
@@ -139,15 +140,15 @@ def init_vault(root: Path) -> Path:
         (root / d).mkdir(parents=True, exist_ok=True)
     gi = root / ".gitignore"
     if not gi.exists():
-        gi.write_text(GITIGNORE, encoding="utf-8")
+        gi.write_text(GITIGNORE, encoding="utf-8", newline="")
     ensure_policy(root)
     ensure_agents(root)
     claude = root / "CLAUDE.md"
     if not claude.exists():
-        claude.write_text("@AGENTS.md\n", encoding="utf-8")
+        claude.write_text("@AGENTS.md\n", encoding="utf-8", newline="")
     marker = root / ".bellek-vault"
     if not marker.exists():
-        marker.write_text("1\n", encoding="utf-8")
+        marker.write_text("1\n", encoding="utf-8", newline="")
     return root
 
 
@@ -226,7 +227,7 @@ def _atomic_write_new(path: Path, data: str) -> None:
     # pid + rastgele ek: çökmüş bir yazımın bıraktığı tmp, pid yeniden kullanılınca O_EXCL ile
     # her yazmayı düşürüyordu. Artık yalnız doctor'un temizleyeceği bir artık olarak kalır.
     tmp = path.parent / f".{path.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _io.O_BINARY, 0o644)
     try:
         os.write(fd, data.encode("utf-8"))
         os.fsync(fd)

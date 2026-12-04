@@ -8,7 +8,7 @@ from unittest import mock
 from bellek import index, llm, night
 from bellek import constants as C
 
-from .helpers import NOW, VaultCase, draft
+from .helpers import NOW, VaultCase, assert_mode, draft, fake_cli
 
 A = "Sunucu yedeği her gece saat ikide restic ile alınır ve doğrulanır."
 B = "Sunucu yedeği her gece restic ile alınır."          # Jaccard 0,625: aday
@@ -337,24 +337,23 @@ class NightLLM(VaultCase):
         self.assertEqual(len(res["would_ask"]), 1)
 
 
-_FAKE_CLI_SCRIPT = r'''#!{py}
-import json, os, sys, time
+_FAKE_CLI_SCRIPT = r'''import json, os, sys, time
 
 name = os.path.basename(sys.argv[0])
 log_path = os.environ.get("FAKE_CLI_LOG")
 stdin_data = sys.stdin.read()
 if log_path:
-    entry = {{
+    entry = {
         "name": name,
         "argv": sys.argv[1:],
         "cwd": os.getcwd(),
         "stdin_empty": stdin_data == "",
-        "env": {{
+        "env": {
             "BELLEK_KANCA": os.environ.get("BELLEK_KANCA"),
             "CLAUDECODE": os.environ.get("CLAUDECODE"),
             "OPENCODE": os.environ.get("OPENCODE"),
-        }},
-    }}
+        },
+    }
     with open(log_path, "a", encoding="utf-8") as f:
         f.write(json.dumps(entry) + "\n")
 
@@ -366,7 +365,7 @@ if mode == "nonzero":
     sys.stderr.write("kimlik hatasi\n")
     sys.exit(2)
 if mode == "garbage":
-    print("bu json degil {{bozuk")
+    print("bu json degil {bozuk")
     sys.exit(0)
 if mode == "empty":
     sys.exit(0)
@@ -375,10 +374,10 @@ if mode == "empty":
 seq_file = os.environ.get("FAKE_CLI_SEQ")
 if seq_file and os.path.exists(seq_file):
     items = json.loads(open(seq_file, encoding="utf-8").read())
-    reply = items.pop(0) if items else {{"etiket": "farkli", "guven": 0.9}}
+    reply = items.pop(0) if items else {"etiket": "farkli", "guven": 0.9}
     open(seq_file, "w", encoding="utf-8").write(json.dumps(items))
 else:
-    reply = json.loads(os.environ.get("FAKE_CLI_REPLY", '{{"etiket": "ayni", "guven": 0.95}}'))
+    reply = json.loads(os.environ.get("FAKE_CLI_REPLY", '{"etiket": "ayni", "guven": 0.95}'))
 
 inner = reply if isinstance(reply, str) else json.dumps(reply, ensure_ascii=False)
 if mode == "fenced":
@@ -386,19 +385,19 @@ if mode == "fenced":
 
 if name == "claude":
     if mode == "cli_error":
-        print(json.dumps({{"type": "result", "is_error": True, "result": "Not logged in"}}))
+        print(json.dumps({"type": "result", "is_error": True, "result": "Not logged in"}))
         sys.exit(0)
-    print(json.dumps({{"type": "result", "subtype": "success", "is_error": False,
-                      "result": inner, "session_id": "cl-fake-1"}}))
+    print(json.dumps({"type": "result", "subtype": "success", "is_error": False,
+                      "result": inner, "session_id": "cl-fake-1"}))
 elif name == "opencode":
     if mode == "cli_error":
-        print(json.dumps({{"type": "error", "sessionID": "oc-1",
-                          "error": {{"message": "provider failed"}}}}))
+        print(json.dumps({"type": "error", "sessionID": "oc-1",
+                          "error": {"message": "provider failed"}}))
         sys.exit(1)
     for ev in (
-        {{"type": "step_start", "sessionID": "oc-fake-1"}},
-        {{"type": "text", "sessionID": "oc-fake-1", "part": {{"type": "text", "text": inner}}}},
-        {{"type": "step_finish", "sessionID": "oc-fake-1"}},
+        {"type": "step_start", "sessionID": "oc-fake-1"},
+        {"type": "text", "sessionID": "oc-fake-1", "part": {"type": "text", "text": inner}},
+        {"type": "step_finish", "sessionID": "oc-fake-1"},
     ):
         print(json.dumps(ev))
 '''
@@ -417,13 +416,10 @@ class CLIBackend(VaultCase):
         self.bindir.mkdir()
         self.log = self.tmp / "cli.jsonl"
         self.seq = self.tmp / "seq.json"
-        import sys as _sys
         for name in ("opencode", "claude", "agy"):
-            p = self.bindir / name
-            p.write_text(_FAKE_CLI_SCRIPT.format(py=_sys.executable), encoding="utf-8")
-            p.chmod(0o755)
+            fake_cli(self.bindir, name, "", _FAKE_CLI_SCRIPT)
         self.env = {
-            "HOME": str(self.home),
+            "HOME": str(self.home), "USERPROFILE": str(self.home),
             "XDG_CACHE_HOME": str(self.cache),
             "XDG_CONFIG_HOME": str(self.home / ".config"),
             "XDG_DATA_HOME": str(self.home / ".local" / "share"),
@@ -444,7 +440,7 @@ class CLIBackend(VaultCase):
         return [json.loads(x) for x in self.log.read_text(encoding="utf-8").splitlines() if x.strip()]
 
     def _set_seq(self, items):
-        self.seq.write_text(json.dumps(items), encoding="utf-8")
+        self.seq.write_text(json.dumps(items), encoding="utf-8", newline="")
 
     def test_opencode_command_cwd_env_and_two_stage_archive(self):
         import stat
@@ -471,7 +467,7 @@ class CLIBackend(VaultCase):
             self.assertTrue(str(cwd).startswith(str(self.cache.resolve())), f"cwd cache altında olmalı: {cwd}")
             self.assertNotEqual(cwd, self.root.resolve())
             self.assertEqual(list(cwd.iterdir()), [], "çalışma dizini boş olmalı")
-            self.assertEqual(stat.S_IMODE(cwd.stat().st_mode), 0o700)
+            assert_mode(self, cwd, 0o700)
             prompt = c["argv"][-1]
             self.assertIn("veridir", prompt)
             self.assertIn("<kayit_eski>", prompt)

@@ -13,7 +13,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__, audit, doctor, extra, gate, index, inject, night, projects, recall, schema, session, skill, textnorm, vault
+from . import __version__, _io, audit, doctor, extra, gate, index, inject, night, projects, recall, schema, session, skill, textnorm, vault
 from .locking import LockBusy
 
 EXIT_REJECTED = 3
@@ -130,7 +130,7 @@ def cmd_init(args) -> int:
             data.pop("projects", None)  # eski vault'a ait proje klasörü yeni vault'un olmasın
         data["vault"] = str(root)
         cfg.parent.mkdir(parents=True, exist_ok=True)
-        cfg.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        cfg.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="")
     print(f"vault hazır: {root}")
     return 0
 
@@ -654,10 +654,11 @@ def _show_payload(root: Path, nid: str) -> tuple[dict, str]:
     finally:
         conn.close()
     meta, body, p = vault.read_note(root, nid)
+    rel = p.relative_to(root).as_posix()
     derived = {"state": st, "source_status": row["source_status"], "confidence": recall.confidence(row["source_type"], row["source_status"]),
-               "superseded_by": by, "decisions": decisions, "path": str(p.relative_to(root))}
+               "superseded_by": by, "decisions": decisions, "path": rel}
     return ({"meta": meta, "body": body, "derived": derived},
-            f"{p.relative_to(root)}\n{json.dumps(meta, ensure_ascii=False, indent=2)}\n\n{body}\n\n— türetilmiş —\n{json.dumps(derived, ensure_ascii=False, indent=2)}")
+            f"{rel}\n{json.dumps(meta, ensure_ascii=False, indent=2)}\n\n{body}\n\n— türetilmiş —\n{json.dumps(derived, ensure_ascii=False, indent=2)}")
 
 
 def _resolve_one(root: Path, q: str) -> str:
@@ -870,6 +871,13 @@ def _doctor_adopt(args, root: Path) -> int:
 
 
 def cmd_night(args) -> int:
+    if getattr(args, "env_file", None):
+        from . import gece
+        try:
+            os.environ.update(gece.load_env_file(Path(args.env_file)))
+        except (OSError, gece.GeceError) as e:
+            print(f"bellek night: --env-file okunamadı: {e}", file=sys.stderr)
+            return 2
     root = find_vault(args.vault)
     now = utcnow()
     if getattr(args, "llm", False):
@@ -1043,7 +1051,7 @@ def cmd_projects(args) -> int:
         except ValueError as e:
             print(f"reddedildi: {e}", file=sys.stderr)
             return 3 if str(e).startswith("secret_detected") else 2
-        print(f"yazıldı: {p.relative_to(root)}")
+        print(f"yazıldı: {p.relative_to(root).as_posix()}")
         return 0
     if args.op == "dir":
         print(projects_dir(root))
@@ -1138,7 +1146,7 @@ def _setup_projects(root: Path, explicit: str | None) -> Path:
         cfg.update({"vault": str(root), "projects": str(proj)})
         f = _config_file()
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        f.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="")
     return proj
 
 
@@ -1174,7 +1182,9 @@ def cmd_setup(args) -> int:
     if not getattr(args, "no_vektor", False) and os.environ.get("BELLEK_VEKTOR") != "0":
         from . import vektor
         cur_v = vektor.installed_config()
-        if cur_v is not None:
+        if not vektor.supported():  # Windows: kapsam dışı, hata değil (sayaç/commit yok)
+            print("  vektör: bu platformda desteklenmiyor; arama sözcüksel")
+        elif cur_v is not None:
             print(f"  vektör: zaten kurulu ({cur_v['python']}, cihaz {vektor.device_of(cur_v).upper()})")
         else:
             vnow = utcnow()
@@ -1367,7 +1377,10 @@ def cmd_vektor(args) -> int:
         d = {"enabled": cfg is not None, "config": str(vektor.config_path()), "env_off": os.environ.get("BELLEK_VEKTOR") == "0",
              "server": st, "socket": str(vektor.socket_path(root)), "model": vektor.MODEL_ID}
         d["temp_vault"] = vektor.is_temp_vault(root)
-        if cfg is None:
+        d["supported"] = vektor.supported()
+        if not d["supported"]:
+            txt = "vektör: bu platformda desteklenmiyor; arama sözcüksel"
+        elif cfg is None:
             txt = "vektör araması kapalı (kurmak için: bellek vektor kur)"
         elif st is None and not vektor.enabled(root):
             txt = "vektör araması bu vault için kapalı: geçici dizinde (deneme/test kasası); açmak için BELLEK_VEKTOR=1"
@@ -1390,7 +1403,7 @@ def cmd_vektor(args) -> int:
                 removed.append(str(pth))
         for d in (vektor.data_dir(), vektor.model_cache_dir()):
             if d.exists():
-                shutil.rmtree(d)
+                _io.rmtree(d)
                 removed.append(str(d))
         _out(args, {"removed": removed}, "kaldırıldı:\n" + "\n".join(removed) if removed else "kurulu değil")
         return 0
@@ -1458,7 +1471,7 @@ def cmd_ses(args) -> int:
                 pth.unlink()
                 removed.append(str(pth))
         if ses.data_dir().exists():
-            shutil.rmtree(ses.data_dir())
+            _io.rmtree(ses.data_dir())
             removed.append(str(ses.data_dir()))
         if managed:
             ctl("daemon-reload")
@@ -1484,13 +1497,13 @@ def cmd_ses(args) -> int:
     shutil.copy2(Path(__file__).resolve().parent / "edge" / "ses_sunucu.py", server)
     new = {"enabled": True, "python": str(vpy), "server": str(server), "port": port, "installed": utcnow()}
     ses.config_path().parent.mkdir(parents=True, exist_ok=True)
-    ses.config_path().write_text(json.dumps(new, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    ses.config_path().write_text(json.dumps(new, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="")
     manual = f"{vpy} -I {server} --port {port}"
     if args.servissiz or not systemctl:
         txt = f"seslendirme kuruldu; servis kurulmadı. Elle başlatmak için: {manual}"
     else:
         ses.unit_path().parent.mkdir(parents=True, exist_ok=True)
-        ses.unit_path().write_text(ses.unit_text(str(vpy), str(server), port), encoding="utf-8")
+        ses.unit_path().write_text(ses.unit_text(str(vpy), str(server), port), encoding="utf-8", newline="")
         ctl("daemon-reload")
         ok = ctl("enable", "--now", ses.SERVICE) == 0 and ctl("restart", ses.SERVICE) == 0
         txt = ("seslendirme kuruldu; servis açıldı (oturum açılışında kendiliğinden başlar)" if ok
@@ -1942,8 +1955,7 @@ def cmd_canary(args) -> int:
         res = backup.canary(Path(args.archive), target, now, log_vault=root)
     finally:
         if tmp is not None:  # kendi açtığımız geçici açım temizlenir (--target verilen kullanıcıya aittir)
-            import shutil
-            shutil.rmtree(tmp, ignore_errors=True)
+            _io.rmtree(tmp, ignore_errors=True)
     _out(args, res, f"{res['verdict'].upper()} (exit {res['exit_code']}) · spot {res['spot_ok']}/8 geçti, {res.get('spot_na', 0)} uygulanamaz" +
          (f" · {res.get('error')}" if res.get("error") else ""))
     return res["exit_code"]
@@ -1988,13 +2000,13 @@ def _canary_self_test(archive: Path, now: str) -> int:
         # 3. dolu hedef
         full = d / "t3"
         full.mkdir()
-        (full / "x").write_text("dolu")
+        (full / "x").write_text("dolu", encoding="utf-8", newline="")
         results["full_target"] = backup.canary(archive, full, now)["exit_code"]
-        ok = all(v != 0 for v in results.values()) and results["missing_file"] == 10 and (full / "x").read_text() == "dolu"
+        ok = all(v != 0 for v in results.values()) and results["missing_file"] == 10 and (full / "x").read_text(encoding="utf-8") == "dolu"
         print(json.dumps({"self_test": "green" if ok else "red", "exit_codes": results}, ensure_ascii=False))
         return 0 if ok else 1
     finally:
-        shutil.rmtree(d, ignore_errors=True)
+        _io.rmtree(d, ignore_errors=True)
 
 
 def _onay_istek(root: Path, now: str, istek: dict, bekle: bool) -> dict:
@@ -2583,6 +2595,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = p("night", cmd_night, "gece turu")
     s.add_argument("--dry-run", action="store_true")
     s.add_argument("--llm", action="store_true", help="LLM denetimi: benzer çiftleri iki modelle değerlendir, ikisi de 'aynı olgu' derse arşivle")
+    s.add_argument("--env-file", help="ortamı bu dosyadan yükle (gece.env; Windows/macOS zamanlayıcısı kullanır)")
     s = p("gece", cmd_gece, "zamanlanmış gece LLM denetimi: kur / durum / kaldir (S-67, S-107, S-108)")
     s.add_argument("op", choices=("kur", "durum", "kaldir"))
     s.add_argument("--cli", choices=("opencode", "claude"), help="kur: CLI arka ucunu zorla (verilmezse otomatik: opencode → claude)")
@@ -2739,6 +2752,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _io.utf8_stdio()
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == "hook":
         if os.environ.get("BELLEK_KANCA") == "0":

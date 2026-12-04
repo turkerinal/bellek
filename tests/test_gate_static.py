@@ -32,7 +32,7 @@ def imports(path: Path) -> set[str]:
 
 class Gate(VaultCase):
     def test_four_axes_fail_closed_on_error(self):  # Ö6
-        (self.root / "policy.json").write_text("{bozuk", encoding="utf-8")
+        (self.root / "policy.json").write_text("{bozuk", encoding="utf-8", newline="")
         for axis in gate.AXES:
             d = gate.decide(self.root, axis, {"target": "x.txt"})
             self.assertFalse(d.permit, axis)
@@ -167,7 +167,7 @@ class Static(unittest.TestCase):
 class DoctorFailOpen(VaultCase):
     def test_doctor_card_fail_open_on_corrupt_prefs(self):
         from bellek import doctor
-        (self.root / "prefs.json").write_text('{\n  "mode": ', encoding="utf-8")
+        (self.root / "prefs.json").write_text('{\n  "mode": ', encoding="utf-8", newline="")
         rep = doctor.check(self.root, "2026-12-04T00:00:00Z")
         self.assertTrue(any("kart denetimi yapılamadı" in w for w in rep["warnings"]), rep["warnings"])
 

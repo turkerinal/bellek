@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from bellek import audit, doctor, vault, vcs
+from bellek import audit, doctor, index, vault, vcs
 from bellek.hosts import hook
 
 from .helpers import NOW, VaultCase, draft
@@ -42,7 +42,7 @@ class Init(VcsCase):
     def test_init_ignores_and_first_commit(self):
         for rel in (".bellek/kaynak/x.py", ".bellek/serve-token", ".bellek/motor/bin/bellek", "pinned/Core.md"):
             (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
-            (self.root / rel).write_text("x\n")
+            (self.root / rel).write_text("x\n", encoding="utf-8", newline="")
         self.w(draft("İlk kayıt."))
         res = vcs.init(self.root, NOW)
         self.assertTrue(res["created"] and res["committed"], res)
@@ -94,11 +94,11 @@ class AutoCommit(VcsCase):
     def test_hook_stop_and_session_end_commit_vault_changes(self):
         vcs.init(self.root, NOW)
         (self.root / "pinned").mkdir(exist_ok=True)
-        (self.root / "pinned" / "Threads.md").write_text("# Threads\n\nDurum: v1\n")
+        (self.root / "pinned" / "Threads.md").write_text("# Threads\n\nDurum: v1\n", encoding="utf-8", newline="")
         hook.handle("claude", self.root, {"hook_event_name": "Stop", "session_id": "g"}, None, NOW)
         self.assertTrue(self.log()[0].startswith("bellek: tur sonu "), self.log()[:2])
         self.assertEqual(vcs.pending(self.root), [])
-        (self.root / "pinned" / "Threads.md").write_text("# Threads\n\nDurum: v2\n")
+        (self.root / "pinned" / "Threads.md").write_text("# Threads\n\nDurum: v2\n", encoding="utf-8", newline="")
         hook.handle("claude", self.root, {"hook_event_name": "SessionEnd", "session_id": "g"}, None, NOW)
         self.assertTrue(self.log()[0].startswith("bellek: oturum sonu "))
         self.assertIn("v2", git(self.root, "show", "HEAD:pinned/Threads.md"))
@@ -116,7 +116,7 @@ class AutoCommit(VcsCase):
         n = len(self.log())
         with mock.patch.dict(os.environ, {"BELLEK_NO_GIT": "1"}):
             (self.root / "pinned").mkdir(exist_ok=True)
-            (self.root / "pinned" / "k.md").write_text("# k\n")
+            (self.root / "pinned" / "k.md").write_text("# k\n", encoding="utf-8", newline="")
             self.assertEqual(vcs.commit(self.root, NOW, "x")["reason"], "disabled")
         self.assertEqual(len(self.log()), n)
 
@@ -127,7 +127,7 @@ class AutoCommit(VcsCase):
 
 class Failure(VcsCase):
     def test_broken_repo_counts_and_write_survives(self):
-        (self.root / ".git").write_text("gitdir: /yok/boyle/bir/yer\n")  # bozuk depo
+        (self.root / ".git").write_text("gitdir: /yok/boyle/bir/yer\n", encoding="utf-8", newline="")  # bozuk depo
         with mock.patch("sys.stderr"):
             res = vcs.commit(self.root, NOW, "x")
         self.assertFalse(res["committed"])
@@ -147,7 +147,7 @@ class Doctor(VcsCase):
         self.assertTrue(any("git takibi kapalı" in w for w in rep["warnings"]))
         vcs.init(self.root, NOW)
         (self.root / "pinned").mkdir(exist_ok=True)
-        (self.root / "pinned" / "x.md").write_text("# x\n")
+        (self.root / "pinned" / "x.md").write_text("# x\n", encoding="utf-8", newline="")
         rep = doctor.check(self.root, NOW)
         self.assertGreaterEqual(rep["info"]["git"]["pending"], 1)
         self.assertTrue(any("commit edilmemiş" in w for w in rep["warnings"]))
@@ -155,7 +155,7 @@ class Doctor(VcsCase):
 
     def test_doctor_does_not_report_its_own_counters(self):
         src = self.root / "kaynak.md"
-        src.write_text("port 2222\n", encoding="utf-8")
+        src.write_text("port 2222\n", encoding="utf-8", newline="")
         self.w(draft("Port 2222.", source={"type": "file", "ref": "kaynak.md", "quote": "port 2222"}))
         vcs.init(self.root, NOW)
         rep = doctor.check(self.root, NOW)  # stale_oran sayacını yazar
@@ -166,7 +166,7 @@ class Doctor(VcsCase):
 def _commit_worker(root, i, q):
     os.environ.update(ISOLATED)
     p = Path(root) / "pinned" / f"w{i}.md"
-    p.write_text(f"# w{i}\n")
+    p.write_text(f"# w{i}\n", encoding="utf-8", newline="")
     r = vcs.commit(Path(root), NOW, f"w{i}")
     q.put("ok" if r["committed"] else r["reason"])
 
@@ -188,6 +188,76 @@ class Concurrent(VcsCase):
         tracked = set(git(self.root, "ls-files").splitlines())
         self.assertTrue({f"pinned/w{i}.md" for i in range(5)} <= tracked)
         self.assertEqual([c for c in audit.read_counters(self.root) if c["name"] == "git_fail"], [])
+
+
+class Attributes(VcsCase):
+    def test_clone_with_autocrlf_preserves_note_bytes(self):
+        vcs.init(self.root, NOW)
+        self.w(draft("Satır sonu korunmalı.", body="Birinci satır.\nİkinci satır.\n"))
+        res = vcs.commit(self.root, NOW, "bellek: not")
+        self.assertTrue(res["committed"], res)
+
+        note = self.notes()[0]
+        rel = note.relative_to(self.root)
+        want = note.read_bytes()
+        self.assertNotIn(b"\r\n", want)
+
+        clone = self.tmp / "clone-autocrlf"
+        subprocess.run(["git", "-c", "core.autocrlf=true", "clone", "-q", str(self.root), str(clone)],
+                       check=True, capture_output=True, text=True)
+        got = (clone / rel).read_bytes()
+        self.assertNotIn(b"\r\n", got)
+        self.assertEqual(got, want)
+        index.catch_up(clone, NOW)
+        self.assertEqual(index.unverified(clone), [])
+
+    def test_clone_and_checkout_with_core_eol_crlf_preserves_bytes(self):
+        vcs.init(self.root, NOW)
+        self.w(draft("EOL crlf ayarı baytları bozmamalı.", body="Satır A.\nSatır B.\n"))
+        res = vcs.commit(self.root, NOW, "bellek: not")
+        self.assertTrue(res["committed"], res)
+
+        note = self.notes()[0]
+        rel = note.relative_to(self.root)
+        want_note = note.read_bytes()
+        day_log = sorted((self.root / "log").glob("????-??-??.jsonl"))[0]
+        rel_log = day_log.relative_to(self.root)
+        want_log = day_log.read_bytes()
+
+        for tag, cfg in (("eol", ("-c", "core.eol=crlf")),
+                         ("both", ("-c", "core.autocrlf=true", "-c", "core.eol=crlf"))):
+            clone = self.tmp / f"clone-{tag}"
+            subprocess.run(["git", *cfg, "clone", "-q", str(self.root), str(clone)],
+                           check=True, capture_output=True, text=True)
+            self.assertEqual((clone / rel).read_bytes(), want_note, tag)
+            self.assertEqual((clone / rel_log).read_bytes(), want_log, tag)
+            (clone / rel).unlink()
+            subprocess.run(["git", *cfg, "-C", str(clone), "checkout", "--", rel.as_posix()],
+                           check=True, capture_output=True, text=True)
+            self.assertEqual((clone / rel).read_bytes(), want_note, f"{tag}:checkout")
+            self.assertNotIn(b"\r\n", (clone / rel).read_bytes(), f"{tag}:checkout")
+
+    def test_ensure_attributes_upgrades_existing_vault_and_keeps_union_last(self):
+        vcs.init(self.root, NOW)
+        ga = self.root / ".gitattributes"
+        # Eski vault: yalnız merge=union ve kullanıcı satırları var.
+        ga.write_text("# kullanici kurali\n*.png binary\nlog/*.jsonl merge=union\n*.pdf binary\n", encoding="utf-8", newline="")
+        added = vcs.ensure_attributes(self.root)
+        self.assertEqual(added, ["* -text"])
+        lines = ga.read_text(encoding="utf-8").splitlines()
+        self.assertIn("# kullanici kurali", lines)
+        self.assertIn("*.png binary", lines)
+        self.assertIn("*.pdf binary", lines)
+        self.assertIn("* -text", lines)
+        self.assertEqual(lines[-1], "log/*.jsonl merge=union")
+        self.assertNotIn(b"\r\n", ga.read_bytes())
+        # İkinci çağrı idempotent.
+        self.assertEqual(vcs.ensure_attributes(self.root), [])
+        # Git nitelikleri gerçekten uyguluyor: notta text unset, günlükte hem text unset hem merge=union.
+        self.assertIn("text: unset", git(self.root, "check-attr", "text", "--", "notes/2026/11/x.md"))
+        log_attrs = git(self.root, "check-attr", "text", "merge", "--", "log/2026-11-12.jsonl")
+        self.assertIn("text: unset", log_attrs)
+        self.assertIn("merge: union", log_attrs)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,10 @@ Kurallar:
 - Sunucu geçici kasada çok daha kısa boşta kalma süresiyle kapanır; her çıkış yolunda `.spawn` kilidini siler.
 - Test takımı geçici dosyalarını tek bir koşu kökünde açar ve çıkışta siler; ayrık güncelleme süreci başlatmaz.
 """
-import fcntl
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
 import io
 import json
 import os
@@ -48,7 +51,7 @@ class _VektorAcik(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.d, True)
         cfg = self.d / "cfg" / "bellek"
         cfg.mkdir(parents=True)
-        (cfg / "vektor.json").write_text(json.dumps({"enabled": True, "python": "/yok/python"}))
+        (cfg / "vektor.json").write_text(json.dumps({"enabled": True, "python": "/yok/python"}), encoding="utf-8", newline="")
         (self.d / "run").mkdir()
         env = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.d / "cfg"),
                                            "XDG_RUNTIME_DIR": str(self.d / "run")})
@@ -64,6 +67,7 @@ class GeciciKasaVektorKapali(_VektorAcik):
         for p in ("/home/u/bellek", "/home/u/tmp/bellek", "/srv/tmpx/v"):
             self.assertFalse(vektor.is_temp_vault(Path(p)), p)
 
+    @unittest.skipUnless(vektor.supported(), "vektör bu platformda kapsam dışı: hep kapalı")
     def test_temp_vault_off_by_default(self):
         tmp_root = Path("/tmp/opencode/dil.XXXX/v")
         self.assertTrue(vektor.enabled())  # cihaz ayarı açık
@@ -75,10 +79,12 @@ class GeciciKasaVektorKapali(_VektorAcik):
         sp.assert_not_called()
         rq.assert_not_called()
 
+    @unittest.skipUnless(vektor.supported(), "vektör bu platformda kapsam dışı: hep kapalı")
     def test_explicit_env_enables_temp_vault(self):
         with mock.patch.dict(os.environ, {"BELLEK_VEKTOR": "1"}):
             self.assertTrue(vektor.enabled(Path("/tmp/x/v")))
 
+    @unittest.skipUnless(vektor.supported(), "vektör bu platformda kapsam dışı: hep kapalı")
     def test_durum_says_off_for_temp_vault(self):
         from bellek import vault
         root = vault.init_vault(self.d / "v")
@@ -112,6 +118,7 @@ class BostaKalma(unittest.TestCase):
 
 
 @unittest.skipIf(np is None, "numpy yok")
+@unittest.skipUnless(vektor.supported() and fcntl, "vektör sunucusu bu platformda yok (UNIX soketi)")
 class SunucuGeciciKasa(VaultCase):
     def setUp(self):
         super().setUp()
@@ -139,7 +146,7 @@ class SunucuGeciciKasa(VaultCase):
         sock = vektor.socket_path(self.root)
         sock.parent.mkdir(parents=True, exist_ok=True)
         spawn = sock.with_suffix(".spawn")
-        spawn.write_text("1")
+        spawn.write_text("1", encoding="utf-8", newline="")
         fd = os.open(str(sock.with_suffix(".lock")), os.O_RDWR | os.O_CREAT, 0o600)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -154,7 +161,7 @@ class SunucuGeciciKasa(VaultCase):
         from bellek import vektor_sunucu as S
         spawn = vektor.socket_path(self.root).with_suffix(".spawn")
         spawn.parent.mkdir(parents=True, exist_ok=True)
-        spawn.write_text("1")
+        spawn.write_text("1", encoding="utf-8", newline="")
         with mock.patch.object(S, "fastembed_model", side_effect=RuntimeError("model yok")):
             with self.assertRaises(RuntimeError):
                 S.serve(self.root, idle_s=1, out=io.StringIO())
@@ -177,9 +184,10 @@ class TestTakimiArtikBirakmaz(unittest.TestCase):
     def test_suite_leaves_no_temp_dirs(self):
         t = Path(tempfile.mkdtemp(prefix="bellek-gt-tmpdir-"))
         self.addCleanup(shutil.rmtree, t, True)
-        env = {**CLEAN_ENV, "TMPDIR": str(t), "HOME": os.environ.get("HOME", "/nonexistent")}
-        mods = ["tests.test_yetki_yetim", "tests.test_denetim_s74_f.AgentsMarkers",
-                "tests.test_denetim_s74_f.BackfillRobust", "tests.test_guncelleme"]
+        # Windows'ta tempfile TMPDIR'e değil TMP/TEMP'e bakar.
+        env = {**CLEAN_ENV, "TMPDIR": str(t), "TMP": str(t), "TEMP": str(t), "HOME": os.environ.get("HOME", "/nonexistent")}
+        mods = (["tests.test_yetki_yetim"] if sys.platform == "linux" else []) + [  # yetki yalnız Linux'ta
+            "tests.test_denetim_s74_f.AgentsMarkers", "tests.test_denetim_s74_f.BackfillRobust", "tests.test_guncelleme"]
         r = subprocess.run([sys.executable, "-m", "unittest", "-q", *mods], cwd=str(KOK), env=env,
                            capture_output=True, text=True, timeout=600)
         self.assertEqual(r.returncode, 0, r.stderr[-2000:])

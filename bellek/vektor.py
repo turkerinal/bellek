@@ -14,12 +14,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import shutil
 import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
+from . import _io
 
 # Model: embeddinggemma-300m, ONNX q4 (S-79 kıyası: Türkçede en iyi kalite/RAM). Önekler model kartındandır.
 MODEL_ID = "google/embeddinggemma-300m-q4"
@@ -91,26 +91,36 @@ def load_config() -> dict | None:
 _TEMP_ROOTS = ("/tmp", "/var/tmp", "/dev/shm")
 
 
+def supported() -> bool:
+    """Vektör sunucusu UNIX soketi ister. Windows CPython'da `socket.AF_UNIX` yok (Win11'de ölçüldü); adlandırılmış
+    kanal (multiprocessing.connection) kanca bütçesini dondurabildiği için Windows'ta vektör araması kapsam dışıdır."""
+    return os.name != "nt" and hasattr(socket, "AF_UNIX")
+
+
+def _is_under(p: str, base: str, mod=os.path) -> bool:
+    """`p`, `base`'in kendisi ya da altında mı? Ayırıcı ve (Windows'ta) büyük/küçük harf platforma göre."""
+    p, base = mod.normcase(mod.normpath(p)), mod.normcase(mod.normpath(base))
+    if not base or mod.dirname(base) == base:  # kök ("/", "C:\") geçici sayılmaz
+        return False
+    return p == base or p.startswith(base.rstrip(mod.sep) + mod.sep)
+
+
 def is_temp_vault(root: Path) -> bool:
-    """Vault geçici dizinde mi (/tmp, /var/tmp, /dev/shm, $TMPDIR)? Deneme/test kasası sayılır."""
+    """Vault geçici dizinde mi (/tmp, /var/tmp, /dev/shm, $TMPDIR, Windows'ta %TEMP%)? Deneme/test kasası sayılır."""
     import tempfile
     try:
-        p = Path(os.path.realpath(str(root)))
+        p = os.path.realpath(str(root))
     except (OSError, ValueError):
         return False
     bases = {*_TEMP_ROOTS, os.path.realpath(tempfile.gettempdir())}
-    for b in bases:
-        for base in {b, os.path.realpath(b)}:
-            if base not in ("", "/") and (str(p) == base or str(p).startswith(base.rstrip("/") + "/")):
-                return True
-    return False
+    return any(_is_under(p, base) for b in bases for base in {b, os.path.realpath(b)})
 
 
 def enabled(root: Path | None = None) -> bool:
     """Cihaz ayarı açık mı; `root` verilirse o vault için. Geçici dizindeki vault'ta (deneme/test kasası) vektör
     varsayılan KAPALIDIR: yoksa her deneme kasası ~700 MB'lık bir sunucu açar (2026-11-30 dil.XP3d olayı).
     Yalnız açık `BELLEK_VEKTOR=1` geçici vault'ta da açar (vektör testleri)."""
-    if load_config() is None:
+    if not supported() or load_config() is None:
         return False
     if root is not None and is_temp_vault(root) and os.environ.get("BELLEK_VEKTOR", "") != "1":
         return False
@@ -128,9 +138,18 @@ def idle_for(root: Path) -> float:
 def socket_path(root: Path) -> Path:
     """Vault başına bir soket; kullanıcıya özel çalışma dizininde (unix soket yolu ≤108 karakter)."""
     run = os.environ.get("XDG_RUNTIME_DIR", "")
-    base = Path(run) if run and os.path.isabs(run) and os.path.isdir(run) else Path("/tmp") / f"bellek-{os.getuid()}"
     h = hashlib.sha256(str(Path(root).resolve()).encode()).hexdigest()[:16]
-    return base / f"bellek-vektor-{h}.sock"
+    name = f"bellek-vektor-{h}.sock"
+    # sun_path sınırı (NUL dahil): Linux 108, macOS/BSD 104. Aşan XDG_RUNTIME_DIR yolu bind'de düşerdi.
+    limit = 107 if sys.platform.startswith("linux") else 103
+    if run and os.path.isabs(run) and os.path.isdir(run) and len(os.fsencode(os.path.join(run, name))) <= limit:
+        base = Path(run)
+    elif hasattr(os, "getuid"):
+        base = Path("/tmp") / f"bellek-{os.getuid()}"
+    else:  # Windows: uid yok; geçici dizin zaten kullanıcıya özeldir (soket orada kullanılmaz, yalnız durumda yazılır)
+        import tempfile
+        base = Path(tempfile.gettempdir()) / "bellek"
+    return base / name
 
 
 def log_path(root: Path) -> Path:
@@ -138,7 +157,9 @@ def log_path(root: Path) -> Path:
 
 
 def request(root: Path, req: dict, timeout: float) -> dict | None:
-    """Sunucuya tek istek. Bağlanamazsa, zaman aşarsa ya da yanıt bozuksa None."""
+    """Sunucuya tek istek. Bağlanamazsa, zaman aşarsa, yanıt bozuksa ya da platform desteklemiyorsa None."""
+    if not supported():
+        return None
     path = socket_path(root)
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.settimeout(timeout)
@@ -170,7 +191,7 @@ def spawn(root: Path, cfg: dict) -> bool:
         lock.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         if lock.exists() and time.time() - lock.stat().st_mtime < 60:
             return False
-        lock.write_text(str(os.getpid()), encoding="utf-8")
+        lock.write_text(str(os.getpid()), encoding="utf-8", newline="")
     except OSError:
         return False
     motor = Path(__file__).resolve().parent.parent
@@ -260,13 +281,13 @@ def _reason_from(stage: str, out: str = "", err: str = "", exc: BaseException | 
 def _cleanup_partial(venv: Path, had_venv: bool, had_cache: bool) -> None:
     """Başarısız kurulumda yarım kalmış venv/model önbelleğini temizler; var olan kurulu ortama dokunmaz."""
     if not had_venv and venv.exists():
-        shutil.rmtree(venv, ignore_errors=True)
+        _io.rmtree(venv, ignore_errors=True)
         try:
             data_dir().rmdir()
         except OSError:
             pass
     if not had_cache and model_cache_dir().exists():
-        shutil.rmtree(model_cache_dir(), ignore_errors=True)
+        _io.rmtree(model_cache_dir(), ignore_errors=True)
 
 
 def install(root: Path, *, device: str = "cpu", python: str | None = None, now: str = "",
@@ -275,6 +296,9 @@ def install(root: Path, *, device: str = "cpu", python: str | None = None, now: 
     ayar yazmaz ve `{"ok": False, "stage", "reason", "device"}` döner."""
     if device not in DEVICES:
         device = "cpu"
+    if not supported():
+        return {"ok": False, "stage": "platform", "device": device,
+                "reason": "bu platformda vektör araması desteklenmiyor (UNIX soketi yok); arama sözcüksel kalır"}
     py = python or sys.executable
     venv = data_dir() / "venv"
     vpy = venv / "bin" / "python"
@@ -300,10 +324,11 @@ def install(root: Path, *, device: str = "cpu", python: str | None = None, now: 
         last = k == len(steps) - 1
         try:
             if quiet:
-                r = subprocess.run(cmd, env=env, capture_output=True, text=True)
+                r = subprocess.run(cmd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
             else:
                 r = subprocess.run(cmd, env=env, stdout=subprocess.PIPE if last else None,
-                                   stderr=subprocess.PIPE if quiet else None, text=True)
+                                   stderr=subprocess.PIPE if quiet else None, text=True,
+                                   encoding="utf-8", errors="replace")
         except (OSError, subprocess.SubprocessError) as e:
             _cleanup_partial(venv, had_venv, had_cache)
             return {"ok": False, "stage": stage, "reason": _reason_from(stage, exc=e), "device": device}
@@ -321,7 +346,7 @@ def install(root: Path, *, device: str = "cpu", python: str | None = None, now: 
     cp.parent.mkdir(parents=True, exist_ok=True)
     tmp = cp.with_name(f".{cp.name}.{os.getpid()}.tmp")
     try:
-        tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="")
         tmp.replace(cp)
     finally:
         tmp.unlink(missing_ok=True)

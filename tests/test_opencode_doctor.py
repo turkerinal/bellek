@@ -12,12 +12,12 @@ class OpencodeDoctor(VaultCase):
         cfg = self.tmp / "cfg"
         if plugin:
             (self.root / ".opencode" / "plugins").mkdir(parents=True, exist_ok=True)
-            (self.root / ".opencode" / "plugins" / "bellek.js").write_text("// x\n")
+            (self.root / ".opencode" / "plugins" / "bellek.js").write_text("// x\n", encoding="utf-8", newline="")
         for name, sub, data in (("opencode.json", "opencode", opencode), ("session-warming.json", "openchamber", per_session)):
             if data is not None:
                 (cfg / sub).mkdir(parents=True, exist_ok=True)
-                (cfg / sub / name).write_text(data if isinstance(data, str) else json.dumps(data))
-        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(cfg), "HOME": str(self.tmp / "home")}):
+                (cfg / sub / name).write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8", newline="")
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(cfg), "HOME": str(self.tmp / "home"), "USERPROFILE": str(self.tmp / "home")}):
             return doctor.check(self.root, NOW)
 
     def warned(self, rep, word):
@@ -60,7 +60,7 @@ class OpencodeDoctor(VaultCase):
         (self.tmp / "home" / ".claude" / "skills" / "synced" / "uuid").mkdir(parents=True)
         (self.tmp / "home" / ".claude" / "skills" / "synced" / "uuid" / "tarayici").mkdir()
         (self.tmp / "home" / ".claude" / "skills" / "synced" / "uuid" / "tarayici" / "SKILL.md").write_text(
-            "---\nname: tarayici\ndescription: Read this before mcp__Claude_Browser__navigate.\n---\n\ngövde\n")
+            "---\nname: tarayici\ndescription: Read this before mcp__Claude_Browser__navigate.\n---\n\ngövde\n", encoding="utf-8", newline="")
         rep = self.check()
         self.assertTrue(any(w.startswith("opencode: skill tarayici") and "--uygula" in w for w in rep["warnings"]))
         self.assertEqual(rep["info"]["opencode"]["skills"]["skill_sayisi"], 1)
@@ -70,7 +70,7 @@ class OpencodeDoctor(VaultCase):
     def test_toplam_tanim_esigi_asilinca_ayri_uyari(self):
         d = self.tmp / "home" / ".claude" / "skills" / "uzun"
         d.mkdir(parents=True)
-        (d / "SKILL.md").write_text("---\nname: uzun\ndescription: " + "x" * 5001 + "\n---\n")
+        (d / "SKILL.md").write_text("---\nname: uzun\ndescription: " + "x" * 5001 + "\n---\n", encoding="utf-8", newline="")
         rep = self.check()
         self.assertTrue(any("tur başına" in w for w in rep["warnings"]))
 
@@ -86,7 +86,7 @@ class SicakTutmaVeSikistirma(VaultCase):
         for name, sub, data in (("opencode.json", "opencode", opencode), ("session-warming.json", "openchamber", per)):
             if data is not None:
                 (self.cfg / sub).mkdir(parents=True, exist_ok=True)
-                (self.cfg / sub / name).write_text(json.dumps(data))
+                (self.cfg / sub / name).write_text(json.dumps(data), encoding="utf-8", newline="")
         from bellek import openchamber
         return [b["anahtar"] for b in openchamber.bulgular(openchamber.durum(self.cfg))]
 
@@ -140,7 +140,7 @@ class OpenChamberAyar(VaultCase):
         self.path = self.cfg / "openchamber" / "settings.json"
 
     def yaz(self, **st):
-        self.path.write_text(json.dumps(st))
+        self.path.write_text(json.dumps(st), encoding="utf-8", newline="")
 
     def test_varsayilanlar_ve_bulgular(self):
         from bellek import openchamber
@@ -165,7 +165,7 @@ class OpenChamberAyar(VaultCase):
             {"ok": True, "yol": "dosya", "degisen": {"agentMemoryToolEnabled": False, "agentKnowledgeToolEnabled": False},
              "yedek": str(baks[0])},
         )
-        st = json.loads(self.path.read_text())
+        st = json.loads(self.path.read_text(encoding="utf-8"))
         self.assertEqual(st, {"locale": "tr", "agentMemoryToolEnabled": False, "agentNotifyToolEnabled": True, "agentKnowledgeToolEnabled": False})
         self.assertEqual(openchamber.uygula(self.cfg), {"ok": True, "yol": None, "degisen": {}})
         self.assertEqual(len(list(self.path.parent.glob("settings.json.bellek-yedek-*"))), 1)
@@ -173,14 +173,14 @@ class OpenChamberAyar(VaultCase):
     def test_uygula_calisan_uygulamada_uctan_ve_hata_dosyaya_dokunmaz(self):
         from bellek import openchamber
         self.yaz(desktopLocalPort=5, agentMemoryToolEnabled=True, agentKnowledgeToolEnabled=False)
-        once = self.path.read_text()
+        once = self.path.read_text(encoding="utf-8")
         calls = []
         res = openchamber.uygula(self.cfg, put=lambda port, body: calls.append((port, body)) or "ok")
         self.assertEqual((res["ok"], res["yol"], calls), (True, "api", [(5, {"agentMemoryToolEnabled": False})]))
-        self.assertEqual(self.path.read_text(), once)  # dosyayı uygulama yazar, bellek değil
+        self.assertEqual(self.path.read_text(encoding="utf-8"), once)  # dosyayı uygulama yazar, bellek değil
         res = openchamber.uygula(self.cfg, put=lambda port, body: "HTTP 500")
         self.assertFalse(res["ok"])
-        self.assertEqual(self.path.read_text(), once)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), once)
         self.assertEqual(openchamber.uygula(self.cfg, put=lambda port, body: "kapali")["yol"], "dosya")
 
     def test_kenar_cagrisi_kapali_portta_kapali_der(self):
@@ -194,15 +194,15 @@ class OpenChamberAyar(VaultCase):
     def test_uygula_ayar_yoksa_ya_da_bozuksa_yazmaz(self):
         from bellek import openchamber
         self.assertFalse(openchamber.uygula(self.cfg)["ok"])
-        self.path.write_text("{bozuk")
+        self.path.write_text("{bozuk", encoding="utf-8", newline="")
         self.assertFalse(openchamber.uygula(self.cfg)["ok"])
-        self.assertEqual(self.path.read_text(), "{bozuk")
+        self.assertEqual(self.path.read_text(encoding="utf-8"), "{bozuk")
 
     def test_doctor_arac_uyarisi(self):
         (self.root / ".opencode" / "plugins").mkdir(parents=True, exist_ok=True)
-        (self.root / ".opencode" / "plugins" / "bellek.js").write_text("// x\n")
+        (self.root / ".opencode" / "plugins" / "bellek.js").write_text("// x\n", encoding="utf-8", newline="")
         self.yaz(agentMemoryToolEnabled=True)
-        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.cfg), "HOME": str(self.tmp / "home")}):
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.cfg), "HOME": str(self.tmp / "home"), "USERPROFILE": str(self.tmp / "home")}):
             rep = doctor.check(self.root, NOW)
         self.assertTrue(any("agentMemoryToolEnabled" in w and "--uygula" in w for w in rep["warnings"]))
         self.assertTrue(rep["ok"])
@@ -227,7 +227,7 @@ class SetupOpenChamberTest(VaultCase):
         self.vault = self.home / "bellek"
         self.settings = self.cfg / "openchamber" / "settings.json"
         self.env = {
-            "HOME": str(self.home),
+            "HOME": str(self.home), "USERPROFILE": str(self.home),
             "PATH": str(self.bindir),
             "XDG_CONFIG_HOME": str(self.cfg),
             "XDG_DATA_HOME": str(self.home / ".local" / "share"),
@@ -252,7 +252,7 @@ class SetupOpenChamberTest(VaultCase):
     def _write_settings(self, data):
         self.settings.parent.mkdir(parents=True, exist_ok=True)
         txt = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=2) + "\n"
-        self.settings.write_text(txt, encoding="utf-8")
+        self.settings.write_text(txt, encoding="utf-8", newline="")
         return txt
 
     def test_setup_applies_openchamber_via_file_and_leaves_backup(self):

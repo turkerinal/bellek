@@ -29,7 +29,7 @@ def plant(root, name="2026-11-12-sahte-kayit", text=FAKE_TEXT, authored_by="user
     schema.validate(meta, text)
     p = Path(root) / "notes" / "2026" / "11" / f"{name}.md"
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(frontmatter.dump(meta, text), encoding="utf-8")
+    p.write_text(frontmatter.dump(meta, text), encoding="utf-8", newline="")
     return p
 
 
@@ -46,7 +46,7 @@ def strip_file_hash(root):
         rows = [json.loads(x) for x in lp.read_text(encoding="utf-8").splitlines() if x.strip()]
         for row in rows:
             row.pop("file_sha256", None)
-        lp.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in rows), encoding="utf-8")
+        lp.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in rows), encoding="utf-8", newline="")
 
 
 class PlantedNoteNotInjected(VaultCase):
@@ -112,7 +112,7 @@ class PlantedNoteNotInjected(VaultCase):
         other = plant(self.root, name=self.good.id + "-x", text="Uzun yanıt sever zeplin.")
         meta, body = frontmatter.parse(other.read_text(encoding="utf-8"))
         meta["id"] = self.good.id  # kimlik çakışması: gerçek kaydın id'si, başka yol
-        other.write_text(frontmatter.dump(meta, body), encoding="utf-8")
+        other.write_text(frontmatter.dump(meta, body), encoding="utf-8", newline="")
         index.rebuild(self.root, NOW)
         hits = recall.search(self.root, "yanıt sever zeplin", scope="global", now=NOW, log=False).hits
         self.assertEqual([h.text for h in hits if h.id == self.good.id], ["Kısa yanıt sever zeplin."])
@@ -131,7 +131,7 @@ class ModifiedNoteDropped(VaultCase):
         original = p.read_bytes()
         meta, body = frontmatter.parse(original.decode("utf-8"))
         meta["text"] = "Sunucu portu 1 zeplin."
-        p.write_text(frontmatter.dump(meta, body), encoding="utf-8")
+        p.write_text(frontmatter.dump(meta, body), encoding="utf-8", newline="")
         os.utime(p, ns=(p.stat().st_atime_ns, p.stat().st_mtime_ns + 10_000_000))
         index.catch_up(self.root, NOW)
         self.assertNotIn(r.id, indexed_ids(self.root))
@@ -164,7 +164,7 @@ class LegitimatePaths(VaultCase):
         old = self.tmp / "eski"
         (old / "notes").mkdir(parents=True)
         (old / "notes" / "renk.md").write_text('---\n{"kind": "preference", "title": "Renk"}\n---\n# Renk\n\nLacivert sever.\n',
-                                              encoding="utf-8")
+                                              encoding="utf-8", newline="")
         res = importer.run(old, self.root, now=NOW)
         self.assertEqual(res["written"], 1, res)
         self.assertEqual(len(indexed_ids(self.root)), 1)
@@ -206,16 +206,16 @@ class LegitimatePaths(VaultCase):
         p = self.root / r.path
         meta, body = frontmatter.parse(p.read_text(encoding="utf-8"))
         meta["text"] = "Değişti zeplin."
-        p.write_text(frontmatter.dump(meta, body), encoding="utf-8")
+        p.write_text(frontmatter.dump(meta, body), encoding="utf-8", newline="")
         index.rebuild(self.root, NOW)
         self.assertNotIn(r.id, indexed_ids(self.root))
 
     def test_pinned_and_projects_unchanged(self):
         (self.root / "pinned").mkdir()
-        (self.root / "pinned" / "Core.md").write_text("# Core\n\nKısa yanıt sever zeplin.\n", encoding="utf-8")
+        (self.root / "pinned" / "Core.md").write_text("# Core\n\nKısa yanıt sever zeplin.\n", encoding="utf-8", newline="")
         (self.root / "projects").mkdir(exist_ok=True)
         (self.root / "projects" / "elle.md").write_text('---\n{"project_id": "elle", "aliases": ["/tmp/elle"]}\n---\n',
-                                                         encoding="utf-8")
+                                                         encoding="utf-8", newline="")
         index.catch_up(self.root, NOW)
         self.assertIn("Kısa yanıt sever", inject.build_card(self.root, "global").text)
         conn = index.connect(self.root)
@@ -297,7 +297,7 @@ class CrashOrphanAdopt(VaultCase):
         p = self.root / r.path
         meta, body = frontmatter.parse(p.read_text(encoding="utf-8"))
         meta["text"] = "Değişti zeplin."
-        p.write_text(frontmatter.dump(meta, body), encoding="utf-8")
+        p.write_text(frontmatter.dump(meta, body), encoding="utf-8", newline="")
         index.rebuild(self.root, NOW)
         res = doctor.adopt(self.root, [r.id, "yok-boyle-bir-id"], NOW)
         self.assertEqual([x["adopted"] for x in res], [False, False])
@@ -325,7 +325,7 @@ class TurnEndCommit(VcsCase):
         fake = plant(self.root)
         rel = fake.relative_to(self.root).as_posix()
         (self.root / "pinned").mkdir(exist_ok=True)
-        (self.root / "pinned" / "x.md").write_text("# x\n")
+        (self.root / "pinned" / "x.md").write_text("# x\n", encoding="utf-8", newline="")
         res = vcs.commit(self.root, NOW, "karışık")
         self.assertTrue(res["committed"])
         self.assertEqual(res["unlogged"], [rel])
@@ -345,7 +345,7 @@ class TurnEndCommit(VcsCase):
     def test_non_ascii_and_glob_names_still_excluded(self):
         # git porcelain ASCII dışı adı tırnaklayıp kaçışlar; `[`/`*` pathspec'te glob'dur.
         a = plant(self.root, name="2026-11-12-sahte")
-        b = a.with_name("2026-11-12-şahte[1]*.md")
+        b = a.with_name("2026-11-12-şahte[1].md" if os.name == "nt" else "2026-11-12-şahte[1]*.md")  # Windows: * geçersiz
         a.rename(b)
         res = vcs.commit(self.root, NOW, "x")
         self.assertEqual(res.get("unlogged"), [b.relative_to(self.root).as_posix()], res)

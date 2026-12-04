@@ -12,6 +12,8 @@ from pathlib import Path
 
 from bellek import vault
 
+from .helpers import CLEAN_ENV, fake_cli
+
 REPO = Path(__file__).resolve().parents[1]
 
 
@@ -23,13 +25,15 @@ class Layout(unittest.TestCase):
         self.home.mkdir()
         self.bindir.mkdir()
         # Hermetik PATH: makinedeki gerçek opencode/claude/systemctl sızmasın.
-        for tool in ("python3", "sh", "env", "git", "dirname"):
-            src = shutil.which(tool)
-            if src:
-                (self.bindir / tool).symlink_to(src)
+        if sys.platform != "win32":
+            for tool in ("python3", "sh", "env", "git", "dirname"):
+                src = shutil.which(tool)
+                if src:
+                    (self.bindir / tool).symlink_to(src)
+        base = {**CLEAN_ENV, "PATH": f"{self.bindir}{os.pathsep}{CLEAN_ENV['PATH']}"} if sys.platform == "win32" else {"PATH": str(self.bindir)}
         self.env = {
-            "PATH": str(self.bindir),
-            "HOME": str(self.home),
+            **base,
+            "HOME": str(self.home), "USERPROFILE": str(self.home),
             "XDG_CONFIG_HOME": str(self.home / ".config"),
             "XDG_DATA_HOME": str(self.home / ".local" / "share"),
             "XDG_CACHE_HOME": str(self.home / ".cache"),
@@ -46,7 +50,7 @@ class Layout(unittest.TestCase):
                               timeout=180, env=self.env, cwd=str(cwd or self.home))
 
     def cfg(self):
-        return json.loads((self.home / ".config/bellek/config.json").read_text())
+        return json.loads((self.home / ".config/bellek/config.json").read_text(encoding="utf-8"))
 
     def test_default_setup_creates_vault_and_projects(self):
         r = self.run_b("setup", "--host", "claude", "--no-git")
@@ -57,11 +61,11 @@ class Layout(unittest.TestCase):
         self.assertEqual(self.cfg(), {"vault": str(v.resolve()), "projects": str(proj.resolve())})
         d = self.run_b("projects", "dir", cwd=self.tmp)  # vault dışından: yapılandırmadan bulunur
         self.assertEqual(d.stdout.strip(), str(proj.resolve()), d.stderr)
-        self.assertIn("projects dir", (v / "AGENTS.md").read_text())
+        self.assertIn("projects dir", (v / "AGENTS.md").read_text(encoding="utf-8"))
 
     def test_default_refuses_nonempty_non_vault(self):
         (self.home / "bellek").mkdir()
-        (self.home / "bellek" / "README.md").write_text("klon\n")
+        (self.home / "bellek" / "README.md").write_text("klon\n", encoding="utf-8", newline="")
         r = self.run_b("setup", "--host", "claude", "--no-git")
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("dolu ve vault değil", r.stderr)
@@ -77,7 +81,7 @@ class Layout(unittest.TestCase):
     def test_config_of_other_vault_is_kept(self):
         other = {"vault": str(self.tmp / "baska")}
         (self.home / ".config/bellek").mkdir(parents=True)
-        (self.home / ".config/bellek/config.json").write_text(json.dumps(other))
+        (self.home / ".config/bellek/config.json").write_text(json.dumps(other), encoding="utf-8", newline="")
         r = self.run_b("setup", str(self.tmp / "ikinci"), "--host", "claude", "--no-git",
                        "--projects", str(self.tmp / "p"))
         self.assertEqual(r.returncode, 0, r.stderr[-800:])
@@ -97,10 +101,10 @@ class AgentsRefresh(unittest.TestCase):
         try:
             root = vault.init_vault(tmp / "v")
             a = root / "AGENTS.md"
-            a.write_text("# Benim\n\nkendi notum\n\n" + vault.AGENTS_BLOCK.replace("projects dir", "ESKI"))
+            a.write_text("# Benim\n\nkendi notum\n\n" + vault.AGENTS_BLOCK.replace("projects dir", "ESKI"), encoding="utf-8", newline="")
             changed = install.refresh_hosts(root, [])
             self.assertIn(str(a), changed)
-            txt = a.read_text()
+            txt = a.read_text(encoding="utf-8")
             self.assertIn("projects dir", txt)
             self.assertNotIn("ESKI", txt)
             self.assertIn("kendi notum", txt)
@@ -120,13 +124,15 @@ class SetupGlobalBridge(unittest.TestCase):
         self.home.mkdir()
         self.bindir.mkdir()
         # Hermetik PATH: /usr/bin içinde gerçek claude/opencode olabileceği için yalnız gerekli araçlar bağlanır.
-        for tool in ("python3", "sh", "env", "git", "dirname"):
-            src = shutil.which(tool)
-            if src:
-                (self.bindir / tool).symlink_to(src)
+        if sys.platform != "win32":
+            for tool in ("python3", "sh", "env", "git", "dirname"):
+                src = shutil.which(tool)
+                if src:
+                    (self.bindir / tool).symlink_to(src)
+        base = {**CLEAN_ENV, "PATH": f"{self.bindir}{os.pathsep}{CLEAN_ENV['PATH']}"} if sys.platform == "win32" else {"PATH": str(self.bindir)}
         self.env = {
-            "PATH": str(self.bindir),
-            "HOME": str(self.home),
+            **base,
+            "HOME": str(self.home), "USERPROFILE": str(self.home),
             "XDG_CONFIG_HOME": str(self.home / ".config"),
             "TMPDIR": str(self.tmp),
             "BELLEK_VEKTOR": "0",
@@ -134,10 +140,7 @@ class SetupGlobalBridge(unittest.TestCase):
         }
 
     def _add_fake_cli(self, name: str):
-        p = self.bindir / name
-        p.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-        p.chmod(0o755)
-        return p
+        return fake_cli(self.bindir, name, "exit 0\n")
 
     def _run_b(self, *args):
         return subprocess.run(
@@ -150,7 +153,7 @@ class SetupGlobalBridge(unittest.TestCase):
         orig = '{"existingKey": 1}\n'
         cset = self.home / ".claude" / "settings.json"
         cset.parent.mkdir(parents=True)
-        cset.write_text(orig, encoding="utf-8")
+        cset.write_text(orig, encoding="utf-8", newline="")
 
         r = self._run_b("setup", str(self.home / "bellek"), "--projects", str(self.home / "bellek-projects"), "--no-git", "--global")
         self.assertEqual(r.returncode, 0, f"out={r.stdout}\nerr={r.stderr}")
@@ -162,7 +165,7 @@ class SetupGlobalBridge(unittest.TestCase):
         self.assertIn("hooks", data)
         cmd = data["hooks"]["SessionStart"][0]["hooks"][0]["command"]
         self.assertIn("hook --host claude", cmd)
-        self.assertIn(".bellek/motor/bin/bellek", cmd)
+        self.assertIn(str(Path(".bellek/motor/bin/bellek")), cmd)
         bak = self.home / ".claude" / "settings.json.bak.1"
         self.assertTrue(bak.is_file())
         self.assertEqual(bak.read_text(encoding="utf-8"), orig)
@@ -175,7 +178,7 @@ class SetupGlobalBridge(unittest.TestCase):
         hooks_path = self.home / ".gemini" / "config" / "hooks.json"
         hooks_path.parent.mkdir(parents=True)
         orig = json.dumps({"foreign": {"SessionStart": [{"type": "command", "command": "true"}]}}) + "\n"
-        hooks_path.write_text(orig, encoding="utf-8")
+        hooks_path.write_text(orig, encoding="utf-8", newline="")
         (self.home / ".config" / "opencode").mkdir(parents=True)
 
         r = self._run_b("setup", str(self.home / "bellek"), "--no-projects", "--no-git", "--global")
@@ -204,7 +207,7 @@ class SetupGlobalBridge(unittest.TestCase):
         from bellek import audit
         cset = self.home / ".claude" / "settings.json"
         cset.parent.mkdir(parents=True)
-        cset.write_text("{bozuk json", encoding="utf-8")
+        cset.write_text("{bozuk json", encoding="utf-8", newline="")
         self._add_fake_cli("agy")
 
         r = self._run_b("setup", str(self.home / "bellek"), "--no-projects", "--no-git", "--global")

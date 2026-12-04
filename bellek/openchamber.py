@@ -196,7 +196,7 @@ def uygula(cfg: Path | None = None, put=None) -> dict:
     st.update(degisen)
     tmp = path.with_name(f"settings.json.{os.getpid()}.tmp")
     try:
-        tmp.write_text(json.dumps(st, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        tmp.write_text(json.dumps(st, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="")
         shutil.copymode(path, tmp)  # 0600 ayar dosyası 0644'e gevşemesin
         os.replace(tmp, path)
     finally:

@@ -25,7 +25,7 @@ PEM = "-----BEGIN " + "OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----
 def put(root, rel, data):
     p = Path(root) / rel
     p.parent.mkdir(parents=True, exist_ok=True)
-    (p.write_bytes if isinstance(data, bytes) else p.write_text)(data)
+    p.write_bytes(data if isinstance(data, bytes) else data.encode("utf-8"))  # Windows: cp1252 değil, UTF-8/LF
     return p
 
 
@@ -200,7 +200,7 @@ class SecretCommit(VcsCase):
     def test_gitignore_path(self):
         put(self.root, ".env", "DB_PASSWORD=hunter2abc\n")
         gi = self.root / ".gitignore"
-        gi.write_text(gi.read_text() + ".env\n")
+        gi.write_text(gi.read_text(encoding="utf-8") + ".env\n", encoding="utf-8", newline="")
         self.assertNotIn("decision", stop(self.root))
         self.assertIn(".gitignore", tracked(self.root))
         self.assertNotIn(".env", tracked(self.root))
@@ -230,7 +230,7 @@ class SecretCommit(VcsCase):
         # Kayıt yazımı zaten reddeder; Bash ile not dosyasına sonradan eklenen belirteç ikinci savunmaya takılır.
         (r,) = self.w(draft("Başka kayıt zeplin.", source={"type": "tool", "ref": "t:3"}))
         p = self.root / r.path
-        p.write_text(p.read_text(encoding="utf-8") + f"\n{GH}\n", encoding="utf-8")
+        p.write_text(p.read_text(encoding="utf-8") + f"\n{GH}\n", encoding="utf-8", newline="")
         res = vcs.commit(self.root, NOW, "x")
         self.assertNotIn(r.path, tracked(self.root))
         self.assertIn(r.path, res["unlogged"], "özeti tutmayan not: köken denetimi önce yakalar")

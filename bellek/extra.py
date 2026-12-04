@@ -20,6 +20,7 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
+from . import _io
 from . import textnorm
 
 VARSAYILAN_DEPO = "https://github.com/turkerinal/bellek-extra.git"
@@ -93,7 +94,7 @@ def _git(cmd: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess
     env = {**clean_environ(), "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"}
     try:
         return subprocess.run(cmd, cwd=str(cwd) if cwd else None, capture_output=True, text=True,
-                              timeout=TIMEOUT, stdin=subprocess.DEVNULL, env=env)
+                              encoding="utf-8", errors="replace", timeout=TIMEOUT, stdin=subprocess.DEVNULL, env=env)
     except subprocess.TimeoutExpired:
         raise ExtraError(f"git zaman aşımına uğradı ({TIMEOUT} sn)", 1) from None
     except OSError as e:
@@ -172,7 +173,7 @@ def _klonla(root: Path) -> None:
     depo.parent.mkdir(parents=True, exist_ok=True)
     if not (depo / ".git").is_dir():
         if depo.exists():
-            shutil.rmtree(depo)
+            _io.rmtree(depo)
         _git_ok(["git", "clone", "--depth", "1", url, str(depo)],
                 why=f"ek paket deposu klonlanamadı: {kaynak_}")
         return
@@ -213,7 +214,7 @@ def guncelle(root: Path, now: str | None = None) -> dict:
 def _yaz(yol: Path, obj) -> None:
     gecici = yol.with_name(f".{yol.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
     try:
-        gecici.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        gecici.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="")
         os.replace(gecici, yol)
     finally:
         gecici.unlink(missing_ok=True)

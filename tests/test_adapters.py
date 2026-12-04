@@ -10,13 +10,14 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import textwrap
 import unittest
 
 from bellek import importer, index
 from bellek.hosts import install
 
-from .helpers import CLEAN_ENV, NOW, VaultCase, draft
+from .helpers import CLEAN_ENV, NOW, VaultCase, claude_hook_shell, draft
 
 NODE = shutil.which("node")
 
@@ -29,13 +30,15 @@ class AdapterCase(VaultCase):
 
     def node(self, script: str) -> dict:
         p = self.tmp / "run.mjs"
-        p.write_text(textwrap.dedent(script), encoding="utf-8")
+        p.write_text(textwrap.dedent(script), encoding="utf-8", newline="")
         r = subprocess.run([NODE, "--experimental-strip-types", "--no-warnings", str(p)], capture_output=True, text=True, timeout=90)
         self.assertEqual(r.returncode, 0, r.stderr[-800:])
         return json.loads(r.stdout.strip().splitlines()[-1])
 
-    def shell(self, cmd: str, payload: dict, cwd=None) -> str:
-        r = subprocess.run(cmd, shell=True, input=json.dumps(payload), capture_output=True, text=True, timeout=60,
+    def shell(self, cmd: str, payload: dict, cwd=None, claude=False) -> str:
+        # Claude Code'un kabuğu belgeli (Windows'ta Git Bash); diğer hostlarınki Windows'ta doğrulanmadı.
+        args, use_shell = claude_hook_shell(cmd) if claude else (cmd, True)
+        r = subprocess.run(args, shell=use_shell, input=json.dumps(payload), capture_output=True, text=True, timeout=60,
                            cwd=cwd or self.root, env={**CLEAN_ENV, "CLAUDE_PROJECT_DIR": str(self.root)})
         self.assertEqual(r.returncode, 0, r.stderr[-800:])
         return r.stdout
@@ -313,7 +316,7 @@ class HookSilence(AdapterCase):
             self.assertIsNone(hooks["pre_llm_call"](session_id="h0", is_first_turn=True, user_message="hitap"))
             self.assertIsNone(hooks["on_session_finalize"](session_id="h0"))
         # Taşınabilir önyükleyici (codex/kiro/agy)
-        codex_cmd = json.loads((self.root / ".codex/hooks.json").read_text())["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        codex_cmd = json.loads((self.root / ".codex/hooks.json").read_text(encoding="utf-8"))["hooks"]["SessionStart"][0]["hooks"][0]["command"]
         r = subprocess.run(codex_cmd, shell=True, input='{"hook_event_name":"SessionStart","session_id":"x"}',
                            capture_output=True, text=True, timeout=30, cwd=self.root,
                            env={**CLEAN_ENV, "BELLEK_KANCA": "0"})
@@ -323,19 +326,21 @@ class HookSilence(AdapterCase):
 
 class ClaudeSettings(AdapterCase):
     def test_permissions_launcher_automemory(self):
-        cs = json.loads((self.root / ".claude/settings.json").read_text())
+        cs = json.loads((self.root / ".claude/settings.json").read_text(encoding="utf-8"))
         self.assertIn("Bash(./bellek:*)", cs["permissions"]["allow"])
         self.assertIs(cs["autoMemoryEnabled"], False)
-        lp = self.root / "bellek"
-        self.assertTrue(os.access(lp, os.X_OK))
+        lp = self.root / ("bellek.cmd" if sys.platform == "win32" else "bellek")
+        self.assertTrue(lp.is_file())
+        if sys.platform != "win32":
+            self.assertTrue(os.access(lp, os.X_OK))
         r = subprocess.run([str(lp), "card"], cwd=self.root, capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("üstadım", r.stdout)
-        agents = (self.root / "AGENTS.md").read_text()
+        agents = (self.root / "AGENTS.md").read_text(encoding="utf-8")
         self.assertIn("MEMORY.md", agents)
         install.setup(self.root)  # ikinci kurulum: blok yenilenir, çoğalmaz, izinler tekrarlanmaz
-        self.assertEqual((self.root / "AGENTS.md").read_text().count("bellek:start"), 1)
-        cs2 = json.loads((self.root / ".claude/settings.json").read_text())
+        self.assertEqual((self.root / "AGENTS.md").read_text(encoding="utf-8").count("bellek:start"), 1)
+        cs2 = json.loads((self.root / ".claude/settings.json").read_text(encoding="utf-8"))
         self.assertEqual(cs2["permissions"]["allow"].count("Bash(./bellek:*)"), 1)
         from bellek import gate
         self.assertFalse(gate.decide(self.root, "policy", {"target": "bellek"}).permit)
@@ -343,11 +348,11 @@ class ClaudeSettings(AdapterCase):
 
 class CommandAdapters(AdapterCase):
     def test_claude_portable_command(self):
-        cmd = json.loads((self.root / ".claude/settings.json").read_text())["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        cmd = json.loads((self.root / ".claude/settings.json").read_text(encoding="utf-8"))["hooks"]["SessionStart"][0]["hooks"][0]["command"]
         from bellek import vault
 
         def ctx(payload):
-            out = json.loads(self.shell(cmd, payload))
+            out = json.loads(self.shell(cmd, payload, claude=True))
             return out["hookSpecificOutput"]["additionalContext"]
 
         # S-65: Claude Code vault kökünde (CLAUDE.md → @AGENTS.md) kuralı zaten yükler: kuyrukta TEKRARLANMAZ.
@@ -356,11 +361,11 @@ class CommandAdapters(AdapterCase):
         self.assertNotIn(vault.PROJE_GIT, root_ctx)
         self.assertNotIn(vault.KULLANICI_KOMUT, root_ctx)
         # S-68: AGENTS.md ajan üretimi kayıt örneğini ve --help yönlendirmesini içerir
-        self.assertIn("--authored-by agent", (self.root / "AGENTS.md").read_text())
-        self.assertIn("./bellek write --help", (self.root / "AGENTS.md").read_text())
-        self.assertIn("at most 500 characters", (self.root / "AGENTS.md").read_text())
-        self.assertIn(vault.PROJE_GIT, (self.root / "AGENTS.md").read_text())
-        self.assertIn(vault.KULLANICI_KOMUT, (self.root / "AGENTS.md").read_text())
+        self.assertIn("--authored-by agent", (self.root / "AGENTS.md").read_text(encoding="utf-8"))
+        self.assertIn("./bellek write --help", (self.root / "AGENTS.md").read_text(encoding="utf-8"))
+        self.assertIn("at most 500 characters", (self.root / "AGENTS.md").read_text(encoding="utf-8"))
+        self.assertIn(vault.PROJE_GIT, (self.root / "AGENTS.md").read_text(encoding="utf-8"))
+        self.assertIn(vault.KULLANICI_KOMUT, (self.root / "AGENTS.md").read_text(encoding="utf-8"))
         # Alt dizin de yukarı yürüyerek AGENTS.md'yi bulur: kökle aynı davranış.
         sub = self.root / "alt"
         sub.mkdir()
@@ -382,20 +387,20 @@ class CommandAdapters(AdapterCase):
         """S-65: yalnız claude/opencode AGENTS.md'yi yüklediği DOĞRULANMIŞ hostlardır; ötekiler (codex,
         kiro, antigravity, hermes, pi, omp…) vault kökünde bile kuralları kuyrukta alır."""
         from bellek import vault
-        codex = json.loads((self.root / ".codex/hooks.json").read_text())["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        codex = json.loads((self.root / ".codex/hooks.json").read_text(encoding="utf-8"))["hooks"]["SessionStart"][0]["hooks"][0]["command"]
         ctx = json.loads(self.shell(codex, {"hook_event_name": "SessionStart", "session_id": "x",
                                             "cwd": str(self.root)}))["hookSpecificOutput"]["additionalContext"]
         self.assertIn(vault.PROJE_GIT, ctx)
         self.assertIn(vault.KULLANICI_KOMUT, ctx)
-        kiro = json.loads((self.root / ".kiro/hooks/bellek.json").read_text())
+        kiro = json.loads((self.root / ".kiro/hooks/bellek.json").read_text(encoding="utf-8"))
         kcmd = next(h["action"]["command"] for h in kiro["hooks"] if h["trigger"] == "SessionStart")
         kout = self.shell(kcmd, {"session_id": "k", "cwd": str(self.root)})
         self.assertIn(vault.PROJE_GIT, kout)
         self.assertIn(vault.KULLANICI_KOMUT, kout)
 
     def test_codex_hooks_json(self):
-        hooks = json.loads((self.root / ".codex/hooks.json").read_text())["hooks"]
-        self.assertIn("hooks = true", (self.root / ".codex/config.toml").read_text())
+        hooks = json.loads((self.root / ".codex/hooks.json").read_text(encoding="utf-8"))["hooks"]
+        self.assertIn("hooks = true", (self.root / ".codex/config.toml").read_text(encoding="utf-8"))
         out = json.loads(self.shell(hooks["UserPromptSubmit"][0]["hooks"][0]["command"],
                                     {"hook_event_name": "UserPromptSubmit", "session_id": "x", "prompt": "üstadım hitap"}))
         self.assertIn("üstadım", out["hookSpecificOutput"]["additionalContext"])
@@ -405,20 +410,20 @@ class CommandAdapters(AdapterCase):
         self.assertEqual(deny["hookSpecificOutput"]["permissionDecision"], "deny")
 
     def test_kiro_plain_text(self):
-        spec = json.loads((self.root / ".kiro/hooks/bellek.json").read_text())
+        spec = json.loads((self.root / ".kiro/hooks/bellek.json").read_text(encoding="utf-8"))
         cmd = next(h["action"]["command"] for h in spec["hooks"] if h["trigger"] == "SessionStart")
         out = self.shell(cmd, {"session_id": "k"})
         self.assertIn("üstadım", out)
         self.assertFalse(out.lstrip().startswith("{"), "Kiro düz metin bekler")
 
     def test_agy_inject_steps(self):
-        spec = json.loads((self.root / ".agents/hooks.json").read_text())["bellek"]
+        spec = json.loads((self.root / ".agents/hooks.json").read_text(encoding="utf-8"))["bellek"]
         out = json.loads(self.shell(spec["SessionStart"][0]["command"], {"conversationId": "g", "hookEventName": "SessionStart"}))
         self.assertIn("üstadım", out["injectSteps"][0]["systemMessage"]["systemMessage"])
 
     def test_hermes_plugin(self):
         path = self.root / ".hermes/plugins/bellek/__init__.py"
-        self.assertIn("pre_llm_call", (self.root / ".hermes/plugins/bellek/plugin.yaml").read_text())
+        self.assertIn("pre_llm_call", (self.root / ".hermes/plugins/bellek/plugin.yaml").read_text(encoding="utf-8"))
         spec = importlib.util.spec_from_file_location("bellek_hermes_test", path)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
@@ -430,7 +435,7 @@ class CommandAdapters(AdapterCase):
 
     def test_windows_python_choice(self):
         install.install("claude", self.root, portable=True, python="py -3")
-        cmd = json.loads((self.root / ".claude/settings.json").read_text())["hooks"]["Stop"][0]["hooks"][0]["command"]
+        cmd = json.loads((self.root / ".claude/settings.json").read_text(encoding="utf-8"))["hooks"]["Stop"][0]["hooks"][0]["command"]
         self.assertTrue(cmd.startswith("py -3 "))
 
 
@@ -438,9 +443,9 @@ class Portability(AdapterCase):
     """Taşınan vault'ta hiçbir host yeniden kurulum istemez; gömülü motordan setup motoru silmez."""
 
     def _cmds(self, root) -> dict:
-        codex = json.loads((root / ".codex/hooks.json").read_text())["hooks"]
-        kiro = json.loads((root / ".kiro/hooks/bellek.json").read_text())["hooks"]
-        ag = json.loads((root / ".agents/hooks.json").read_text())["bellek"]
+        codex = json.loads((root / ".codex/hooks.json").read_text(encoding="utf-8"))["hooks"]
+        kiro = json.loads((root / ".kiro/hooks/bellek.json").read_text(encoding="utf-8"))["hooks"]
+        ag = json.loads((root / ".agents/hooks.json").read_text(encoding="utf-8"))["bellek"]
         return {"codex": codex["UserPromptSubmit"][0]["hooks"][0]["command"],
                 "kiro": next(h["action"]["command"] for h in kiro if h["trigger"] == "SessionStart"),
                 "agy": ag["PreInvocation"][0]["command"]}
@@ -448,7 +453,7 @@ class Portability(AdapterCase):
     def test_no_absolute_paths_in_host_configs(self):
         for f in (".claude/settings.json", ".codex/hooks.json", ".kiro/hooks/bellek.json",
                   ".agents/hooks.json", ".opencode/plugins/bellek.js"):
-            self.assertNotIn(str(self.root), (self.root / f).read_text(), f)
+            self.assertNotIn(str(self.root), (self.root / f).read_text(encoding="utf-8"), f)
 
     def test_moved_vault_hooks_work_from_subdir(self):
         moved = self.tmp / "taşındı ve boşluk"
@@ -471,18 +476,18 @@ class Portability(AdapterCase):
 
     def test_reinstall_does_not_duplicate(self):
         install.setup(self.root)
-        hooks = json.loads((self.root / ".codex/hooks.json").read_text())["hooks"]
+        hooks = json.loads((self.root / ".codex/hooks.json").read_text(encoding="utf-8"))["hooks"]
         self.assertEqual(len(hooks["SessionStart"]), 1)
 
     def test_setup_from_embedded_motor_keeps_motor(self):
         import sys as _s
         motor = self.root / ".bellek/motor"
-        source = (motor / "SOURCE").read_text()
+        source = (motor / "SOURCE").read_text(encoding="utf-8")
         fake_home = self.tmp / "home"
         fake_home.mkdir(exist_ok=True)
         env = {
             **os.environ,
-            "HOME": str(fake_home),
+            "HOME": str(fake_home), "USERPROFILE": str(fake_home),
             "XDG_CONFIG_HOME": str(self.tmp / "cfg"),
             "XDG_DATA_HOME": str(self.tmp / "data"),
             "XDG_CACHE_HOME": str(self.tmp / "cache"),
@@ -497,7 +502,7 @@ class Portability(AdapterCase):
         self.assertEqual(r.returncode, 0, r.stderr[-800:])
         self.assertTrue((motor / "bin/bellek").exists())
         self.assertTrue((motor / "bellek/vault.py").exists())
-        self.assertEqual((motor / "SOURCE").read_text(), source, "asıl kaynak korunmalı")
+        self.assertEqual((motor / "SOURCE").read_text(encoding="utf-8"), source, "asıl kaynak korunmalı")
         out = subprocess.run([_s.executable, str(motor / "bin/bellek"), "--version"], capture_output=True, text=True, timeout=60)
         self.assertEqual(out.returncode, 0, out.stderr)
 
@@ -509,7 +514,7 @@ class UpdateRollback(AdapterCase):
         res = install.update(self.root)
         self.assertEqual(res["status"], "updated")
         self.assertTrue((self.root / ".bellek/motor.prev/bin/bellek").exists())
-        (self.root / ".bellek/motor/VERSION").write_text("bozuk\n")
+        (self.root / ".bellek/motor/VERSION").write_text("bozuk\n", encoding="utf-8", newline="")
         rb = install.rollback(self.root)
         self.assertNotEqual(rb["version"], "bozuk")
 
@@ -531,10 +536,10 @@ class UpdateRollback(AdapterCase):
 
     def test_cli_update_writes_version_record(self):
         from bellek import __version__
-        (self.root / ".bellek/motor/VERSION").write_text("0.0.1\n")  # eski motor gibi görünsün
+        (self.root / ".bellek/motor/VERSION").write_text("0.0.1\n", encoding="utf-8", newline="")  # eski motor gibi görünsün
 
         def upd():
-            r = subprocess.run(["python3", str(install.REPO / "bin" / "bellek"), "update", "--vault", str(self.root), "--json"],
+            r = subprocess.run([sys.executable, str(install.REPO / "bin" / "bellek"), "update", "--vault", str(self.root), "--json"],
                                capture_output=True, text=True, timeout=180)
             self.assertEqual(r.returncode, 0, r.stderr[-800:])
             return json.loads(r.stdout)
@@ -566,10 +571,10 @@ class UpdateRollback(AdapterCase):
         shutil.copytree(install.REPO / "bellek", bad / "bellek")
         (bad / "bin").mkdir()
         shutil.copy2(install.REPO / "bin" / "bellek", bad / "bin" / "bellek")
-        (bad / "bellek" / "hosts" / "hook.py").write_text("raise SystemExit(3)\n")
+        (bad / "bellek" / "hosts" / "hook.py").write_text("raise SystemExit(3)\n", encoding="utf-8", newline="")
         res = install.update(self.root, bad)
         self.assertEqual(res["status"], "rolled_back")
-        out = subprocess.run(["python3", str(self.root / ".bellek/motor/bin/bellek"), "card", "--vault", str(self.root)],
+        out = subprocess.run([sys.executable, str(self.root / ".bellek/motor/bin/bellek"), "card", "--vault", str(self.root)],
                              capture_output=True, text=True, timeout=60)
         self.assertEqual(out.returncode, 0, out.stderr)
 
@@ -585,15 +590,15 @@ class UpdateRollback(AdapterCase):
         self.assertEqual(changed, [])
         self.assertEqual((plugin.stat().st_mtime_ns, settings.stat().st_mtime_ns), (m1, m2))
         self.assertEqual(sorted(p.name for p in self.root.rglob("*.bak.*")), baks, "değişmeyen dosya için yedek alınmaz")
-        plugin.write_text("// eski .bellek/motor\n", encoding="utf-8")
+        plugin.write_text("// eski .bellek/motor\n", encoding="utf-8", newline="")
         self.assertEqual(install.refresh_hosts(self.root), [str(plugin)])
 
     def test_update_refreshes_installed_hosts_only(self):
         plugin = self.root / ".opencode/plugins/bellek.js"
         fresh = plugin.read_text(encoding="utf-8")
-        plugin.write_text("// eski eklenti, .bellek/motor\n", encoding="utf-8")
+        plugin.write_text("// eski eklenti, .bellek/motor\n", encoding="utf-8", newline="")
         skill = self.root / ".opencode/skills/bellek/SKILL.md"
-        skill.write_text("eski\n", encoding="utf-8")
+        skill.write_text("eski\n", encoding="utf-8", newline="")
         (self.root / ".kiro/hooks/bellek.json").unlink()  # kullanıcı kiro'yu kaldırmış
         res = install.update(self.root)
         self.assertEqual(res["status"], "updated")
@@ -626,7 +631,7 @@ class UpdateRollback(AdapterCase):
         p = bad / "bellek" / "hosts" / "install.py"
         p.write_text(p.read_text(encoding="utf-8") + "\n\ndef refresh_hosts(vault, hosts=None):\n"
                      "    (Path(vault) / '.opencode/plugins/bellek.js').write_text('// yarım')\n"
-                     "    raise SystemExit(4)\n", encoding="utf-8")
+                     "    raise SystemExit(4)\n", encoding="utf-8", newline="")
         plugin = self.root / ".opencode/plugins/bellek.js"
         good = plugin.read_text(encoding="utf-8")
         res = install.update(self.root, bad)
@@ -644,13 +649,13 @@ class Companion(AdapterCase):
         self.assertIn("Pinned notes", inject.build_card(self.root, "global").text)
 
     def test_import_companion_and_top_card_excerpt(self):
-        (self.root / "pinned" / "Kurallar.md").write_text("# Kurallar\n\n- Kullanıcının kendi kuralı.\n", encoding="utf-8")
+        (self.root / "pinned" / "Kurallar.md").write_text("# Kurallar\n\n- Kullanıcının kendi kuralı.\n", encoding="utf-8", newline="")
         old = self.tmp / "eski"
         comp = old / "🔮 850-Companion"
         comp.mkdir(parents=True)
-        (comp / "Core.md").write_text("# Core\n\n- Hitap: üstadım.\n", encoding="utf-8")
-        (comp / "Last-Session.md").write_text("# Son oturum\n\n## 2026-11-12 23:55 · yeni · a\nYENİ KART içeriği.\n\n## 2026-11-11 10:00 · eski · b\nESKİ KART içeriği.\n", encoding="utf-8")
-        (comp / "Journal.md").write_text("# Journal\n\n## 2026-11-10\ngözlem\n", encoding="utf-8")
+        (comp / "Core.md").write_text("# Core\n\n- Hitap: üstadım.\n", encoding="utf-8", newline="")
+        (comp / "Last-Session.md").write_text("# Son oturum\n\n## 2026-11-12 23:55 · yeni · a\nYENİ KART içeriği.\n\n## 2026-11-11 10:00 · eski · b\nESKİ KART içeriği.\n", encoding="utf-8", newline="")
+        (comp / "Journal.md").write_text("# Journal\n\n## 2026-11-10\ngözlem\n", encoding="utf-8", newline="")
         res = importer.run(old, self.root, now=NOW, companion=True)
         self.assertIn("pinned/Last-Session.md", res["companion"])
         self.assertIn("companion/Journal.md", res["companion"])

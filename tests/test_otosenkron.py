@@ -18,7 +18,7 @@ from unittest import mock
 
 from bellek import constants as C, github, githubkur, onay, senkron, shellgate, vault, vcs
 
-from .helpers import NOW, draft
+from .helpers import NOW, draft, fake_cli
 
 BIN = Path(__file__).resolve().parents[1] / "bin" / "bellek"
 ISOLATED = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "BELLEK_NO_GIT": ""}
@@ -31,11 +31,9 @@ def git(root, *args):
 
 def fake_gh(path: Path, *, private=True, exists=True, size=0, auth_ok=True, calls: Path | None = None) -> Path:
     """Sahte `gh`: auth status / api repos / repo create / config get. Çağrılar `calls` dosyasına yazılır."""
-    log = f"""
-echo "$@" >> {calls or (path.parent / 'calls.txt')}
-"""
-    body = f"""#!/bin/sh
-{log}
+    log_path = calls or (path.parent / "calls.txt")
+    sh_body = f"""
+echo "$@" >> {log_path}
 case "$1" in
   auth) exit {0 if auth_ok else 1} ;;
   config) echo https; exit 0 ;;
@@ -53,9 +51,28 @@ case "$1" in
 esac
 exit 0
 """
-    path.write_text(body, encoding="utf-8")
-    path.chmod(0o755)
-    return path
+    py_body = (
+        "import json, sys\n"
+        f"with open({str(log_path)!r}, 'a', encoding='utf-8') as f:\n"
+        "    f.write(' '.join(sys.argv[1:]) + '\\n')\n"
+        "a = sys.argv[1:]\n"
+        "if not a:\n"
+        "    sys.exit(0)\n"
+        "if a[0] == 'auth':\n"
+        f"    sys.exit({0 if auth_ok else 1})\n"
+        "if a[0] == 'config':\n"
+        "    print('https'); sys.exit(0)\n"
+        "if a[0] == 'api':\n"
+        "    if len(a) > 1 and a[1] == 'user':\n"
+        "        print('sahip'); sys.exit(0)\n"
+        "    if len(a) > 1 and a[1].startswith('repos/'):\n"
+        f"        if {bool(exists)!r}:\n"
+        f"            print(json.dumps({{'private': {bool(private)!r}, 'size': {int(size)!r}}})); sys.exit(0)\n"
+        "        sys.stderr.write('HTTP 404: Not Found\\n'); sys.exit(1)\n"
+        "    sys.exit(0)\n"
+        "sys.exit(0)\n"
+    )
+    return fake_cli(path.parent, path.name, sh_body, py_body)
 
 
 class Base(unittest.TestCase):
@@ -165,7 +182,7 @@ class Kur(Base):
         # Uzak depo dolu ve ilgisiz geçmişli: yabancı geçmiş itilmez.
         other = self.tmp / "other"
         subprocess.run(["git", "init", "-q", str(other)], check=True)
-        (other / "x.txt").write_text("başka geçmiş", encoding="utf-8")
+        (other / "x.txt").write_text("başka geçmiş", encoding="utf-8", newline="")
         git(other, "add", "-A")
         git(other, "commit", "-qm", "başka")
         git(other, "remote", "add", "origin", str(self.bare))
@@ -361,7 +378,7 @@ class Kanca(Base):
         self.assertEqual(len(calls), 3)
         # Aralık geçti ama kilit canlı (başka bir süreç senkronluyor): yine tetiklenmez.
         senkron.kilit_yolu(self.root).write_text(json.dumps({"pid": 1, "ts": "2026-11-12T12:05:00Z"}),
-                                                  encoding="utf-8")
+                                                  encoding="utf-8", newline="")
         try:
             with mock.patch("bellek.locking._pid_alive", return_value=True):
                 r3 = senkron.spawn_auto(self.root, "2026-11-12T12:10:00Z", popen=popen)
@@ -632,7 +649,7 @@ class IkinciCihaz(Base):
     def test_clone_refuses_dirty_target(self):
         hedef = self.tmp / "dolu"
         hedef.mkdir()
-        (hedef / "x").write_text("x", encoding="utf-8")
+        (hedef / "x").write_text("x", encoding="utf-8", newline="")
         with self.assertRaises(github.GithubError) as ctx:
             github.clone("sahip/depo", hedef)
         self.assertIn("dolu", str(ctx.exception))
@@ -645,7 +662,7 @@ class IkinciCihaz(Base):
         fake_home = self.tmp / "home"
         fake_home.mkdir(exist_ok=True)
         env = {
-            "HOME": str(fake_home),
+            "HOME": str(fake_home), "USERPROFILE": str(fake_home),
             "XDG_CONFIG_HOME": str(fake_home / ".config"),
             "XDG_DATA_HOME": str(fake_home / ".local" / "share"),
             "XDG_CACHE_HOME": str(fake_home / ".cache"),

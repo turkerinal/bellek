@@ -17,7 +17,7 @@ def fsrc(ref, quote):
 class SourceCap(VaultCase):
     def test_big_file_not_read_and_file_read_once(self):
         small = self.tmp / "small.md"
-        small.write_text("lorem  ipsum\nhedef cumle burada\n", encoding="utf-8")
+        small.write_text("lorem  ipsum\nhedef cumle burada\n", encoding="utf-8", newline="")
         big = self.tmp / "big.bin"
         with open(big, "wb") as f:
             f.write(b"ozel ifade burada\n")
@@ -69,7 +69,7 @@ class SourceCap(VaultCase):
 
     def test_status_semantics(self):
         f = self.tmp / "k.md"
-        f.write_text("bir  iki\nüç", encoding="utf-8")
+        f.write_text("bir  iki\nüç", encoding="utf-8", newline="")
         self.assertEqual(index.source_status(self.root, fsrc(str(f), "iki üç")), "fresh")
         self.assertEqual(index.source_status(self.root, fsrc(str(f), "dört")), "stale")
         self.assertEqual(index.source_status(self.root, fsrc(str(f), "")), "stale")
@@ -79,10 +79,10 @@ class SourceCap(VaultCase):
 class IndexFixes(VaultCase):
     def test_generated_doc_dropped(self):
         d = self.root / "belge.md"
-        d.write_text("# B\n\nkangurudiyar içerik\n", encoding="utf-8")
+        d.write_text("# B\n\nkangurudiyar içerik\n", encoding="utf-8", newline="")
         index.catch_up(self.root, NOW)
         self.assertEqual(len(recall.search(self.root, "kangurudiyar", scope="global", now=NOW, log=False).hits), 1)
-        d.write_text("---\ngenerated: true\n---\n# B\n\nkangurudiyar içerik\n", encoding="utf-8")
+        d.write_text("---\ngenerated: true\n---\n# B\n\nkangurudiyar içerik\n", encoding="utf-8", newline="")
         index.catch_up(self.root, NOW)
         self.assertEqual(len(recall.search(self.root, "kangurudiyar", scope="global", now=NOW, log=False).hits), 0)
 
@@ -90,7 +90,7 @@ class IndexFixes(VaultCase):
         self.w(draft("zebra kuyruğu tekrarlanan test"))
         index.catch_up(self.root, NOW)
         p = self.notes()[0]
-        p.write_text(p.read_text().replace('"kind": "fact"', '"kind": "bogus"'), encoding="utf-8")
+        p.write_text(p.read_text(encoding="utf-8").replace('"kind": "fact"', '"kind": "bogus"'), encoding="utf-8", newline="")
         index.catch_up(self.root, NOW)
         self.assertEqual(len(recall.search(self.root, "zebra kuyruğu", scope="global", now=NOW, log=False).hits), 0)
         c = index.connect(self.root)
@@ -115,7 +115,7 @@ class IndexFixes(VaultCase):
         for rel in (".git/a.md", "notes/b.md", "node_modules/c.md", "alt/.gizli/d.md", "alt/ok.md", "ok2.md", "AGENTS.md"):
             p = self.root / rel
             p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text("# x\n", encoding="utf-8")
+            p.write_text("# x\n", encoding="utf-8", newline="")
         got = [p.relative_to(self.root).as_posix() for p in index.doc_paths(self.root)]
         self.assertEqual(got, ["alt/ok.md", "ok2.md"])
 
@@ -151,7 +151,7 @@ class InjectFixes(VaultCase):
     def test_pin_cap_holds_in_second_round(self):
         (self.root / "pinned").mkdir()
         for i in range(14):
-            (self.root / "pinned" / f"p{i:02d}.md").write_text(f"# Belge {i}\n\n" + "durum satırı uzun metin " * 40, encoding="utf-8")
+            (self.root / "pinned" / f"p{i:02d}.md").write_text(f"# Belge {i}\n\n" + "durum satırı uzun metin " * 40, encoding="utf-8", newline="")
         for i in range(40):
             self.w(draft(f"tercih {i} " + "uzun açıklama " * 8, kind="preference", source={"type": "tool", "ref": f"r{i}"}))
         index.catch_up(self.root, NOW)
@@ -182,17 +182,17 @@ class ViewsFixtureFixes(VaultCase):
     def test_load_prefs_validates(self):
         p = self.root / "prefs.json"
         for bad in ('["x"]', "{bozuk", '{"card_chars":"abc"}', '{"recall_chars":-5}'):
-            p.write_text(bad, encoding="utf-8")
+            p.write_text(bad, encoding="utf-8", newline="")
             with self.assertRaises(ValueError):
                 views.load_prefs(self.root)
-        p.write_text(json.dumps({"mode": "ekonomik", "card_chars": 900}), encoding="utf-8")
+        p.write_text(json.dumps({"mode": "ekonomik", "card_chars": 900}), encoding="utf-8", newline="")
         self.assertEqual(views.load_prefs(self.root)["card_chars"], 900)
 
     def test_manifest_errors_are_fixture_errors(self):
         d = self.tmp / "fx"
         d.mkdir()
         for content in ("tekparca\n", "abc ../disari.json\n", "abc yok.json\n"):
-            (d / "MANIFEST.sha256").write_text(content, encoding="utf-8")
+            (d / "MANIFEST.sha256").write_text(content, encoding="utf-8", newline="")
             with self.assertRaises(fixture.FixtureError) as cm:
                 fixture.verify_manifest(d)
             self.assertEqual(cm.exception.code, fixture.EXIT_MANIFEST)

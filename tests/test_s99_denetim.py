@@ -12,7 +12,7 @@ from pathlib import Path
 from bellek import index, inject, kisaid, projects, session, shellgate, vcs, views
 from bellek.hosts import hook
 
-from .helpers import NOW, VaultCase, draft
+from .helpers import NOW, VaultCase, draft, sh
 
 BIN = Path(__file__).resolve().parents[1] / "bin" / "bellek"
 
@@ -59,21 +59,21 @@ class KabukKapisiDolanma(VaultCase):
         self.assertTrue(any(x.startswith(str(self.root / ".git")) for x in got), f"{cmd!r} → {got}")
 
     def test_git_bitisik_C(self):
-        self.flagged(f"git -C{self.root} reset --hard HEAD~1")
+        self.flagged(f"git -C{sh(self.root)} reset --hard HEAD~1")
 
     def test_git_satir_ici_GIT_DIR(self):
-        self.flagged(f"GIT_DIR={self.root}/.git git update-ref refs/heads/master HEAD~1")
-        self.flagged(f"env GIT_DIR={self.root}/.git git commit -m x")
+        self.flagged(f"GIT_DIR={sh(self.root)}/.git git update-ref refs/heads/master HEAD~1")
+        self.flagged(f"env GIT_DIR={sh(self.root)}/.git git commit -m x")
 
     def test_git_export_GIT_DIR(self):
-        self.flagged(f"export GIT_DIR={self.root}/.git; git commit -m x")
+        self.flagged(f"export GIT_DIR={sh(self.root)}/.git; git commit -m x")
 
     def test_git_work_tree(self):
-        self.flagged(f"git --git-dir=/tmp/baska/.git --work-tree={self.root} checkout -- .")
-        self.flagged(f"git --git-dir /tmp/baska/.git --work-tree {self.root} reset --hard")
+        self.flagged(f"git --git-dir=/tmp/baska/.git --work-tree={sh(self.root)} checkout -- .")
+        self.flagged(f"git --git-dir /tmp/baska/.git --work-tree {sh(self.root)} reset --hard")
 
     def test_git_okuma_ve_baska_depo_isaretlenmez(self):
-        self.assertEqual(self.t(f"git -C{self.root} status"), [])
+        self.assertEqual(self.t(f"git -C{sh(self.root)} status"), [])
         self.assertEqual(self.t("git -C/tmp/baska commit -m x"), [])
 
     def test_gh_bitisik_X_ve_alan(self):
@@ -176,7 +176,7 @@ class Tercihler(VaultCase):
     """#12: mod değiştirmek `gelistirme: false` ayarını sessizce silmemeli."""
 
     def test_mod_degisimi_gelistirme_korunur(self):
-        (self.root / "prefs.json").write_text(json.dumps({"gelistirme": False, "card_chars": 5000}), encoding="utf-8")
+        (self.root / "prefs.json").write_text(json.dumps({"gelistirme": False, "card_chars": 5000}), encoding="utf-8", newline="")
         views.save_prefs(self.root, "ekonomik")
         data = json.loads((self.root / "prefs.json").read_text(encoding="utf-8"))
         self.assertIs(data.get("gelistirme"), False)

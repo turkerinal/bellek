@@ -91,7 +91,7 @@ class Kontrol(Iso):
         env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
         sh = lambda *a: subprocess.run(["git", "-C", str(work), "-c", "user.name=t", "-c", "user.email=t@l", *a],  # noqa: E731
                                        check=True, capture_output=True, env=env)
-        (work / "f").write_text("x")
+        (work / "f").write_text("x", encoding="utf-8", newline="")
         sh("add", "f"); sh("commit", "-qm", "x")
         for t in ("v0.3.0", "v0.12.1", "v0.4.0-rc"):
             sh("tag", t)
@@ -169,7 +169,7 @@ class Uygula(unittest.TestCase):
         (self.src / ".git").mkdir(parents=True)
         self.root = self.tmp / "vault"
         (self.root / ".bellek" / "motor").mkdir(parents=True)
-        (self.root / ".bellek" / "motor" / "SOURCE").write_text(f"{self.src}\n", encoding="utf-8")
+        (self.root / ".bellek" / "motor" / "SOURCE").write_text(f"{self.src}\n", encoding="utf-8", newline="")
 
     def tearDown(self):
         import shutil
@@ -192,7 +192,7 @@ class Uygula(unittest.TestCase):
         self.assertEqual(calls[0], ["git", "-C", str(self.src), "pull", "--ff-only"])
         self.assertEqual(calls[1][-3:], ["update", "--vault", str(self.root)])
         self.assertEqual(calls[2][-3:], ["doctor", "--vault", str(self.root)])
-        self.assertTrue(calls[1][1].endswith(".bellek/motor/bin/bellek"))
+        self.assertTrue(Path(calls[1][1]).as_posix().endswith(".bellek/motor/bin/bellek"))
 
     def test_failed_pull_stops_without_update(self):
         run, calls = self.runner(fail_at="pull")
