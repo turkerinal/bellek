@@ -172,8 +172,7 @@ def engine_root(vault: Path) -> Path:
 
 
 def _open_ro(p: Path) -> sqlite3.Connection:
-    uri_path = p.as_posix().replace("%", "%25").replace("?", "%3F").replace("#", "%23")
-    conn = sqlite3.connect(f"file:{uri_path}?mode=ro", uri=True, timeout=5.0)
+    conn = sqlite3.connect(f"{Path(p).resolve().as_uri()}?mode=ro", uri=True, timeout=5.0)
     conn.row_factory = sqlite3.Row
     return conn
 

@@ -87,6 +87,33 @@ class Cli(VaultCase):
                 self.assertIn("vault bulunamadı", r.stderr)
                 self.assertEqual(r.stderr.count("okunamadı"), 1, r.stderr)  # bozuk dosya başına bir uyarı
 
+    def test_config_non_string_vault_or_projects_clean_exit_1(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = Path(d) / "bellek" / "config.json"
+            cfg.parent.mkdir()
+            env = {**os.environ, "XDG_CONFIG_HOME": d}
+            env.pop("BELLEK_VAULT", None)
+            # Non-string vault
+            cfg.write_text(json.dumps({"vault": 123}))
+            r = subprocess.run([sys.executable, str(BIN), "status"], capture_output=True, text=True, env=env,
+                               stdin=subprocess.DEVNULL, cwd=d, timeout=60)
+            self.assertEqual(r.returncode, 1, r.stderr)
+            self.assertNotIn("iç hata", r.stderr)
+            self.assertIn("metin", r.stderr)
+            # Non-string projects
+            cfg.write_text(json.dumps({"vault": str(self.root), "projects": ["a"]}))
+            r2 = subprocess.run([sys.executable, str(BIN), "projects", "dir", "--vault", str(self.root)],
+                                capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, cwd=d, timeout=60)
+            self.assertEqual(r2.returncode, 1, r2.stderr)
+            self.assertNotIn("iç hata", r2.stderr)
+            self.assertIn("metin", r2.stderr)
+            # Valid string config still works
+            cfg.write_text(json.dumps({"vault": str(self.root), "projects": str(Path(d) / "projs")}))
+            r3 = subprocess.run([sys.executable, str(BIN), "projects", "dir", "--vault", str(self.root)],
+                                capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, cwd=d, timeout=60)
+            self.assertEqual(r3.returncode, 0, r3.stderr)
+            self.assertEqual(r3.stdout.strip(), str(Path(d) / "projs"))
+
     def test_a5_init_default_digerlerini_korur(self):  # A-5
         with tempfile.TemporaryDirectory() as d:
             cfg = Path(d) / "bellek" / "config.json"

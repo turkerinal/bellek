@@ -283,6 +283,17 @@ class CardAndCli(VaultCase):
         self.assertIn("kısa kimlik: kapalı", out)
         self.assertTrue(views.load_prefs(self.root)["short_ids"], "--short-ids önizlemesi prefs'e yazmaz")
 
+    def test_breakdown_tail_vault_root_uses_max_over_hosts(self):
+        from bellek.hosts import hook as _hook
+        rc, out, _ = self.cli("card", "--breakdown", "--json")
+        self.assertEqual(rc, 0)
+        data = json.loads(out)
+        expected = max(len(inject.card_tail(self.root, "x" * 12, "global", str(self.root), h)) for h in _hook.HOSTS)
+        self.assertEqual(data["tail_vault_root_chars"], expected)
+        self.assertEqual(data["tail_max_chars"], inject.max_tail_chars(self.root))
+        self.assertGreater(data["tail_vault_root_chars"],
+                           len(inject.card_tail(self.root, "x" * 12, "global", str(self.root), "claude")))
+
     def test_budget_and_hook_ceiling_hold(self):
         for i in range(40):
             self.w(draft(f"Tercih {i}: " + " ".join(["uzun"] * 30), kind="preference"), now=f"2026-01-01T00:{i:02d}:00Z")

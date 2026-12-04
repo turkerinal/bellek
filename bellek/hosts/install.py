@@ -86,10 +86,10 @@ def _write(p: Path, text: str, *, backup: bool = False) -> bool:
     if p.is_symlink():
         p = p.resolve()  # kullanıcının sembolik bağı (dotfiles) düz dosyayla değiştirilmez: hedefe yazılır
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".tmp")
+    tmp = p.with_name(f".{p.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
     try:
         tmp.write_text(text, encoding="utf-8")
-        tmp.replace(p)
+        os.replace(tmp, p)
     finally:
         tmp.unlink(missing_ok=True)
     return True

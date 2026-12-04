@@ -146,3 +146,19 @@ class Skillscan(VaultCase):
         with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.cfg), "HOME": str(self.home)}):
             self.assertEqual([b["kimlik"] for b in skillscan.bulgular()], ["tarayici"])
             self.assertTrue(skillscan.uygula()["ok"])
+
+    def test_uygula_preserves_symlink_and_updates_target(self):
+        self.skill_yaz("claude", "tarayici", aciklama=FREMDE)
+        real_target = self.tmp / "dotfiles-opencode.json"
+        real_target.write_text(json.dumps({"model": "a/b"}) + "\n", encoding="utf-8")
+        link = self.cfg / "opencode" / "opencode.json"
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(real_target)
+        res = skillscan.uygula(self.cfg, self.home)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["degisen"], ["tarayici"])
+        self.assertTrue(link.is_symlink(), "symlink must be preserved")
+        self.assertEqual(link.resolve(), real_target.resolve())
+        updated = json.loads(real_target.read_text(encoding="utf-8"))
+        self.assertEqual(updated["model"], "a/b")
+        self.assertIn({"action": "skill", "resource": "tarayici", "effect": "deny"}, updated["permissions"])

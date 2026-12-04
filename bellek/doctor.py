@@ -331,7 +331,7 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
                         f"pinned dosyası kart özet tavanının {C.get('pinned_oversize_factor'):g} katını aşıyor: "
                         f"{shown} — karta yalnız özet girer; dosyayı böl ya da eskitilmiş bölümü arşivle")
         except Exception as e:  # noqa: BLE001 — sayılır ve uyarıya yazılır; doctor çalışmayı sürdürür
-            audit.count(root, now, "doctor_card_fail", error=type(e).__name__)
+            audit.count(root, now, "failopen_total", where="doctor:card", error=type(e).__name__)
             report["warnings"].append(f"kart denetimi yapılamadı: {type(e).__name__}")
         # S-72: pinned bayatlığı — sürüm/tarih/commit gerisinde kalmış belge bildirilir. Çökme doctor'u
         # durdurmaz (fail-open), pinned'e YAZILMAZ.
@@ -376,9 +376,16 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
             report["errors"].append(f"policy.json varsayılan korumalardan eksik: {gaps['missing']} — kapı yine de "
                                     "uygular; dosyayı tamamlamak için `bellek update` ya da `bellek init <vault>`")
         if gaps["looser"]:
-            report["errors"].append("policy.json ekseni varsayılandan gevşek: " + ", ".join(
-                f"{a}={f} (varsayılan {d})" for a, (f, d) in gaps["looser"].items())
-                + " — kapı varsayılanı uygular; dosyayı düzelt")
+            missing_axes = [(a, d) for a, (f, d) in gaps["looser"].items() if f is None]
+            looser_axes = [(a, f, d) for a, (f, d) in gaps["looser"].items() if f is not None]
+            if missing_axes:
+                report["errors"].append("policy.json varsayılan eksenlerden eksik: " + ", ".join(
+                    f"{a} (varsayılan {d})" for a, d in missing_axes)
+                    + " — kapı varsayılanı uygular; dosyayı tamamlamak için `bellek update` ya da `bellek init <vault>`")
+            if looser_axes:
+                report["errors"].append("policy.json ekseni varsayılandan gevşek: " + ", ".join(
+                    f"{a}={f} (varsayılan {d})" for a, f, d in looser_axes)
+                    + " — kapı varsayılanı uygular; dosyayı düzelt")
     dec = gate.decide(root, "policy", {"target": "notes/x.md"})
     if dec.permit:
         report["errors"].append("politika notes/ yolunu korumuyor")

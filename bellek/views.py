@@ -10,6 +10,7 @@ Bu modül YAPMAZ: authored dosyaya yazmaz, `current/` dışına yazmaz.
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -136,11 +137,18 @@ def save_prefs(root: Path, mode: str | None = None, short_ids: bool | None = Non
                dikkat: bool | None = None, sistem_kontrol: bool | None = None) -> dict:
     """Modu, kısa kimlik, dikkat ve/veya sistem kontrolü anahtarını yazar. Mod değişimi eskisi gibi
     `card_chars`/`recall_chars` elle ayarlarını sıfırlar; öteki anahtarlar her iki yönde KORUNUR."""
+    from .vault import _atomic_text
     if mode is not None and mode not in PREF_MODES:
         raise ValueError(f"mod: {', '.join(PREF_MODES)}")
     p = Path(root) / "prefs.json"
-    cur = load_prefs(root)
-    data = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {"mode": cur["mode"]}
+    try:
+        cur = load_prefs(root)
+        data = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {"mode": cur["mode"]}
+    except ValueError:
+        if p.exists():
+            os.replace(p, p.with_name("prefs.json.bad"))
+        cur = {"mode": "normal", **PREF_MODES["normal"], "short_ids": True, "dikkat": True, "sistem_kontrol": True}
+        data = {"mode": "normal"}
     if not isinstance(data, dict):
         data = {"mode": cur["mode"]}
     if mode is not None:
@@ -162,5 +170,5 @@ def save_prefs(root: Path, mode: str | None = None, short_ids: bool | None = Non
         data.pop("sistem_kontrol", None)
     else:
         data["sistem_kontrol"] = False
-    p.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    _atomic_text(p, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
     return load_prefs(root)

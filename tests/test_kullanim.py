@@ -315,3 +315,28 @@ class EskiVeBos(Base):
         d = kullanim.report(self.root, NOW)
         self.assertEqual(d["index"], "unreadable")
         kullanim.render(d)
+
+    def test_sqlite_uri_quoting_special_chars(self):
+        from bellek import denetle, vault
+        qroot = self.tmp / "vault?x=1#frag"
+        vault.init_vault(qroot)
+        index.rebuild(qroot, NOW)
+        stray = self.tmp / "vault"
+        self.assertFalse(stray.exists())
+
+        d = kullanim.report(qroot, NOW)
+        self.assertEqual(d["index"], "ok")
+        self.assertEqual(d["notes"], [], f"gerçek indeks okunmalıydı: {d['notes']}")
+        self.assertFalse(stray.exists(), "salt okunur rapor yol dışında dosya oluşturmamalı")
+
+        c1 = denetle._open_ro(index.db_path(qroot))
+        try:
+            tbls = {r[0] for r in c1.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            self.assertIn("notes_meta", tbls)
+        finally:
+            c1.close()
+        self.assertFalse(stray.exists())
+
+        # vektor_sunucu.py de uri kaçışlı açmalı (statik + canlı kontrol)
+        src = (Path(__file__).resolve().parents[1] / "bellek" / "vektor_sunucu.py").read_text(encoding="utf-8")
+        self.assertNotIn('f"file:{idx}?mode=ro"', src)

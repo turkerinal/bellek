@@ -4,5 +4,5 @@ Doğruluk kaynağı vault içindeki authored Markdown dosyalarıdır; SQLite ind
 atılabilir bir türevdir. Yazma yolu ağ ve model çağırmaz.
 """
 
-__version__ = "0.53.0"
+__version__ = "0.54.0"
 SCHEMA_VERSION = 1

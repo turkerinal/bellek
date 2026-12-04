@@ -875,7 +875,7 @@ def _secret_reason(ctx: _GuardCtx, p: str, new: bool, size: int | None, bases: d
         # yol `git cat-file`'a verilemez: taranamadı sayılır (fail-closed).
         return f"unreadable; {filescan.UNSCANNED}" if ctx.rev and "\n" in p else None
     if size < 0 or (new and filescan.dangerous_name(p)):
-        return filescan.reason(p, b"", new=new)  # sembolik bağın hedefi izlenmez; ad kuralı yine geçerli
+        return filescan.reason(p, b"", new=True)  # sembolik bağın hedefi izlenmez; ad kuralı yine geçerli
     start = 0
     if log:
         head = ctx.log_head(p)

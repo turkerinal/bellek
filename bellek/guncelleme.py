@@ -98,9 +98,12 @@ def ayar_yaz(kontrol: bool | None = None, depo: str | None = None) -> dict:
         d["depo"] = depo
     p = _ayar_yolu()
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(d, indent=1, sort_keys=True), encoding="utf-8")
-    os.replace(tmp, p)
+    tmp = p.with_name(f".{p.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
+    try:
+        tmp.write_text(json.dumps(d, indent=1, sort_keys=True), encoding="utf-8")
+        os.replace(tmp, p)
+    finally:
+        tmp.unlink(missing_ok=True)
     return ayar()
 
 
@@ -115,9 +118,12 @@ def durum_oku() -> dict:
 def durum_yaz(st: dict) -> None:
     p = _durum_yolu()
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(st, indent=1, sort_keys=True), encoding="utf-8")
-    os.replace(tmp, p)
+    tmp = p.with_name(f".{p.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
+    try:
+        tmp.write_text(json.dumps(st, indent=1, sort_keys=True), encoding="utf-8")
+        os.replace(tmp, p)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def en_yeni_etiket(ls_remote_cikti: str) -> str | None:

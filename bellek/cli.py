@@ -28,51 +28,19 @@ def utcnow() -> str:
 # `bellek-projects/`. Kod vault'un içine konmaz: vault yalnız hafızadır (indeks, git, yedek, gizli bilgi taraması
 # vault'u kapsar; içindeki bir kod deposu bunların hepsini kirletir).
 DEFAULT_VAULT_NAME = "bellek"
-PROJECTS_DIR_NAME = "bellek-projects"
-
-
-def _config_file() -> Path:
-    return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "bellek" / "config.json"
-
-
-_CONFIG_WARNED: set[Path] = set()
-
-
-def _config_warn(cfg: Path, why: str) -> None:
-    if cfg in _CONFIG_WARNED:  # komut başına bir uyarı (find_vault ve projects_dir de okuyor)
-        return
-    _CONFIG_WARNED.add(cfg)
-    print(f"bellek: {cfg} okunamadı ({why}); yok sayıldı", file=sys.stderr)
-
-
-def _read_config() -> dict:
-    cfg = _config_file()
-    try:
-        d = json.loads(cfg.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return {}
-    except (OSError, ValueError) as e:  # bozuk yapılandırma komutu düşürmesin
-        _config_warn(cfg, type(e).__name__)
-        return {}
-    if not isinstance(d, dict):
-        _config_warn(cfg, f"{type(d).__name__}, nesne değil")
-        return {}
-    return d
+PROJECTS_DIR_NAME = projects.PROJECTS_DIR_NAME
+_config_file = projects._config_file
+_read_config = projects._read_config
+projects_dir = projects.projects_dir
 
 
 def _config_vault() -> Path | None:
     v = _read_config().get("vault")
-    return Path(v).expanduser() if v else None
-
-
-def projects_dir(root: Path) -> Path:
-    """Vault'un varsayılan proje çalışma klasörü: yapılandırmadaki `projects` (o vault için yazılmışsa),
-    yoksa vault'un yanındaki `bellek-projects/`."""
-    root = Path(root).resolve()
-    cfg = _read_config()
-    if cfg.get("projects") and cfg.get("vault") and Path(cfg["vault"]).expanduser().resolve() == root:
-        return Path(cfg["projects"]).expanduser()
-    return root.parent / PROJECTS_DIR_NAME
+    if v is None or v == "":
+        return None
+    if not isinstance(v, str):
+        raise ValueError(f"config.json: 'vault' metin olmalı ({type(v).__name__} değil)")
+    return Path(v).expanduser()
 
 
 def find_vault(arg: str | None) -> Path:
@@ -139,7 +107,15 @@ def _similar_note(r) -> str:
 
 def cmd_init(args) -> int:
     from . import vcs
-    root = Path(args.path or ".").expanduser().resolve()
+    if args.path and args.vault:
+        p_path = Path(args.path).expanduser().resolve()
+        p_vault = Path(args.vault).expanduser().resolve()
+        if p_path != p_vault:
+            print("bellek: init için yol ve --vault farklı olamaz", file=sys.stderr)
+            return 2
+        root = p_path
+    else:
+        root = Path(args.path or args.vault or ".").expanduser().resolve()
     pre = _guard_pre(root)
     pol = root / "policy.json"
     before = pol.read_bytes() if pol.is_file() else None
@@ -614,15 +590,21 @@ def cmd_views(args) -> int:
 
 def cmd_prefs(args) -> int:
     from . import views
+    from .locking import WriteLock
     root = find_vault(args.vault)
     if args.mode or args.short_ids or args.dikkat or args.sistem_kontrol:
-        d = views.save_prefs(
-            root,
-            args.mode,
-            None if not args.short_ids else args.short_ids == "on",
-            None if not args.dikkat else args.dikkat == "on",
-            None if not args.sistem_kontrol else args.sistem_kontrol == "on",
-        )
+        try:
+            with WriteLock(root / ".locks" / "write.lock"):
+                d = views.save_prefs(
+                    root,
+                    args.mode,
+                    None if not args.short_ids else args.short_ids == "on",
+                    None if not args.dikkat else args.dikkat == "on",
+                    None if not args.sistem_kontrol else args.sistem_kontrol == "on",
+                )
+        except LockBusy:
+            print("bellek: yazma kilidi meşgul (exit 75); tekrar dene", file=sys.stderr)
+            return EXIT_LOCK
     else:
         d = views.load_prefs(root)
     _out(args, d)
@@ -779,10 +761,11 @@ def cmd_card(args) -> int:
     if args.breakdown:
         # S-88: karakter dökümü; kayıt metni basılmaz. Kuyruk karta dahil değildir, ayrıca gösterilir.
         from . import constants as C
+        from .hosts import hook as _hook
         b = inject.breakdown(card)
         b["short_ids"] = inject.short_ids_enabled(root) if short is None else short
         b["tail_max_chars"] = inject.max_tail_chars(root)
-        b["tail_vault_root_chars"] = len(inject.card_tail(root, "x" * 12, scope, str(root), "claude"))
+        b["tail_vault_root_chars"] = max(len(inject.card_tail(root, "x" * 12, scope, str(root), h)) for h in _hook.HOSTS)
         b["hook_output_max_chars"] = C.get("hook_output_max_chars")
         _out(args, b, inject.render_breakdown(b, {
             "kısa kimlik": "açık" if b["short_ids"] else "kapalı",

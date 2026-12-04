@@ -70,7 +70,7 @@ class Store:
         """İndeksteki geçerli kayıtlarla eşitler; değişen/yeni kayıtları gömer. Gömülen sayıyı döndürür."""
         np = self.np
         idx = self.root / ".index" / "index.db"
-        con = sqlite3.connect(f"file:{idx}?mode=ro", uri=True)
+        con = sqlite3.connect(f"{idx.resolve().as_uri()}?mode=ro", uri=True)
         con.row_factory = sqlite3.Row
         try:
             rows = con.execute("SELECT id, content_hash, path, text FROM notes_meta "

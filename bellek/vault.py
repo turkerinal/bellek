@@ -169,11 +169,19 @@ def ensure_policy(root: Path) -> dict:
         out["created"] = True
         return out
     gaps = gate.policy_gaps(pol)
-    out["looser"] = gaps["looser"]
+    missing_axes = {a: d for a, (f, d) in gaps["looser"].items() if f is None}
+    out["looser"] = {a: v for a, v in gaps["looser"].items() if v[0] is not None}
+    changed = False
     if gaps["missing"]:
         pol["protected"] = list(pol["protected"]) + gaps["missing"]
-        _atomic_text(pol_path, json.dumps(pol, ensure_ascii=False, indent=2) + "\n")
         out["added"] = gaps["missing"]
+        changed = True
+    if missing_axes:
+        pol["rules"] = {**pol["rules"], **missing_axes}
+        out["added_rules"] = list(missing_axes)
+        changed = True
+    if changed:
+        _atomic_text(pol_path, json.dumps(pol, ensure_ascii=False, indent=2) + "\n")
     return out
 
 

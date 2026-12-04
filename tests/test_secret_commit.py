@@ -116,6 +116,24 @@ class SecretCommit(VcsCase):
         self.assertNotIn("decision", stop(self.root))
         self.assertIn("img/a.png", tracked(self.root))
 
+    def test_modified_binary_with_dangerous_name_flagged_and_benign_allowed(self):
+        put(self.root, "client.p12", b"\x30\x82\x00\x01\x00v1")
+        put(self.root, "img/b.png", b"\x89PNG\r\n\x1a\n\x00\x00v1")
+        with mock.patch.object(cli, "_interactive_human", return_value=True):
+            self.assertEqual(run_cli("commit", "--onayla", "client.p12", "--vault", str(self.root)), 0)
+        self.assertIn("client.p12", tracked(self.root))
+        self.assertIn("img/b.png", tracked(self.root))
+        # Modify both tracked binary files
+        put(self.root, "client.p12", b"\x30\x82\x00\x01\x00v2")
+        put(self.root, "img/b.png", b"\x89PNG\r\n\x1a\n\x00\x00v2")
+        suspects = dict(vcs.secret_suspects(self.root))
+        self.assertIn("client.p12", suspects)
+        self.assertIn("*.p12", suspects["client.p12"])
+        self.assertNotIn("img/b.png", suspects)
+        self.assertIsNotNone(filescan.reason("client.p12", b"\x30\x82\x00\x01\x00v2", new=False, base=b"\x30\x82\x00\x01\x00v1"))
+        self.assertIsNone(filescan.reason("img/b.png", b"\x89PNG\r\n\x1a\n\x00\x00v2", new=False, base=b"\x89PNG\r\n\x1a\n\x00\x00v1"))
+
+
     def test_big_file_fail_closed_warning_not_error(self):
         with mock.patch.object(filescan, "MAX_BYTES", 1024):
             put(self.root, "buyuk.log.txt", "x" * 4096)

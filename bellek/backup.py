@@ -61,7 +61,7 @@ def create(root: Path, dest: Path, now: str) -> dict:
     root = Path(root).resolve()
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_name(dest.name + ".tmp")
+    tmp = dest.with_name(f".{dest.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
     files = _files(root, skip=(dest.resolve(), tmp.resolve()))
     # Her dosya TEK kez okunur: özet ile arşivdeki bayt aynıdır (eşzamanlı ekleme manifesti bozmaz, B-7).
     hashes: dict[str, str] = {}
@@ -82,7 +82,7 @@ def create(root: Path, dest: Path, now: str) -> dict:
             info = tarfile.TarInfo("MANIFEST.json")
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
-        tmp.replace(dest)
+        os.replace(tmp, dest)
     finally:
         tmp.unlink(missing_ok=True)  # hata yarım arşivi bırakmasın
     return {"archive": str(dest), "files": len(hashes)}

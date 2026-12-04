@@ -68,10 +68,11 @@ def kurulu(root: Path) -> dict:
 def _kurulu_mu(root: Path, ad: str, kayit: dict) -> bool:
     """Keşif ipucu kurulu pakete çıkmaz: `kur` kaydı (hedef hâlâ varsa) ya da varsayılan projeler
     klasöründe aynı adlı klasör (paket elle kurulmuş olabilir)."""
+    from .projects import projects_dir
     h = kayit.get(ad)
     if isinstance(h, str) and Path(h).exists():
         return True
-    return (Path(root).resolve().parent / "bellek-projects" / ad).exists()
+    return (projects_dir(root) / ad).exists()
 
 
 def kaynak() -> str:
@@ -210,9 +211,12 @@ def guncelle(root: Path, now: str | None = None) -> dict:
 
 
 def _yaz(yol: Path, obj) -> None:
-    gecici = yol.with_name(yol.name + ".tmp")
-    gecici.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    os.replace(gecici, yol)
+    gecici = yol.with_name(f".{yol.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
+    try:
+        gecici.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(gecici, yol)
+    finally:
+        gecici.unlink(missing_ok=True)
 
 
 def katalog(root: Path) -> dict | None:

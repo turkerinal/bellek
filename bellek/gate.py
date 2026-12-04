@@ -32,7 +32,7 @@ AXES = ("external_comm", "payment", "destructive", "policy")
 # Last-Session'ı günceller; değişiklik tur sonunda bildirilir (hosts/hook.py `_pinned_note`).
 DEFAULT_POLICY = {
     "protected": [
-        "policy.json", "AGENTS.md", "CLAUDE.md", "GEMINI.md", "bellek",
+        ".", "policy.json", "AGENTS.md", "CLAUDE.md", "GEMINI.md", "bellek",
         "notes/**", "projects/**", "proposals/**", "skills/**", "log/**", "current/**", ".bellek/motor/**", ".bellek/motor.prev/**", ".bellek/motor.bad/**", ".bellek/serve-token",
         ".claude/settings*.json", ".codex/**", ".opencode/**", ".gemini/**", ".kiro/**", ".agents/hooks.json",
         ".pi/**", ".omp/**", ".hermes/**", ".claude/skills/bellek*/**", ".agents/skills/bellek*/**", ".git/**",
@@ -86,20 +86,21 @@ def effective_policy(pol: dict) -> dict:
     prot += [x for x in dict.fromkeys(pol.get("protected", [])) if isinstance(x, str) and x not in prot]
     rules = dict(pol.get("rules") or {})
     for axis, default in DEFAULT_POLICY["rules"].items():
-        if axis in rules and _strictness(rules[axis]) < _strictness(default):
+        if axis not in rules or _strictness(rules[axis]) < _strictness(default):
             rules[axis] = default
     return {**pol, "protected": prot, "rules": rules}
 
 
 def policy_gaps(pol: dict | None) -> dict:
     """Dosyanın varsayılandan eksik/gevşek yanları: {"missing": [...], "looser": {eksen: (dosya, varsayılan)}}.
+    Eksik eksen `looser` içinde `(None, varsayılan)` olarak raporlanır.
     Kullanıcının EKLEDİĞİ korumalar ve sıkılaştırdığı eksenler fark sayılmaz."""
     if pol is None:
         return {"missing": [], "looser": {}}
     have = set(x for x in pol.get("protected", []) if isinstance(x, str))
     rules = pol.get("rules") or {}
-    looser = {a: (rules[a], d) for a, d in DEFAULT_POLICY["rules"].items()
-              if a in rules and _strictness(rules[a]) < _strictness(d)}
+    looser = {a: (rules.get(a), d) for a, d in DEFAULT_POLICY["rules"].items()
+              if a not in rules or _strictness(rules[a]) < _strictness(d)}
     return {"missing": [x for x in DEFAULT_POLICY["protected"] if x not in have], "looser": looser}
 
 

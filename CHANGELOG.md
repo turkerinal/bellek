@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+## 0.54.0 — 2026-12-04
+
+- **Bug hunt fixes (S-117).** A full read-only audit of the engine found 17 reproducible defects; each now has a
+  regression test (1456 tests).
+  - Shell gate: a command name hidden in a variable or command substitution (`R=rm; $R -rf <vault>/notes`) is
+    expanded; an unresolvable command word treats its path arguments as write targets. Destructive operations on
+    the vault root or one of its ancestors (`rm -rf <vault>`, `find <vault> -delete`, `mv <vault> …`) are denied;
+    creating files inside an ancestor directory and work in sibling projects stay allowed.
+  - Privileged-command approval layer: the escalation word hidden behind an assignment, alias, command
+    substitution or backticks is refused instead of slipping through.
+  - Policy: missing `rules` axes are filled from the defaults (the file may only tighten); `doctor` reports them.
+  - Secret scan: the dangerous-name rule also applies to modified (not only new) binary files.
+  - `doctor` no longer crashes on an undefined counter name in its fail-open handler; a static test checks every
+    `audit.count` name.
+  - `init --vault PATH` initialises PATH (it used to initialise the current directory).
+  - `prefs.json` is written atomically under the write lock; a corrupt file is moved aside as `prefs.json.bad`.
+  - Nightly LLM: a previously managed key is deleted when the key mode changes or on removal; a key source is
+    required (no implicit reuse); a failed `enable --now` and `gece kaldir` without unit files no longer leave an
+    enabled timer behind.
+  - SQLite read-only URIs are percent-encoded; temporary files use unique names; a symlinked `opencode.json` keeps
+    its link; non-string `vault`/`projects` in `config.json` give a clean error; `card --breakdown` measures the
+    longest host tail; the `extra` discovery hint honours the configured projects folder.
+
 ## 0.53.0 — 2026-12-04
 
 - **Extra packages (`bellek extra`, S-116).** Optional packages now live in a separate catalog repository

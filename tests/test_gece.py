@@ -235,6 +235,127 @@ class GeceCliTest(VaultCase):
         self.assertEqual(rc, 0)
         self.assertIn("kapalı", out.lower())
 
+    def test_managed_key_cleanup_and_no_implicit_reuse(self):
+        _make_fake_systemctl(self.bindir, self.ctl_log, available=False)
+        llm_key = self.cfg / "bellek" / "llm.key"
+        user_key = self.home / "user.key"
+        user_key.write_text("sk-user-key\n", encoding="utf-8")
+        user_key.chmod(0o600)
+
+        # 1) --key-env ile kur -> yönetilen llm.key oluşur
+        rc, _, err = self.run_cli(
+            "gece", "kur", "--base", "https://llm.example.test/v1",
+            "--key-env", "TEST_LLM_KEY", "--vault", str(self.root),
+            extra_env={"TEST_LLM_KEY": "sk-managed-1"},
+        )
+        self.assertEqual(rc, 0, err)
+        self.assertTrue(llm_key.is_file())
+
+        # 2) --key-file <başka yol> ile yeniden kur -> eski yönetilen llm.key silinir
+        rc, _, err = self.run_cli(
+            "gece", "kur", "--base", "https://llm.example.test/v1",
+            "--key-file", str(user_key), "--vault", str(self.root),
+        )
+        self.assertEqual(rc, 0, err)
+        self.assertFalse(llm_key.exists(), "anahtar modu değişince eski yönetilen llm.key silinmeli")
+        self.assertTrue(user_key.is_file())
+
+        # 3) --key-env ile tekrar kur; aynı yola --key-file verilirse dosya korunur
+        rc, _, err = self.run_cli(
+            "gece", "kur", "--base", "https://llm.example.test/v1",
+            "--key-env", "TEST_LLM_KEY", "--vault", str(self.root),
+            extra_env={"TEST_LLM_KEY": "sk-managed-2"},
+        )
+        self.assertEqual(rc, 0, err)
+        self.assertTrue(llm_key.is_file())
+        rc, _, err = self.run_cli(
+            "gece", "kur", "--base", "https://llm.example.test/v1",
+            "--key-file", str(llm_key), "--vault", str(self.root),
+        )
+        self.assertEqual(rc, 0, err)
+        self.assertTrue(llm_key.is_file(), "aynı yol --key-file olarak verilince silinmemeli")
+
+        # 4) Anahtar kaynağı verilmeden kurulum default_key_path()'ı örtük kullanmamalı
+        rc, _, err = self.run_cli(
+            "gece", "kur", "--base", "https://llm.example.test/v1", "--vault", str(self.root),
+        )
+        self.assertNotEqual(rc, 0, "anahtar kaynağı olmadan default_key_path örtük kullanılmamalı")
+
+        # 5) Yönetilen işaret varsa gece.json key_managed=False dese bile uninstall llm.key'i siler
+        rc, _, err = self.run_cli(
+            "gece", "kur", "--base", "https://llm.example.test/v1",
+            "--key-env", "TEST_LLM_KEY", "--vault", str(self.root),
+            extra_env={"TEST_LLM_KEY": "sk-managed-3"},
+        )
+        self.assertEqual(rc, 0, err)
+        cfg_p = self.cfg / "bellek" / "gece.json"
+        d = json.loads(cfg_p.read_text(encoding="utf-8"))
+        d["key_managed"] = False
+        cfg_p.write_text(json.dumps(d), encoding="utf-8")
+        rc, _, err = self.run_cli("gece", "kaldir", "--vault", str(self.root))
+        self.assertEqual(rc, 0, err)
+        self.assertFalse(llm_key.exists(), "yönetilen işaret varken uninstall llm.key'i silmeli")
+
+    def test_install_scheduler_enable_failure_cleans_up(self):
+        wants = self.cfg / "systemd" / "user" / "timers.target.wants" / "bellek-gece.timer"
+        script = self.bindir / "systemctl"
+        script.write_text(f"""#!/usr/bin/env python3
+import sys
+from pathlib import Path
+args = sys.argv[1:]
+with open({str(self.ctl_log)!r}, "a", encoding="utf-8") as f:
+    f.write(" ".join(args) + "\\n")
+wants = Path({str(wants)!r})
+if "enable" in args:
+    wants.parent.mkdir(parents=True, exist_ok=True)
+    if not wants.is_symlink():
+        wants.symlink_to(Path({str(self.cfg / 'systemd' / 'user' / 'bellek-gece.timer')!r}))
+    sys.exit(1)
+if "disable" in args:
+    wants.unlink(missing_ok=True)
+    sys.exit(0)
+sys.exit(0)
+""", encoding="utf-8")
+        script.chmod(0o755)
+        rc, _, err = self.run_cli(
+            "gece", "kur", "--base", "https://llm.example.test/v1",
+            "--key-env", "TEST_LLM_KEY", "--vault", str(self.root),
+            extra_env={"TEST_LLM_KEY": "sk-test-enable-fail"},
+        )
+        self.assertEqual(rc, 0, err)
+        calls = self.ctl_log.read_text(encoding="utf-8").splitlines()
+        self.assertIn("--user disable --now bellek-gece.timer", calls)
+        self.assertTrue(any(c.startswith("--user reset-failed") for c in calls), calls)
+        self.assertEqual(calls[-1], "--user daemon-reload", calls)
+        self.assertFalse((self.cfg / "systemd" / "user" / "bellek-gece.service").exists())
+        self.assertFalse((self.cfg / "systemd" / "user" / "bellek-gece.timer").exists())
+        self.assertFalse(wants.is_symlink())
+
+    def test_uninstall_disables_timer_without_unit_files(self):
+        _make_fake_systemctl(self.bindir, self.ctl_log, available=True)
+        # 1) cfg.scheduler == "systemd", birim dosyaları yok
+        cfg_dir = self.cfg / "bellek"
+        cfg_dir.mkdir(parents=True, exist_ok=True)
+        (cfg_dir / "gece.json").write_text(
+            json.dumps({"enabled": True, "vault": str(self.root), "scheduler": "systemd"}), encoding="utf-8"
+        )
+        rc, _, err = self.run_cli("gece", "kaldir", "--vault", str(self.root))
+        self.assertEqual(rc, 0, err)
+        calls = self.ctl_log.read_text(encoding="utf-8").splitlines() if self.ctl_log.exists() else []
+        self.assertIn("--user disable --now bellek-gece.timer", calls)
+        self.assertIn("--user daemon-reload", calls)
+
+        # 2) gece.json yok, birim dosyası yok, yalnız kırık wants bağlantısı var
+        self.ctl_log.unlink(missing_ok=True)
+        wants = self.cfg / "systemd" / "user" / "timers.target.wants" / "bellek-gece.timer"
+        wants.parent.mkdir(parents=True, exist_ok=True)
+        wants.symlink_to(self.cfg / "systemd" / "user" / "bellek-gece.timer")
+        rc, _, err = self.run_cli("gece", "kaldir", "--vault", str(self.root))
+        self.assertEqual(rc, 0, err)
+        calls2 = self.ctl_log.read_text(encoding="utf-8").splitlines() if self.ctl_log.exists() else []
+        self.assertIn("--user disable --now bellek-gece.timer", calls2)
+        self.assertIn("--user daemon-reload", calls2)
+
     def test_llm_load_config_model_override_and_defaults(self):
         from bellek import constants as C
         base_env = {"BELLEK_LLM_BASE": "https://llm.example.test/v1", "BELLEK_LLM_KEY": "k",

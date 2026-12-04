@@ -885,21 +885,81 @@ _VALUE_OPTS = frozenset({"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U", "
                          "--command-timeout"})
 
 
-def _calls(seg: list[str]) -> list[list[str]]:
-    """Segmentteki sudo ÇAĞRILARI (her biri `sudo` ile başlayan kelime listesi). `--tag sudo`, `grep sudo` gibi
-    argüman geçişleri çağrı değildir; sarmalayıcı (`env`, `xargs`, `timeout`, `find -exec`…) başlıklı segmentte
-    her `sudo` kelimesi çağrı sayılır (sarmalayıcı seçenekleri ayrıştırılmaz: emin olunamayan tutulur)."""
+_VAR_RE = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
+_ASSIGN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=.*")
+
+
+def _expand_var(word: str, env: dict[str, str]) -> str:
+    return _VAR_RE.sub(lambda m: env.get(m.group(1) or m.group(2), m.group(0)), word)
+
+
+def _collect_bindings(script: str, shellgate) -> tuple[dict[str, str], dict[str, list[str]]]:
+    """Betikteki değişken atamalarını (`S=…`, `export S=…`) ve `alias s=…` tanımlarını toplar."""
+    env: dict[str, str] = {}
+    aliases: dict[str, list[str]] = {}
+    for line in script.splitlines():
+        for seg in shellgate._segments(shellgate._tokens(line)):
+            w = list(seg)
+            while w and w[0] in _RESERVED:
+                w = w[1:]
+            if not w:
+                continue
+            if w[0] == "alias":
+                for a in w[1:]:
+                    if "=" in a and not a.startswith("-"):
+                        k, v = a.split("=", 1)
+                        toks = shellgate._tokens(v)
+                        if k and toks:
+                            aliases[k] = toks
+                continue
+            assigns = w[1:] if w[0] in ("export", "declare", "local", "readonly") else w
+            if assigns and all(_ASSIGN_RE.fullmatch(x) for x in assigns):
+                for x in assigns:
+                    k, v = x.split("=", 1)
+                    env[k] = _expand_var(v, env)
+    return env, aliases
+
+
+def _calls(seg: list[str], env: dict[str, str] | None = None,
+           aliases: dict[str, list[str]] | None = None) -> tuple[list[list[str]], bool]:
+    """Segmentteki sudo ÇAĞRILARI (her biri `sudo` ile başlayan kelime listesi) ve çözülemeyen komut adı bayrağı.
+    `--tag sudo`, `grep sudo` gibi argüman geçişleri çağrı değildir; sarmalayıcı (`env`, `xargs`, `timeout`,
+    `find -exec`…) başlıklı segmentte her `sudo` kelimesi çağrı sayılır (sarmalayıcı seçenekleri ayrıştırılmaz:
+    emin olunamayan tutulur)."""
+    env = env or {}
+    aliases = aliases or {}
     w = list(seg)
-    while w and (w[0] in _RESERVED or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", w[0])):
+    while w and (w[0] in _RESERVED or _ASSIGN_RE.fullmatch(w[0])):
         w = w[1:]
     if not w:
-        return []
+        return [], False
+    seen_a: set[str] = set()
+    while w and w[0] in aliases and w[0] not in seen_a:
+        seen_a.add(w[0])
+        w = [*aliases[w[0]], *w[1:]]
+    w[0] = _expand_var(w[0], env)
+    if "$" in w[0] or "`" in w[0]:
+        return [], True
     name = lambda s: Path(s.lstrip("`")).name  # noqa: E731
     if name(w[0]) == "sudo":
-        return [w]
+        return [w], False
     if name(w[0]) in _EXEC_WRAPPERS:
-        return [w[i:] for i, x in enumerate(w) if name(x) == "sudo"]
-    return []
+        res: list[list[str]] = []
+        unres = False
+        for i, x in enumerate(w):
+            if i == 0:
+                continue
+            ex = _expand_var(x, env)
+            if ex in aliases:
+                exp = [*aliases[ex], *w[i + 1:]]
+                if exp and name(exp[0]) == "sudo":
+                    res.append(exp)
+            elif name(ex) == "sudo":
+                res.append([ex, *w[i + 1:]])
+            elif not _ASSIGN_RE.fullmatch(x) and not x.startswith("-") and ("$" in ex or "`" in ex):
+                unres = True
+        return res, unres
+    return [], False
 
 
 def _feeds(call: list[str]) -> bool:
@@ -937,7 +997,9 @@ def check(script: str | None, allowed: list[str] | None = None,
     from . import shellgate
     clean = _sanitize_script(script)
     hidden = [m.group(0) for m in _QUOTED.finditer(clean) if _SUDO.search(m.group(0))]
+    env, aliases = _collect_bindings(script, shellgate)
     calls: list[list[str]] = []
+    unresolvable = False
     pending = clean.splitlines()
     for _ in range(64):  # ikame içi ikame: sınırlı derinlik
         if not pending:
@@ -945,7 +1007,9 @@ def check(script: str | None, allowed: list[str] | None = None,
         nxt = []
         for line in pending:
             for seg in shellgate._segments(shellgate._tokens(line)):
-                calls += _calls(seg)
+                found, unres = _calls(seg, env, aliases)
+                calls += found
+                unresolvable = unresolvable or unres
             nxt += shellgate._substitutions(line)
         pending = nxt
     feed = (_ASKPASS_ENV.search(clean) or any(_feeds(c) for c in calls) or any(_FEED.search(h) for h in hidden))
@@ -953,9 +1017,9 @@ def check(script: str | None, allowed: list[str] | None = None,
         return ("Feeding a password to sudo (-S/--stdin, -A/--askpass, SUDO_ASKPASS) is forbidden: the agent never "
                 "gets the password. Do instead: (1) run `./bellek yetki durum` to see the allowed maintenance actions; "
                 "(2) if the action is not listed, suggest the user run `! sudo <command>` themselves."), []
-    if not allowed or (not calls and not hidden):
+    if not allowed or (not calls and not hidden and not unresolvable):
         return None, []
-    matched, bad, direct = [], bool(hidden), False
+    matched, bad, direct = [], bool(hidden) or unresolvable, False
     for c in calls:
         rest = [o for o in c[1:] if o not in ("-n", "--non-interactive")]
         # `-l/--list` komut verilse de yalnız sorgular; `-k/-K/-V` ise YALNIZCA tek başına zararsızdır:

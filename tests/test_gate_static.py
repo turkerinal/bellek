@@ -144,6 +144,33 @@ class Static(unittest.TestCase):
         self.assertNotRegex(src, r"open\([^)]*['\"](w|a|r\+)['\"]")
         self.assertIn("O_EXCL", src)
 
+    def test_audit_counter_names_defined(self):
+        from bellek import audit
+        bad = []
+        for p in sorted(PKG.rglob("*.py")):
+            tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                fn = node.func
+                if not (isinstance(fn, ast.Attribute) and fn.attr == "count"
+                        and isinstance(fn.value, ast.Name) and fn.value.id == "audit"):
+                    continue
+                name_node = node.args[2] if len(node.args) >= 3 else next(
+                    (kw.value for kw in node.keywords if kw.arg == "name"), None)
+                if isinstance(name_node, ast.Constant) and isinstance(name_node.value, str):
+                    if name_node.value not in audit.COUNTERS:
+                        bad.append(f"{p.relative_to(PKG)}:{node.lineno} -> {name_node.value!r}")
+        self.assertEqual(bad, [], f"tanımsız audit.count sayaçları: {bad}")
+
+
+class DoctorFailOpen(VaultCase):
+    def test_doctor_card_fail_open_on_corrupt_prefs(self):
+        from bellek import doctor
+        (self.root / "prefs.json").write_text('{\n  "mode": ', encoding="utf-8")
+        rep = doctor.check(self.root, "2026-12-04T00:00:00Z")
+        self.assertTrue(any("kart denetimi yapılamadı" in w for w in rep["warnings"]), rep["warnings"])
+
 
 if __name__ == "__main__":
     unittest.main()

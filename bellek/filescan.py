@@ -76,10 +76,11 @@ def added_text(cur: bytes, base: bytes | None) -> str:
 
 def reason(rel: str, data: bytes, *, new: bool, base: bytes | None = None, tail: bool = False) -> str | None:
     """Dosyanın commit'e alınmaması için neden ya da None. `tail`: `data` zaten eklenen kısımdır (günlük)."""
-    named = dangerous_name(rel) if new else None
+    binary = is_binary(data)
+    named = dangerous_name(rel) if (new or binary) else None
     if named:
         return f"the name looks like a secret key/credential file ({named})"
-    if is_binary(data):
+    if binary:
         return None
     text = data.decode("utf-8", "replace") if tail or new else added_text(data, base)
     hits = secretscan.scan(text, level=level_for(rel))

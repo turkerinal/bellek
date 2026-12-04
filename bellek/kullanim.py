@@ -36,7 +36,7 @@ def _since(now: str, days: int) -> str:
 
 
 def _open_ro(p: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=5.0)
+    conn = sqlite3.connect(f"{Path(p).resolve().as_uri()}?mode=ro", uri=True, timeout=5.0)
     conn.row_factory = sqlite3.Row
     return conn
 

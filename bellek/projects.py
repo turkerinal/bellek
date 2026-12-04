@@ -13,6 +13,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 from . import constants as C
@@ -20,6 +21,50 @@ from . import frontmatter, index, schema, secretscan, textnorm
 
 # Canlı satır yalnız `vX.Y.Z` biçimli etiketi kabul eder: depodan gelen serbest metin karta girmez.
 LIVE_TAG_RE = re.compile(r"^v?(\d{1,4})\.(\d{1,4})\.(\d{1,4})$")
+PROJECTS_DIR_NAME = "bellek-projects"
+
+_CONFIG_WARNED: set[Path] = set()
+
+
+def _config_file() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "bellek" / "config.json"
+
+
+def _config_warn(cfg: Path, why: str) -> None:
+    if cfg in _CONFIG_WARNED:  # komut başına bir uyarı (find_vault ve projects_dir de okuyor)
+        return
+    _CONFIG_WARNED.add(cfg)
+    print(f"bellek: {cfg} okunamadı ({why}); yok sayıldı", file=sys.stderr)
+
+
+def _read_config() -> dict:
+    cfg = _config_file()
+    try:
+        d = json.loads(cfg.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as e:  # bozuk yapılandırma komutu düşürmesin
+        _config_warn(cfg, type(e).__name__)
+        return {}
+    if not isinstance(d, dict):
+        _config_warn(cfg, f"{type(d).__name__}, nesne değil")
+        return {}
+    return d
+
+
+def projects_dir(root: Path) -> Path:
+    """Vault'un varsayılan proje çalışma klasörü: yapılandırmadaki `projects` (o vault için yazılmışsa),
+    yoksa vault'un yanındaki `bellek-projects/`."""
+    root = Path(root).resolve()
+    cfg = _read_config()
+    v, p = cfg.get("vault"), cfg.get("projects")
+    if v is not None and not isinstance(v, str):
+        raise ValueError(f"config.json: 'vault' metin olmalı ({type(v).__name__} değil)")
+    if p is not None and not isinstance(p, str):
+        raise ValueError(f"config.json: 'projects' metin olmalı ({type(p).__name__} değil)")
+    if p and v and Path(v).expanduser().resolve() == root:
+        return Path(p).expanduser()
+    return root.parent / PROJECTS_DIR_NAME
 
 
 def add(root: Path, project_id: str, aliases: list[str], title: str, now: str) -> Path:

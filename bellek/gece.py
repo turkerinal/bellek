@@ -64,6 +64,24 @@ def default_key_path() -> Path:
     return config_dir() / "llm.key"
 
 
+def managed_key_marker_path() -> Path:
+    return config_dir() / "llm.key.managed"
+
+
+def _cleanup_managed_key(keep_path: Path | None = None, *, cfg: dict | None = None) -> list[str]:
+    kp = default_key_path()
+    mp = managed_key_marker_path()
+    is_managed = bool((cfg and cfg.get("key_managed")) or mp.exists())
+    removed: list[str] = []
+    same = keep_path is not None and kp.exists() and keep_path.resolve() == kp.resolve()
+    if is_managed and kp.exists() and not same:
+        kp.unlink(missing_ok=True)
+        removed.append(str(kp))
+    if mp.exists():
+        mp.unlink(missing_ok=True)
+    return removed
+
+
 def systemd_user_dir() -> Path:
     return _xdg("XDG_CONFIG_HOME", ".config") / "systemd" / "user"
 
@@ -243,8 +261,11 @@ def _install_scheduler(root: Path, ep: Path, clean_saat: str, warnings: list[str
         if r1.returncode == 0 and r2.returncode == 0:
             scheduler = "systemd"
         else:
+            subprocess.run([ctl, "--user", "disable", "--now", TIMER], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run([ctl, "--user", "reset-failed", TIMER, SERVICE], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             sp.unlink(missing_ok=True)
             tp.unlink(missing_ok=True)
+            subprocess.run([ctl, "--user", "daemon-reload"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             warnings.append("systemd --user etkinleştirilemedi; elle zamanlayıcı kurun")
     return scheduler
 
@@ -269,6 +290,7 @@ def install(root: Path, *, base: str | None = None, cli: str | None = None, mode
         if base or sources:
             raise GeceError("--cli ile --base/--key-env/--key-file/--provider birlikte kullanılamaz")
 
+    prev_cfg = load_config()
     ep = env_path()
     manual = manual_command(root, ep, clean_saat)
 
@@ -300,6 +322,7 @@ def install(root: Path, *, base: str | None = None, cli: str | None = None, mode
         if model:
             env_lines.append(f"BELLEK_LLM_MODEL={_env_val(model)}")
         _write_private(ep, "\n".join(env_lines) + "\n")
+        _cleanup_managed_key(cfg=prev_cfg)
         scheduler = _install_scheduler(root, ep, clean_saat, warnings)
         cfg = {
             "enabled": True,
@@ -325,10 +348,7 @@ def install(root: Path, *, base: str | None = None, cli: str | None = None, mode
     if len(sources) > 1:
         raise GeceError("yalnız bir anahtar kaynağı verin: --key-env, --key-file ya da --provider")
     if not sources:
-        if default_key_path().is_file() and default_key_path().read_text(encoding="utf-8", errors="ignore").strip():
-            key_file = str(default_key_path())
-        else:
-            raise GeceError("anahtar kaynağı gerekli: --key-env AD, --key-file YOL ya da --provider HESAP")
+        raise GeceError("anahtar kaynağı gerekli: --key-env AD, --key-file YOL ya da --provider HESAP")
 
     env_lines = [f"BELLEK_LLM_BASE={_env_val(clean_base)}"]
     if model:
@@ -349,6 +369,7 @@ def install(root: Path, *, base: str | None = None, cli: str | None = None, mode
             raise GeceError("--key-env değeri satır sonu içeremez")
         kp = default_key_path()
         _write_private(kp, val + "\n")
+        _write_private(managed_key_marker_path(), "1\n")
         env_lines.append(f"BELLEK_LLM_KEY_FILE={_env_val(str(kp))}")
         auth_kind = "key_env"
         key_managed = True
@@ -381,6 +402,8 @@ def install(root: Path, *, base: str | None = None, cli: str | None = None, mode
         stored_provider = prov
 
     _write_private(ep, "\n".join(env_lines) + "\n")
+    if not key_managed:
+        _cleanup_managed_key(keep_path=Path(stored_key_file) if stored_key_file else None, cfg=prev_cfg)
     scheduler = _install_scheduler(root, ep, clean_saat, warnings)
 
     cfg = {
@@ -511,7 +534,11 @@ def uninstall(root: Path | None = None, now: str = "") -> dict:
     vroot = Path(root).resolve() if root else (Path(cfg["vault"]) if cfg and cfg.get("vault") else None)
     removed: list[str] = []
     sp, tp = service_path(), timer_path()
-    managed_units = sp.exists() or tp.exists()
+    wants = systemd_user_dir() / "timers.target.wants" / TIMER
+    managed_units = (
+        sp.exists() or tp.exists() or wants.is_symlink() or wants.exists()
+        or bool(cfg and cfg.get("scheduler") == "systemd")
+    )
     ctl = shutil.which("systemctl") if sys.platform.startswith("linux") else None
     if managed_units and ctl:
         subprocess.run([ctl, "--user", "disable", "--now", TIMER], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -520,9 +547,7 @@ def uninstall(root: Path | None = None, now: str = "") -> dict:
         if p.exists():
             p.unlink()
             removed.append(str(p))
-    if cfg and cfg.get("key_managed") and default_key_path().exists():
-        default_key_path().unlink()
-        removed.append(str(default_key_path()))
+    removed.extend(_cleanup_managed_key(cfg=cfg))
     if managed_units and ctl:
         subprocess.run([ctl, "--user", "daemon-reload"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     clear_dikkat_error(vroot, now=now)

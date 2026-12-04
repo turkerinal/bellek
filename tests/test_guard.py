@@ -86,6 +86,45 @@ class GateUnion(VaultCase):
         d = gate.decide_with({"protected": [], "rules": {"policy": "allow"}}, self.root, "policy", {"target": "notes/a.md"})
         self.assertFalse(d.permit)
 
+    def test_vault_root_is_protected_and_cli_gate_reports_ret(self):
+        d = gate.decide(self.root, "policy", {"target": str(self.root)})
+        self.assertFalse(d.permit)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            rc = cli.main(["gate", "--vault", str(self.root), str(self.root)])
+        self.assertEqual(rc, 1)
+        self.assertIn("RET", out.getvalue())
+        # Sibling project outside vault remains allowed
+        sib = self.root.parent / "sibling" / "x.py"
+        self.assertTrue(gate.decide(self.root, "policy", {"target": str(sib)}).permit)
+
+    def test_missing_rules_axes_filled_from_default(self):
+        pol = json.loads(json.dumps(gate.DEFAULT_POLICY))
+        pol["rules"] = {}
+        write_policy(self.root, pol)
+        # Missing axes must fall back to DEFAULT_POLICY["rules"], not fail with no_rule
+        self.assertFalse(gate.decide(self.root, "policy", {"target": "notes/x.md"}).permit)
+        self.assertEqual(gate.decide(self.root, "policy", {"target": "notes/x.md"}).reason, "protected:notes/x.md")
+        self.assertTrue(gate.decide(self.root, "policy", {"target": "/tmp/outside.txt"}).permit)
+        self.assertTrue(gate.decide(self.root, "policy", {"target": "scratch/x.md"}).permit)
+        self.assertFalse(gate.decide(self.root, "destructive", {}).permit)
+        self.assertEqual(gate.decide(self.root, "destructive", {}).reason, "axis_denied")
+        # policy_gaps reports missing axes
+        gaps = gate.policy_gaps(gate.load_policy_file(self.root))
+        self.assertTrue(any(a in gaps["looser"] for a in gate.DEFAULT_POLICY["rules"]), gaps)
+        # ensure_policy adds missing axes while keeping user values
+        pol["rules"] = {"policy": "deny"}
+        write_policy(self.root, pol)
+        res = vault.ensure_policy(self.root)
+        self.assertTrue(res.get("added_rules"))
+        saved = gate.load_policy_file(self.root)
+        self.assertEqual(saved["rules"]["policy"], "deny")
+        for a, d in gate.DEFAULT_POLICY["rules"].items():
+            if a != "policy":
+                self.assertEqual(saved["rules"][a], d)
+
+
+
 
 class DoctorPolicy(VaultCase):
     def test_missing_default_entry_is_error(self):
@@ -118,6 +157,15 @@ class DoctorPolicy(VaultCase):
         (self.root / "policy.json").write_text("{bozuk", encoding="utf-8")
         rep = doctor.check(self.root, NOW)
         self.assertTrue(any("okunamadı" in e for e in rep["errors"]), rep["errors"])
+
+    def test_missing_rules_axis_is_doctor_error(self):
+        pol = json.loads(json.dumps(gate.DEFAULT_POLICY))
+        pol["rules"] = {}
+        write_policy(self.root, pol)
+        rep = doctor.check(self.root, NOW)
+        self.assertFalse(rep["ok"])
+        self.assertTrue(any("eksik" in e and "policy" in e for e in rep["errors"]), rep["errors"])
+
 
 
 class EnsurePolicy(VaultCase):

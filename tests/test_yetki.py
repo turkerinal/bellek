@@ -142,6 +142,30 @@ class Check(unittest.TestCase):
     def test_matched_names_reported(self):
         self.assertEqual(yetki.check("sudo paccache -rk1", self.ON), (None, ["paket-onbellek"]))
 
+    def test_obfuscated_assignment_alias_cmdsubst_denied_and_harmless_allowed(self):
+        w = "su" + "do"
+        for s in (
+            f"S={w}; $S /usr/bin/paccache -rk1",
+            f'S="{w}"; $S /usr/bin/paccache -rk1',
+            f"export S={w}; ${{S}} /usr/bin/paccache -rk1",
+            f"alias s={w}\ns /usr/bin/paccache -rk1",
+            f"alias s='{w} -n'; s /usr/bin/paccache -rk1",
+            f"$(echo {w}) /usr/bin/paccache -rk1",
+            f"`echo {w}` /usr/bin/paccache -rk1",
+            f"S={w}; $S pacman -Syu",
+        ):
+            reason, _ = yetki.check(s, self.ON, direct_ok=False)
+            self.assertIsNotNone(reason, f"expected deny: {s}")
+        # Harmless commands mentioning the word must stay allowed (return None)
+        for ok in (
+            f"grep {w} file",
+            f'git commit -m "fix {w} gate"',
+            f"echo {w}",
+        ):
+            reason, _ = yetki.check(ok, self.ON, direct_ok=False)
+            self.assertIsNone(reason, f"expected allow: {ok}")
+
+
 
 class Plan(Cfg):
     def test_kur_writes_config_and_private_script(self):

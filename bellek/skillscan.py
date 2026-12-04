@@ -259,17 +259,18 @@ def uygula(cfg: Path | None = None, home: Path | None = None) -> dict:
     for kimlik in eklenecek:
         kural_listesi.append({"action": eylem, "resource": kimlik, "effect": "deny"})
     oc[anahtar] = kural_listesi
-    if path.is_file():
-        shutil.copy2(path, path.with_name(f"opencode.json.bellek-yedek-{time.strftime('%Y%m%d-%H%M%S')}"))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"opencode.json.{os.getpid()}.tmp")
+    target = path.resolve() if path.is_symlink() else path
+    if target.is_file():
+        shutil.copy2(target, target.with_name(f"{target.name}.bellek-yedek-{time.strftime('%Y%m%d-%H%M%S')}"))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f"{target.name}.{os.getpid()}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(json.dumps(oc, ensure_ascii=False, indent=2) + "\n")
-        if path.is_file():  # özgün dosyanın izni korunur (API anahtarı taşıyabilir: 0600 gevşemesin)
-            os.chmod(tmp, path.stat().st_mode & 0o777)
-        os.replace(tmp, path)
+        if target.is_file():  # özgün dosyanın izni korunur (API anahtarı taşıyabilir: 0600 gevşemesin)
+            os.chmod(tmp, target.stat().st_mode & 0o777)
+        os.replace(tmp, target)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise

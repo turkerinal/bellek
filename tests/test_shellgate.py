@@ -148,6 +148,19 @@ class Targets(VaultCase):
     def test_unbalanced_quote_still_analysed(self):
         self.hit("echo 'x > notes/a; touch log/b", "log/b")
 
+    def test_variable_command_word_expanded_and_unresolvable_fail_closed(self):
+        self.hit(f"R=rm; $R -rf {self.root}/notes", "notes")
+        self.hit(f"A=sh; $A -c 'rm -rf {self.root}/notes'", "notes")
+        self.hit(f"P=python3; $P -c \"open('{self.root}/notes/a.md','w').write('x')\"", "notes/a.md")
+        self.hit(f"E=env; R=rm; $E $R -rf {self.root}/notes", "notes")
+        self.hit(f"$UNKNOWN -rf {self.root}/notes", "notes")
+        self.hit(f"$(echo rm) -rf {self.root}/notes", "notes")
+        self.hit(f"`echo rm` -rf {self.root}/notes", "notes")
+        # Harmless commands stay allowed (no protected targets)
+        self.none_in_vault("echo $HOME")
+        self.none_in_vault("for f in *; do echo $f; done")
+
+
 
 class HookShellGate(VaultCase):
     def pre(self, cmd, host="claude", tool="Bash"):
@@ -208,6 +221,52 @@ class HookShellGate(VaultCase):
             self.assertTrue(m.fullmatch(name), name)
         for name in ("TodoWrite", "Read", "BashOutput"):
             self.assertFalse(m.fullmatch(name), name)
+
+    def test_variable_command_word_denied_and_harmless_allowed(self):
+        self.assertTrue(denied(self.pre(f"R=rm; $R -rf {self.root}/notes")))
+        self.assertTrue(denied(self.pre(f"A=sh; $A -c 'rm -rf {self.root}/notes'")))
+        self.assertTrue(denied(self.pre(f"P=python3; $P -c \"open('{self.root}/notes/a.md','w').write('x')\"")))
+        self.assertTrue(denied(self.pre(f"$UNKNOWN -rf {self.root}/notes")))
+        # Harmless commands with variables must stay allowed
+        for cmd in ("$PYTHON x.py", "echo $HOME", "for f in *; do echo $f; done"):
+            self.assertEqual(json.loads(self.pre(cmd)), {}, cmd)
+
+    def test_vault_root_and_ancestor_destructive_ops_denied_harmless_allowed(self):
+        parent = self.root.parent
+        sibling = parent / "sibling-proj"
+        sibling.mkdir(exist_ok=True)
+        for cmd in (
+            f"rm -rf {self.root}",
+            f"rmdir {self.root}",
+            f"find {self.root} -delete",
+            f"mv {self.root} /tmp/elsewhere",
+            f"rm -rf {parent}",
+            f"rmdir {parent}",
+            f"mv {parent} /tmp/elsewhere",
+            f"mv -t /tmp/elsewhere {parent}",
+            f"rename 's/a/b/' {parent}",
+            f"find {parent} -delete",
+            f"find {parent} -exec rm -rf {{}} +",
+            f"chmod -R 000 {parent}",
+            f"chown -R root {parent}",
+            f"shred {parent}",
+            f"truncate -s 0 {parent}",
+        ):
+            self.assertTrue(denied(self.pre(cmd)), f"expected deny: {cmd}")
+        # Harmless ops in parent dir and sibling project must stay allowed
+        for cmd in (
+            f"cp /tmp/a.txt {parent}/",
+            f"mv /tmp/a.txt {parent}/",
+            f"mv -t {parent}/ /tmp/a.txt",
+            f"touch {parent}/newfile.txt",
+            f"mkdir -p {parent}/newdir",
+            f"rm -rf {sibling}/tmp.txt",
+            f"touch {sibling}/app.py",
+            f"chmod 755 {parent}",
+        ):
+            self.assertEqual(json.loads(self.pre(cmd)), {}, f"expected allow: {cmd}")
+
+
 
 
 class ReadOnlyNotWrites(unittest.TestCase):

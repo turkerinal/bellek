@@ -120,6 +120,119 @@ class Cli(VaultCase):
         st = self.run_cli("index", "status", json_out=True)
         self.assertEqual(st["notes"], st["disk"])
 
+    def test_init_vault_flag(self):
+        cwd = self.tmp / "init-cwd"
+        cwd.mkdir()
+        agents = cwd / "AGENTS.md"
+        agents.write_text("# proje\n", encoding="utf-8")
+        target = self.tmp / "init-target"
+        env = {k: v for k, v in os.environ.items() if k not in ("BELLEK_VAULT", "CLAUDECODE")}
+        r = subprocess.run([sys.executable, str(BIN), "init", "--vault", str(target)],
+                           cwd=cwd, capture_output=True, text=True, timeout=60, env=env, stdin=subprocess.DEVNULL)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((target / ".bellek-vault").is_file())
+        self.assertFalse((cwd / ".bellek-vault").exists())
+        self.assertEqual(agents.read_text(encoding="utf-8"), "# proje\n")
+
+        a, b = self.tmp / "init-a", self.tmp / "init-b"
+        r2 = subprocess.run([sys.executable, str(BIN), "init", str(a), "--vault", str(b)],
+                            cwd=cwd, capture_output=True, text=True, timeout=60, env=env, stdin=subprocess.DEVNULL)
+        self.assertEqual(r2.returncode, 2, f"{r2.stdout} {r2.stderr}")
+        self.assertFalse(a.exists())
+        self.assertFalse(b.exists())
+        self.assertFalse((cwd / ".bellek-vault").exists())
+
+        same = self.tmp / "init-same"
+        r3 = subprocess.run([sys.executable, str(BIN), "init", str(same), "--vault", str(same)],
+                            cwd=cwd, capture_output=True, text=True, timeout=60, env=env, stdin=subprocess.DEVNULL)
+        self.assertEqual(r3.returncode, 0, r3.stderr)
+        self.assertTrue((same / ".bellek-vault").is_file())
+
+    def test_prefs_atomic_recovery_and_lock(self):
+        from unittest import mock
+        from bellek import locking, views
+
+        # 1) Bozuk prefs.json kurtarılır ve prefs.json.bad olarak saklanır
+        corrupt = '{\n  "mode": '
+        (self.root / "prefs.json").write_text(corrupt, encoding="utf-8")
+        res = views.save_prefs(self.root, mode="ekonomik")
+        self.assertEqual(res["mode"], "ekonomik")
+        self.assertEqual((self.root / "prefs.json.bad").read_text(encoding="utf-8"), corrupt)
+        self.assertEqual(views.load_prefs(self.root)["mode"], "ekonomik")
+
+        # 2) Atomik yazım: geçici dosya yazımı kesilirse mevcut prefs.json bozulmaz
+        before = (self.root / "prefs.json").read_text(encoding="utf-8")
+        orig_write = Path.write_text
+
+        def boom(path_self, data, *a, **kw):
+            if path_self.name == "prefs.json":
+                orig_write(path_self, data[:6], *a, **kw)
+                raise OSError("yarıda kesildi")
+            if ".prefs.json." in path_self.name:
+                raise OSError("yarıda kesildi")
+            return orig_write(path_self, data, *a, **kw)
+
+        with mock.patch.object(Path, "write_text", boom):
+            with self.assertRaises(OSError):
+                views.save_prefs(self.root, mode="normal")
+        self.assertEqual((self.root / "prefs.json").read_text(encoding="utf-8"), before)
+
+        # 3) cmd_prefs yazma kilidini tutar
+        with locking.WriteLock(self.root / ".locks" / "write.lock"):
+            self.run_cli("prefs", "normal", code=75)
+
+    def test_unique_temp_names_on_atomic_writes(self):
+        from unittest import mock
+        from bellek import backup, extra, guncelleme
+        from bellek.hosts import install as hinstall
+
+        seen: list[str] = []
+        orig_replace = os.replace
+
+        def spy_replace(src, dst):
+            seen.append(Path(src).name)
+            return orig_replace(src, dst)
+
+        with mock.patch("os.replace", side_effect=spy_replace):
+            # 1) hosts.install._write
+            p1 = self.tmp / "h.json"
+            seen.clear()
+            hinstall._write(p1, "a")
+            hinstall._write(p1, "b")
+            self.assertEqual(len(seen), 2, "hosts.install._write os.replace kullanmalı")
+            self.assertNotEqual(seen[0], seen[1], "hosts.install._write benzersiz geçici ad kullanmalı")
+
+            # 2) extra._yaz
+            p2 = self.tmp / "e.json"
+            seen.clear()
+            extra._yaz(p2, {"a": 1})
+            extra._yaz(p2, {"a": 2})
+            self.assertEqual(len(seen), 2)
+            self.assertNotEqual(seen[0], seen[1], "extra._yaz benzersiz geçici ad kullanmalı")
+
+            # 3) backup.create
+            arc = self.tmp / "b.tar.gz"
+            seen.clear()
+            backup.create(self.root, arc, "2026-12-04T00:00:00Z")
+            backup.create(self.root, arc, "2026-12-04T00:00:00Z")
+            self.assertEqual(len(seen), 2, "backup.create os.replace kullanmalı")
+            self.assertNotEqual(seen[0], seen[1], "backup.create benzersiz geçici ad kullanmalı")
+
+            # 4) guncelleme.ayar_yaz & durum_yaz
+            env = {"XDG_CONFIG_HOME": str(self.tmp / "gcfg"), "XDG_CACHE_HOME": str(self.tmp / "gcache")}
+            with mock.patch.dict(os.environ, env):
+                seen.clear()
+                guncelleme.ayar_yaz(kontrol=True)
+                guncelleme.ayar_yaz(kontrol=False)
+                self.assertEqual(len(seen), 2)
+                self.assertNotEqual(seen[0], seen[1], "guncelleme.ayar_yaz benzersiz geçici ad kullanmalı")
+
+                seen.clear()
+                guncelleme.durum_yaz({"x": 1})
+                guncelleme.durum_yaz({"x": 2})
+                self.assertEqual(len(seen), 2)
+                self.assertNotEqual(seen[0], seen[1], "guncelleme.durum_yaz benzersiz geçici ad kullanmalı")
+
 
 if __name__ == "__main__":
     unittest.main()

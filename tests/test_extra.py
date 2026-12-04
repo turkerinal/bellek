@@ -190,6 +190,19 @@ class Kesif(ExtraCase):
         txt, st = self._goster("demo paket kotası", session="k3")
         self.assertNotIn("bellek extra:", txt)
 
+    def test_no_hint_for_package_in_configured_projects_dir(self):
+        extra.guncelle(self.root, NOW)
+        cfg_home = self.tmp / "xdg-cfg"
+        ozel = self.tmp / "ozel-projeler"
+        (ozel / "demo-paket").mkdir(parents=True)
+        (cfg_home / "bellek").mkdir(parents=True)
+        (cfg_home / "bellek" / "config.json").write_text(
+            json.dumps({"vault": str(self.root), "projects": str(ozel)}), encoding="utf-8"
+        )
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(cfg_home)}):
+            txt, _ = self._goster("demo paket kotası", session="k-ozel")
+        self.assertNotIn("bellek extra:", txt)
+
     def test_shown_file_keeps_latest_200(self):
         extra.guncelle(self.root, NOW)
         g = {f"oturum-{i}": ["x"] for i in range(205)}

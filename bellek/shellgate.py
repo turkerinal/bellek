@@ -36,6 +36,9 @@ WRAPPERS = frozenset({"sudo", "doas", "env", "nice", "nohup", "time", "command",
 # Bütün seçenek dışı argümanları hedef olan komutlar.
 WRITE_ALL = frozenset({"ed", "touch", "rm", "rmdir", "unlink", "shred", "truncate", "mkdir", "chmod", "chown", "chgrp",
                        "setfacl", "chattr", "mv", "tee", "mkfifo", "mknod"})
+# Vault kökü ya da atasına yöneldiğinde vault'u da yok eden / değiştiren yıkıcı komutlar.
+DESTRUCTIVE_ALL = frozenset({"rm", "rmdir", "unlink", "shred", "truncate"})
+RECURSIVE_DESTRUCTIVE = frozenset({"chmod", "chown", "chgrp"})
 # Hedefi son argüman (ya da `-t X`) olan komutlar.
 WRITE_DEST = frozenset({"cp", "ln", "install", "rsync", "scp"})
 # Seçenek değeri hedef olan komutlar: komut → seçenekler.
@@ -176,6 +179,32 @@ def _substitutions(line: str) -> list[str]:
     return [a or b for a, b in _SUBST.findall(line) if (a or b).strip()]
 
 
+def _merge_cmdsubst(tokens: list[str]) -> list[str]:
+    """`shlex(..., punctuation_chars=True)` `$(…)` ifadesini `$`, `(`, …, `)` diye parçalar; tek sözcükte birleştir."""
+    out: list[str] = []
+    i, n = 0, len(tokens)
+    while i < n:
+        t = tokens[i]
+        if t.endswith("$") and i + 1 < n and tokens[i + 1] == "(":
+            buf = [t, "("]
+            depth, j = 1, i + 2
+            while j < n and depth > 0:
+                if tokens[j] == "(":
+                    depth += 1
+                elif tokens[j] == ")":
+                    depth -= 1
+                buf.append(tokens[j])
+                j += 1
+            tail = buf[-1] if depth == 0 else ""
+            mid = buf[2:-1] if depth == 0 else buf[2:]
+            out.append("".join(buf[:2]) + " ".join(mid) + tail)
+            i = j
+        else:
+            out.append(t)
+            i += 1
+    return out
+
+
 def _tokens(line: str) -> list[str]:
     cut = _quote_scan(line)[1]
     if cut >= 0:
@@ -184,7 +213,7 @@ def _tokens(line: str) -> list[str]:
         lex = shlex.shlex(line, posix=True, punctuation_chars=True)
         lex.whitespace_split = True
         lex.commenters = ""  # yorumu `_quote_scan` kesti; shlex sözcük ortasındaki `#`yi de keserdi
-        return list(lex)
+        return _merge_cmdsubst(list(lex))
     except ValueError:  # kapanmamış tırnak: kaba bölme (sezgi yine çalışsın)
         return re.findall(r"[^\s;&|<>()]+|[;&|<>()]+", line)
 
@@ -208,9 +237,9 @@ def _line(line: str, cwd: Path, out: list, vault, depth: int, bodies: list[str])
     for k, seg in enumerate(segs):
         feeder = segs[k - 1] if k else []
         # `echo '…' | sh`: önceki bölümün metni kabuğa girer (E-3).
-        sh = _unwrap([w for w in seg if not _REDIR.match(w)])
+        sh = _unwrap([w for w in seg if not _REDIR.match(w)], cwd)
         if feeder and sh and Path(sh[0]).name in SHELLS and _flag_value(sh[1:], "c") is None:
-            fw = _unwrap(feeder)
+            fw = _unwrap(feeder, cwd)
             if fw and Path(fw[0]).name in ("echo", "printf"):
                 texts = [a for a in fw[1:] if not a.startswith("-")]
                 for t in [" ".join(texts), *texts]:
@@ -291,8 +320,15 @@ def _segment(seg: list[str], cwd: Path, out: list, vault, depth: int, bodies: li
             cwd.env[k] = _expand(v, cwd)
         return cwd
     pre = words
-    words = _unwrap(words)
+    words = _unwrap(words, cwd)
     if not words:
+        return cwd
+    if _unresolvable_cmd(words[0]):
+        for a in _plain_args(words[1:]):
+            _add(a, cwd, out, vault)
+        for a in words[1:]:
+            if a.startswith("-") and "=" in a:
+                _add(a.split("=", 1)[1], cwd, out, vault)
         return cwd
     name = Path(words[0]).name
     args = words[1:]
@@ -309,8 +345,9 @@ def _segment(seg: list[str], cwd: Path, out: list, vault, depth: int, bodies: li
             _script(code, cwd, out, vault, depth + 1)
         return cwd
     if name == "xargs":
-        inner = _unwrap(_drop_opts(args))
-        if inner and (Path(inner[0]).name in WRITE_ALL | WRITE_DEST | COMPRESSORS or inner[0] in ("sed", "perl")):
+        inner = _unwrap(_drop_opts(args), cwd)
+        if inner and (Path(inner[0]).name in WRITE_ALL | WRITE_DEST | COMPRESSORS or inner[0] in ("sed", "perl")
+                      or _unresolvable_cmd(inner[0])):
             # hedef stdin'den gelir: boru besleyicisi, here-string ve vault içi okunabilir girdi dosyası (`< F`, `-a F`)
             extra = [w for h in herestr for w in h.split()]
             files = list(infile)
@@ -323,9 +360,10 @@ def _segment(seg: list[str], cwd: Path, out: list, vault, depth: int, bodies: li
                     files.append(args[k + 1])
             for f in files:
                 extra += _read_candidates(f, cwd, vault)
+            add = _add_destructive if (inner and Path(inner[0]).name in DESTRUCTIVE_ALL) else _add
             for w in [*line_words, *extra]:
                 if not w.startswith("-") and w not in ("xargs",):
-                    _add(w, cwd, out, vault)
+                    add(w, cwd, out, vault)
         if inner:
             _segment(inner, cwd, out, vault, depth, bodies, line_words)
         return cwd
@@ -344,9 +382,31 @@ def _segment(seg: list[str], cwd: Path, out: list, vault, depth: int, bodies: li
         for c in ([code] if code is not None else []) + list(bodies):
             _code(c, cwd, out, vault)
         return cwd
+    if name == "mv":
+        t_opt = _opt_value(args, ("-t", "--target-directory"))
+        plain = _plain_args(args, consumes=("-t", "--target-directory", "-S", "--suffix"))
+        if t_opt:
+            _add(t_opt, cwd, out, vault)
+            for a in plain:
+                _add_destructive(a, cwd, out, vault)
+        elif len(plain) >= 2:
+            for a in plain[:-1]:
+                _add_destructive(a, cwd, out, vault)
+            _add(plain[-1], cwd, out, vault)
+        else:
+            for a in plain:
+                _add_destructive(a, cwd, out, vault)
+        return cwd
+    if name == "rename":
+        for a in _plain_args(args, consumes=("-e", "-E")):
+            _add_destructive(a, cwd, out, vault)
+        return cwd
     if name in WRITE_ALL:
+        rec = name in RECURSIVE_DESTRUCTIVE and any(
+            a == "--recursive" or (a.startswith("-") and not a.startswith("--") and "R" in a[1:]) for a in args)
+        add = _add_destructive if (name in DESTRUCTIVE_ALL or rec) else _add
         for a in _plain_args(args):
-            _add(a, cwd, out, vault)
+            add(a, cwd, out, vault)
         return cwd
     if name in COMPRESSORS:
         if not ("--stdout" in args or "--to-stdout" in args or any(
@@ -434,7 +494,7 @@ def _segment(seg: list[str], cwd: Path, out: list, vault, depth: int, bodies: li
             a = args[k]
             if a == "-delete":
                 for s in starts:
-                    _add(s, cwd, out, vault)
+                    _add_destructive(s, cwd, out, vault)
             elif a in ("-fprint", "-fprint0", "-fprintf", "-fls") and k + 1 < len(args):
                 _add(args[k + 1], cwd, out, vault)
                 k += 1
@@ -471,7 +531,7 @@ _POS = re.compile(r"\$(?:\{(\d)\}|(\d)|([@*]))|\$\{([@*])\}")
 def _find_exec(cmd: list[str], cwd: "_Ctx", out: list, vault, depth: int) -> None:
     """`find -exec KOMUT … ;` komutunun yazdıklarını bulur. `sh -c 'KOD' _ {}`: KOD'daki `$1`/`$@` ardından gelen
     argümanlarla açılır; açılmasa `rm "$1"` gibi bir yazma kaçardı."""
-    w = _unwrap(cmd)
+    w = _unwrap(cmd, cwd)
     if not w or depth > _MAX_DEPTH:
         return
     if Path(w[0]).name in SHELLS:
@@ -494,13 +554,21 @@ def _find_exec(cmd: list[str], cwd: "_Ctx", out: list, vault, depth: int) -> Non
     _segment(w, _Ctx(cwd.cwd, cwd.env), out, vault, depth + 1, [], [])
 
 
-def _unwrap(words: list[str]) -> list[str]:
+def _unresolvable_cmd(word: str) -> bool:
+    return "$" in word or "`" in word
+
+
+def _unwrap(words: list[str], ctx: "_Ctx | None" = None) -> list[str]:
     """Sarmalayıcıları ve `VAR=değer` öneklerini atar: `sudo -u x env A=1 timeout 5 rm f` → `rm f`."""
     w = list(words)
     for _ in range(8):
         while w and (w[0] in RESERVED or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", w[0])):
             w = w[1:]
-        if not w or Path(w[0]).name not in WRAPPERS:
+        if not w:
+            return w
+        if ctx is not None:
+            w[0] = _expand(w[0], ctx)
+        if Path(w[0]).name not in WRAPPERS:
             return w
         name, w = Path(w[0]).name, w[1:]
         while w and w[0].startswith("-"):
@@ -746,6 +814,25 @@ def _resolve(word: str, ctx: "_Ctx") -> Path | None:
     if p.is_absolute():
         return p
     return ctx.cwd / p if ctx.cwd is not None else None
+
+
+def _is_vault_or_ancestor(p: Path, vault: Path | None) -> bool:
+    if vault is None:
+        return False
+    try:
+        rp, rv = p.resolve(), Path(vault).resolve()
+    except OSError:
+        return False
+    return rp == rv or rp in rv.parents
+
+
+def _add_destructive(word: str, cwd: Path, out: list, vault) -> None:
+    _add(word, cwd, out, vault)
+    if vault is None or not isinstance(word, str) or word.startswith(("/dev/", "/proc/")):
+        return
+    p = _resolve(word, cwd)
+    if p is not None and _is_vault_or_ancestor(p, vault):
+        out.append(str(Path(vault)))
 
 
 def _add(word: str, cwd: Path, out: list, vault) -> None:
