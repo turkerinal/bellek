@@ -27,6 +27,12 @@ git clone https://github.com/turkerinal/bellek.git ~/bellek-projects/bellek     
 cd ~/bellek && claude                                                                        # or: opencode — works in any project too
 ```
 
+Bare `bellek setup` in a terminal (or `--sihirbaz`) opens the setup wizard: it first asks your language (Türkçe,
+English, or any other language by name; agents then talk to you in it), then identifies the operating system (Linux,
+Windows, macOS; git, Python, installed agent CLIs and notes for that system), and finally installs with the defaults on
+**Enter** or lets you customize each item with `c`. Agents and scripts never see the wizard (no terminal, or flags
+given); they pass the language with `--dil tr|en|<language name>`, and `--sorusuz` turns the wizard off entirely.
+
 `setup` turns three things ON by default (no flags needed; all fail open): local CPU vector search (~451 MB / 0.44 GB on disk; opt-out `--no-vektor`), keyless nightly LLM review using your existing OpenCode or Claude Code login (capped at 20 CLI calls/night; turn off with `bellek gece kaldir`, opt-out `--no-gece`), and disabling the three conflicting OpenChamber tool settings when OpenChamber is installed (backup taken; inspect/undo via `./bellek openchamber`, opt-out `--no-openchamber`). `--global` bridges only the agent CLIs found on this machine (with `.bak` backups; undo with `bellek install --host <host> --global --uninstall`). Legacy `--vektor` and `--gece` flags remain accepted as no-ops.
 
 If no target is given, `setup` installs the vault at `~/bellek` (if a vault already exists there, it uses it), sets up the project

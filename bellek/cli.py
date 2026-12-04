@@ -1150,13 +1150,69 @@ def _setup_projects(root: Path, explicit: str | None) -> Path:
     return proj
 
 
+def _setup_dil(root: Path, kod: str, ad: str) -> None:
+    """Seçilen dili kullanıcı yapılandırmasına yazar (`dil`, `dil_adi`); başka vault'un yapılandırmasına dokunmaz."""
+    cfg = _read_config()
+    if cfg.get("vault") and Path(cfg["vault"]).expanduser().resolve() != root:
+        return
+    if cfg.get("dil") == kod and cfg.get("dil_adi") == ad and cfg.get("vault"):
+        return
+    cfg.update({"vault": str(root), "dil": kod, "dil_adi": ad})
+    f = _config_file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="")
+
+
+def _dil_coz(deger: str) -> tuple[str, str]:
+    """`--dil` değeri: tr/en (ya da Türkçe/English) yerleşik dile, başka her şey kullanıcının yazdığı ada çözülür."""
+    from . import sihirbaz
+    v = " ".join(deger.split())[:sihirbaz.DIL_ADI_EN_FAZLA]
+    for kod, isim in sihirbaz.DILLER:
+        if v.lower() in (kod, isim.lower(), {"tr": "turkce", "en": "ingilizce"}[kod]):
+            return kod, isim
+    return v, v
+
+
+def _setup_sihirbaz(args, root: Path) -> Path | None:
+    """Etkileşimli ilk kurulum (dil → işletim sistemi → varsayılanlar). Seçimleri `args`'a işler; vazgeçilirse None."""
+    from . import sihirbaz
+    proj = None if args.no_projects else (
+        Path(args.projects).expanduser().resolve() if args.projects else projects_dir(root))
+    try:
+        s = sihirbaz.calistir(root, proj)
+    except sihirbaz.Iptal as e:
+        print(sihirbaz.iptal_metni(e))
+        return None
+    root = _setup_target(str(s["vault"]))
+    if s["projeler"] is not None and s["projeler"] != proj:
+        args.projects = str(s["projeler"])
+    args.no_vektor = not s["vektor"]
+    args.no_gece = not s["gece"]
+    args.no_openchamber = not s["openchamber"]
+    args.global_bridge = s["global"]
+    args.no_git = not s["git"]
+    args.dil = s["dil"]
+    args.dil_adi = s["dil_adi"]
+    return root
+
+
 def cmd_setup(args) -> int:
     from .hosts import install
+    from . import sihirbaz
     root = _setup_target(args.path)
+    if sihirbaz.gerekli(args, _interactive_human()):
+        root = _setup_sihirbaz(args, root)
+        if root is None:
+            return 1
+    elif getattr(args, "dil", None):
+        args.dil, args.dil_adi = _dil_coz(args.dil)
     hosts = tuple(args.host) if args.host else install.HOSTS
     from . import vcs
     pre = _guard_pre(root)
-    done = install.setup(root, hosts, python=args.python)
+    done = install.setup(root, hosts, python=args.python, dil=getattr(args, "dil", None),
+                         dil_adi=getattr(args, "dil_adi", None))
+    if getattr(args, "dil", None):
+        _setup_dil(root, args.dil, args.dil_adi)
     index.catch_up(root, utcnow())
     git_line = "  git: kapalı (git kurulu değil)"
     if vcs.available() and not args.no_git:
@@ -2635,6 +2691,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--no-gece", action="store_true", help="kurulumda gece LLM denetimini kurma (varsayılan: kur)")
     s.add_argument("--gece", action="store_true", help="uyumluluk bayrağı (gece LLM denetimi artık varsayılan açık)")
     s.add_argument("--no-openchamber", action="store_true", help="kurulumda OpenChamber çakışan araç ayarlarına dokunma (varsayılan: kuruluysa uygula)")
+    s.add_argument("--dil", help="kullanıcının dili: tr, en ya da dilin adı (ör. Deutsch); Core.md ve yapılandırmaya yazılır")
+    s.add_argument("--sihirbaz", action="store_true", help="etkileşimli kurulum sihirbazını zorla aç (dil → işletim sistemi → varsayılanlar)")
+    s.add_argument("--sorusuz", action="store_true", help="terminalde bile sihirbazı açma; bayraklarla/varsayılanlarla kur")
     s = p("update", cmd_update, "gömülü motoru kaynaktan yenile (duman testi başarısızsa geri alır)")
     s.add_argument("--from", dest="source")
     s.add_argument("--check", action="store_true")

@@ -266,6 +266,16 @@ def _katalog_gerekli(root: Path, now: str | None = None) -> dict:
 
 
 def dil() -> str:
+    """Katalog metinlerinin dili: kurulumda seçilen dil (yapılandırma `dil`: tr/en) önce, yoksa LANG."""
+    try:
+        from .projects import _read_config
+        sec = _read_config().get("dil")
+    except Exception:  # noqa: BLE001 — bozuk yapılandırma dili bozmasın
+        sec = None
+    if sec in ("tr", "en"):
+        return sec
+    if isinstance(sec, str) and sec:
+        return "en"  # başka dil: katalogda yalnız tr/en var, İngilizce daha geniş okunur
     return "tr" if os.environ.get("LANG", "").startswith("tr") else "en"
 
 

@@ -27,6 +27,12 @@ git clone https://github.com/turkerinal/bellek.git ~/bellek-projects/bellek     
 cd ~/bellek && claude                                                                        # ya da: opencode — her projede çalışır
 ```
 
+Terminalde bayraksız `bellek setup` (ya da `--sihirbaz`) kurulum sihirbazını açar: önce dili sorar (Türkçe, English
+ya da adını yazdığınız başka bir dil; ajanlar sizinle o dilde konuşur), sonra işletim sistemini tanır (Linux, Windows,
+macOS; git, Python, kurulu ajan CLI'leri ve o sisteme özgü notlar), en sonda **Enter** ile varsayılanlarla kurar ya da
+`o` ile tek tek özelleştirmenizi sağlar. Ajanlar ve betikler sihirbazı görmez (terminal yok ya da bayrak verildi);
+dili `--dil tr|en|<dil adı>` ile verirler, sihirbazı tamamen kapatmak için `--sorusuz`.
+
 `setup` üç özelliği bayrak gerekmeden varsayılan olarak açar (hepsi hata anında fail-open çalışır): yerel CPU vektör araması (diskte ~451 MB / 0,44 GB; kapatmak: `--no-vektor`), giriş yapılmış OpenCode veya Claude Code oturumunuzla anahtarsız gece LLM denetimi (gece başına en çok 20 CLI çağrısı; kaldırmak: `bellek gece kaldir`, kurulumda atlamak: `--no-gece`) ve OpenChamber kuruluysa bellekle çakışan üç araç ayarını yedek alarak kapatma (görmek/geri almak: `./bellek openchamber`, atlamak: `--no-openchamber`). `--global` yalnız bu makinede kurulu ajan CLI'leri için `.bak` yedeğiyle köprü ekler (geri alma: `bellek install --host <host> --global --uninstall`). Eski `--vektor` ve `--gece` bayrakları uyumluluk için kabul edilir.
 
 Hedef verilmezse `setup` vault'u `~/bellek`'e (içinde bir vault varsa orayı kullanır), proje çalışma

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.56.0 — 2026-12-04
+
+- **First-run setup wizard.** Bare `bellek setup` in a human terminal now asks, in order: (1) the language — Türkçe,
+  English, or any other language typed by name (the wizard itself speaks Turkish or English; another language falls
+  back to English text but is still saved), (2) shows the detected operating system (Linux distro, Windows 10/11,
+  macOS), Python, git, the agent CLIs found and notes for that system (Windows: no vector search, Git Bash needed for
+  Claude Code hooks; macOS: untested on a real Mac), and (3) installs with all defaults on **Enter** (`--global`
+  included), or customizes vault/projects paths, vector search, nightly LLM, OpenChamber, global bridge and git one by
+  one. `q`, Ctrl-C or Ctrl-D cancels before anything is written (exit 1).
+- **The chosen language is kept.** It goes to `~/.config/bellek/config.json` (`dil`, `dil_adi`) and, on a new vault, to
+  `pinned/Core.md` as a line telling every agent to talk to the user in that language. Non-Turkish choices get English
+  `pinned/` starter templates (file names unchanged). `extra` catalog texts follow the saved language before `LANG`.
+- **Agents are unaffected.** The wizard never opens without a terminal, inside an agent session, or when any setup flag
+  is given. New flags: `--dil tr|en|<name>` (INSTALL.md now passes the user's language), `--sihirbaz` (force the
+  wizard, e.g. Git Bash/mintty where stdin is not a TTY), `--sorusuz` (never ask).
+
 ## 0.55.2 — 2026-12-04
 
 - **Refreshed launcher is committed.** 0.55.1 rewrote the vault `./bellek` launcher during `update` but left it out of

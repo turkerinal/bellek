@@ -775,9 +775,12 @@ def install_skills(vault: Path) -> list[str]:
 from ..companion import COMPANION  # noqa: E402  (başlangıç şablonları çekirdekte)
 
 
-def setup(vault: Path, hosts: tuple[str, ...] = HOSTS, python: str | None = None) -> list[str]:
-    """Taşınabilir vault: motoru göm, kancaları kur, skill'leri yaz, yönergeleri ekle."""
+def setup(vault: Path, hosts: tuple[str, ...] = HOSTS, python: str | None = None,
+          dil: str | None = None, dil_adi: str | None = None) -> list[str]:
+    """Taşınabilir vault: motoru göm, kancaları kur, skill'leri yaz, yönergeleri ekle.
+    `dil` verilirse boş `pinned/` o dilin şablonlarıyla ve Core.md'de dil satırıyla doldurulur."""
     from .. import vault as V
+    from ..companion import companion_for
     vault = Path(vault).resolve()
     V.init_vault(vault)
     done = [str(embed(vault))]
@@ -786,7 +789,7 @@ def setup(vault: Path, hosts: tuple[str, ...] = HOSTS, python: str | None = None
     done += write_root_launcher(vault, python=python, portable=True)
     pin = vault / "pinned"
     if not pin.exists() or not any(pin.glob("*.md")):
-        for name, text in COMPANION.items():
+        for name, text in companion_for(dil, dil_adi).items():
             _write(pin / name, text)
             done.append(str(pin / name))
     done += install_skills(vault)

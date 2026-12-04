@@ -84,15 +84,18 @@ Pick the repository URL:
   This way forks install themselves.
 - Anything else, or unsure: `https://github.com/turkerinal/bellek.git`.
 
-Then run this block as is (only `BELLEK_REPO` changes; add `--no-vektor`, `--no-gece` or `--no-openchamber`, or drop
-`--global`, **only** if the user said no to it in step 0). It clones on the first run and fast-forwards an existing
-clone:
+Then run this block as is (only `BELLEK_REPO` and `BELLEK_DIL` change; add `--no-vektor`, `--no-gece` or
+`--no-openchamber`, or drop `--global`, **only** if the user said no to it in step 0). Set `BELLEK_DIL` to the
+language the user talks to you in: `tr`, `en`, or the language's own name (e.g. `Deutsch`). It is written to
+`pinned/Core.md` and `~/.config/bellek/config.json`, so every agent talks to the user in that language. It clones on
+the first run and fast-forwards an existing clone:
 
 ```bash
 BELLEK_REPO="https://github.com/turkerinal/bellek.git"
+BELLEK_DIL="en"
 BELLEK_SRC="$HOME/bellek-projects/bellek"
 if [ -d "$BELLEK_SRC/.git" ]; then git -C "$BELLEK_SRC" pull --ff-only; else git clone "$BELLEK_REPO" "$BELLEK_SRC"; fi
-cd "$HOME" && "$BELLEK_SRC/bin/bellek" setup "$HOME/bellek" --projects "$HOME/bellek-projects" --global
+cd "$HOME" && "$BELLEK_SRC/bin/bellek" setup "$HOME/bellek" --projects "$HOME/bellek-projects" --global --dil "$BELLEK_DIL"
 ```
 
 What to know about it:
@@ -100,7 +103,9 @@ What to know about it:
 - **Always pass the target (`~/bellek`) explicitly**, as above. Without a target, `setup` reuses the vault the current
   directory belongs to (or the one `~/.config/bellek/config.json` points to) and updates *its* engine and paths: you
   could modify an existing vault while thinking it is a fresh install. That is also why the block runs from `$HOME`.
-- `setup` asks nothing. The vault becomes `~/bellek`, the projects folder `~/bellek-projects`; both paths go to
+- `setup` asks nothing here: it runs without a terminal and with flags, so its interactive first-run wizard (language →
+  operating system → install with defaults on one key) only opens when a human runs bare `bellek setup` in a terminal.
+  If an agent ever sees the wizard prompt, pass `--sorusuz`. The vault becomes `~/bellek`, the projects folder `~/bellek-projects`; both paths go to
   `~/.config/bellek/config.json`. The vault becomes a git repository (every write is a local commit; **never a push**).
 - **CPU vector search is ON by default** (opt-out `--no-vektor`; `--vektor` stays accepted as a no-op). GPU is **not**
   proposed at install because its measured speedup is small for its resource cost (query 16→13 ms, CPU time 72→11 ms,
