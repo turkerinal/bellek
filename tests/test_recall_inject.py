@@ -343,9 +343,6 @@ class CardOrderAndCap(VaultCase):
         self.assertIn(vault.KULLANICI_KOMUT, tail)
         self.assertEqual(len(tail), inject.max_tail_chars(self.root))
         self.assertLessEqual(C.get("card_budget_chars") + 2 + len(tail), C.get("hook_output_max_chars"))
-        # S-71: yeni sürüm satırı payı eklenince de tavan aşılmaz
-        self.assertLessEqual(C.get("card_budget_chars") + 2 + len(tail) + C.get("guncelleme_bildirim_max_chars"),
-                             C.get("hook_output_max_chars"))
         # Kart GERÇEKTEN tavana yaklaşsın: boş kartta iddia boş olurdu.
         self.w(*[draft(f"Tercih {i}: uzun bir tercih cümlesi " + "x" * 120, kind="preference")
                  for i in range(80)])

@@ -4,8 +4,9 @@
 
 ## Updates and new-version notice
 
-When a new version is released, the agent tells you **only once** at session start (plus one reminder after 7 days);
-if you're up to date, nothing is added to the context. The notice is based on version tags (`vX.Y.Z`).
+When a new version is released, the agent tells you **as the first line of its reply** in every new chat, once per
+chat, until you update (the notice leads the first turn's context and is marked IMPORTANT, so it is neither cut from
+the card nor mentioned last); if you're up to date, nothing is added to the context. The notice is based on version tags (`vX.Y.Z`).
 
 - **Recommends before your request, never installs without approval.** When a new version exists, the agent recommends
   updating and insists before doing what you asked. Once you agree it runs `./bellek guncelleme uygula`: `git pull --ff-only`

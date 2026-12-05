@@ -312,10 +312,10 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
                 eff = pr["card_chars"] if pr["card_chars"] is not None else C.get("card_budget_chars")
                 tail = inject.max_tail_chars(root)
                 report["info"]["card"]["tail_chars"] = tail
-                rezerv = C.get("guncelleme_bildirim_max_chars")  # S-71: yeni sürüm satırı payı (yalnız yeni sürümde girer)
-                if eff + 2 + tail + rezerv > C.get("hook_output_max_chars"):
+                # S-121: yeni sürüm bildirimi artık kartta değil, tur bağlamında: kart payı ayrılmaz.
+                if eff + 2 + tail > C.get("hook_output_max_chars"):
                     report["warnings"].append(
-                        f"kart + kuyruk (+{rezerv} bildirim payı) {eff + 2 + tail + rezerv} karakter: Claude Code kanca tavanı "
+                        f"kart + kuyruk {eff + 2 + tail} karakter: Claude Code kanca tavanı "
                         f"{C.get('hook_output_max_chars')} — kart ya da kuyruk kırpılır"
                         " (`bellek prefs ekonomik` ya da `card_chars` düşür)")
                 # S-72: pinned dosyası kart özet tavanının çok üstündeyse karta yalnız başı girer; dosya

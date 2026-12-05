@@ -304,7 +304,7 @@ class CardAndCli(VaultCase):
         self.assertLessEqual(len(on.text), budget)
         self.assertGreater(on.returned, off.returned, "kazanç sığan kayıt sayısında görünür")
         tail = inject.max_tail_chars(self.root)
-        self.assertLessEqual(budget + 2 + tail + C.get("guncelleme_bildirim_max_chars"), C.get("hook_output_max_chars"))
+        self.assertLessEqual(budget + 2 + tail, C.get("hook_output_max_chars"))
         views.save_prefs(self.root, short_ids=True)
         rep = doctor.check(self.root, NOW)
         self.assertFalse([e for e in rep["errors"] if "D14" in e or "değişmiş" in e], rep["errors"])

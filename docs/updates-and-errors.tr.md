@@ -4,7 +4,8 @@
 
 ## Güncelleme ve yeni sürüm bildirimi
 
-Yeni bir sürüm yayınlandığında ajan bunu oturum başında **yalnız bir kez** (ve 7 gün sonra bir kez hatırlatma) sana söyler;
+Yeni bir sürüm yayınlandığında ajan bunu, sen güncelleyene dek her yeni sohbette bir kez, **yanıtının ilk satırında**
+söyler (bildirim ilk turun bağlamının başında ve ÖNEMLİ işaretiyle gelir; karttan kesilmez, sona not diye eklenmez);
 güncelse bağlama hiçbir şey eklenmez. Bildirim sürüm etiketlerine (`vX.Y.Z`) dayanır.
 
 - **İsteğinden önce önerir, onaysız kurmaz.** Yeni sürüm varsa ajan isteğini yerine getirmeden önce güncellemeyi önerir

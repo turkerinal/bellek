@@ -139,8 +139,8 @@ class LiveLine(VaultCase):
         card = inject.build_card(self.root, "proje-a")
         self.assertIn("project Proje A:", card.text)
         self.assertLessEqual(len(card.text), C.get("card_budget_chars"))
-        self.assertLessEqual(C.get("card_budget_chars") + 2 + inject.max_tail_chars(self.root)
-                             + C.get("guncelleme_bildirim_max_chars"), C.get("hook_output_max_chars"))
+        self.assertLessEqual(C.get("card_budget_chars") + 2 + inject.max_tail_chars(self.root),
+                             C.get("hook_output_max_chars"))
 
 
 @unittest.skipUnless(vcs.available(), "git kurulu değil")

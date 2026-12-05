@@ -453,7 +453,7 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
         text, _ = inject.session_context(root, scope, now=now, session=key, turn_id=turn_id, compacted=compacted,
                                              budget=prefs["card_chars"])
         text += "\n\n" + tail
-        text += _guncelleme_bildirimi(root, now)
+        _guncelleme_kontrol(root, now)  # S-121: bildirim kartın sonuna DEĞİL, ilk tur bağlamının başına girer
         session.save(root, st)
         return _emit(host, event, text)
 
@@ -487,6 +487,7 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
         session.add_prompt(st, prompt)
         if not st.get("started"):
             st["started"] = now
+        gunc = _guncelleme_bildirimi(root, now, st)  # S-121: oturum başına bir kez, tur bağlamının EN BAŞINDA
         session.save(root, st)
         text = ""
         if prefs["auto"]:
@@ -494,7 +495,7 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
                                             budget=prefs["recall_chars"])
         # S-100: yeni iç hata notu EN SONDA alınır: tur bağlamı kurulamazsa not "duyuruldu" diye yanmaz. Oturum
         # başında verilmez: kart kanca tavanına (10.000) dayalıdır, ek not sondan kesilirdi.
-        out = "\n".join(x for x in (lead, text, _hata_notu(root).strip()) if x)
+        out = "\n".join(x for x in (gunc, lead, text, _hata_notu(root).strip()) if x)
         return _emit(host, event, out)
 
     if event == "PostToolUse":
@@ -1091,14 +1092,27 @@ def _sistem_tara(root: Path, now: str) -> None:
         print(f"bellek: sistem taraması başlatılamadı: {type(e).__name__}: {e}", file=sys.stderr)
 
 
-def _guncelleme_bildirimi(root: Path, now: str) -> str:
-    """S-71: yeni sürüm varsa kısa bir satır (güncelse ""). Kanca ağa ÇIKMAZ: kontrol ayrık süreçte, burada yalnız
-    önbellek okunur. Her arıza turu bozmaz."""
+def _guncelleme_kontrol(root: Path, now: str) -> None:
+    """S-71: oturum başında ayrık sürüm kontrolünü tetikler (kanca ağa ÇIKMAZ, beklemez). Her arıza turu bozmaz."""
     try:
         from .. import guncelleme
         guncelleme.spawn_kontrol(root, now)
-        s = guncelleme.bildirim(now)
-        return "\n" + s if s else ""
+    except Exception as e:  # noqa: BLE001 — fail-open
+        print(f"bellek: güncelleme kontrolü atlandı: {type(e).__name__}: {e}", file=sys.stderr)
+
+
+def _guncelleme_bildirimi(root: Path, now: str, st: dict) -> str:
+    """S-121: yeni sürüm varsa, bu oturumda o sürüm henüz gösterilmediyse kısa blok (yoksa ""). Kartın sonunda
+    değil tur bağlamının başında durur: kart kanca tavanına dayalıdır (sondan kesilir) ve sondaki satırı ajanlar
+    önemsiz sayıyordu. Devredilen oturumda (bellek devret) verilmez: kullanıcı orada konuşmaz. Yalnız önbellek okunur."""
+    if os.environ.get("BELLEK_DEVIR_DERINLIK"):
+        return ""
+    try:
+        from .. import guncelleme
+        s = guncelleme.bildirim(now, gosterilen=st.get("guncelleme_gosterilen"))
+        if s:
+            st["guncelleme_gosterilen"] = guncelleme.yeni_surum()
+        return s
     except Exception as e:  # noqa: BLE001 — fail-open
         print(f"bellek: güncelleme bildirimi atlandı: {type(e).__name__}: {e}", file=sys.stderr)
         return ""

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.60.0 — 2026-12-05
+
+- **The new-version notice is no longer lost or buried.** It used to be appended to the end of the session card,
+  which sits near the 10,000-character hook cap (the end can be cut) and which agents treated as a side note, often
+  mentioning it last or not at all. It was also silenced for everyone for 7 days by the first session that saw it,
+  so a night run or delegated session could take it from the user's chat. Now the notice leads the first turn's
+  context of every new chat (once per chat, until the user updates; a newer release shows again), starts with
+  "IMPORTANT" and tells the agent to make it the first line of its reply in the user's language, never a closing
+  note. Delegated sessions (`bellek devret`) do not get it. The card no longer reserves room for it.
+
 ## 0.59.4 — 2026-12-05
 
 - **A record whose source was renewed keeps its date.** Re-anchoring wrote today's date as `valid_from`, so a

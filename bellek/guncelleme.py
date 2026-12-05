@@ -4,8 +4,8 @@ Tasarım:
 - Kaynak: genel deponun `vX.Y.Z` etiketleri (`git ls-remote --tags --refs`; API anahtarı yok, kullanıcı verisi gitmez).
 - Kontrol AYRIK süreçtedir (kanca ağa çıkmaz): en çok `guncelleme_aralik_saat` (6 sa, S-114) arayla; sonuç kullanıcı
   önbelleğine yazılır, kanca yalnız onu OKUR.
-- Güncelse bağlama HİÇBİR ŞEY eklenmez (sıfır token). Yeni sürüm varsa kısa bir satır girer; aynı sürüm için tekrar
-  hatırlatma `guncelleme_hatirlat_gun` sonra.
+- Güncelse bağlama HİÇBİR ŞEY eklenmez (sıfır token). Yeni sürüm varsa her sohbetin ilk tur bağlamının EN BAŞINA
+  kısa bir blok girer (S-121: oturum başına bir kez; kullanıcı güncelleyene dek her yeni sohbette).
 - Kendiliğinden hiçbir şeyi indirip çalıştırmaz (tedarik zinciri). S-114: ajan kullanıcının isteğinden ÖNCE güncellemeyi
   önerir ve ısrar eder; kullanıcı onaylayınca `bellek guncelleme uygula` (pull + update + doctor) çalıştırır.
 - Ayar kullanıcıya özeldir (cihaz düzeyi, vault'ta DEĞİL): `~/.config/bellek/guncelleme.json` ya da `BELLEK_GUNCELLEME=0`.
@@ -203,28 +203,37 @@ def spawn_kontrol(root: Path, now: str, popen=None) -> dict:
     return {"tetiklendi": True, "pid": getattr(p, "pid", None)}
 
 
-def bildirim(now: str, kurulu: str | None = None) -> str:
-    """Bağlama girecek metin ("" = güncel ya da yakın zamanda bildirildi). Çağrıldığında bildirildi işaretlenir.
-    Metin yalnız doğrulanmış sürüm sayılarından kurulur."""
+def yeni_surum(kurulu: str | None = None) -> str | None:
+    """Kuruludan büyük, doğrulanmış en yeni sürüm ("X.Y.Z") ya da None (güncel/kapalı/bilinmiyor)."""
     if not ayar()["kontrol"]:
+        return None
+    yeni, cur = surum_tuple(durum_oku().get("en_yeni") or ""), surum_tuple(kurulu or __version__)
+    if not yeni or not cur or yeni <= cur:
+        return None
+    return ".".join(map(str, yeni))
+
+
+def bildirim(now: str, kurulu: str | None = None, gosterilen: str | None = None) -> str:
+    """Bağlama girecek metin ("" = güncel ya da bu oturumda zaten gösterildi).
+    S-121: kısıtlama OTURUM başınadır (`gosterilen` = bu oturumda gösterilen sürüm): önceki küresel 7 günlük susturma,
+    bildirimi ilk gören oturum (gece işi, devir, alt ajan) kullanıcının sohbetinden çalıyordu. Kullanıcı
+    güncelleyene dek her yeni sohbette bir kez gelir. Metin yalnız doğrulanmış sürüm sayılarından kurulur."""
+    yeni_s = yeni_surum(kurulu)
+    if not yeni_s or gosterilen == yeni_s:
         return ""
     st = durum_oku()
-    yeni, cur = surum_tuple(st.get("en_yeni") or ""), surum_tuple(kurulu or __version__)
-    if not yeni or not cur or yeni <= cur:
-        return ""
-    yeni_s = ".".join(map(str, yeni))
-    bil = st.get("bildirilen") if isinstance(st.get("bildirilen"), dict) else {}
-    if bil.get("surum") == yeni_s and _age_s(now, bil.get("ts")) < C.get("guncelleme_hatirlat_gun") * 86400:
-        return ""
-    st["bildirilen"] = {"surum": yeni_s, "ts": now}
+    st["bildirilen"] = {"surum": yeni_s, "ts": now}  # yalnız bilgi (`bellek guncelleme durum`); susturmaz
     try:
         durum_yaz(st)
     except OSError:
-        return ""  # işaret yazılamıyorsa her oturumda tekrarlamayız
-    # S-114: ≤ guncelleme_bildirim_max_chars (220). Kullanıcı onayı şart kalır: ajan önerir ve ısrar eder, kendiliğinden kurmaz.
-    return (f"bellek {yeni_s} is out (installed {'.'.join(map(str, cur))}). BEFORE the user's request: urge them to "
-            "update first and insist; when they agree run `./bellek guncelleme uygula` (pull+update+doctor), "
-            "then resume the request.")
+        pass
+    cur_s = ".".join(map(str, surum_tuple(kurulu or __version__) or ()))
+    # S-114/S-121: ≤ guncelleme_bildirim_max_chars. Kullanıcı onayı şart kalır: ajan önerir ve ısrar eder, kendiliğinden
+    # kurmaz. Bildirim yanıtın İLK satırı olmalı: ajanlar onu yanıtın sonuna önemsiz bir not gibi ekliyordu.
+    return (f"IMPORTANT - bellek update: {yeni_s} is out (installed {cur_s}). Open your reply with this as its FIRST "
+            "line, in the user's language, before anything else; never as a closing side note. Urge them to update "
+            "BEFORE the user's request and insist; when they agree run `./bellek guncelleme uygula` "
+            "(pull+update+doctor), then resume the request.")
 
 
 def _kaynak(root: Path) -> Path | None:

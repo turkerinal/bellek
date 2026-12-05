@@ -131,10 +131,9 @@ CONSTANTS: dict[str, dict] = {
     # Pinned dosyası kart özet tavanının bu katını aşarsa doctor uyarır (dosya bölünmeli/yenilenmeli).
     "pinned_oversize_factor": {"value": 2.5, "class": "VARSAYILAN", "ref": "test:test_pinned_live.Excerpt"},
     # S-71: yeni sürüm bildirimi için kanca çıktı tavanından ayrılan en çok 220 karakter (bildirim yalnız yeni sürüm varsa girer).
-    "guncelleme_bildirim_max_chars": {"value": 220, "class": "VARSAYILAN", "ref": "test:test_guncelleme.Bildirim"},
+    "guncelleme_bildirim_max_chars": {"value": 450, "class": "VARSAYILAN", "ref": "test:test_guncelleme.Bildirim"},
     "guncelleme_aralik_saat": {"value": 6, "class": "VARSAYILAN", "ref": "test:test_guncelleme.Kontrol"},
     "guncelleme_hata_aralik_saat": {"value": 6, "class": "VARSAYILAN", "ref": "test:test_guncelleme.Kontrol"},
-    "guncelleme_hatirlat_gun": {"value": 7, "class": "VARSAYILAN", "ref": "test:test_guncelleme.Bildirim"},
     # S-65: Claude Code tek kanca çıktısını 10.000 karakterin üzerinde kırpar. Kart + kuyruk bu güvenli
     # sınırın altında kalmalı; doctor etkin kart bütçesi + en uzun kuyruğu buna göre denetler.
     # S-71: tavan 9.500 + yeni sürüm bildirimi payı 220 = 9720.
