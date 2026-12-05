@@ -82,8 +82,9 @@ def _clean_env(home: Path, bindir: Path | None = None) -> dict[str, str]:
                 if d not in path_parts:
                     path_parts.append(d)
         path_val = os.pathsep.join(path_parts)
+    # Yalıtılmış HOME: global köprü burada gerçek varsayılanla (açık) sınanır (S-122), CLEAN_ENV'deki kapatma kalkar.
     return {
-        **CLEAN_ENV,
+        **{k: v for k, v in CLEAN_ENV.items() if k != "BELLEK_GLOBAL"},
         "PATH": path_val,
         "HOME": str(home), "USERPROFILE": str(home),
     }
@@ -432,7 +433,8 @@ class KurulumUctanUca(unittest.TestCase):
         self.assertTrue((self.home / ".config" / "bellek" / "gece.json").is_file())
         if sys.platform.startswith("linux"):  # zamanlayıcı yalnız Linux'ta (systemd)
             self.assertTrue((self.home / ".config" / "systemd" / "user" / "bellek-gece.timer").is_file())
-        self.assertIn("BELLEK_LLM_CLI=opencode", (self.home / ".config" / "bellek" / "gece.env").read_text(encoding="utf-8"))
+        # S-122: iki girişli CLI → bayraksız kurulum yedek zincirini kendiliğinden kurar.
+        self.assertIn("BELLEK_LLM_ZINCIR=opencode,claude", (self.home / ".config" / "bellek" / "gece.env").read_text(encoding="utf-8"))
 
         # OpenChamber ayarları uygulanmış ve yedek bırakılmış olmalı.
         oc_baks = sorted(oc_path.parent.glob("settings.json.bellek-yedek-*"))
@@ -508,7 +510,7 @@ class KurulumUctanUca(unittest.TestCase):
         self.assertEqual(_files_outside(self.home, self.vault, self.projects), outside1)
 
     def test_setup_opt_outs_skip_vektor_gece_and_openchamber(self):
-        """`--no-vektor --no-gece --no-openchamber` üç varsayılanı da atlar, hiçbir ayar dosyasına dokunmaz."""
+        """`--no-vektor --no-gece --no-openchamber --no-global` dört varsayılanı da atlar, hiçbir ayar dosyasına dokunmaz."""
         bindir = _hermetic_bin(
             self.tmp / "fakebin-optout",
             with_opencode=True,
@@ -536,7 +538,7 @@ class KurulumUctanUca(unittest.TestCase):
 
         setup_r = self._run(
             [str(self.src / "bin" / "bellek"), "setup", str(self.vault),
-             "--projects", str(self.projects), "--no-vektor", "--no-gece", "--no-openchamber"],
+             "--projects", str(self.projects), "--no-vektor", "--no-gece", "--no-openchamber", "--no-global"],
             cwd=self.home, env=setup_env,
         )
         self.assertEqual(setup_r.returncode, 0, f"out:\n{setup_r.stdout}\nerr:\n{setup_r.stderr}")

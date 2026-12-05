@@ -137,6 +137,7 @@ class SetupGlobalBridge(unittest.TestCase):
             "TMPDIR": str(self.tmp),
             "BELLEK_VEKTOR": "0",
             "BELLEK_GUNCELLEME": "0",
+            "BELLEK_GLOBAL": "",  # yalıtılmış HOME: varsayılan köprü burada sınanır
         }
 
     def _add_fake_cli(self, name: str):
@@ -194,6 +195,25 @@ class SetupGlobalBridge(unittest.TestCase):
         self.assertTrue((self.home / ".config" / "opencode" / "plugins" / "bellek.js").is_file())
         self.assertFalse((self.home / ".claude").exists())
         self.assertFalse((self.home / ".codex").exists())
+
+    def test_setup_bridges_by_default_without_flag(self):
+        """S-122: ajanın sorusuz kurulumu da küresel köprüyü kendiliğinden kurar (sihirbazdaki varsayılanla aynı)."""
+        self._add_fake_cli("claude")
+        r = self._run_b("setup", str(self.home / "bellek"), "--no-projects", "--no-git", "--sorusuz")
+        self.assertEqual(r.returncode, 0, f"out={r.stdout}\nerr={r.stderr}")
+        self.assertIn("bellek install --host claude --global --uninstall", r.stdout)
+        self.assertIn("hooks", json.loads((self.home / ".claude" / "settings.json").read_text(encoding="utf-8")))
+
+    def test_setup_no_global_flag_and_env_skip_bridge(self):
+        self._add_fake_cli("claude")
+        for extra, env in ((["--no-global"], {}), ([], {"BELLEK_GLOBAL": "0"})):
+            home = self.home / "bellek"
+            shutil.rmtree(home, ignore_errors=True)
+            r = subprocess.run([sys.executable, str(REPO / "bin" / "bellek"), "setup", str(home), "--no-projects",
+                                "--no-git", "--sorusuz", *extra], capture_output=True, text=True, timeout=60,
+                               env={**self.env, **env}, cwd=str(self.home))
+            self.assertEqual(r.returncode, 0, f"out={r.stdout}\nerr={r.stderr}")
+            self.assertFalse((self.home / ".claude").exists(), (extra, env))
 
     def test_setup_global_touches_nothing_when_no_cli_present(self):
         r = self._run_b("setup", str(self.home / "bellek"), "--no-projects", "--no-git", "--global")

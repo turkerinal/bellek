@@ -20,7 +20,7 @@ def src(ref="test:ref"):
 # TMPDIR: alt sürecin geçici dosyaları koşu kökünde açılsın (tests/__init__ çıkışta siler); BELLEK_GUNCELLEME=0:
 # ayrık güncelleme denetimi başlatılmasın.
 CLEAN_ENV = {"PATH": "/usr/bin:/bin", "BELLEK_VEKTOR": "0", "BELLEK_GUNCELLEME": "0", "BELLEK_SISTEM": "0",
-             "BELLEK_GECE_ZAMANLAYICI": "0", "TMPDIR": tempfile.gettempdir()}
+             "BELLEK_GECE_ZAMANLAYICI": "0", "BELLEK_GLOBAL": "0", "TMPDIR": tempfile.gettempdir()}
 
 
 def _windows_clean_env(env: dict) -> dict:

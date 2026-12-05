@@ -315,7 +315,7 @@ def gerekli(args, interaktif: bool) -> bool:
     if getattr(args, "sorusuz", False) or not interaktif:
         return False
     bayraklar = ("host", "python", "no_git", "projects", "no_projects", "no_vektor", "vektor", "global_bridge",
-                 "no_gece", "gece", "no_openchamber", "dil", "json", "vcredist")
+                 "no_global", "no_gece", "gece", "no_openchamber", "dil", "json", "vcredist")
     return not any(getattr(args, b, None) for b in bayraklar)
 
 

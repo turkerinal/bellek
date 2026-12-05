@@ -16,10 +16,10 @@
 
 1. Tell the user briefly what will be created, downloaded and enabled by default, and that they can opt out of vector
    search (`--no-vektor`), nightly LLM review (`--no-gece`), OpenChamber tool adjustment (`--no-openchamber`), or the
-   global bridge (omit `--global`) (step 0).
+   global bridge (`--no-global`) (step 0).
 2. Check `python3` ≥ 3.10.12 and `git` (step 1). Missing → stop and tell the user.
 3. Run the single command block of step 2 (clone or update, then `bin/bellek setup ... --global`; add `--no-vektor`,
-   `--no-gece` or `--no-openchamber`, or drop `--global`, **only** if the user said no in step 0).
+   `--no-gece`, `--no-openchamber` or `--no-global` **only** if the user said no in step 0).
 4. Run the checks of step 3; `doctor` must print `TAMAM`.
 5. Tell the user how to use it (step 4) and ask the optional questions in step 5 (alternative nightly LLM endpoint if
    needed, GitHub backup, new-version notice).
@@ -52,7 +52,7 @@ Tell the user plainly what will happen by default before running anything:
   OpenChamber's local API (if running) or directly in `settings.json` with a `settings.json.bellek-yedek-*` backup first.
   When OpenChamber is not installed, does nothing and prints nothing; on failure it is fail-open (exit 0); inspect or
   undo via `./bellek openchamber`.
-- **Global bridge (default ON via `--global`; opt-out: omit `--global`):** connects bellek across all project folders
+- **Global bridge (default ON; opt-out: `--no-global` or `BELLEK_GLOBAL=0`):** connects bellek across all project folders
   **only** for the agent CLIs already present on this machine (`claude`, `codex`, `opencode`, `agy`), taking `.bak`
   backups of any existing setting file first and never touching CLIs that are not installed.
 - **Network access during install:** downloads source code from **GitHub** (`git clone`), CPU vector packages from
@@ -89,7 +89,7 @@ Pick the repository URL:
 - Anything else, or unsure: `https://github.com/turkerinal/bellek.git`.
 
 Then run this block as is (only `BELLEK_REPO` and `BELLEK_DIL` change; add `--no-vektor`, `--no-gece` or
-`--no-openchamber`, or drop `--global`, **only** if the user said no to it in step 0). Set `BELLEK_DIL` to the
+`--no-openchamber` or `--no-global` **only** if the user said no to it in step 0). Set `BELLEK_DIL` to the
 language the user talks to you in: `tr`, `en`, or the language's own name (e.g. `Deutsch`). It is written to
 `pinned/Core.md` and `~/.config/bellek/config.json`, so every agent talks to the user in that language. It clones on
 the first run and fast-forwards an existing clone:

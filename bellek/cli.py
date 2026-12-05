@@ -1235,6 +1235,7 @@ def _setup_sihirbaz(args, root: Path) -> Path | None:
     args.no_gece = not s["gece"]
     args.no_openchamber = not s["openchamber"]
     args.global_bridge = s["global"]
+    args.no_global = not s["global"]
     args.no_git = not s["git"]
     args.vcredist = bool(s.get("vcredist"))
     args.dil = s["dil"]
@@ -1304,7 +1305,9 @@ def cmd_setup(args) -> int:
                 if vcs.is_repo(root) and not args.no_git:
                     _autocommit(root, vnow, "bellek: setup (vektör atlandı)")
                 print(f"  vektör: kurulamadı ({vres['reason']}); arama sözcüksel kalır — tekrar: ./bellek vektor kur")
-    if getattr(args, "global_bridge", False):
+    # S-122: global köprü varsayılan açık (sihirbazla aynı); `--no-global` ya da BELLEK_GLOBAL=0 atlar, `--global` zorlar.
+    if getattr(args, "global_bridge", False) or (not getattr(args, "no_global", False)
+                                                 and os.environ.get("BELLEK_GLOBAL") != "0"):
         gnow = utcnow()
         gres = install.install_global_detected(root, hosts, python=args.python)
         if gres["bridged"]:
@@ -2816,7 +2819,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--no-projects", action="store_true", help="proje çalışma klasörü oluşturma")
     s.add_argument("--no-vektor", action="store_true", help="kurulumda CPU vektör aramasını kurma (varsayılan: kur; BELLEK_VEKTOR=0 de atlar)")
     s.add_argument("--vektor", action="store_true", help="uyumluluk bayrağı (CPU vektör araması artık varsayılan açık)")
-    s.add_argument("--global", dest="global_bridge", action="store_true", help="kurulum sonrası yalnız makinede kurulu CLI'ler için global köprü kur (.bak yedeğiyle)")
+    s.add_argument("--global", dest="global_bridge", action="store_true", help="uyumluluk bayrağı (global köprü artık varsayılan açık; BELLEK_GLOBAL=0'ı da geçersiz kılar)")
+    s.add_argument("--no-global", action="store_true", help="kurulumda global köprü kurma (varsayılan: makinede kurulu CLI'ler için .bak yedeğiyle kur; BELLEK_GLOBAL=0 de atlar)")
     s.add_argument("--no-gece", action="store_true", help="kurulumda gece LLM denetimini kurma (varsayılan: kur)")
     s.add_argument("--gece", action="store_true", help="uyumluluk bayrağı (gece LLM denetimi artık varsayılan açık)")
     s.add_argument("--no-openchamber", action="store_true", help="kurulumda OpenChamber çakışan araç ayarlarına dokunma (varsayılan: kuruluysa uygula)")

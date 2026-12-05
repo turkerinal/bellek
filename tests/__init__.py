@@ -16,6 +16,9 @@ _os.environ["BELLEK_SISTEM"] = "0"
 # Windows/macOS: `gece kur` gerçek Görev Zamanlayıcısı/launchd kaydı yapmasın (araçlar mutlak yolla çağrılır, sahte
 # PATH ikilisi yakalamaz). Zamanlayıcı dalları tests/test_zamanlayici.py'de taklitle sınanır.
 _os.environ["BELLEK_GECE_ZAMANLAYICI"] = "0"
+# S-122: `setup` global köprüyü varsayılan kurar; HOME'u yalıtmayan bir test gerçek ~/.claude vb. ayarlara yazmasın.
+# Köprüyü sınayan testler yalıtılmış HOME ile bunu boşaltır ya da `--global` verir.
+_os.environ["BELLEK_GLOBAL"] = "0"
 
 # Koşu başına tek geçici kök: tempfile'ın bütün dizinleri (ve TMPDIR'i miras alan alt süreçlerinkiler) bunun altında
 # açılır, koşu bitince toptan silinir. Bir test kendi dizinini silmeyi unutsa ya da hata ile yarıda kalsa da /tmp'ye

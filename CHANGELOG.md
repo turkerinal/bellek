@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.62.0 — 2026-12-05
+
+- **The global bridge is on by default.** `bellek setup` now installs the global hook (with a `.bak` backup) for the
+  CLIs present on the machine even when an agent runs it without the wizard, the same default the wizard already
+  offered; bellek then works in chats opened in any folder. Opt out with `--no-global` or `BELLEK_GLOBAL=0`; `--global`
+  stays as a compatibility flag and overrides `BELLEK_GLOBAL=0`. Updates still need the user's approval.
+- The clean-HOME install test now expects the night fallback chain introduced in 0.61.0.
+
 ## 0.61.0 — 2026-12-05
 
 - **More works out of the box.** Two things that used to need the user are now automatic by default:
