@@ -1,5 +1,55 @@
 # Changelog
 
+## 0.59.4 — 2026-12-05
+
+- **A record whose source was renewed keeps its date.** Re-anchoring wrote today's date as `valid_from`, so a
+  0.7.5 session record and a 0.40.0 decision showed up as the card's "Recent sessions/decisions". The original
+  `valid_from` is now kept, the card's history sections sort by `valid_from` (equal to `created` for ordinary
+  writes), and records re-anchored by 0.59.0-0.59.3 get their date back in the next night run without a model call.
+
+## 0.59.3 — 2026-12-05
+
+- **A pinned status with no new records is refreshed without the model.** In the live run the model's rewrite of a
+  short, unchanged status was rejected by the verifier every night, so the stale-date warning never cleared. When no
+  record mentions the thread since its date and the old text fits the size cap, the code keeps the text word for
+  word, sets today's date and appends "(<first date> sonrası yeni kayıt yok)"; the first date is kept on later
+  refreshes.
+
+## 0.59.2 — 2026-12-05
+
+- **Night CLI calls get 240 s instead of 90 s.** In the live night run deepseek-v4.1-flash needed 60-75 s on the longer
+  repair prompts; two accounts were cut off at exactly 90 s and the fallback chain dropped to a costlier link
+  without need. A short call still returns in seconds; the cap only bounds a hung CLI.
+
+## 0.59.1 — 2026-12-05
+
+- **Doctor repair fixes from the first live night run.** The fallback chain worked (three accounts timed out, the
+  fifth link finished the run), but nothing was repaired:
+  - Pinned status: a thread titled "bellek — …" matched no records (two title words were required, records only
+    say "bellek"), and the oldest records were picked first. Now the thread's main name is matched and the newest
+    records are used.
+  - When there are no new records, the "no new records since <date>" note is added by code; the verifier rejected
+    it as invented when the model wrote it.
+  - Quote verification now uses the write-time standard (the quote confirms a concrete fact of the record and does not
+    contradict it) instead of requiring one phrase to carry the whole record.
+
+## 0.59.0 — 2026-12-05
+
+- **The nightly LLM review has an ordered fallback list (S-120).** `bellek gece kur --zincir "opencode:a/model,
+  opencode:b/model, claude:sonnet"` (env `BELLEK_LLM_ZINCIR`) probes every link once at install and refuses only if
+  none works. At night a link that fails (exit code, error event, timeout, empty or unparseable answer) hands over to
+  the next; the working link sticks for the rest of the run; `gece durum` shows the list, the link that ran and the
+  links that failed. Call cap and `agy` exclusion are unchanged.
+- **The night run repairs `doctor` warnings it can fix safely** (`bellek/doktorbakim.py`, at most 10 actions/night):
+  - Stale file source: the model proposes a quote from the current file; it must appear verbatim in the file and a
+    second call must confirm it supports the record. The record is rewritten with the same text and the new quote
+    (`authored_by=night`, supersedes the old one). If a newer active record fully covers it, the old one is archived
+    instead (reversible). User statements are never touched. Decisions are cached per record and file state.
+  - Stale pinned `Durum (date):` paragraph: rewritten with today's date from recent records, without version numbers
+    or test counts, within the doctor's size cap, confirmed by a second call; the rest of the file is untouched and a
+    file edited meanwhile is not overwritten.
+  - Warnings that remain are listed in `gece durum` as "elle kalan uyarı".
+
 ## 0.58.0 — 2026-12-05
 
 - **Vault sync no longer stalls silently (S-119).** On the live vault one uncommitted launcher (left by the 0.55.1

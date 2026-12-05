@@ -267,15 +267,15 @@ def _auto_cli(model: str) -> tuple[str | None, list[str]]:
     return None, reasons
 
 
-def _service_path(cli: str) -> str:
-    """systemd --user PATH'i ~/.local/bin gibi dizinleri içermeyebilir: seçilen CLI ve Python'un dizinleri öne."""
+def _service_path(cli: str, *more: str) -> str:
+    """systemd --user PATH'i ~/.local/bin gibi dizinleri içermeyebilir: seçilen CLI'lerin ve Python'un dizinleri öne."""
     out: list[str] = []
-    exe = shutil.which(cli)
+    exes = [e for e in (shutil.which(c) for c in (cli, *more)) if e]
     if _PLATFORM == "win32":  # görev kullanıcı ortamını alır; yine de CLI ve Python dizini öne, sonra mevcut PATH
         rest = [d for d in os.environ.get("PATH", "").split(os.pathsep) if d]
     else:
         rest = ["/usr/local/bin", "/usr/bin", "/bin"]
-    for d in ([os.path.dirname(exe)] if exe else []) + [os.path.dirname(sys.executable)] + rest:
+    for d in [os.path.dirname(e) for e in exes] + [os.path.dirname(sys.executable)] + rest:
         if d and d not in out:
             out.append(d)
     return (";" if _PLATFORM == "win32" else ":").join(out)
@@ -310,12 +310,60 @@ def _install_scheduler(root: Path, ep: Path, clean_saat: str, warnings: list[str
     return scheduler
 
 
+def _install_chain(root: Path, zincir: str, clean_saat: str, now: str) -> dict:
+    """Yedek zinciri kurulumu: her halka bir deneme çağrısıyla sınanır (gece her biri gerekirse denenecek);
+    düşen halka uyarıdır, hiçbiri çalışmıyorsa kurulmaz (her gece başarısız olacak zamanlayıcı kurulmaz)."""
+    try:
+        links = llm.parse_chain(zincir)
+    except llm.LLMUnavailable as e:
+        raise GeceError(str(e)) from None
+    if not links:
+        raise GeceError("--zincir boş (biçim: cli:model, cli:model; örn. opencode:hesap/model, claude:sonnet)")
+    for c, m in links:
+        if m and not _TOKEN_RE.match(m):
+            raise GeceError(f"--zincir modeli boşluk veya denetim karakteri içeremez: {m!r}")
+    warnings: list[str] = []
+    ok: list[str] = []
+    for c, m in links:
+        label = f"{c}/{m}" if m else c
+        if not shutil.which(c):
+            warnings.append(f"halka {label}: {c} bulunamadı (PATH'te yok)")
+            continue
+        try:
+            llm.probe_cli(c, m)
+            ok.append(label)
+        except llm.LLMUnavailable as e:
+            warnings.append(f"halka {label} deneme çağrısında düştü: {e} (listede kalır, gece yine denenir)")
+    if not ok:
+        raise GeceError("zincirin hiçbir halkası çalışmadı: " + "; ".join(warnings))
+    prev_cfg = load_config()
+    ep = env_path()
+    manual = manual_command(root, ep, clean_saat)
+    raw = ",".join(f"{c}:{m}" if m else c for c, m in links)
+    clis = list(dict.fromkeys(c for c, _ in links))
+    _write_private(ep, f"BELLEK_LLM_ZINCIR={_env_val(raw)}\nPATH={_env_val(_service_path(*clis))}\n")
+    _cleanup_managed_key(cfg=prev_cfg)
+    scheduler = _install_scheduler(root, ep, clean_saat, warnings)
+    first_c, first_m = links[0]
+    cfg = {"enabled": True, "vault": str(root), "backend": "cli", "cli": first_c, "base_host": None,
+           "base_scheme": None, "model": first_m or None, "zincir": [f"{c}/{m}" if m else c for c, m in links],
+           "zincir_calisan": ok, "auth": "cli", "provider": None, "key_file": None, "key_managed": False,
+           "saat": clean_saat, "env_file": str(ep), "scheduler": scheduler, "installed": now}
+    _write_private(config_path(), json.dumps(cfg, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+    return {**cfg, "warnings": warnings, "manual": manual}
+
+
 def install(root: Path, *, base: str | None = None, cli: str | None = None, model: str | None = None,
             key_env: str | None = None, key_file: str | None = None, provider: str | None = None,
-            saat: str | None = None, now: str = "") -> dict:
+            saat: str | None = None, now: str = "", zincir: str | None = None) -> dict:
     """0600 ayar/ortam dosyalarını (ve varsa systemd --user zamanlayıcısını) kurar."""
     root = Path(root).resolve()
     clean_saat = validate_saat(saat)
+    if zincir is not None:
+        if cli or model or base or key_env or key_file or provider:
+            raise GeceError("--zincir ile --cli/--model/--base/--key-env/--key-file/--provider birlikte kullanılamaz "
+                            "(her halka kendi cli:model değerini taşır)")
+        return _install_chain(root, zincir, clean_saat, now)
     if model is not None:
         model = model.strip()
         if not model or not _TOKEN_RE.match(model):
@@ -561,6 +609,7 @@ def status(root: Path | None = None) -> dict:
         "cli": cfg.get("cli"),
         "base_host": cfg.get("base_host"),
         "model": cfg.get("model"),
+        "zincir": cfg.get("zincir") or [],
         "auth": cfg.get("auth"),
         "provider": cfg.get("provider"),
         "scheduler": cfg.get("scheduler", "yok"),

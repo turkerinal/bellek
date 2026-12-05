@@ -470,6 +470,10 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
         buckets["Açık işler"].sort(key=lambda r: ((r["due"] or "9999")[:10], r["id"]))
         # S-74: tavan dışı kalan karar/oturumlar kart metnine girmez ama sayılır (candidates = returned + omitted).
         sliced = 0
+        for name in HISTORY_SECTIONS:
+            # Geçerlilik zamanına göre yeniden eskiye (normal yazımda created ile aynı); yalnız kanıtı yenilenen eski
+            # kayıt (doktor bakımı, valid_from korunur) "son" sayılmaz. Kararlı sıralama: eşitlikte created sırası.
+            buckets[name].sort(key=lambda r: r["valid_from"] or r["created"], reverse=True)
         for name, key in (("Son kararlar", "card_recent_decisions"), ("Son oturumlar", "card_recent_episodes")):
             sliced += max(0, len(buckets[name]) - C.get(key))
             buckets[name] = buckets[name][: C.get(key)]

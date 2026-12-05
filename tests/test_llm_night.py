@@ -358,6 +358,11 @@ if log_path:
         f.write(json.dumps(entry) + "\n")
 
 mode = os.environ.get("FAKE_CLI_MODE", "ok")
+_model = sys.argv[sys.argv.index("--model") + 1] if "--model" in sys.argv else ""
+if _model and _model in os.environ.get("FAKE_CLI_FAIL_MODELS", "").split(","):
+    mode = "nonzero"
+if _model and _model in os.environ.get("FAKE_CLI_GARBAGE_MODELS", "").split(","):
+    mode = "garbage"
 if mode == "sleep":
     time.sleep(15)
     sys.exit(0)
@@ -432,6 +437,7 @@ class CLIBackend(VaultCase):
             "BELLEK_LLM_CLI": "",
             "BELLEK_LLM_MODEL": "",
             "BELLEK_LLM_MAX_CALLS": "",
+            "BELLEK_LLM_ZINCIR": "",
         }
 
     def calls(self):
@@ -441,6 +447,88 @@ class CLIBackend(VaultCase):
 
     def _set_seq(self, items):
         self.seq.write_text(json.dumps(items), encoding="utf-8", newline="")
+
+    def _models(self):
+        return [c["argv"][c["argv"].index("--model") + 1] if "--model" in c["argv"] else c["name"]
+                for c in self.calls()]
+
+    def test_chain_falls_back_to_next_link_and_sticks_to_it(self):
+        """Gece LLM'i mutlaka çalışsın: ilk hesap/model düşerse listedeki sonrakine geçilir; çalışan halka gecenin
+        kalanında kullanılır (düşen hesap her çağrıda yeniden denenmez)."""
+        self._set_seq([{"etiket": "ayni", "guven": 0.94}, {"etiket": "ayni", "guven": 0.91}])
+        self.w(draft(A))
+        self.w(draft(B, source={"type": "tool", "ref": "baska"}), now="2026-11-12T13:00:00Z")
+        env = {**self.env, "BELLEK_LLM_ZINCIR": "opencode:turker/m, opencode:erdem/m, claude:sonnet",
+               "FAKE_CLI_FAIL_MODELS": "turker/m", "FAKE_CLI_SEQ": str(self.seq)}
+        with mock.patch.dict(os.environ, env, clear=False):
+            res = night.run_llm(self.root, "2026-11-12T14:00:00Z")
+        self.assertEqual(len(res["archived"]), 1, res)
+        self.assertEqual(self._models(), ["turker/m", "erdem/m", "erdem/m"])
+        self.assertEqual(res["llm"]["halka"], "opencode/erdem/m")
+        self.assertTrue(any("turker/m" in f for f in res["llm"]["dusen"]), res["llm"])
+
+    def test_night_cli_runs_doktor_bakimi_through_chain_and_records_it(self):
+        """`night --llm` (zamanlayıcının çalıştırdığı komut): ilk hesap düşer, ikinci halka pinned Durum'u yeniler;
+        gece durumu çalışan halkayı, düşeni ve doktor bakımını gösterir."""
+        import contextlib
+        import io
+        from bellek import cli, gece
+        today = cli.utcnow()[:10]
+        pin = self.root / "pinned" / "Threads.md"
+        pin.parent.mkdir(exist_ok=True)
+        pin.write_text("# Threads\n\n### zeplin projesi\nDurum (2026-01-01): kurulum.\n", encoding="utf-8", newline="")
+        self.w(draft("zeplin projesi: port testi geçti.", kind="episode"))
+        self._set_seq([{"durum": f"Durum ({today}): kurulum yapıldı, port testi geçti."}, {"dogru": True}])
+        env = {**self.env, "BELLEK_LLM_ZINCIR": "opencode:turker/m,opencode:erdem/m",
+               "FAKE_CLI_FAIL_MODELS": "turker/m", "FAKE_CLI_SEQ": str(self.seq)}
+        with mock.patch.dict(os.environ, env, clear=False), contextlib.redirect_stdout(io.StringIO()):
+            rc = cli.main(["night", "--llm", "--vault", str(self.root)])
+        self.assertEqual(rc, 0)
+        self.assertIn(f"Durum ({today}): kurulum yapıldı, port testi geçti.", pin.read_text(encoding="utf-8"))
+        last = gece.load_last_run(self.root)
+        self.assertEqual((last["ok"], last["doktor_pinned"], last["halka"]), (True, 1, "opencode/erdem/m"), last)
+        self.assertTrue(any("turker/m" in f for f in last["dusen"]))
+
+    def test_cli_timeout_covers_measured_slow_night_calls(self):
+        """Canlı ölçüm (2026-12-05, opencode günlüğü): deepseek-v4.1-flash uzun gece istemlerinde 60-75 sn sürdü; 90 sn
+        tavanında iki hesap tam sınırda kesildi ve zincir gereksiz yere pahalı halkaya indi."""
+        from bellek import constants as C
+        self.assertGreaterEqual(C.get("llm_cli_timeout_seconds"), 180)
+        with mock.patch.dict(os.environ, {**self.env, "BELLEK_LLM_ZINCIR": "opencode:a/m"}, clear=False):
+            self.assertGreaterEqual(llm.load_config().timeout, 180)
+
+    def test_chain_unparseable_answer_moves_to_next_link(self):
+        self._set_seq([{"etiket": "farkli", "guven": 0.9}])
+        self.w(draft(A))
+        self.w(draft(B, source={"type": "tool", "ref": "baska"}), now="2026-11-12T13:00:00Z")
+        env = {**self.env, "BELLEK_LLM_ZINCIR": "opencode:turker/m,claude:sonnet",
+               "FAKE_CLI_GARBAGE_MODELS": "turker/m", "FAKE_CLI_SEQ": str(self.seq)}
+        with mock.patch.dict(os.environ, env, clear=False):
+            res = night.run_llm(self.root, "2026-11-12T14:00:00Z")
+        self.assertEqual(res["errors"], [], res)
+        self.assertEqual(self._models(), ["turker/m", "sonnet"])
+
+    def test_chain_all_links_fail_names_each_link(self):
+        cfg_env = {**self.env, "BELLEK_LLM_ZINCIR": "opencode:a/m,opencode:b/m", "FAKE_CLI_FAIL_MODELS": "a/m,b/m"}
+        with mock.patch.dict(os.environ, cfg_env, clear=False):
+            cfg = llm.load_config()
+            with self.assertRaises(llm.LLMUnavailable) as cm:
+                llm.chat_json(cfg, "x")
+        self.assertIn("a/m", str(cm.exception))
+        self.assertIn("b/m", str(cm.exception))
+
+    def test_chain_parsing_skips_missing_cli_and_rejects_agy(self):
+        with mock.patch.dict(os.environ, {**self.env, "BELLEK_LLM_ZINCIR": "agy:x"}, clear=False):
+            with self.assertRaises(llm.LLMUnavailable):
+                llm.load_config()
+        (self.bindir / "claude").unlink(missing_ok=True)
+        for f in self.bindir.glob("claude*"):
+            f.unlink()
+        with mock.patch.dict(os.environ, {**self.env, "BELLEK_LLM_ZINCIR": "claude:sonnet, opencode:p/m"},
+                             clear=False):
+            cfg = llm.load_config()
+        self.assertEqual(cfg.chain, (("opencode", "p/m"),))
+        self.assertEqual((cfg.cli, cfg.cli_model), ("opencode", "p/m"))
 
     def test_opencode_command_cwd_env_and_two_stage_archive(self):
         import stat

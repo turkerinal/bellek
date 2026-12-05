@@ -581,6 +581,33 @@ class GeceCliAutoDetectTest(VaultCase):
         calls = [json.loads(x) for x in self.cli_log.read_text(encoding="utf-8").splitlines()]
         self.assertTrue(any(c["name"] == "opencode" and c["argv"][:1] == ["run"] for c in calls))
 
+    @SYSTEMD_ONLY
+    def test_chain_install_probes_each_link_writes_list_and_status_shows_it(self):
+        """Gece LLM'i mutlaka çalışsın: sağlayıcı/model sırası bir liste olarak kurulur; kurulumda her halka bir
+        deneme çağrısıyla sınanır, düşen halka uyarılır, en az biri çalışıyorsa kurulur."""
+        _make_fake_systemctl(self.bindir, self.ctl_log, available=True)
+        _make_fake_opencode(self.bindir, self.cli_log, run_error="quota exceeded")
+        _make_fake_claude(self.bindir, self.cli_log, logged_in=True)
+        rc, out, err = self.run_cli("gece", "kur", "--zincir", "opencode:turker/m, opencode:erdem/m, claude:sonnet",
+                                    "--vault", str(self.root))
+        self.assertEqual(rc, 0, f"out={out}\nerr={err}")
+        env_txt = (self.cfg / "bellek" / "gece.env").read_text(encoding="utf-8")
+        self.assertIn("BELLEK_LLM_ZINCIR=opencode:turker/m,opencode:erdem/m,claude:sonnet", env_txt)
+        self.assertIn("quota exceeded", err)
+        rc, d_out, _ = self.run_cli("gece", "durum", "--vault", str(self.root))
+        self.assertIn("1. opencode/turker/m", d_out)
+        self.assertIn("3. claude/sonnet", d_out)
+
+    def test_chain_install_refuses_when_no_link_works(self):
+        _make_fake_systemctl(self.bindir, self.ctl_log, available=True)
+        _make_fake_opencode(self.bindir, self.cli_log, run_error="quota exceeded")
+        rc, out, err = self.run_cli("gece", "kur", "--zincir", "opencode:turker/m", "--vault", str(self.root))
+        self.assertNotEqual(rc, 0)
+        self.assertIn("quota exceeded", out + err)
+        self.assertFalse((self.cfg / "bellek" / "gece.env").exists())
+        rc, out, err = self.run_cli("gece", "kur", "--zincir", "agy:x", "--vault", str(self.root))
+        self.assertNotEqual(rc, 0)
+
     def test_forced_opencode_with_failing_model_refuses_and_hints_model(self):
         _make_fake_systemctl(self.bindir, self.ctl_log, available=True)
         _make_fake_opencode(self.bindir, self.cli_log, run_error="model not allowed")

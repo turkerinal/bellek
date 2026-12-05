@@ -101,12 +101,13 @@ CONSTANTS: dict[str, dict] = {
     # S-86: kart bakımı (gece, kullanıcı kararıyla öneri değil doğrudan uygulama): sohbet modeli önerir, ikinci çağrı doğrular.
     "llm_card_model": {"value": "deepseek-v4.1-flash", "class": "BASLANGIC", "ref": "PROVISIONAL"},
     "card_tidy_max": {"value": 5, "class": "VARSAYILAN", "ref": "PROVISIONAL"},          # gece başına en çok uygulanan eylem
+    "doktor_bakim_max": {"value": 10, "class": "VARSAYILAN", "ref": "test:test_doktorbakim"},  # gece başına doktor bakımı eylemi (S-120)
     "llm_min_prob": {"value": 0.85, "class": "BASLANGIC", "ref": "PROVISIONAL"},   # karar modeli 'ayni' olasılığı
     "llm_candidate_jaccard": {"value": 0.25, "class": "BASLANGIC", "ref": "PROVISIONAL"},
     "llm_max_pairs": {"value": 20, "class": "VARSAYILAN", "ref": "PROVISIONAL"},         # gece başına model çağrısı üst sınırı
     # S-108: CLI arka ucu (opencode/claude) için gece başına toplam çağrı tavanı ve çağrı zaman aşımı (abonelik kotasını korur).
     "llm_cli_max_calls": {"value": 20, "class": "VARSAYILAN", "ref": "test:test_llm_night.CLIBackend"},
-    "llm_cli_timeout_seconds": {"value": 90, "class": "VARSAYILAN", "ref": "test:test_llm_night.CLIBackend"},
+    "llm_cli_timeout_seconds": {"value": 240, "class": "VARSAYILAN", "ref": "test:test_llm_night.CLIBackend"},  # ölçüm 2026-12-05: deepseek-v4.1-flash uzun istemde 60-75 sn
     "night_min_interval_seconds": {"value": 72000, "class": "VARSAYILAN", "ref": "PROVISIONAL"},
     # --- telemetri (N0) ---
     # recall_log yeniden kurmada taşınır; sınırsız büyümesin diye en yeni bu kadar satır tutulur

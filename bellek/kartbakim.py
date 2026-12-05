@@ -235,6 +235,8 @@ def run_card(root: Path, now: str, *, cfg=None, dry_run: bool = False, max_actio
             else:
                 summary["errors"].append({"id": rec["id"], "reason": why})
     finally:
+        if cfg.cli:
+            summary["llm"] = cfg.chain_report()
         cpath.parent.mkdir(parents=True, exist_ok=True)
         tmp = cpath.with_suffix(".tmp")
         tmp.write_text(json.dumps(cache, ensure_ascii=False, sort_keys=True), encoding="utf-8", newline="")

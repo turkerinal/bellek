@@ -33,6 +33,7 @@ COUNTERS = {
     "write_noop": "aynı içerik, dosya üretilmedi",
     "llm_judged": "LLM gece denetimi bir çifti değerlendirdi (S-67)",
     "kart_judged": "kart bakımı bir kaydı değerlendirdi (S-86)",
+    "doktor_bakim": "gece doktor bakımı bir kaydı ya da pinned durumunu düzeltti (S-120)",
     "write_similar": "yazılan kayda yakın aktif kayıt uyarısı verildi (S-66)",
     "stop_gate_block": "Stop kancası hafıza kaydı istedi",
     "dev_mode_on": "geliştirme modu bir depoda açıldı (S-96)",

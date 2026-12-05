@@ -882,7 +882,7 @@ def cmd_night(args) -> int:
     now = utcnow()
     if getattr(args, "llm", False):
         # LLM denetimi ayrı bir adımdır (ağ, model kotası): SessionStart kancasında çalışmaz, zamanlayıcıdan ya da elle.
-        from . import gece, kartbakim, llm
+        from . import doktorbakim, gece, kartbakim, llm
         try:
             with llm.cli_call_budget():
                 res = night.run_llm(root, now, dry_run=args.dry_run)
@@ -894,6 +894,14 @@ def cmd_night(args) -> int:
                 if kart["archived"] or kart["rescoped"]:
                     _autocommit(root, now, f"bellek: kart bakımı ({now[:10]}): {len(kart['archived'])} arşiv, "
                                            f"{len(kart['rescoped'])} proje kapsamına taşındı")
+                # S-120: doctor uyarılarından güvenle düzeltilebilenler (bayat kaynak, pinned Durum).
+                dok = doktorbakim.run(root, now, dry_run=args.dry_run)
+                res["doktor"] = dok
+                dk, dp = dok["kaynak"], dok["pinned"]
+                if dk["reanchored"] or dk["archived"] or dp["updated"] or dok["tarih_onarimi"]:
+                    _autocommit(root, now, f"bellek: doktor bakımı ({now[:10]}): {len(dk['reanchored'])} kaynak yenilendi, "
+                                           f"{len(dk['archived'])} arşiv, {len(dp['updated'])} pinned durum, "
+                                           f"{len(dok['tarih_onarimi'])} tarih onarımı")
         except Exception as e:  # noqa: BLE001 — zamanlanmış gece koşusu sessizce başarısız olamaz
             err_msg = f"{type(e).__name__}: {str(e)[:120]}"
             audit.count(root, now, "failopen_total", where="night:llm", error=type(e).__name__)
@@ -912,6 +920,11 @@ def cmd_night(args) -> int:
                 reasons.append(kart["skipped"])
             if kart.get("errors"):
                 reasons.append(f"kart hata ({len(kart['errors'])}): {kart['errors'][0].get('reason', '')}")
+            derr = dok["kaynak"]["errors"] + dok["pinned"]["errors"]
+            if dok.get("skipped"):
+                reasons.append(dok["skipped"])
+            if derr:
+                reasons.append(f"doktor bakımı hata ({len(derr)}): {derr[0].get('reason', '')}")
             ok = not reasons
             err_msg = "; ".join(reasons)[:200]
             if not ok:
@@ -924,6 +937,10 @@ def cmd_night(args) -> int:
                 "kart_archived": len(kart.get("archived") or ()),
                 "kart_rescoped": len(kart.get("rescoped") or ()),
                 "kart_errors": len(kart.get("errors") or ()),
+                "doktor_kaynak": len(dok["kaynak"]["reanchored"]) + len(dok["kaynak"]["archived"]),
+                "doktor_pinned": len(dok["pinned"]["updated"]),
+                "doktor_kalan": doktorbakim.remaining_warnings(root, now)[:12],
+                **_chain_detail(res, kart, dok),
             })
         _out(args, res)
         return 0 if ok else 1
@@ -932,6 +949,19 @@ def cmd_night(args) -> int:
         _autocommit(root, now, f"bellek: gece turu ({now[:10]})")
     _out(args, res)
     return 0
+
+
+def _chain_detail(*steps: dict) -> dict:
+    """Gece durumuna: son çalışan halka ve düşen halkalar (adımlar aynı zincir durumunu paylaşır; en son adımın
+    raporu en günceldir)."""
+    out = {}
+    for st in steps:
+        rep = st.get("llm") or {}
+        if rep.get("halka"):
+            out["halka"] = rep["halka"]
+        if rep.get("dusen"):
+            out["dusen"] = list(dict.fromkeys(rep["dusen"]))[:10]
+    return out
 
 
 def cmd_gece(args) -> int:
@@ -948,7 +978,10 @@ def cmd_gece(args) -> int:
         d = gece.status(root)
         lines = [f"gece LLM denetimi: {'AÇIK' if d['enabled'] else 'kapalı'}"]
         if d["enabled"]:
-            if d.get("backend") == "cli":
+            if d.get("zincir"):
+                lines.append("  yedek zinciri (sırayla denenir): "
+                             + " → ".join(f"{i}. {x}" for i, x in enumerate(d["zincir"], 1)))
+            elif d.get("backend") == "cli":
                 lines.append(f"  arka uç: cli ({d['cli']}) · model: {d['model'] or 'CLI varsayılanı'}")
             else:
                 lines.append(f"  arka uç: uç nokta ({d['base_host']}) · model: {d['model'] or 'varsayılan (llm.py)'}")
@@ -960,6 +993,15 @@ def cmd_gece(args) -> int:
                 lines.append(f"  son sonuç: {last.get('ts')} · tamam (arşiv {last.get('llm_archived', 0) + last.get('kart_archived', 0)}, taşınan {last.get('kart_rescoped', 0)})")
             else:
                 lines.append(f"  son sonuç: {last.get('ts')} · HATA ({last.get('error') or 'bilinmiyor'})")
+            if last.get("doktor_kaynak") or last.get("doktor_pinned"):
+                lines.append(f"  doktor bakımı: {last.get('doktor_kaynak', 0)} kaynak düzeltildi, "
+                             f"{last.get('doktor_pinned', 0)} pinned durum yenilendi")
+            for w in (last.get("doktor_kalan") or [])[:6]:
+                lines.append(f"  elle kalan uyarı: {w}")
+            if last.get("halka"):
+                lines.append(f"  son çalışan halka: {last['halka']}")
+            for f in (last.get("dusen") or [])[:5]:
+                lines.append(f"  düşen halka: {f}")
         elif d["enabled"]:
             lines.append("  son sonuç: henüz yok")
         _out(args, d, "\n".join(lines))
@@ -972,14 +1014,17 @@ def cmd_gece(args) -> int:
     try:
         res = gece.install(
             root, base=args.base, cli=args.cli, model=args.model, key_env=args.key_env,
-            key_file=args.key_file, provider=args.provider, saat=args.saat, now=now,
+            key_file=args.key_file, provider=args.provider, saat=args.saat, now=now, zincir=args.zincir,
         )
     except gece.GeceError as e:
         print(f"bellek gece kur: {e}", file=sys.stderr)
         return 2
     for w in res.get("warnings") or ():
         print(f"bellek gece: {w}", file=sys.stderr)
-    if res.get("backend") == "cli":
+    if res.get("zincir"):
+        lines = ["gece LLM denetimi kuruldu · yedek zinciri: " + " → ".join(res["zincir"])
+                 + f" (deneme çağrısında çalışan: {', '.join(res.get('zincir_calisan') or [])})"]
+    elif res.get("backend") == "cli":
         lines = [f"gece LLM denetimi kuruldu · arka uç: cli ({res['cli']}) · model: {res['model'] or 'CLI varsayılanı'}"]
     else:
         lines = [f"gece LLM denetimi kuruldu · uç nokta: {res['base_host']} · model: {res['model'] or 'varsayılan (llm.py)'}"]
@@ -2742,6 +2787,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--key-file", help="kur: API anahtarını içeren mevcut 0600 dosya yolu (vault dışında)")
     s.add_argument("--provider", help="kur: OpenCode kimlik deposu hesap adı (BELLEK_LLM_PROVIDER)")
     s.add_argument("--saat", default="03:30", help="kur: günlük çalışma saati HH:MM (varsayılan 03:30)")
+    s.add_argument("--zincir", help="kur: yedek zinciri, sırayla denenir: 'opencode:hesap/model, opencode:hesap2/model, "
+                                    "claude:sonnet' (bir halka düşerse sonraki; --cli/--model yerine)")
     s = p("proposals", cmd_proposals, "öneriler")
     s.add_argument("op", choices=("list", "show", "approve", "reject", "revive"))
     s.add_argument("id", nargs="?")

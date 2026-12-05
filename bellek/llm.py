@@ -92,6 +92,7 @@ class _CallBudget:
     def __init__(self, limit: int | None):
         self.limit = limit
         self.used = 0
+        self.chain = _ChainState()  # bir gece koşusunda (run_llm + run_card) ortak: çalışan halka ve düşenler
 
     def exhausted(self) -> bool:
         return self.limit is not None and self.used >= self.limit
@@ -103,6 +104,14 @@ class _CallBudget:
         if self.exhausted():
             raise CallLimitReached(f"gece CLI çağrı sınırı doldu ({self.limit})")
         self.used += 1
+
+
+@dataclass
+class _ChainState:
+    """Yedek zinciri durumu: `idx` çalışan halka (yapışkan; düşen hesap her çağrıda yeniden denenmez)."""
+    idx: int = 0
+    failures: list = field(default_factory=list)
+    used: str = ""
 
 
 _ACTIVE_BUDGETS: list[_CallBudget] = []
@@ -132,7 +141,9 @@ class Config:
     cli: str = ""         # S-108: "" (HTTP uç nokta) | "opencode" | "claude"
     cli_model: str = ""   # CLI arka ucu için isteğe bağlı --model değeri (boş = CLI varsayılanı)
     max_calls: int | None = None  # gece başına toplam CLI çağrı sınırı
+    chain: tuple = ()     # yedek zinciri: ((cli, model), ...) sırayla denenir; boşsa (cli, cli_model) tek halka
     _budget: _CallBudget | None = field(default=None, repr=False, compare=False)
+    _chain: _ChainState | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self):
         self.decision_model = self.decision_model or C.get("llm_decision_model")
@@ -140,10 +151,22 @@ class Config:
         self.card_model = self.card_model or C.get("llm_card_model")
         self.cli = (self.cli or "").strip().lower()
         self.cli_model = (self.cli_model or "").strip()
+        self.chain = tuple(self.chain)
+        if self.chain and not self.cli:
+            self.cli, self.cli_model = self.chain[0]
+        elif self.cli and not self.chain:
+            self.chain = ((self.cli, self.cli_model),)
         if self.cli and self.max_calls is None:
             self.max_calls = C.get("llm_cli_max_calls")
         if self._budget is None and self.max_calls is not None:
             self._budget = _CallBudget(self.max_calls)
+        if self._chain is None:
+            self._chain = self._budget.chain if self._budget is not None else _ChainState()
+
+    def chain_report(self) -> dict:
+        """Gece durumuna yazılır: hangi halka çalıştı, hangileri neden düştü."""
+        st = self._chain
+        return {"halka": st.used, "dusen": list(st.failures), "zincir": [_link_label(c, m) for c, m in self.chain]}
 
     def budget_exhausted(self) -> bool:
         return bool(self._budget and self._budget.exhausted())
@@ -155,6 +178,28 @@ class Config:
         if self.cli:
             return f"cli:{self.cli}" + (f"/{self.cli_model}" if self.cli_model else "")
         return f"{self.decision_model} + {self.confirm_model}"
+
+
+def _link_label(cli: str, model: str) -> str:
+    return f"{cli}/{model}" if model else cli
+
+
+def parse_chain(raw: str) -> list[tuple[str, str]]:
+    """`cli:model, cli:model, cli` → [(cli, model), ...]. Model boşsa CLI varsayılanı. agy ve bilinmeyen CLI
+    reddedilir (LLMUnavailable): yanlış yazılmış liste sessizce kısalmasın."""
+    out: list[tuple[str, str]] = []
+    for part in (raw or "").replace("\n", ",").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        cli, _, model = part.partition(":")
+        cli = cli.strip().lower()
+        if cli not in CLI_BACKENDS:
+            raise LLMUnavailable(f"yedek zincirinde desteklenmeyen CLI: {cli!r} (yalnız: {', '.join(CLI_BACKENDS)})")
+        link = (cli, model.strip())
+        if link not in out:
+            out.append(link)
+    return out
 
 
 def _xdg(var: str, default: str) -> Path:
@@ -357,12 +402,21 @@ def load_config(fetch=None) -> Config:
     2. Aksi hâlde HTTP uç nokta (S-67): anahtar (`BELLEK_LLM_KEY` → anahtar dosyası → OpenCode kimlik deposu) +
        zorunlu `BELLEK_LLM_BASE`. Eksikse LLMUnavailable (test enjekte `fetch` ile geçer)."""
     cli = os.environ.get("BELLEK_LLM_CLI", "").strip().lower()
-    if cli and fetch is None:
-        if cli not in CLI_BACKENDS:
-            raise LLMUnavailable(f"desteklenmeyen LLM CLI: {cli} (yalnız: {', '.join(CLI_BACKENDS)})")
-        if not shutil.which(cli):
-            raise LLMUnavailable(f"LLM CLI bulunamadı (PATH'te yok): {cli}")
-        model = os.environ.get("BELLEK_LLM_MODEL", "").strip()
+    raw_chain = os.environ.get("BELLEK_LLM_ZINCIR", "").strip()
+    if (cli or raw_chain) and fetch is None:
+        if raw_chain:
+            # Yedek zinciri (BELLEK_LLM_ZINCIR): sırayla denenir; PATH'te olmayan CLI'nin halkası atlanır.
+            links = parse_chain(raw_chain)
+            chain = [lk for lk in links if shutil.which(lk[0])]
+            if not chain:
+                raise LLMUnavailable("yedek zincirindeki CLI'lerin hiçbiri bulunamadı (PATH): "
+                                     + ", ".join(_link_label(*lk) for lk in links))
+        else:
+            if cli not in CLI_BACKENDS:
+                raise LLMUnavailable(f"desteklenmeyen LLM CLI: {cli} (yalnız: {', '.join(CLI_BACKENDS)})")
+            if not shutil.which(cli):
+                raise LLMUnavailable(f"LLM CLI bulunamadı (PATH'te yok): {cli}")
+            chain = [(cli, os.environ.get("BELLEK_LLM_MODEL", "").strip())]
         max_calls = C.get("llm_cli_max_calls")
         raw_cap = os.environ.get("BELLEK_LLM_MAX_CALLS", "").strip()
         if raw_cap:
@@ -382,7 +436,8 @@ def load_config(fetch=None) -> Config:
             budget = _ACTIVE_BUDGETS[-1]
             if budget.limit is None:
                 budget.limit = max_calls
-        return Config(cli=cli, cli_model=model, timeout=timeout, max_calls=max_calls, _budget=budget)
+        st = budget.chain if budget is not None else None
+        return Config(chain=tuple(chain), timeout=timeout, max_calls=max_calls, _budget=budget, _chain=st)
     key = os.environ.get("BELLEK_LLM_KEY", "").strip()
     if not key:
         p = _key_file()
@@ -536,22 +591,49 @@ def _parse_opencode_output(rc: int, stdout: str) -> str:
     return out
 
 
-def _cli_chat(cfg: Config, prompt: str) -> str:
-    """CLI arka ucuyla tek bir sohbet istemi çalıştırır. Her arıza LLMUnavailable üretir."""
-    if cfg.cli not in CLI_BACKENDS:
-        raise LLMUnavailable(f"desteklenmeyen LLM CLI: {cfg.cli}")
-    cmd = _cli_command(cfg.cli, prompt, cfg.cli_model)
+def _cli_once(cfg: Config, cli: str, model: str, prompt: str) -> str:
+    """Tek halka, tek çağrı. Her arıza LLMUnavailable."""
+    if cli not in CLI_BACKENDS:
+        raise LLMUnavailable(f"desteklenmeyen LLM CLI: {cli}")
+    cmd = _cli_command(cli, prompt, model)
     if cfg._budget is not None:
         cfg._budget.consume()
     try:
         proc = _run_cli_proc(cmd, _cli_cwd(), _cli_env(), cfg.timeout)
     except subprocess.TimeoutExpired:
-        raise LLMUnavailable(f"{cfg.cli} zaman aşımı ({cfg.timeout:g} sn)") from None
+        raise LLMUnavailable(f"{cli} zaman aşımı ({cfg.timeout:g} sn)") from None
     except OSError as e:
-        raise LLMUnavailable(f"{cfg.cli} başlatılamadı: {type(e).__name__}") from None
-    if cfg.cli == "claude":
+        raise LLMUnavailable(f"{cli} başlatılamadı: {type(e).__name__}") from None
+    if cli == "claude":
         return _parse_claude_output(proc.returncode, proc.stdout)
     return _parse_opencode_output(proc.returncode, proc.stdout)
+
+
+def _cli_chat(cfg: Config, prompt: str, parse=None):
+    """CLI arka ucuyla sohbet istemi; yedek zinciri boyunca. Bir halka düşerse (çıkış kodu, hata olayı, zaman
+    aşımı, boş yanıt ya da `parse`'ın reddettiği yanıt) sonrakine geçilir; çalışan halka yapışkandır. Çağrı
+    tavanı (CallLimitReached) zinciri durdurur. Hepsi düşerse her halkanın nedeniyle LLMUnavailable."""
+    chain = cfg.chain or ((cfg.cli, cfg.cli_model),)
+    st = cfg._chain if cfg._chain is not None else _ChainState()
+    errs: list[str] = []
+    for i in range(st.idx, len(chain)):
+        cli, model = chain[i]
+        try:
+            txt = _cli_once(cfg, cli, model, prompt)
+            out = parse(txt) if parse is not None else txt
+        except CallLimitReached:
+            raise
+        except (LLMUnavailable, ValueError) as e:
+            why = f"{_link_label(cli, model)}: {_short_err(str(e))}"
+            errs.append(why)
+            st.failures.append(why)
+            continue
+        if i != st.idx or not st.used:
+            st.idx, st.used = i, _link_label(cli, model)
+            cfg.cli, cfg.cli_model = cli, model
+        return out
+    raise LLMUnavailable("yedek zincirinin her halkası düştü: " + " · ".join(errs) if len(chain) > 1
+                         else (errs[0].split(": ", 1)[-1] if errs else "zincir boş"))
 
 
 def _extract_json_dict(txt: str, prefer_keys: tuple[str, ...] = ()) -> dict:
@@ -597,11 +679,12 @@ def chat_json(cfg: Config, prompt: str, *, model: str = "", max_tokens: int = 25
               reasoning_effort: str = "low", prefer_keys: tuple[str, ...] = ()) -> dict:
     """Sohbet istemini CLI ya da HTTP uç noktayla çalıştırıp JSON nesnesi döndürür."""
     if cfg.cli:
-        txt = _cli_chat(cfg, prompt)
-        try:
-            return _extract_json_dict(txt, prefer_keys=prefer_keys)
-        except ValueError:
-            raise LLMUnavailable(f"{cfg.cli} model yanıtı JSON değil") from None
+        def parse(txt):
+            try:
+                return _extract_json_dict(txt, prefer_keys=prefer_keys)
+            except ValueError:
+                raise LLMUnavailable("model yanıtı JSON değil") from None
+        return _cli_chat(cfg, prompt, parse)
     body = {"model": model or cfg.card_model, "temperature": 0, "max_tokens": max_tokens,
             "reasoning_effort": reasoning_effort, "messages": [{"role": "user", "content": prompt}]}
     res = _post(cfg, "/chat/completions", body)
@@ -630,15 +713,17 @@ def decide(cfg: Config, a: str, b: str) -> dict:
     """Aşama 1. Dönüş: {"choice": etiket, "p": {etiket: olasılık}}; geçersiz yanıt istisna.
     İki arka uçta da sınıflandırma aynı sohbet istemiyle yapılır (S-115); güven seçilen etiketin olasılığıdır."""
     prompt = _STAGE1.format(a=_safe_data(a), b=_safe_data(b))
-    who = cfg.cli or "karar modeli"
-    err = LLMUnavailable if cfg.cli else ValueError
     if cfg.cli:
-        txt = _cli_chat(cfg, prompt)
-    else:
-        body = {"model": cfg.decision_model, "temperature": 0, "max_tokens": _CONFIRM_MAX_TOKENS,
-                "reasoning_effort": "low", "messages": [{"role": "user", "content": prompt}]}
-        first = (_post(cfg, "/chat/completions", body).get("choices") or [{}])[0]
-        txt = ((first.get("message") or {}).get("content") or "").strip()
+        return _cli_chat(cfg, prompt, lambda t: _decide_parse(t, "", LLMUnavailable))
+    body = {"model": cfg.decision_model, "temperature": 0, "max_tokens": _CONFIRM_MAX_TOKENS,
+            "reasoning_effort": "low", "messages": [{"role": "user", "content": prompt}]}
+    first = (_post(cfg, "/chat/completions", body).get("choices") or [{}])[0]
+    txt = ((first.get("message") or {}).get("content") or "").strip()
+    return _decide_parse(txt, "karar modeli", ValueError)
+
+
+def _decide_parse(txt: str, who: str, err) -> dict:
+    who = who or "model"
     try:
         obj = _extract_json_dict(txt, prefer_keys=("etiket",))
     except ValueError:
@@ -658,14 +743,15 @@ def confirm(cfg: Config, a: str, b: str) -> str:
     """Aşama 2. Yalnız sabit etiket kümesinden okunur; başka her şey istisna."""
     prompt = _CHAT.format(a=_safe_data(a), b=_safe_data(b))
     if cfg.cli:
-        txt = _cli_chat(cfg, prompt)
-        try:
-            label = _norm_label(_extract_json_dict(txt, prefer_keys=("etiket",)).get("etiket"))
-        except ValueError:
-            raise LLMUnavailable(f"{cfg.cli} onay yanıtı ayrıştırılamadı") from None
-        if label not in LABELS:
-            raise LLMUnavailable(f"{cfg.cli} onay yanıtı geçersiz etiket")
-        return label
+        def parse(txt):
+            try:
+                label = _norm_label(_extract_json_dict(txt, prefer_keys=("etiket",)).get("etiket"))
+            except ValueError:
+                raise LLMUnavailable("onay yanıtı ayrıştırılamadı") from None
+            if label not in LABELS:
+                raise LLMUnavailable("onay yanıtı geçersiz etiket")
+            return label
+        return _cli_chat(cfg, prompt, parse)
     body = {"model": cfg.confirm_model, "temperature": 0, "max_tokens": _CONFIRM_MAX_TOKENS,
             "reasoning_effort": "low", "messages": [{"role": "user", "content": prompt}]}
     res = _post(cfg, "/chat/completions", body)

@@ -428,6 +428,8 @@ def run_llm(root: Path, now: str, *, cfg=None, dry_run: bool = False, max_pairs:
                 cache[key(pr)] = {"outcome": "hold", "ts": now, "detail": v.detail}
                 summary["held"].append({"pair": pair, "reason": "uygulama reddedildi: " + "; ".join(r.reason for r in res)})
     finally:
+        if cfg.cli:
+            summary["llm"] = cfg.chain_report()
         cpath.parent.mkdir(parents=True, exist_ok=True)
         tmp = cpath.with_suffix(".tmp")
         tmp.write_text(json.dumps(cache, ensure_ascii=False, sort_keys=True), encoding="utf-8", newline="")
