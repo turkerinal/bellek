@@ -20,9 +20,10 @@ the cache warm; asking for short answers saves very little. The settings are bas
 
 Measured facts:
 
-- **Compaction settings do not apply to Claude Agent sessions.** Claude Agent manages its context itself inside Claude
-  Code; none of the 157 compactions in opencode.db are `claude-agent`. The settings only affect opencode's own
-  providers. The tool on the Claude side: open a new session when the work is done.
+- **Compaction settings apply to Claude Agent sessions too** (measured 2026-12-05, opencode 2.4.3: in 14 days 47
+  `claude-agent` auto compactions, all at ~249K, i.e. a 1M window with 75% headroom). An earlier measurement (opencode
+  2.3.0) found none; that changed. bellek therefore counts the Claude Agent window when OpenChamber and the `claude` CLI
+  are present. opencode has one global `compaction.buffer`; there is no per-model value.
 - **A hosted provider's cache expires in ~10–15 minutes** (it doesn't publish a fixed TTL). Hit rate by time between two requests:
   <5 min 95%+, 5–10 min 93%, 10–15 min 79%, 15–30 min ~57%, 30–45 min 32%, over 60 min 0%. Input read from cache
   counts toward the daily quota "with reduced weight" (`/v1/quota` documentation; the ratio is not published). Since the weight is unknown,
@@ -43,6 +44,19 @@ Habits (the part settings can't solve):
 5. **Give exploration to a subagent**, but don't build an army of agents for every task. Subagents are not cheap in total; they keep the main session light.
 6. **Shrink the fixed load.** Unused tool and skill definitions are written into every turn (`bellek openchamber --uygula`).
 
-`bellek openchamber` and `bellek doctor` check for deviations from this table: global keep-warm + `auto` interval, a duration over
-1 hour, a compaction threshold above 300K in a large window, compaction-loop risk, auto compaction turned off. bellek
-does not change these, it only recommends; you enter the values in the OpenChamber settings.
+**bellek sets this table up by itself** (0.63.0): as soon as OpenChamber or OpenCode is noticed on the machine (their
+settings files exist), the recommended values are written, nothing to enter by hand. It happens in `bellek setup`, after
+`bellek update`, and at session start (in the background, at most every 6 hours, so an OpenChamber installed later is
+picked up too). Details:
+
+- `keep.tokens` is computed from your models' windows: at most 30,000, lower when a small window would otherwise loop.
+  `compaction.buffer` is set to 75% only when a large (≥500K) window is present; otherwise opencode's default stays.
+- Compaction keys go to `~/.config/opencode/opencode.json` (backup `opencode.json.bellek-yedek-*`, other keys untouched;
+  a commented/unreadable file is left alone). Keep-warm and the tool switches go through OpenChamber's local endpoint
+  when it runs, otherwise into its files with a backup. When OpenChamber runs behind a UI password, its endpoint answers
+  401: bellek does not log in, the settings wait and are written the next time OpenChamber is closed (any session start,
+  the night job or an update). `bellek doctor` shows what is waiting.
+- **Your own changes win.** bellek remembers what it wrote (`~/.config/bellek/openchamber.json`); if you later change a
+  value, it is left alone and only reported. `./bellek openchamber --uygula` pulls everything back to the
+  recommendation. Turn the automation off with `BELLEK_OPENCHAMBER=0` (or `--no-openchamber` at setup).
+- Automatic model routing is off by default in OpenChamber, so bellek does not touch it; `bellek doctor` warns if it is on.

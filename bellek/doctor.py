@@ -646,9 +646,19 @@ def _opencode(root: Path, report: dict) -> None:
                                                     "compaction_buffer", "compaction_keep_tokens")}
     if d["kurulu"]:
         report["info"]["opencode"]["araclar"] = d["araclar"]
+    ost = openchamber.oto_durum()
+    if ost:
+        report["info"]["opencode"]["otomatik"] = {k: ost.get(k) for k in ("surum", "son", "bekleyen", "kullanici")}
+    kullanici = set(ost.get("kullanici") or ())
     for b in openchamber.bulgular(d):
-        ek = " (`bellek openchamber --uygula`)" if b["uygulanir"] else ""
+        if b["anahtar"] in kullanici:
+            ek = " (sizin ayarınız; önerilene çekmek: `bellek openchamber --uygula`)"
+        else:
+            ek = " (otomatik kurulur; hemen: `bellek openchamber --uygula`)"
         report["warnings"].append(f"opencode: {b['anahtar']} — {b['neden']}{ek}")
+    if ost.get("bekleyen"):
+        report["warnings"].append("opencode: OpenChamber açık ve parola korumalı olduğu için şu ayarlar bekliyor, uygulama "
+                                  "kapalıyken kendiliğinden yazılır: " + ", ".join(ost["bekleyen"]))
     # küresel skill listesi: tanımlar her tura yazılır, gövde yalnız çağrılınca gelir (0.12.0)
     sk = skillscan.durum()
     report["info"]["opencode"]["skills"] = {k: sk[k] for k in ("skill_sayisi", "reklam_yapan", "tanim_karakter")}

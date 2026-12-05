@@ -10,7 +10,13 @@ import urllib.request
 
 def put_settings(port: int, body: dict) -> str:
     """Ayarı OpenChamber'a yazdırır. "ok": yazıldı; "kapali": uygulama çalışmıyor; aksi hâlde hata özeti."""
-    req = urllib.request.Request(f"http://127.0.0.1:{int(port)}/api/config/settings", data=json.dumps(body).encode("utf-8"),
+    return put(port, "/api/config/settings", body)
+
+
+def put(port: int, yol: str, body: dict) -> str:
+    """OpenChamber'ın yerel bir ayar ucuna PUT (S-123: sıcak tutma ucu da). Dönüş `put_settings` ile aynı; parola
+    korumalı uygulama "HTTP 401" döndürür (bellek parola istemez, oturum açmaz: çağıran ayarı bekletir)."""
+    req = urllib.request.Request(f"http://127.0.0.1:{int(port)}{yol}", data=json.dumps(body).encode("utf-8"),
                                  method="PUT", headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=4) as res:

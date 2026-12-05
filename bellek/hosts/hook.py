@@ -454,6 +454,7 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
                                              budget=prefs["card_chars"])
         text += "\n\n" + tail
         _guncelleme_kontrol(root, now)  # S-121: bildirim kartın sonuna DEĞİL, ilk tur bağlamının başına girer
+        _openchamber_oto(root, now)  # S-123: OpenChamber/OpenCode fark edilince önerilen ayarlar kendiliğinden
         session.save(root, st)
         return _emit(host, event, text)
 
@@ -1099,6 +1100,21 @@ def _guncelleme_kontrol(root: Path, now: str) -> None:
         guncelleme.spawn_kontrol(root, now)
     except Exception as e:  # noqa: BLE001 — fail-open
         print(f"bellek: güncelleme kontrolü atlandı: {type(e).__name__}: {e}", file=sys.stderr)
+
+
+def _openchamber_oto(root: Path, now: str) -> None:
+    """S-123: OpenChamber/OpenCode ayar dosyası varsa ve zamanı geldiyse (yeni ayar sürümü, bekleyen ayar ya da 6 saat)
+    `bellek openchamber --oto`'yu ayrık başlatır. Asla beklemez, turu bozmaz."""
+    try:
+        from .. import openchamber
+        if not openchamber.oto_gerekli(now):
+            return
+        from ..senkron import _launcher
+        subprocess.Popen([*_launcher(), "openchamber", "--oto", "--vault", str(root)], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True,
+                         cwd=str(root))
+    except Exception as e:  # noqa: BLE001 — fail-open
+        print(f"bellek: OpenChamber otomatik ayarı atlandı: {type(e).__name__}: {e}", file=sys.stderr)
 
 
 def _guncelleme_bildirimi(root: Path, now: str, st: dict) -> str:

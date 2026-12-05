@@ -15,7 +15,7 @@
 ## Summary (the whole job)
 
 1. Tell the user briefly what will be created, downloaded and enabled by default, and that they can opt out of vector
-   search (`--no-vektor`), nightly LLM review (`--no-gece`), OpenChamber tool adjustment (`--no-openchamber`), or the
+   search (`--no-vektor`), nightly LLM review (`--no-gece`), OpenChamber/OpenCode settings (`--no-openchamber`), or the
    global bridge (`--no-global`) (step 0).
 2. Check `python3` ≥ 3.10.12 and `git` (step 1). Missing → stop and tell the user.
 3. Run the single command block of step 2 (clone or update, then `bin/bellek setup ... --global`; add `--no-vektor`,
@@ -46,12 +46,15 @@ Tell the user plainly what will happen by default before running anything:
   calls/night). Record texts are sent to that same model provider during the nightly run; actions are reversible
   (`restore`) and can be turned off anytime with `./bellek gece kaldir`. If neither OpenCode nor Claude Code is logged
   in, setup succeeds and prints one line on how to enable later.
-- **OpenChamber conflicting tool settings (default ON when OpenChamber is installed; opt-out `--no-openchamber`):** if
-  OpenChamber's settings file (`~/.config/openchamber/settings.json`) exists, turns off the three OpenChamber tools that
-  conflict with bellek (`agentMemoryToolEnabled`, `agentMemoryDreamingEnabled`, `agentKnowledgeToolEnabled`) via
-  OpenChamber's local API (if running) or directly in `settings.json` with a `settings.json.bellek-yedek-*` backup first.
-  When OpenChamber is not installed, does nothing and prints nothing; on failure it is fail-open (exit 0); inspect or
-  undo via `./bellek openchamber`.
+- **OpenChamber/OpenCode recommended settings (default ON when either is installed; opt-out `--no-openchamber` or
+  `BELLEK_OPENCHAMBER=0`):** if OpenChamber's (`~/.config/openchamber/settings.json`) or OpenCode's
+  (`~/.config/opencode/opencode.json`) settings file exists, writes the recommended settings: the three OpenChamber tools
+  that conflict with bellek off (`agentMemoryToolEnabled`, `agentMemoryDreamingEnabled`, `agentKnowledgeToolEnabled`),
+  keep-warm "Selected sessions" for 1 hour, and compaction per `docs/cache.md` (via OpenChamber's local API if running,
+  otherwise in the files with a `*.bellek-yedek-*` backup first). It is re-checked after updates and at session start,
+  so a later install is picked up; a value the user changes afterwards is kept. When OpenChamber runs behind a UI
+  password, the app-held settings wait until it is closed. When neither is installed, does nothing and prints nothing;
+  on failure it is fail-open (exit 0); inspect or undo via `./bellek openchamber`.
 - **Global bridge (default ON; opt-out: `--no-global` or `BELLEK_GLOBAL=0`):** connects bellek across all project folders
   **only** for the agent CLIs already present on this machine (`claude`, `codex`, `opencode`, `agy`), taking `.bak`
   backups of any existing setting file first and never touching CLIs that are not installed.

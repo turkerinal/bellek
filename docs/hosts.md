@@ -23,11 +23,13 @@ is preserved between turns, the guard gate blocks shell and write tools, the "fi
 turn, and a 30-minute idle summary is written. The keep-warm ping does not trigger hooks, does not reset the idle counter, and
 reads the session's cache prefix (in 5 of 6 sessions; in one, the ping missed the prefix, cause not found).
 
-When OpenChamber is already installed (`~/.config/openchamber/settings.json` exists), `bellek setup` turns off the three
-conflicting OpenChamber tools by default (via OpenChamber's local settings endpoint if running, otherwise directly in
-`settings.json` with a `settings.json.bellek-yedek-*` backup; fail-open on error; skip with `--no-openchamber`).
+When OpenChamber or OpenCode is noticed (their settings files exist), bellek sets the recommended settings up by itself:
+the three conflicting OpenChamber tools off, keep-warm "Selected sessions" for 1 hour, and the compaction values from
+[docs/cache.md](cache.md) (via OpenChamber's local settings endpoint if running, otherwise directly in the files with a
+`*.bellek-yedek-*` backup; fail-open on error). This runs in `bellek setup`, after `bellek update` and at session start
+(at most every 6 hours); a value you change later is left alone. Skip with `--no-openchamber` or `BELLEK_OPENCHAMBER=0`.
 In the vault root, `./bellek openchamber` shows the state of the settings, keep-warm and the global skill list
-along with recommendations; `./bellek openchamber --uygula` applies the three tool keys (if not already off) and
+along with recommendations; `./bellek openchamber --uygula` applies every recommendation (also over values you changed) and
 denies, via `skill.use deny` in `opencode.json`, skills synced by Claude desktop whose tools are not available on this host
 (skill files are not touched; since the definitions are written into every OpenCode turn, they cost context):
 

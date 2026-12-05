@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.63.0 — 2026-12-05
+
+- **OpenChamber/OpenCode settings set themselves up.** As soon as OpenChamber or OpenCode is noticed (their settings
+  files exist), bellek writes every recommended setting, not only the three conflicting tools: keep-warm "Selected
+  sessions" for 1 hour and the compaction values from `docs/cache.md` (`keep.tokens` computed from your models' windows
+  so no window loops; 75% headroom only when a large window exists; background compaction off). It runs in
+  `bellek setup`, after `bellek update` and at session start (in the background, at most every 6 hours), so an
+  OpenChamber installed later is picked up too. Backups are kept; a commented `opencode.json` is left alone.
+- **Your later changes win.** bellek remembers what it wrote (`~/.config/bellek/openchamber.json`) and never overwrites
+  a value you changed afterwards; `bellek openchamber --uygula` pulls everything back to the recommendation.
+  `BELLEK_OPENCHAMBER=0` / `--no-openchamber` turn it off.
+- **Password-protected OpenChamber no longer fails silently.** Its local endpoint answers 401 when a UI password is set,
+  so writing through it never worked there. bellek does not log in: the settings wait and are written the next time
+  OpenChamber is closed; `bellek doctor` shows what is waiting.
+- **Claude Agent is counted.** opencode compaction now applies to Claude Agent sessions (measured: ~249K, a 1M window);
+  the docs said the opposite and are corrected. With OpenChamber and the `claude` CLI present, its window enters the
+  compaction checks.
+
 ## 0.62.0 — 2026-12-05
 
 - **The global bridge is on by default.** `bellek setup` now installs the global hook (with a `.bak` backup) for the

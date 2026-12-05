@@ -20,9 +20,10 @@ Token'ın çoğu modelin cevabına gitmez. Her istekte bütün konuşma yeniden 
 
 Ölçülen gerçekler:
 
-- **Sıkıştırma ayarları Claude Agent oturumlarına uygulanmaz.** Claude Agent bağlamını Claude Code içinde kendisi
-  yönetir; opencode.db'deki 157 sıkıştırmanın hiçbiri `claude-agent` değil. Ayarlar yalnız opencode'un kendi
-  sağlayıcılarını etkiler. Claude tarafında araç: iş bitince yeni oturum açmak.
+- **Sıkıştırma ayarları Claude Agent oturumlarına da uygulanır** (ölçüm 2026-12-05, opencode 2.4.3: 14 günde 47
+  `claude-agent` otomatik sıkıştırması, hepsi ~249K'da, yani %75 boşluklu 1M pencere). Önceki ölçüm (opencode 2.3.0)
+  hiç bulmamıştı; bu değişti. Bu yüzden bellek, OpenChamber ve `claude` CLI varsa Claude Agent penceresini de hesaba
+  katar. opencode'da tek bir küresel `compaction.buffer` var; model başına değer yok.
 - **Ölçülen barındırılan bir sağlayıcının önbelleği ~10–15 dakikada söner** (sabit TTL yayımlamıyor). İki istek arası sürede isabet oranı:
   <5 dk %95+, 5–10 dk %93, 10–15 dk %79, 15–30 dk ~%57, 30–45 dk %32, 60 dk üstü %0. Önbellekten okunan girdi
   günlük kotaya "azaltılmış ağırlıkla" sayılır (`/v1/quota` belgesi; oran yayımlanmıyor). Ağırlık bilinmediği için
@@ -43,6 +44,18 @@ Alışkanlıklar (ayarla çözülmeyen kısım):
 5. **Keşfi alt ajana ver**, her işe ajan ordusu kurma. Alt ajan toplamda ucuz değildir, ana oturumu hafif tutar.
 6. **Sabit yükü küçült.** Kullanılmayan araç ve skill tanımları her tura yazılır (`bellek openchamber --uygula`).
 
-`bellek openchamber` ve `bellek doctor` bu tablodan sapmayı denetler: genel sıcak tutma + `auto` aralık, 1 saati aşan
-süre, büyük pencerede 300K üstü sıkıştırma eşiği, sıkıştırma döngüsü riski, kapalı otomatik sıkıştırma. Bunları
-bellek değiştirmez, yalnız önerir; değeri OpenChamber ayarlarından sen girersin.
+**bellek bu tabloyu kendisi kurar** (0.63.0): makinede OpenChamber ya da OpenCode fark edilir edilmez (ayar dosyaları
+varsa) önerilen değerler yazılır, elle girilecek bir şey yok. Bu `bellek setup`'ta, `bellek update`'ten sonra ve oturum
+başında olur (arka planda, en sık 6 saatte bir; sonradan kurulan OpenChamber da böylece yakalanır). Ayrıntılar:
+
+- `keep.tokens` modellerinizin pencerelerinden hesaplanır: en çok 30.000, küçük bir pencere döngüye girecekse daha az.
+  `compaction.buffer` yalnız büyük (≥500K) pencere varsa %75 yapılır; yoksa opencode varsayılanı kalır.
+- Sıkıştırma anahtarları `~/.config/opencode/opencode.json`'a yazılır (yedek `opencode.json.bellek-yedek-*`, öteki
+  anahtarlara dokunulmaz; yorumlu/okunamayan dosya bırakılır). Sıcak tutma ve araç anahtarları OpenChamber açıksa kendi
+  yerel ucundan, kapalıysa yedekli olarak dosyasına yazılır. OpenChamber arayüz parolasıyla çalışıyorsa ucu 401 döner:
+  bellek oturum açmaz, ayarlar bekler ve OpenChamber bir sonraki kapalı olduğunda yazılır (herhangi bir oturum başı,
+  gece işi ya da güncelleme). Bekleyeni `bellek doctor` gösterir.
+- **Sizin değişikliğiniz kazanır.** bellek yazdığını hatırlar (`~/.config/bellek/openchamber.json`); bir değeri sonradan
+  siz değiştirirseniz ona dokunmaz, yalnız bildirir. `./bellek openchamber --uygula` hepsini öneriye geri çeker.
+  Otomasyonu kapatmak: `BELLEK_OPENCHAMBER=0` (kurulumda `--no-openchamber`).
+- Otomatik model yönlendirme OpenChamber'da varsayılan kapalıdır; bellek ona dokunmaz, açıksa `bellek doctor` uyarır.

@@ -23,11 +23,13 @@ turlar arasında korunur, koruma kapısı kabuk ve yazma araçlarını engeller,
 tura taşınır, 30 dakikalık boşta özeti yazılır. Sıcak tutma pingi kanca tetiklemez, boşta sayacını sıfırlamaz ve
 oturumun önbellek önekini okur (6 oturumun 5'inde; birinde ping öneki tutturamadı, neden bulunamadı).
 
-OpenChamber zaten kuruluysa (`~/.config/openchamber/settings.json` mevcutsa) `bellek setup` çakışan üç OpenChamber
-aracını varsayılan olarak kapatır (OpenChamber açıksa yerel ayar ucundan, kapalıysa `settings.json`'dan
-`settings.json.bellek-yedek-*` yedeğiyle; hata anında fail-open; atlamak için `--no-openchamber`).
+OpenChamber ya da OpenCode fark edilince (ayar dosyaları varsa) bellek önerilen ayarları kendisi kurar: çakışan üç
+OpenChamber aracı kapalı, sıcak tutma "Seçilen oturumlar" 1 saat ve [docs/cache.tr.md](cache.tr.md)'deki sıkıştırma
+değerleri (OpenChamber açıksa yerel ayar ucundan, kapalıysa dosyalardan `*.bellek-yedek-*` yedeğiyle; hata anında
+fail-open). Bu `bellek setup`'ta, `bellek update`'ten sonra ve oturum başında (en sık 6 saatte bir) olur; sonradan
+sizin değiştirdiğiniz değere dokunulmaz. Atlamak: `--no-openchamber` ya da `BELLEK_OPENCHAMBER=0`.
 Vault kökünde `./bellek openchamber` ayarların, sıcak tutmanın ve küresel skill listesinin
-durumunu ve önerileri gösterir, `./bellek openchamber --uygula` çakışan araç ayarlarını (kapalı değilse) uygular ve
+durumunu ve önerileri gösterir, `./bellek openchamber --uygula` bütün önerileri (sizin değiştirdikleriniz dahil) uygular ve
 Claude masaüstünün senkronladığı, aracı bu hostta olmayan skill'leri `opencode.json`'dan `skill.use deny` ile
 yasaklar (skill dosyalarına dokunulmaz; tanımlar OpenCode'un her turuna yazıldığı için bağlam maliyetidir):
 

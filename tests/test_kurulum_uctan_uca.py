@@ -448,19 +448,26 @@ class KurulumUctanUca(unittest.TestCase):
         )
         oc_lines = [ln for ln in setup_r.stdout.splitlines() if "OpenChamber:" in ln]
         self.assertEqual(len(oc_lines), 1, setup_r.stdout)
-        self.assertIn("agentMemoryToolEnabled=kapalı", oc_lines[0])
-        self.assertIn("agentKnowledgeToolEnabled=kapalı", oc_lines[0])
-        self.assertIn("dosya", oc_lines[0])
+        self.assertIn("agentMemoryToolEnabled=False", oc_lines[0])
+        self.assertIn("agentKnowledgeToolEnabled=False", oc_lines[0])
+        self.assertIn("warming.mode=session", oc_lines[0])
         self.assertIn(oc_baks[0].name, oc_lines[0])
         self.assertIn("./bellek openchamber", oc_lines[0])
+        # S-123: sıcak tutma ve sıkıştırma da kendiliğinden kurulur (sahte `claude` → Claude Agent 1M penceresi → %75).
+        self.assertTrue(json.loads((self.home / ".config" / "openchamber" / "session-warming.json").read_text(encoding="utf-8"))["enabled"])
+        self.assertEqual(json.loads((self.home / ".config" / "opencode" / "opencode.json").read_text(encoding="utf-8"))["compaction"],
+                         {"buffer": "75%", "keep": {"tokens": 30000}})
 
         want_outside = sorted([
             ".claude/settings.json",
             ".config/bellek/config.json",
             ".config/bellek/gece.env",
             ".config/bellek/gece.json",
+            ".config/bellek/openchamber.json",
+            ".config/openchamber/session-warming.json",
             ".config/openchamber/settings.json",
             f".config/openchamber/{oc_baks[0].name}",
+            ".config/opencode/opencode.json",
             ".config/opencode/plugins/bellek.js",
         ] + ([".config/systemd/user/bellek-gece.service", ".config/systemd/user/bellek-gece.timer"]
              if sys.platform.startswith("linux") else []))  # zamanlayıcı yalnız Linux'ta (systemd)
@@ -506,7 +513,7 @@ class KurulumUctanUca(unittest.TestCase):
         )
         self.assertEqual(setup2.returncode, 0, setup2.stderr[-600:])
         self.assertIn("zaten kurulu", setup2.stdout)
-        self.assertIn("çakışan araç ayarı yok", setup2.stdout)
+        self.assertIn("ayarlar zaten önerilen değerlerde", setup2.stdout)
         self.assertEqual(_files_outside(self.home, self.vault, self.projects), outside1)
 
     def test_setup_opt_outs_skip_vektor_gece_and_openchamber(self):

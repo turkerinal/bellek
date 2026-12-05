@@ -138,6 +138,9 @@ class OpenChamberAyar(VaultCase):
         self.cfg = self.tmp / "cfg"
         (self.cfg / "openchamber").mkdir(parents=True)
         self.path = self.cfg / "openchamber" / "settings.json"
+        p = mock.patch("bellek.openchamber._claude_var", return_value=False)  # makinedeki `claude` sonucu değiştirmesin
+        p.start()
+        self.addCleanup(p.stop)
 
     def yaz(self, **st):
         self.path.write_text(json.dumps(st), encoding="utf-8", newline="")
@@ -256,8 +259,10 @@ class SetupOpenChamberTest(VaultCase):
         return txt
 
     def test_setup_applies_openchamber_via_file_and_leaves_backup(self):
+        """S-123: kurulum önerilen BÜTÜN ayarları yazar (araçlar, sıcak tutma, sıkıştırma), yedek bırakır."""
         orig = self._write_settings({"locale": "tr", "agentMemoryToolEnabled": True, "agentNotifyToolEnabled": True})
-        rc, out, err = self._run_cli("setup", str(self.vault), "--host", "claude", "--no-projects")
+        with mock.patch("bellek.openchamber._claude_var", return_value=True):
+            rc, out, err = self._run_cli("setup", str(self.vault), "--host", "claude", "--no-projects")
         self.assertEqual(rc, 0, f"out={out}\nerr={err}")
         st = json.loads(self.settings.read_text(encoding="utf-8"))
         self.assertEqual(
@@ -267,67 +272,77 @@ class SetupOpenChamberTest(VaultCase):
         baks = sorted(self.settings.parent.glob("settings.json.bellek-yedek-*"))
         self.assertEqual(len(baks), 1, baks)
         self.assertEqual(baks[0].read_text(encoding="utf-8"), orig)
+        per = json.loads((self.cfg / "openchamber" / "session-warming.json").read_text(encoding="utf-8"))
+        self.assertEqual(per, {"enabled": True, "sessions": {}})  # süre yoksa OpenChamber varsayılanı 60 dk (öneriyle aynı)
+        oc = json.loads((self.cfg / "opencode" / "opencode.json").read_text(encoding="utf-8"))
+        self.assertEqual(oc["compaction"], {"buffer": "75%", "keep": {"tokens": 30000}})  # auto yoksa varsayılan açık
         oc_lines = [ln for ln in out.splitlines() if "OpenChamber:" in ln]
         self.assertEqual(len(oc_lines), 1, out)
-        self.assertIn("agentMemoryToolEnabled=kapalı", oc_lines[0])
-        self.assertIn("agentKnowledgeToolEnabled=kapalı", oc_lines[0])
-        self.assertIn("dosya", oc_lines[0])
-        self.assertIn(baks[0].name, oc_lines[0])
-        self.assertIn("./bellek openchamber", oc_lines[0])
+        for word in ("agentMemoryToolEnabled=False", "agentKnowledgeToolEnabled=False", "warming.mode=session",
+                     "compaction.buffer=75%", baks[0].name, "./bellek openchamber"):
+            self.assertIn(word, oc_lines[0])
 
         # İkinci setup: eşgüçlü, ek yedek oluşturmaz.
         rc2, out2, err2 = self._run_cli("setup", str(self.vault), "--host", "claude", "--no-projects")
         self.assertEqual(rc2, 0, f"out={out2}\nerr={err2}")
         self.assertEqual(sorted(self.settings.parent.glob("settings.json.bellek-yedek-*")), baks)
+        self.assertIn("zaten önerilen", out2)
 
     def test_setup_applies_openchamber_via_injected_api_put(self):
         orig = self._write_settings({"desktopLocalPort": 19876, "agentMemoryToolEnabled": True, "agentKnowledgeToolEnabled": False})
         calls = []
 
-        def fake_put(port, body):
-            calls.append((port, body))
+        def fake_put(port, yol, body):
+            calls.append((port, yol, body))
             return "ok"
 
-        with mock.patch("bellek.edge.openchamber_api.put_settings", side_effect=fake_put):
+        with mock.patch("bellek.edge.openchamber_api.put", side_effect=fake_put):
             rc, out, err = self._run_cli("setup", str(self.vault), "--host", "claude", "--no-projects")
         self.assertEqual(rc, 0, f"out={out}\nerr={err}")
-        self.assertEqual(calls, [(19876, {"agentMemoryToolEnabled": False})])
+        self.assertEqual(calls, [(19876, "/api/config/settings", {"agentMemoryToolEnabled": False}),
+                                 (19876, "/api/session-warming/mode", {"mode": "session"})])
         self.assertEqual(self.settings.read_text(encoding="utf-8"), orig)
         self.assertEqual(list(self.settings.parent.glob("settings.json.bellek-yedek-*")), [])
         oc_lines = [ln for ln in out.splitlines() if "OpenChamber:" in ln]
         self.assertEqual(len(oc_lines), 1, out)
-        self.assertIn("agentMemoryToolEnabled=kapalı", oc_lines[0])
-        self.assertIn("api", oc_lines[0])
+        self.assertIn("agentMemoryToolEnabled=False", oc_lines[0])
         self.assertIn("./bellek openchamber", oc_lines[0])
 
-    def test_setup_openchamber_failure_is_fail_open_and_counts(self):
-        from bellek import audit, vcs
+    def test_setup_openchamber_running_locked_waits_and_file_untouched(self):
+        """Uygulama açık ama ucu parola istiyor (401): ayar BEKLER, dosyaya dokunulmaz; kapalıyken yazılır."""
+        from bellek import audit
         orig = self._write_settings({"desktopLocalPort": 19877, "agentMemoryToolEnabled": True})
-        with mock.patch("bellek.edge.openchamber_api.put_settings", return_value="HTTP 500"):
+        with mock.patch("bellek.edge.openchamber_api.put", return_value="HTTP 401"):
             rc, out, err = self._run_cli("setup", str(self.vault), "--host", "claude", "--no-projects")
         self.assertEqual(rc, 0, f"out={out}\nerr={err}")
         self.assertEqual(self.settings.read_text(encoding="utf-8"), orig)
+        self.assertFalse((self.cfg / "openchamber" / "session-warming.json").exists())
         oc_lines = [ln for ln in out.splitlines() if "OpenChamber:" in ln]
         self.assertEqual(len(oc_lines), 1, out)
-        self.assertIn("HTTP 500", oc_lines[0])
-        self.assertIn("./bellek openchamber", oc_lines[0])
-        counters = audit.read_counters(self.vault)
-        self.assertTrue(
-            any(c["name"] == "failopen_total" and c["labels"].get("where") == "setup:openchamber" for c in counters),
-            counters,
-        )
-        if vcs.is_repo(self.vault):
-            self.assertEqual(vcs.pending(self.vault), [])
+        self.assertIn("bekliyor (HTTP 401", oc_lines[0])
+        st = json.loads((self.cfg / "bellek" / "openchamber.json").read_text(encoding="utf-8"))
+        self.assertIn("agentMemoryToolEnabled", st["bekleyen"])
+        self.assertFalse(any(c["name"] == "failopen_total" and c["labels"].get("where") == "setup:openchamber"
+                             for c in audit.read_counters(self.vault)))
+        # Uygulama kapanınca (bağlantı reddi) bekleyen dosyaya yazılır.
+        with mock.patch("bellek.edge.openchamber_api.put", return_value="kapali"):
+            rc, out, err = self._run_cli("openchamber", "--oto", "--vault", str(self.vault))
+        self.assertEqual(rc, 0, err)
+        self.assertFalse(json.loads(self.settings.read_text(encoding="utf-8"))["agentMemoryToolEnabled"])
+        self.assertEqual(json.loads((self.cfg / "bellek" / "openchamber.json").read_text(encoding="utf-8"))["bekleyen"], [])
 
-        # Bozuk ayar dosyası: fail-open, dosyaya dokunulmaz.
+    def test_setup_openchamber_broken_settings_is_fail_open_and_counts(self):
+        from bellek import audit
         self._write_settings("{bozuk")
-        v2 = self.home / "bellek-bozuk"
-        rc2, out2, err2 = self._run_cli("setup", str(v2), "--host", "claude", "--no-projects", "--no-git")
-        self.assertEqual(rc2, 0, f"out={out2}\nerr={err2}")
+        rc, out, err = self._run_cli("setup", str(self.vault), "--host", "claude", "--no-projects")
+        self.assertEqual(rc, 0, f"out={out}\nerr={err}")
         self.assertEqual(self.settings.read_text(encoding="utf-8"), "{bozuk")
-        oc_lines2 = [ln for ln in out2.splitlines() if "OpenChamber:" in ln]
-        self.assertEqual(len(oc_lines2), 1, out2)
-        self.assertIn("./bellek openchamber", oc_lines2[0])
+        oc_lines = [ln for ln in out.splitlines() if "OpenChamber:" in ln]
+        self.assertEqual(len(oc_lines), 1, out)
+        self.assertIn("uygulanamadı", oc_lines[0])
+        self.assertIn("./bellek openchamber", oc_lines[0])
+        self.assertTrue(any(c["name"] == "failopen_total" and c["labels"].get("where") == "setup:openchamber"
+                            for c in audit.read_counters(self.vault)))
 
     def test_setup_no_openchamber_skips(self):
         orig = self._write_settings({"locale": "tr", "agentMemoryToolEnabled": True})
@@ -344,3 +359,102 @@ class SetupOpenChamberTest(VaultCase):
         self.assertEqual(rc, 0, f"out={out}\nerr={err}")
         self.assertFalse(self.settings.parent.exists())
         self.assertNotIn("OpenChamber", out)
+
+
+class OtoKurulum(VaultCase):
+    """S-123: önerilen ayarlar kendiliğinden kurulur; kullanıcının sonradan değiştirdiğine dokunulmaz."""
+
+    def setUp(self):
+        super().setUp()
+        self.cfg = self.tmp / "cfg"
+        (self.cfg / "openchamber").mkdir(parents=True)
+        (self.cfg / "opencode").mkdir(parents=True)
+        self.st = self.cfg / "openchamber" / "settings.json"
+        self.oc = self.cfg / "opencode" / "opencode.json"
+        self.st.write_text(json.dumps({"locale": "tr"}), encoding="utf-8", newline="")
+        p = mock.patch("bellek.openchamber._claude_var", return_value=False)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def oc_yaz(self, data):
+        self.oc.write_text(json.dumps(data), encoding="utf-8", newline="")
+
+    def model(self, *pencereler):
+        return {"providers": {"p": {"models": {f"m{w}": {"limit": {"context": w}} for w in pencereler}}}}
+
+    def kur(self, **kw):
+        from bellek import openchamber
+        return openchamber.oto_kur(self.cfg, now=NOW, put=lambda *a: "kapali", **kw)
+
+    def test_yeni_kullanici_buyuk_ve_kucuk_pencere(self):
+        self.oc_yaz({**self.model(262_144, 1_048_576), "mcp": {"x": {}}})
+        res = self.kur()
+        self.assertTrue(res["ok"], res)
+        oc = json.loads(self.oc.read_text(encoding="utf-8"))
+        self.assertEqual(oc["compaction"], {"buffer": "75%", "keep": {"tokens": 30000}})  # auto yoksa varsayılan açık
+        self.assertEqual(oc["mcp"], {"x": {}})  # başka anahtara dokunulmaz
+        self.assertEqual(len(list(self.oc.parent.glob("opencode.json.bellek-yedek-*"))), 1)
+        self.assertEqual(self.kur()["yazilan"], {})  # eşgüçlü
+
+    def test_kucuk_pencerede_bosluga_dokunmaz_korunani_hesaplar(self):
+        self.oc_yaz(self.model(131_072))
+        self.kur()
+        comp = json.loads(self.oc.read_text(encoding="utf-8"))["compaction"]
+        self.assertNotIn("buffer", comp)  # büyük pencere yok: opencode varsayılanı (%15) kalır
+        self.assertEqual(comp["keep"]["tokens"], 30000)
+
+    def test_dongu_riski_korunani_dusurur(self):
+        self.oc_yaz(self.model(200_000, 1_048_576))  # %75 → 200K'da eşik 50K: 30K+25K döngü
+        self.kur()
+        self.assertEqual(json.loads(self.oc.read_text(encoding="utf-8"))["compaction"]["keep"]["tokens"], 24000)
+
+    def test_claude_agent_buyuk_pencere_sayilir(self):
+        self.oc_yaz(self.model(262_144))
+        with mock.patch("bellek.openchamber._claude_var", return_value=True):
+            self.kur()
+        self.assertEqual(json.loads(self.oc.read_text(encoding="utf-8"))["compaction"]["buffer"], "75%")
+
+    def test_kullanicinin_degistirdigine_dokunmaz_zorla_ceker(self):
+        self.oc_yaz(self.model(1_048_576))
+        self.kur()
+        oc = json.loads(self.oc.read_text(encoding="utf-8"))
+        oc["compaction"]["buffer"] = "50%"  # kullanıcı arayüzden değiştirdi
+        self.oc_yaz(oc)
+        res = self.kur()
+        self.assertEqual(res["kullanici"], ["compaction.buffer"])
+        self.assertEqual(json.loads(self.oc.read_text(encoding="utf-8"))["compaction"]["buffer"], "50%")
+        res = self.kur(zorla=True)
+        self.assertEqual(res["yazilan"].get("compaction.buffer"), "75%")
+        self.assertEqual(json.loads(self.oc.read_text(encoding="utf-8"))["compaction"]["buffer"], "75%")
+
+    def test_onceden_kullanici_degeri_ilk_kurulumda_duzeltilir(self):
+        self.oc_yaz({**self.model(1_048_576), "compaction": {"buffer": "50%", "auto": True}})
+        self.assertEqual(self.kur()["yazilan"].get("compaction.buffer"), "75%")
+
+    def test_genel_sicak_tutma_secilen_oturumlara_gecer(self):
+        self.oc_yaz({"warming": {"duration": "60 minutes"}})
+        self.kur()
+        self.assertNotIn("warming", json.loads(self.oc.read_text(encoding="utf-8")))
+        per = json.loads((self.cfg / "openchamber" / "session-warming.json").read_text(encoding="utf-8"))
+        self.assertTrue(per["enabled"])
+
+    def test_yorumlu_opencode_json_dokunulmaz(self):
+        self.oc.write_text("{// yorum\n}", encoding="utf-8", newline="")
+        res = self.kur()
+        self.assertFalse(res["ok"])
+        self.assertEqual(self.oc.read_text(encoding="utf-8"), "{// yorum\n}")
+
+    def test_kapatma_ve_ayar_yoksa(self):
+        from bellek import openchamber
+        with mock.patch.dict(os.environ, {"BELLEK_OPENCHAMBER": "0"}):
+            self.assertTrue(self.kur().get("kapali"))
+        bos = self.tmp / "bos"
+        self.assertTrue(openchamber.oto_kur(bos, now=NOW).get("yok"))
+        self.assertFalse(openchamber.oto_gerekli(NOW, bos))
+
+    def test_oto_gerekli_aralik(self):
+        from bellek import openchamber
+        self.assertTrue(openchamber.oto_gerekli(NOW, self.cfg))  # hiç koşmadı
+        self.kur()
+        self.assertFalse(openchamber.oto_gerekli(NOW, self.cfg))
+        self.assertTrue(openchamber.oto_gerekli("2099-01-01T00:00:00Z", self.cfg))

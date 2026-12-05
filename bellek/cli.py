@@ -819,7 +819,14 @@ def cmd_openchamber(args) -> int:
     """OpenChamber/OpenCode ayarlarının bellek'le uyumu; `--uygula` çakışan araç ayarlarını kapatır ve
     yabancı araçlı küresel skill'leri yasaklar."""
     from . import openchamber, skillscan
-    sonuc = openchamber.uygula() if args.uygula else None
+    if getattr(args, "oto", False):
+        # S-123: oturum başı kancasının ayrık çağrısı — sessiz, önerilen ayarları kurar, kullanıcının değiştirdiğine dokunmaz.
+        res = openchamber.oto_kur(now=utcnow())
+        if args.json:
+            _out(args, res)
+        return 0 if res["ok"] else 1
+    oto = openchamber.oto_kur(now=utcnow(), zorla=True) if args.uygula else None
+    sonuc = None
     sk_sonuc = skillscan.uygula() if args.uygula else None
     d = openchamber.durum()
     kalan = openchamber.bulgular(d)
@@ -831,6 +838,16 @@ def cmd_openchamber(args) -> int:
     if d["kurulu"]:
         lines.append("araçlar: " + ", ".join(f"{k}={'açık' if v else 'kapalı'}" for k, v in d["araclar"].items()))
     lines.append(f"skill: {sk['skill_sayisi']} görünüyor, {sk['reklam_yapan']} tanımı tur başına ~{sk['tanim_karakter']} karakter")
+    if oto is not None:
+        lines.append(openchamber.oto_metin(oto))
+        if oto.get("yedekler"):
+            lines.append("yedek: " + ", ".join(oto["yedekler"]))
+    else:
+        ost = openchamber.oto_durum()
+        if ost.get("bekleyen"):
+            lines.append("BEKLİYOR (OpenChamber açık ve parola korumalı; uygulama kapalıyken yazılır): " + ", ".join(ost["bekleyen"]))
+        if ost.get("kullanici"):
+            lines.append("sizin değiştirdiğiniz, otomatik kurulum dokunmuyor (önerilene çekmek: --uygula): " + ", ".join(ost["kullanici"]))
     if sonuc is not None:
         if not sonuc["ok"]:
             lines.append(f"UYGULANAMADI: {sonuc['neden']}")
@@ -848,9 +865,9 @@ def cmd_openchamber(args) -> int:
     lines += [f"ÖNERİ skill {b['kimlik']}: {b['neden']}" for b in sk_kalan]
     if not kalan and not sk_kalan:
         lines.append("TAMAM: bellek'le çakışan ayar ve yabancı araçlı skill yok")
-    _out(args, {"durum": d, "bulgular": kalan, "uygulama": sonuc, "skill": sk, "skill_bulgular": sk_kalan,
-                "skill_uygulama": sk_sonuc}, "\n".join(lines))
-    ok = (sonuc is None or sonuc["ok"]) and (sk_sonuc is None or sk_sonuc["ok"])
+    _out(args, {"durum": d, "bulgular": kalan, "uygulama": oto, "skill": sk, "skill_bulgular": sk_kalan,
+                "skill_uygulama": sk_sonuc, "oto": openchamber.oto_durum()}, "\n".join(lines))
+    ok = (oto is None or oto["ok"]) and (sk_sonuc is None or sk_sonuc["ok"])
     return 0 if ok else 1
 
 
@@ -1351,25 +1368,18 @@ def cmd_setup(args) -> int:
                 print("  gece LLM: giriş yapılmış OpenCode veya Claude Code bulunamadı — sonradan: ./bellek gece kur (veya --base URL)")
     if not getattr(args, "no_openchamber", False):
         from . import openchamber
-        if openchamber.durum()["kurulu"]:
-            onow = utcnow()
-            try:
-                ores = openchamber.uygula()
-            except OSError as e:
-                ores = {"ok": False, "neden": f"yazma hatası ({type(e).__name__}); dosyaya dokunulmadı", "degisen": {}}
-            if not ores["ok"]:
-                why = ores.get("neden") or "bilinmeyen hata"
-                audit.count(root, onow, "failopen_total", where="setup:openchamber", reason=why[:120])
-                if vcs.is_repo(root) and not args.no_git:
-                    _autocommit(root, onow, "bellek: setup (openchamber atlandı)")
-                print(f"  OpenChamber: uygulanamadı ({why}) — ayrıntı: ./bellek openchamber")
-            elif ores["degisen"]:
-                keys = ", ".join(f"{k}={'açık' if v else 'kapalı'}" for k, v in ores["degisen"].items())
-                yol = ores["yol"]
-                yer = f"dosya; yedek: {ores['yedek']}" if yol == "dosya" and ores.get("yedek") else f"{yol}; dosyayı uygulama yazar"
-                print(f"  OpenChamber: {keys} ({yer}) — görmek/geri almak: ./bellek openchamber")
-            else:
-                print("  OpenChamber: çakışan araç ayarı yok (zaten uyumlu) — ayrıntı: ./bellek openchamber")
+        onow = utcnow()
+        try:
+            ores = openchamber.oto_kur(now=onow)
+        except OSError as e:
+            ores = {"ok": False, "neden": f"yazma hatası ({type(e).__name__}); dosyaya dokunulmadı", "yazilan": {},
+                    "bekleyen": [], "kullanici": [], "yedekler": []}
+        if not ores["ok"]:
+            audit.count(root, onow, "failopen_total", where="setup:openchamber", reason=(ores.get("neden") or "")[:120])
+            if vcs.is_repo(root) and not args.no_git:
+                _autocommit(root, onow, "bellek: setup (openchamber atlandı)")
+        if not ores.get("yok"):  # OpenChamber/OpenCode yoksa sessiz: sonradan kurulursa oturum başı kancası yakalar
+            print("  " + openchamber.oto_metin(ores) + (f" (yedek: {', '.join(ores['yedekler'])})" if ores.get("yedekler") else ""))
     if args.json:
         print(json.dumps(done, ensure_ascii=False, indent=2))
     return 0
@@ -1398,6 +1408,24 @@ def _record_version(root: Path, res: dict) -> str:
     return f"{r.status}: {r.id or '-'}" + (f" ({r.reason})" if r.reason else "")
 
 
+def _update_openchamber(root: Path) -> str:
+    """S-123: güncellemeden sonra önerilen OpenChamber ayarlarını YENİ motorla kurar (eski süreç eski modülü
+    tutuyor olabilir). Arıza güncellemeyi bozmaz; ayrıca sonraki oturum başı kancası yeniden dener."""
+    if os.environ.get("BELLEK_OPENCHAMBER", "").strip() == "0":
+        return ""
+    import subprocess
+    from .senkron import _launcher
+    motor = root / ".bellek" / "motor" / "bin" / "bellek"  # güncellemenin yeni yazdığı gömülü motor
+    launcher = [sys.executable, str(motor)] if motor.is_file() else _launcher()
+    try:
+        r = subprocess.run([*launcher, "openchamber", "--oto", "--json", "--vault", str(root)], capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=60, stdin=subprocess.DEVNULL, cwd=str(root))
+        from . import openchamber
+        return openchamber.oto_metin(json.loads(r.stdout))
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        return f"OpenChamber: atlandı ({type(e).__name__}); sonraki oturum başında yeniden denenir"
+
+
 def cmd_update(args) -> int:
     from .hosts import install
     from . import vcs
@@ -1416,6 +1444,7 @@ def cmd_update(args) -> int:
         _engine_commit(root, utcnow(), f"bellek: motor {res['current']} → {res['available']}{who}", pre,
                        vcs.ENGINE_WRITES)  # 0.55.1'den beri vault kökü başlatıcısı da tazelenir
         res["policy"] = _policy_report(root)
+        res["openchamber"] = _update_openchamber(root)
     hosts_line = ""
     if res.get("refreshed") is not None:
         n = len(res["refreshed"])
@@ -1424,6 +1453,8 @@ def cmd_update(args) -> int:
         hosts_line += f"\n  sürüm kaydı: {res['version_record']}"
     if res.get("policy"):
         hosts_line += f"\n  politika: {res['policy']}"
+    if res.get("openchamber"):
+        hosts_line += f"\n  {res['openchamber']}"
     _out(args, res, f"{res['status']}: {res['current']} → {res['available']} ({res['source']})" + hosts_line + (f"\n{res['error']}" if res.get("error") else ""))
     return 0 if res["status"] in ("updated", "up_to_date", "available") else 1
 
@@ -2777,7 +2808,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--adopt", nargs="+", metavar="ID",
                    help="log karşılığı olmayan (yazım çöküşünden kalan) notu benimse; yalnız etkileşimli terminal")
     s = p("openchamber", cmd_openchamber, "OpenChamber/OpenCode ayarlarının bellek'le uyumu")
-    s.add_argument("--uygula", action="store_true", help="bellek'le çakışan OpenChamber araç ayarlarını kapat, yabancı araçlı küresel skill'leri yasakla")
+    s.add_argument("--uygula", action="store_true", help="önerilen bütün OpenChamber/OpenCode ayarlarını kur (sizin değiştirdikleriniz dahil), yabancı araçlı küresel skill'leri yasakla")
+    s.add_argument("--oto", action="store_true", help="sessiz otomatik kurulum (oturum başı kancası çağırır; sizin değiştirdiğinize dokunmaz)")
     s = p("night", cmd_night, "gece turu")
     s.add_argument("--dry-run", action="store_true")
     s.add_argument("--llm", action="store_true", help="LLM denetimi: benzer çiftleri iki modelle değerlendir, ikisi de 'aynı olgu' derse arşivle")
