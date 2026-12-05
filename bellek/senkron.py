@@ -292,10 +292,18 @@ def run(root: Path, now: str, *, kontrol: bool = False, push: bool = False, remo
     with WriteLock(root / ".locks" / "write.lock"):
         cres = vcs.commit(root, now, "bellek: senkron öncesi değişiklikler")
         res["commit"] = cres
-        left = vcs.pending(root)
-        if left:
+        # Commit'e girmeyen (kurcalanmış/onay bekleyen) dosya bütün senkronu durdurmaz: canlı vault'ta tek bir
+        # onay bekleyen başlatıcı 63 denemeyi düşürdü, uzak yedek saatlerce geride kaldı. Kalan dosya hazırlık
+        # alanında değilse ve gelen değişikliklere değmiyorsa birleşme ve gönderim yalnız commit'lenmiş geçmişi
+        # taşır; dosya çalışma ağacında kalır ve raporlanır. Değiyorsa (ya da hazırlık alanındaysa) durur.
+        porc = vcs._porcelain(root)
+        left = list(dict.fromkeys(p for _, p in porc))
+        staged = [p for xy, p in porc if xy[:1] not in (" ", "?")]
+        if left and (staged or set(left) & set(incoming)):
             raise SyncError(f"bekleyen değişiklikler işlenemedi (commit dışı {len(left)}: {left[:3]}); "
                             "senkron birleştirmeye başlamadı")
+        if left:
+            res["commit_disi"] = left
         if tip and behind:
             hz = _config_hazards(root)
             if hz:
@@ -617,6 +625,16 @@ def record(root: Path, now: str, res: dict | None = None, hata: str | None = Non
     hist = st.get("gecmis") if isinstance(st.get("gecmis"), list) else []
     st["gecmis"] = [*hist, row][-20:]
     st["art_arda_hata"] = 0 if ok else int(st.get("art_arda_hata") or 0) + 1
+    if res.get("commit_disi"):
+        row["commit_disi"] = list(res["commit_disi"])[:5]
+    # Son başarı ayrıca saklanır: geçmiş penceresi (20) yalnız hatayla dolunca süre "bilinmiyor"a düşüyor ve
+    # 14 saatlik kesinti "3 gündür" diye yanlış raporlanıyordu (canlı vault, 2026-12-05).
+    if ok:
+        st["son_basari"] = now
+    elif not st.get("son_basari"):
+        prev = next((h.get("ts") for h in reversed(hist) if isinstance(h, dict) and h.get("ok")), None)
+        if prev:
+            st["son_basari"] = prev
     try:
         save_state(root, st)
     except OSError as e:
@@ -681,29 +699,61 @@ def kapat(root: Path, now: str, neden: str) -> dict:
     return {"otomatik": False, "neden": neden}
 
 
+def _sure(sn: float) -> str:
+    saat = int(sn // 3600)
+    return f"{saat} saattir" if saat < 48 else f"{saat // 24} gündür"
+
+
+def son_basari(st: dict) -> str | None:
+    v = st.get("son_basari")
+    if isinstance(v, str) and v:
+        return v
+    return next((h.get("ts") for h in reversed(st.get("gecmis") or [])
+                 if isinstance(h, dict) and h.get("ok")), None)
+
+
+def kritik(root: Path, now: str | None, st: dict | None = None) -> dict | None:
+    """Otomatik senkron art arda eşik kadar düştüyse VE son başarıdan `senkron_kritik_saat` geçtiyse kritik durum
+    (doctor HATA, kart dikkat satırı). Ağa ve git'e çıkmaz: kart sıcak yolunda da çağrılır."""
+    if not now or not otomatik_ayar(Path(root))["otomatik"]:
+        return None
+    st = load_state(Path(root)) if st is None else st
+    n = int(st.get("art_arda_hata") or 0)
+    if n < C.get("senkron_ard_arda_hata"):
+        return None
+    ok_ts = son_basari(st)
+    yas = _age(now, ok_ts) if ok_ts else float("inf")
+    if yas < C.get("senkron_kritik_saat") * 3600:
+        return None
+    son = st.get("son") if isinstance(st.get("son"), dict) else {}
+    return {"art_arda_hata": n, "son_basari": ok_ts, "yas_sn": yas, "hata": (son.get("hata") or "-")}
+
+
 def durum(root: Path, now: str | None = None) -> dict:
-    """`bellek status` / `bellek doctor` için özet + uyarılar (ağa çıkmaz)."""
+    """`bellek status` / `bellek doctor` için özet + uyarılar (ağa çıkmaz). `kritik` doluysa doctor HATA verir."""
     root = Path(root)
     ayar = otomatik_ayar(root)
     st = load_state(root)
     son = st.get("son") if isinstance(st.get("son"), dict) else {}
     warns: list[str] = []
+    kr = None
+    ok_ts = son_basari(st)
     if ayar["otomatik"]:
         if not list_remotes(root):
             warns.append("otomatik senkron açık ama uzak depo yok (`bellek github kur`)")
         n = int(st.get("art_arda_hata") or 0)
+        gecen = _age(now, ok_ts) if ok_ts and now else float("inf")
+        ne_zaman = (f"{_sure(gecen)} başarılı senkron yok, son başarı {ok_ts}" if ok_ts and now
+                    else "hiç başarılı senkron yok")
+        kr = kritik(root, now, st)
         if n >= C.get("senkron_ard_arda_hata"):
-            warns.append(f"otomatik senkron art arda {n} kez başarısız: {son.get('hata') or '-'}")
-        last_ok = next((h for h in reversed(st.get("gecmis") or [])
-                        if isinstance(h, dict) and h.get("ok")), None)
-        gecen = _age(now, last_ok.get("ts")) if last_ok and now else float("inf")
+            warns.append(f"otomatik senkron art arda {n} kez başarısız ({ne_zaman}): {son.get('hata') or '-'}")
         # Hiç denenmediyse uyarmayız: taze kurulumda ilk senkron oturum başında olur (durum "henüz yok" der).
-        if son and now and (not last_ok or gecen > C.get("senkron_uyari_gun") * 86400):
-            warns.append(f"otomatik senkron açık ama {C.get('senkron_uyari_gun')} gündür başarılı senkron yok "
-                         "(ağ/kimlik/uzak depo?)")
+        elif son and now and (not ok_ts or gecen > C.get("senkron_uyari_gun") * 86400):
+            warns.append(f"otomatik senkron açık ama {ne_zaman} (ağ/kimlik/uzak depo?)")
     return {"otomatik": ayar["otomatik"], "uzak": ayar["uzak"], "uzaklar": list_remotes(root),
-            "son": son or None, "art_arda_hata": int(st.get("art_arda_hata") or 0),
-            "gizlilik": st.get("gizlilik"), "uyarilar": warns}
+            "son": son or None, "art_arda_hata": int(st.get("art_arda_hata") or 0), "son_basari": ok_ts,
+            "kritik": kr, "gizlilik": st.get("gizlilik"), "uyarilar": warns}
 
 
 # ---------------------------------------------------------------- kanca tetiklemesi (ayrık süreç)

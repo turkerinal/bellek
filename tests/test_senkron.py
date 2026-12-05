@@ -348,3 +348,43 @@ class PushPrivacyGate(SyncCase):
         res = self.sync(self.a, push=True)
         self.assertTrue(res["ok"] and res["push"], res)
         self.assertNotEqual(self.tip(), before)
+
+
+class LeftoverDoesNotBlock(SyncCase):
+    """Commit'e girmeyen tek bir korumalı dosya (ör. onay bekleyen başlatıcı) bütün senkronu durduruyordu: canlı
+    vault'ta 63 deneme başarısız oldu, uzak yedek ~14 saat geride kaldı. Kalan dosya gelen değişikliklere değmiyorsa
+    senkron çeker ve gönderir; dosya commit dışı kalır ve sonuçta raporlanır. Değiyorsa eskisi gibi durur."""
+
+    def _tamper(self, root):
+        p = Path(root) / "policy.json"
+        data = json.loads(p.read_text(encoding="utf-8"))
+        data["yerel_deneme"] = True
+        p.write_text(json.dumps(data, indent=2), encoding="utf-8", newline="")
+
+    def test_disjoint_leftover_syncs_and_reports(self):
+        self.write(self.b, "B cihazından fener kaydı.")
+        self.sync(self.b, push=True)
+        ra = self.write(self.a, "A cihazından liman kaydı.")
+        self._tamper(self.a)
+        res = self.sync(self.a, push=True)
+        self.assertTrue(res["ok"] and res["push"], res)
+        self.assertEqual(res["commit_disi"], ["policy.json"])
+        self.assertEqual(git(self.a, "rev-parse", "HEAD").stdout.strip(), self.tip())
+        self.assertIn(ra.id, ids(self.a))
+        self.assertEqual(vcs.pending(self.a), ["policy.json"], "kurcalanmış dosya commit'e girmez")
+        self.assertNotIn("yerel_deneme", git(self.a, "show", "HEAD:policy.json").stdout)
+
+    def test_overlapping_leftover_still_stops(self):
+        p = self.b / "pinned" / "Core.md"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("B\n", encoding="utf-8", newline="")
+        vcs.commit(self.b, NOW, "bellek: pinned B")
+        self.sync(self.b, push=True)
+        q = self.a / "pinned" / "Core.md"
+        q.parent.mkdir(parents=True, exist_ok=True)
+        q.write_text("A\n", encoding="utf-8", newline="")
+        with mock.patch.object(vcs, "commit", return_value={"committed": False}):
+            with self.assertRaises(senkron.SyncError) as ctx:
+                self.sync(self.a, push=True)
+        self.assertIn("commit dışı", str(ctx.exception))
+        self.assertEqual(q.read_text(encoding="utf-8"), "A\n")

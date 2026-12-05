@@ -698,6 +698,40 @@ class Durum(Base):
         senkron.otomatik_yaz(self.root, True, "origin")
         self.assertEqual(senkron.durum(self.root, NOW)["uyarilar"], [])
 
+    def _fail_streak(self, start_ok="2026-11-12T00:00:00Z", n=25):
+        senkron.set_remote(self.root, str(self.bare))
+        senkron.otomatik_yaz(self.root, True, "origin")
+        senkron.record(self.root, start_ok, res={"ok": True, "push": True})
+        for i in range(n):  # geçmiş penceresinden (20) uzun seri: son başarı pencereden düşer
+            senkron.record(self.root, f"2026-11-12T0{1 + i // 10}:{i % 10}0:00Z", hata="commit dışı 1: ['bellek']")
+
+    def test_real_age_survives_history_window(self):
+        """Canlı vault'ta son başarı 14 saat önceydi ama son 20 kayıt hata olduğu için "3 gündür başarılı senkron
+        yok" yazıyordu. Son başarı ayrıca saklanır; uyarı gerçek süreyi ve son başarı zamanını söyler."""
+        self._fail_streak()
+        sy = senkron.durum(self.root, NOW)
+        self.assertEqual(sy["son_basari"], "2026-11-12T00:00:00Z")
+        self.assertFalse(any("gündür" in w for w in sy["uyarilar"]), sy["uyarilar"])
+        self.assertTrue(any("12 saattir" in w and "2026-11-12T00:00:00Z" in w for w in sy["uyarilar"]), sy["uyarilar"])
+
+    def test_failing_sync_is_doctor_error_and_card_attention(self):
+        """Senkron hatası yalnız doctor UYARISI idi ve kartta hiç görünmedi: kullanıcı 63 başarısız denemeyi
+        öğrenmedi. Art arda eşik aşılınca doctor HATA verir, kartın dikkat satırı kullanıcıya söyletir."""
+        from bellek import doctor, inject
+        self._fail_streak()
+        rep = doctor.check(self.root, NOW)
+        self.assertTrue(any("senkron" in e and "başarısız" in e for e in rep["errors"]), rep["errors"])
+        line = inject._attention_line(self.root, NOW)
+        self.assertIn("vault sync failing", line)
+        self.assertIn("25", line)
+
+    def test_no_card_attention_when_sync_healthy(self):
+        from bellek import inject
+        senkron.set_remote(self.root, str(self.bare))
+        senkron.otomatik_yaz(self.root, True, "origin")
+        senkron.record(self.root, NOW, res={"ok": True, "push": True})
+        self.assertNotIn("sync", inject._attention_line(self.root, NOW))
+
     def test_doctor_surfaces_public_remote(self):
         from bellek import doctor
         senkron.set_remote(self.root, str(self.bare))

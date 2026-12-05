@@ -52,7 +52,7 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
         if guard:
             report["errors"].append(
                 f"korumalı yapılandırma motor komutu dışında değişti: {[f'{p} ({why})' for p, why in guard[:5]]} — "
-                "`git checkout -- <yol>` ile geri al; bilerek yaptıysan terminalden `bellek commit --onayla <yol>`")
+                "`bellek commit --geri-al <yol>` ile geri al; bilerek yaptıysan terminalden `bellek commit --onayla <yol>`")
         _git_secrets(root, report, [p for p, _ in guard])
         _git_history(root, report)
         # Push öncesi gizlilik raporu (M24): HEAD + geçmişte sır deseni, mutlak ev yolu, e-posta.
@@ -143,7 +143,7 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
     report["info"]["tampered"] = tampered
     if tampered:
         report["errors"].append(f"authored kayıt yazımdan sonra değişmiş (D14): {tampered[:5]} — "
-                                "`git checkout -- <yol>` ile geri al; düzeltme yeni kayıtla (`--supersedes`) yapılır")
+                                "`bellek commit --geri-al <yol>` ile geri al; düzeltme yeni kayıtla (`--supersedes`) yapılır")
     # `_atomic_write_new` artıkları yalnız notes/'ta değil, öneri ve reddedilen skill dizinlerinde de kalır.
     tmps = sorted(p.relative_to(root).as_posix() for sub in ("notes", "proposals", "skills") if (root / sub).is_dir()
                   for p in (root / sub).rglob(".*.tmp"))
@@ -593,7 +593,10 @@ def _senkron(root: Path, now: str, report: dict) -> None:
     if gz and gz.get("private") is False:
         report["errors"].append(f"uzak depo PUBLIC: {gz.get('slug')} — gönderim durduruldu, otomatik senkron "
                                 "kapatıldı; depoyu private yap, sonra `bellek senkron otomatik --ac`")
-    report["warnings"] += [w for w in sy.get("uyarilar") or []]
+    kr = sy.get("kritik")
+    for w in sy.get("uyarilar") or []:
+        # Kritik senkron hatası (yedek saatlerce geride) UYARI değil HATA: sessiz bozulma yok.
+        (report["errors"] if kr and w.startswith("otomatik senkron art arda") else report["warnings"]).append(w)
 
 
 def _perms(root: Path, now: str, report: dict, fix_safe: bool) -> None:
@@ -821,7 +824,7 @@ def adopt(root: Path, nids: list[str], now: str) -> list[dict]:
             continue
         if not u["reason"].startswith(index.NO_LOG):
             out.append({"id": nid, "adopted": False, "reason": f"{u['reason']}; değişmiş kayıt benimsenmez, "
-                                                                "`git checkout -- <yol>` ile geri al"})
+                                                                "`bellek commit --geri-al <yol>` ile geri al"})
             continue
         p = root / u["path"]
         try:

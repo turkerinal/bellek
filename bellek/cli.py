@@ -1764,6 +1764,8 @@ def cmd_commit(args) -> int:
     now = utcnow()
     if args.onayla:
         return _commit_approve(args, root, now)
+    if args.geri_al:
+        return _commit_restore(args, root)
     try:
         with WriteLock(root / ".locks" / "write.lock"):
             res = vcs.commit(root, now, args.message or f"bellek: {now}")
@@ -1782,6 +1784,49 @@ def _excluded_text(res: dict) -> str:
         return ""
     return "\ncommit dışı kaldı: " + "; ".join(f"{json.dumps(p, ensure_ascii=False)} ({why})" for p, why in rows[:10]) \
         + (f" (+{len(rows) - 10})" if len(rows) > 10 else "") + " — bilerek yaptıysan `bellek commit --onayla <yol>`"
+
+
+def _commit_restore(args, root: Path) -> int:
+    """Motor komutu dışında değişen korumalı yolu ya da elle değişmiş authored notu HEAD'deki hâline döndürür
+    (HEAD'de yoksa siler). Geri almak güvenlidir (yalnız commit'lenmiş duruma döner): ajan da çalıştırabilir;
+    önceden önerilen `git checkout -- <yol>` kabuk kapısında engelliydi, ajan kendi hatasını geri alamıyordu.
+    Günlük geri alınmaz: işlenmemiş meşru satırları da silerdi (`git diff` ile incelenir)."""
+    from . import vcs
+    from .locking import WaitLock, WriteLock
+    want = [x.strip().strip("/") for x in args.geri_al]
+    try:
+        sus = vcs.working_suspects(root)
+    except RuntimeError as e:
+        print(f"bellek: {e}", file=sys.stderr)
+        return 1
+    cand = [*(p for p, _ in sus["guarded"]), *sus["modified"]]
+    done, refused = [], []
+    try:
+        with WriteLock(root / ".locks" / "write.lock"), WaitLock(root / ".locks" / "git.lock",
+                                                                   timeout=vcs._lock_wait()):
+            for w in want:
+                hit = [p for p in cand if (p == w or p.startswith(w + "/")) and vcs.guard_class(p) != "log"]
+                if not hit:
+                    refused.append(w)
+                    continue
+                for p in hit:
+                    if vcs._git(root, "cat-file", "-e", f"HEAD:{p}").returncode == 0:
+                        r = vcs._git(root, "checkout", "HEAD", "--", p)
+                        if r.returncode != 0:
+                            print(f"bellek: {p} geri alınamadı: {(r.stderr or r.stdout).strip()[:200]}",
+                                  file=sys.stderr)
+                            refused.append(p)
+                            continue
+                    else:
+                        (root / p).unlink(missing_ok=True)
+                    done.append(p)
+    except LockBusy:
+        return EXIT_LOCK
+    _out(args, {"restored": done, "refused": refused},
+         (f"geri alındı: {' '.join(done)}" if done else "geri alınan yok")
+         + (f"\nşüpheli değil ya da geri alınamaz (günlük: `git diff` ile incele), atlandı: {' '.join(refused)}"
+            if refused else ""))
+    return 0 if done and not refused else 1
 
 
 def _commit_approve(args, root: Path, now: str) -> int:
@@ -2752,6 +2797,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="motor komutu dışında değişen korumalı yolu (politika, günlük, motor, kanca), gizli bilgi "
                         "taşıyan/taranamayan dosyayı, motor dışı commit'in şüphelisini ya da `taban`ı bilerek "
                         "onayla ve commit'e al; yalnız etkileşimli terminal")
+    s.add_argument("--geri-al", nargs="+", metavar="YOL",
+                   help="motor komutu dışında değişen korumalı yolu ya da elle değişmiş notu HEAD'deki hâline döndür "
+                        "(HEAD'de yoksa sil); ajan da çalıştırabilir, günlük geri alınmaz")
     s = p("devret", cmd_devret, "işi öteki CLI'ye ver (claude ↔ opencode ↔ agy); sonuç döner, devir hafızaya yazılır")
     s.add_argument("--to", required=True, choices=("claude", "opencode", "agy"))
     s.add_argument("gorev", nargs="+", help="görev metni (gereken bağlamı içersin)")

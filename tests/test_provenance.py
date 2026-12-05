@@ -301,7 +301,7 @@ class CrashOrphanAdopt(VaultCase):
         index.rebuild(self.root, NOW)
         res = doctor.adopt(self.root, [r.id, "yok-boyle-bir-id"], NOW)
         self.assertEqual([x["adopted"] for x in res], [False, False])
-        self.assertIn("git checkout", res[0]["reason"])
+        self.assertIn("commit --geri-al", res[0]["reason"])
         self.assertNotIn(r.id, indexed_ids(self.root))
 
     def test_cli_adopt_refused_without_terminal(self):

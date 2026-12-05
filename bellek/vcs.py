@@ -501,6 +501,18 @@ def repo_exec_hazards(root: Path) -> list[str]:
 
 POLICY_FILE = "policy.json"
 LAUNCHER_FILE = "bellek"
+# Vault kökü başlatıcısının motorca yazılmış standart içerikleri (güncel + eski sürümler). Çalışma ağacında
+# bunlardan biriyle birebir aynı (ve POSIX'te çalıştırılabilir) başlatıcı kurcalama sayılmaz: içerik zararsızdır,
+# ajan yazsa bile yalnız gömülü motoru çağırır. hosts/install.py başlatıcıyı buradan yazar (D11: tek kaynak).
+_LAUNCHER_HEAD = "#!/bin/sh\n# bellek kısayolu: vault kökünden `./bellek <komut>` (gömülü motoru çağırır)\n"
+_LAUNCHER_EXEC = 'exec python3 "$(dirname "$0")/.bellek/motor/bin/bellek" "$@"\n'
+ROOT_LAUNCHER = (_LAUNCHER_HEAD
+                 + "# Windows Git Bash/MSYS/Cygwin'de python3 yoktur (ya da Microsoft Store yer tutucusudur): "
+                   "Python başlatıcısı `py -3`.\n"
+                 + 'case "$(uname -s 2>/dev/null)" in\n'
+                 + '  MINGW*|MSYS*|CYGWIN*) exec py -3 "$(dirname "$0")/.bellek/motor/bin/bellek" "$@" ;;\n'
+                 + "esac\n" + _LAUNCHER_EXEC)
+LAUNCHER_TEXTS = (ROOT_LAUNCHER, _LAUNCHER_HEAD + _LAUNCHER_EXEC)  # 0.55.0+, 0.54.x ve öncesi
 MOTOR_DIR = ".bellek/motor/"
 LOG_DIR = "log/"
 # bellek'in kurduğu host dosyaları; hosts/install.py buradan okur (çekirdek host import etmez, D11).
@@ -712,7 +724,20 @@ def _guard_reason(ctx: _GuardCtx, p: str, xy: str) -> str | None:
         return "file type changed"
     if cls == "log":
         return _log_reason(ctx, p, new)
+    if cls == "launcher" and ctx.rev is None and _canonical_launcher(ctx.root / p):
+        return None
     return "created outside a bellek command" if new else "changed outside a bellek command"
+
+
+def _canonical_launcher(path: Path) -> bool:
+    try:
+        if path.is_symlink() or not path.is_file():
+            return False
+        if os.name != "nt" and not path.stat().st_mode & 0o111:
+            return False
+        return path.read_bytes().decode("utf-8") in LAUNCHER_TEXTS
+    except (OSError, UnicodeDecodeError):
+        return False
 
 
 def _keys_reason(ctx: _GuardCtx, p: str, deleted: bool) -> str | None:

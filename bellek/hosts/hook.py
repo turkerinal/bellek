@@ -975,7 +975,7 @@ def _tamper_reason(root: Path, bad: list[str], new: list[str], guard=(), ignored
         shown = ", ".join(json.dumps(p, ensure_ascii=False) for p in bad[:3])
         paths = " ".join(shlex.quote(p) for p in bad[:3])
         parts.append(f"bellek: authored record file(s) were edited by hand: {shown}. The change was NOT "
-                     f"committed. Do: (1) undo it: `git -C {shlex.quote(str(root))} checkout -- {paths}`; (2) if a correction "
+                     f"committed. Do: (1) undo it: `./bellek commit --geri-al {paths}`; (2) if a correction "
                      "is needed: `./bellek write --supersedes <id> ...` or `./bellek dispute <id> --reason \"<why>\"`.")
     if new:
         # Dosya adı dışarıdan gelir: JSON kaçışıyla tek satır (satır sonu/kontrol karakteri iletiye girmez).
@@ -992,8 +992,7 @@ def _tamper_reason(root: Path, bad: list[str], new: list[str], guard=(), ignored
         paths = " ".join(shlex.quote(p) for p, _ in guard[:5])
         parts.append(f"bellek: protected configuration changed outside a bellek command (the gate cannot see Bash): {shown}{more}. "
                      "The change was NOT committed. Do: (1) if you made it, undo it: "
-                     f"`git -C {shlex.quote(str(root))} checkout -- {paths}` (delete the file if it is new; for the log, "
-                     "inspect `git diff` first); (2) if the user made it on purpose, they approve it in a terminal with "
+                     f"`./bellek commit --geri-al {paths}` (for the log, inspect `git diff` first); (2) if the user made it on purpose, they approve it in a terminal with "
                      f"`./bellek commit --onayla {paths}`. NEVER run that approve command yourself.")
     if ignored:
         shown = "; ".join(f"{json.dumps(p, ensure_ascii=False)} ({why})" for p, why in ignored[:5])

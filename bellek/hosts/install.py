@@ -21,7 +21,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from .. import _io
+from .. import _io, vcs
 from . import skills_builtin
 
 MARK = " hook --host "  # komutta başlatıcı yolu tırnaklı olabilir; ayırt edici parça bu
@@ -434,14 +434,7 @@ def _strip_ours(hooks: dict) -> dict:
 CLAUDE_ALLOW = ["Bash(./bellek:*)", "Bash(./bellek *)", "Bash(python3 .bellek/motor/bin/bellek:*)",
                 "Bash(python3 .bellek/motor/bin/bellek *)"]
 _LAUNCHER_MARK = "#!/bin/sh\n# bellek kısayolu:"
-ROOT_LAUNCHER = """#!/bin/sh
-# bellek kısayolu: vault kökünden `./bellek <komut>` (gömülü motoru çağırır)
-# Windows Git Bash/MSYS/Cygwin'de python3 yoktur (ya da Microsoft Store yer tutucusudur): Python başlatıcısı `py -3`.
-case "$(uname -s 2>/dev/null)" in
-  MINGW*|MSYS*|CYGWIN*) exec py -3 "$(dirname "$0")/.bellek/motor/bin/bellek" "$@" ;;
-esac
-exec python3 "$(dirname "$0")/.bellek/motor/bin/bellek" "$@"
-"""
+ROOT_LAUNCHER = vcs.ROOT_LAUNCHER
 
 
 def _cmd_py(python: str | None = None, *, portable: bool = True) -> str:

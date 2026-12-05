@@ -89,7 +89,7 @@ class StopWarnsOnce(VcsCase):
         tamper(self.root / r.path, text="Sunucu portu 1.")
         out = json.loads(hook.handle("claude", self.root, {"hook_event_name": "Stop", "session_id": "t"}, None, NOW))
         self.assertEqual(out["decision"], "block")
-        self.assertIn("checkout -- " + r.path, out["reason"])
+        self.assertIn("commit --geri-al " + r.path, out["reason"])
         again = json.loads(hook.handle("claude", self.root, {"hook_event_name": "Stop", "session_id": "t"}, None, NOW))
         self.assertEqual(again, {}, "aynı oturumda ikinci kez engellemez (döngü yok)")
         n = [c for c in audit.read_counters(self.root) if c["name"] == "tamper_detected"]

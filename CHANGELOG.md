@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.58.0 — 2026-12-05
+
+- **Vault sync no longer stalls silently (S-119).** On the live vault one uncommitted launcher (left by the 0.55.1
+  update) made every automatic sync fail for ~14 hours (63 attempts) while the session card showed nothing.
+  - The launcher's standard content (current or older release, executable) is no longer treated as tampering, so an
+    engine-written launcher can never block a commit again.
+  - A file that cannot be committed no longer stops the whole sync: if it is unstaged and does not touch incoming
+    changes, committed history is still pulled and pushed; the file stays out and is reported (`commit_disi`).
+    Overlapping or staged leftovers still stop the sync.
+  - A failing sync is visible: after 3 failures in a row and 6 hours without success it is a `doctor` error and a
+    line in the session card's attention block telling the agent to inform the user.
+  - The last successful sync is stored separately; the warning gives the real age ("14 saattir … son başarı …")
+    instead of a fixed "3 gündür" once the 20-entry history fills with failures.
+  - `bellek commit --geri-al <path>` restores a guarded path or a hand-edited record to `HEAD` (deletes it if new).
+    Agents may run it; hook and `doctor` advice now point to it instead of `git checkout`, which the shell gate
+    blocks. Logs are never restored automatically.
+
 ## 0.57.0 — 2026-12-05
 
 - **Vector search on Windows.** Windows CPython has no `AF_UNIX`, so the warm embedding server now speaks TCP bound

@@ -313,9 +313,15 @@ def _is_nonneg_int(v) -> bool:
     return type(v) is int and v >= 0
 
 
-def format_attention(proposals: int = 0, ders_over: int = 0, karar_suphe: int = 0, gece_hata: bool = False) -> str:
+def format_attention(proposals: int = 0, ders_over: int = 0, karar_suphe: int = 0, gece_hata: bool = False,
+                     senkron: dict | None = None) -> str:
     """S-106 / S-107: kart için tek satırlık bekleyen dikkat bildirimi (İngilizce, kısa)."""
     parts = []
+    if senkron:
+        saat = int(senkron["yas_sn"] // 3600) if senkron.get("son_basari") else None
+        parts.append(f"vault sync failing{f' for {saat}h' if saat is not None else ''} "
+                     f"({senkron['art_arda_hata']} attempts; backup is behind): {str(senkron['hata'])[:140]} "
+                     "(`./bellek senkron durum`)")
     if gece_hata:
         parts.append("nightly LLM review failed (`./bellek gece durum`)")
     if proposals > 0:
@@ -384,7 +390,14 @@ def _attention_line(root: Path, now: str) -> str:
         return ""
     proposals = _count_open_proposals(root, now)
     ders_over, karar_suphe, gece_hata = _read_dikkat_counts(root, now)
-    return format_attention(proposals=proposals, ders_over=ders_over, karar_suphe=karar_suphe, gece_hata=gece_hata)
+    try:
+        from . import senkron
+        sk = senkron.kritik(root, now)
+    except Exception as e:  # noqa: BLE001 — kart düşmez; sayılır
+        audit.count(root, now, "failopen_total", where="card:senkron", error=type(e).__name__)
+        sk = None
+    return format_attention(proposals=proposals, ders_over=ders_over, karar_suphe=karar_suphe, gece_hata=gece_hata,
+                            senkron=sk)
 
 
 def _system_note_line(root: Path, now: str) -> str:

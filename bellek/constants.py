@@ -204,6 +204,9 @@ CONSTANTS: dict[str, dict] = {
     "senkron_uyari_gun": {"value": 3, "class": "VARSAYILAN", "ref": "test:test_otosenkron.Durum"},
     # Art arda bu kadar otomatik senkron hatası doctor'da uyarıdır (sessiz bozulma yok).
     "senkron_ard_arda_hata": {"value": 3, "class": "VARSAYILAN", "ref": "test:test_otosenkron.Durum"},
+    # Art arda hata eşiği aşılmış VE son başarılı senkrondan bu kadar saat geçmişse kritik: doctor HATA, kartta
+    # dikkat satırı (kısa ağ kesintisi gürültü yapmaz; yedeğin saatlerce geride kalması sessiz geçmez).
+    "senkron_kritik_saat": {"value": 6, "class": "VARSAYILAN", "ref": "test:test_otosenkron.Durum"},
     # Çalışan otomatik senkron işaretçisi (pid) bu yaştan eskiyse bayat sayılır ve yeni tetiklemeyi engellemez.
     "senkron_kilit_bayat_sn": {"value": 1800, "class": "VARSAYILAN", "ref": "test:test_otosenkron.Kanca"},
     # --- fixture tabanı (Faz 0') ---
