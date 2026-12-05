@@ -403,6 +403,11 @@ def install(root: Path, *, base: str | None = None, cli: str | None = None, mode
                     + "; birine giriş yapın, --cli opencode|claude --model sağlayıcı/model ile zorlayın "
                     "ya da --base <URL> ile uç nokta verin"
                 )
+            if chosen_cli == "opencode" and not model and llm.claude_authenticated():
+                # S-122: iki girişli CLI varsa bayraksız kurulum yedek zinciri kurar: biri kota/hatayla düşerse gece
+                # LLM'i yine çalışır (kullanıcı tercihi: "gece llm i mutlaka çalışsın"). Yalnız deneme çağrısından
+                # geçen CLI'ler eklenir; açıkça --cli/--model verilirse tek CLI kalır.
+                return _install_chain(root, "opencode, claude", clean_saat, now)
             if reasons:
                 warnings.append(f"{'; '.join(reasons)} → {chosen_cli} seçildi "
                                 f"(opencode için: bellek gece kur --cli opencode --model sağlayıcı/model)")

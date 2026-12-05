@@ -220,3 +220,14 @@ class SetupGlobalBridge(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OtomatikDuzeltme(unittest.TestCase):
+    """S-122: kanıtla çelişen eski kaydı ajan sormadan düzeltir; yetki artıran/tercih gevşeten düzeltmede sorar."""
+
+    def test_agents_block_tells_agent_to_fix_stale_records_without_asking(self):
+        b = vault.AGENTS_BLOCK
+        self.assertIn("contradicts something you measured", b)
+        self.assertIn("without asking", b.split("contradicts something you measured")[1].split("\n")[0])
+        self.assertIn("--supersedes", b)
+        self.assertIn("gives you more authority or loosens a user preference", b)

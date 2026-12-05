@@ -553,7 +553,9 @@ class GeceCliAutoDetectTest(VaultCase):
         self.assertNotIn(secret, err)
         self.assertIn("opencode", out)
         env_txt = (self.cfg / "bellek" / "gece.env").read_text(encoding="utf-8")
-        self.assertIn("BELLEK_LLM_CLI=opencode", env_txt)
+        # S-122: ikisi de girişliyse bayraksız kurulum kendiliğinden yedek zinciri kurar (opencode önce, sonra claude):
+        # tek CLI'nin kotası dolunca gece LLM'i durmasın.
+        self.assertIn("BELLEK_LLM_ZINCIR=opencode,claude", env_txt)
         self.assertNotIn("BELLEK_LLM_BASE", env_txt)
         self.assertNotIn(secret, env_txt)
         self.assertTrue((self.cfg / "systemd" / "user" / "bellek-gece.timer").is_file())
@@ -577,6 +579,7 @@ class GeceCliAutoDetectTest(VaultCase):
         self.assertEqual(rc, 0, f"out={out}\nerr={err}")
         env_txt = (self.cfg / "bellek" / "gece.env").read_text(encoding="utf-8")
         self.assertIn("BELLEK_LLM_CLI=claude", env_txt)
+        self.assertNotIn("BELLEK_LLM_ZINCIR", env_txt)  # kurulumda düşen halka zincire otomatik eklenmez
         self.assertIn("opencode", out + err)  # neden geçildiği söylenir
         calls = [json.loads(x) for x in self.cli_log.read_text(encoding="utf-8").splitlines()]
         self.assertTrue(any(c["name"] == "opencode" and c["argv"][:1] == ["run"] for c in calls))

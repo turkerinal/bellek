@@ -1342,7 +1342,8 @@ def cmd_setup(args) -> int:
                     for w in gres.get("warnings") or ():
                         print(f"  gece LLM uyarı: {w}")
                     sch = f"systemd {gres['saat']}" if gres["scheduler"] == "systemd" else "zamanlayıcı yok (elle)"
-                    print(f"  gece LLM: kuruldu (cli: {gres['cli']}, {sch}) — kapatmak: ./bellek gece kaldir")
+                    be = ("yedek zinciri: " + " → ".join(gres["zincir"])) if gres.get("zincir") else f"cli: {gres['cli']}"
+                    print(f"  gece LLM: kuruldu ({be}, {sch}) — kapatmak: ./bellek gece kaldir")
             else:
                 print("  gece LLM: giriş yapılmış OpenCode veya Claude Code bulunamadı — sonradan: ./bellek gece kur (veya --base URL)")
     if not getattr(args, "no_openchamber", False):

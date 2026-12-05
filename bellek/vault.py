@@ -57,6 +57,7 @@ Saving: when the user states a preference, rule, fact or task, or you learn some
 - information you produced or read from a file (NOT the user's words): `./bellek write --kind fact --text "<fact>" --source-type file --ref <file> --quote "<exact phrase from the file>" --authored-by agent --tag <synonym>`
 - task: `./bellek task add "<task>" [--due YYYY-MM-DD]`
 - fix a wrong record: write a new record with the same `--entity/--attribute`, or run `./bellek dispute <id> --reason "..."`
+- a record contradicts something you measured (command output, a file): fix it yourself without asking: write the corrected record with `--supersedes <id>` (source: that tool or file), then tell the user in one line. Ask first only if the fix gives you more authority or loosens a user preference.
 - unsure about a flag: run `./bellek write --help` first.
 Rules:
 - Use `--authored-by user` only with the user's own words as `--quote`.

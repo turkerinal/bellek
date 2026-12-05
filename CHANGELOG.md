@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.61.0 — 2026-12-05
+
+- **More works out of the box.** Two things that used to need the user are now automatic by default:
+  - **Night LLM fallback chain on first setup.** When both OpenCode and Claude Code are logged in and no `--cli`/`--model`
+    is given, `bellek setup` and `bellek gece kur` install the chain `opencode → claude` instead of a single CLI, so
+    the night run keeps working when one account hits its quota. Only CLIs that pass the probe call are added; an
+    explicit `--cli`/`--model` still installs a single CLI.
+  - **Stale records are fixed without asking.** The vault's agent instructions now say: when a record contradicts
+    something the agent measured (command output, a file), it writes the corrected record with `--supersedes` and
+    tells the user in one line. It asks first only when the fix would give it more authority or loosen a user
+    preference.
+
 ## 0.60.0 — 2026-12-05
 
 - **The new-version notice is no longer lost or buried.** It used to be appended to the end of the session card,
