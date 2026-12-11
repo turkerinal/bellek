@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.75.0 — 2026-12-11
+
+- **Personal-assistant questions find the user's preferences and rules.** An audit with realistic questions found
+  that short Turkish questions missed the matching preference or rule. The stemmer now also strips the necessity
+  mood (-meli/-malı with person endings), the optative (-(y)alım), -abil and -mam; the possessive -im/-um is only
+  stripped when at least four letters stay ("hitabım" → hitap, but "doğum" stays). Pronouns, question words and
+  the light verb "etmek" ("bana", "nerede", "hangisi", "miyim", "zaman", "etmelisin") are dropped from search terms
+  only; the user-quote threshold, slugs and acknowledgement detection keep the core stopword list, so the
+  authorship rule is unchanged.
+  - Ranking: preferences and lessons get ×1.25 and hook-written episodes ×0.75 (`kind_mult_preference`,
+    `kind_mult_lesson`, `hook_episode_mult`). The gate is unchanged; `--explain` shows `kind_mult`.
+  - Measured without vectors on a live vault: 25 questions 15 → 18 found; a second set written before the change
+    15/15 → 15/15 with MRR 0.878 → 0.956; questions with no answer in the vault that still returned something
+    3 → 2 (CLI) and 2 → 0 (hook). Fixture 57/57 unchanged; holdouts 1–5 unchanged within ±0.01.
+- **Card: overdue tasks are marked** (`· due YYYY-MM-DD · overdue`), and hook-written episodes ("no memory record
+  written") sort after real session notes in "Recent sessions" so they no longer push them off the card.
+- **Absolute source paths from another machine are found.** When a vault moves to a machine with a different home
+  directory, a missing absolute source under another user's home (Linux, macOS or Windows) is looked up under this
+  machine's home. Only the derived source status (index) uses this; write-time quote verification and doctor
+  migration do not, and no record is rewritten.
+- Test: the chain demotion test no longer depends on which LLM CLIs are installed.
+
 ## 0.74.0 — 2026-12-11
 
 - **Rules and preferences come before history on the card (S-126).** Measured on a live vault: the `bellek` project
