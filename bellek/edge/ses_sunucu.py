@@ -226,6 +226,15 @@ def _worker_command() -> list[str]:
     return [sys.executable, "-I", os.path.abspath(__file__), "--worker"]
 
 
+def _borulari_kapat(p) -> None:
+    for stream in (p.stdin, p.stdout):
+        try:
+            if stream:
+                stream.close()
+        except OSError:
+            pass
+
+
 def worker_alive() -> bool:
     return _worker is not None and _worker.poll() is None
 
@@ -237,6 +246,10 @@ def ensure_worker():
         if worker_alive():
             return _worker
         if _worker is not None:  # ölmüş süreci topla
+            # İkinci denetim 2026-12-12: borular kapatılmadan bırakılıyordu; uzun yaşayan sunucuda her çökme
+            # iki dosya tanıtıcısı sızdırıyordu (testlerde ResourceWarning).
+            _borulari_kapat(_worker)
+            _worker.poll()
             _worker = None
         t0 = time.time()
         _worker = subprocess.Popen(_worker_command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
@@ -266,12 +279,7 @@ def stop_worker(reason: str = "boşta kaldığı için ") -> bool:
             except subprocess.TimeoutExpired:
                 p.kill()
                 p.wait()
-        for stream in (p.stdout,):
-            try:
-                if stream:
-                    stream.close()
-            except OSError:
-                pass
+        _borulari_kapat(p)
         gc.collect()
         _trim_heap()
         print(f"[bellek-ses] model çalışanı (pid {p.pid}) kapatıldı: {reason}RAM'e geri verildi", flush=True)

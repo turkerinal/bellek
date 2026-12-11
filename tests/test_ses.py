@@ -254,6 +254,24 @@ class Lifecycle(WorkerFixture):
         self.assertEqual(ses_sunucu.synthesize("a", 1.0, "mp3")[0], b"AUDIO-mp3")
         self.assertTrue(ses_sunucu.status()["loaded"])
 
+    def test_dead_worker_pipes_are_closed_on_restart(self):
+        # İkinci denetim 2026-12-12: ölmüş çalışanın boruları kapatılmadan bırakılıyordu (dosya tanıtıcısı sızıntısı).
+        ses_sunucu.synthesize("a", 1.0, "mp3")
+        dead = ses_sunucu._worker
+        dead.kill()
+        dead.wait()
+        ses_sunucu.ensure_worker()
+        self.assertIsNot(ses_sunucu._worker, dead)
+        self.assertTrue(dead.stdin.closed)
+        self.assertTrue(dead.stdout.closed)
+
+    def test_stop_worker_closes_both_pipes(self):
+        ses_sunucu.synthesize("a", 1.0, "mp3")
+        p = ses_sunucu._worker
+        self.assertTrue(ses_sunucu.stop_worker())
+        self.assertTrue(p.stdin.closed)
+        self.assertTrue(p.stdout.closed)
+
     def test_http_health_does_not_start_the_worker(self):
         srv, port = serve(ses_sunucu.Handler)
         try:
