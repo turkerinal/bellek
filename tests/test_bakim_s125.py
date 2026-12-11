@@ -397,6 +397,11 @@ class Zincir(VaultCase):
 
     def test_load_config_applies_demotion_without_changing_setting(self):
         env = {"BELLEK_LLM_ZINCIR": "opencode:turker/m, claude:sonnet"}
+        # Zincir PATH'te olmayan CLI'yi atlar; sınama makinede hangi CLI'nin kurulu olduğuna bağlı kalmasın
+        # (yalnız claude kurulu makinede opencode halkası düşüp test kırılıyordu).
+        which = mock.patch("bellek.llm.shutil.which", side_effect=lambda name: f"/usr/bin/{name}")
+        which.start()
+        self.addCleanup(which.stop)
         with mock.patch.dict("os.environ", env, clear=False), \
                 llm.cli_call_budget(demote=["opencode/turker/m"]):
             cfg = llm.load_config()
