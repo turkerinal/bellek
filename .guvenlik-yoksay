@@ -1,0 +1,3 @@
+# guvenlik kod taramasi: testlerdeki kasitli sahte anahtar fiksturleri (yanlis pozitif; bkz. docs/GUVENLIK-DENETIM-2026-12-09.md G-10).
+# Gercek kaynak kod (bellek/) taranmaya devam eder.
+tests/

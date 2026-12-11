@@ -1,0 +1,932 @@
+"""Sağlık denetimi: yetim, çelişki, indeks tutarlılığı, kaynak çürümesi, sayaçlar.
+
+Ağaç yürüme YALNIZ burada yapılır (yazma yolunda değil). `--fix-safe` yalnız
+türetilmiş/atılabilir şeyleri onarır (indeks yeniden kurma, yetim tmp, eski oturum durumu, fazla host
+yedeği, bayat git kilidi) ve hassas dosyaların iznini sıkılaştırır; authored dosyanın İÇERİĞİNE asla
+dokunmaz ve kararı insana bırakır (çelişki, yetim not).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import subprocess
+from datetime import datetime
+from pathlib import Path
+
+from . import audit, filescan, frontmatter, gate, index, projects, schema, textnorm, vcs
+from . import constants as C
+
+# S-72: pinned bayatlık denetimi (yalnız BİLDİRİR; pinned'i kod yazmaz, kapı engellemez).
+PIN_VER_RE = re.compile(r"(?<![\d.])v?(\d{1,4}\.\d{1,4}\.\d{1,4})(?!\d|\.\d)")
+PIN_DURUM_RE = re.compile(r"Durum\s*\((\d{4}-\d{2}-\d{2})\)", re.I)
+PIN_ARROW_RE = re.compile(r"→|->|⇒")
+PIN_CLOSED_RE = re.compile(r"^#{1,6}\s+(kapanan|closed|kapanmış|kapanmis|arşiv|arsiv|archive)\b", re.I)
+
+
+def check(root: Path, now: str, fix_safe: bool = False) -> dict:
+    root = Path(root)
+    report: dict = {"errors": [], "warnings": [], "info": {}}
+    if not (root / ".bellek-vault").is_file():
+        report["errors"].append("bellek vault'u değil (.bellek-vault yok)")
+        return report
+    # 0. git takibi — doctor'un kendi yazdığı sayaçlardan ÖNCE bakılır: yoksa doctor her koşuda
+    #    kendi `counters.jsonl` satırını "commit edilmemiş" diye bildirirdi.
+    if vcs.is_repo(root):
+        try:
+            pend = vcs.pending(root)
+        except (RuntimeError, OSError) as e:
+            pend = []
+            report["warnings"].append(f"git durumu okunamadı: {e}")
+        report["info"]["git"] = {"repo": True, "pending": len(pend)}
+        if pend:
+            report["warnings"].append(f"git: commit edilmemiş {len(pend)} değişiklik (`bellek commit`) — {pend[:3]}")
+        # Korumalı yapılandırma (politika, günlük, motor, kancalar, başlatıcı) motor komutu dışında değiştiyse
+        # HATADIR (D14 ile aynı sınıf): commit'e girmez, kapının ve kökenin dayandığı şey değişmiştir.
+        try:
+            guard = vcs.guarded(root)
+        except (RuntimeError, OSError) as e:
+            guard = []
+            report["warnings"].append(f"korumalı yapılandırma denetlenemedi: {e}")
+        report["info"]["guarded"] = [list(g) for g in guard]
+        if guard:
+            report["errors"].append(
+                f"korumalı yapılandırma motor komutu dışında değişti: {[f'{p} ({why})' for p, why in guard[:5]]} — "
+                "`bellek commit --geri-al <yol>` ile geri al; bilerek yaptıysan terminalden `bellek commit --onayla <yol>`")
+        _git_secrets(root, report, [p for p, _ in guard])
+        _git_history(root, report)
+        # Push öncesi gizlilik raporu (M24): HEAD + geçmişte sır deseni, mutlak ev yolu, e-posta.
+        # SALT OKUNUR; hata doctor'u durdurmaz (rapor alınamadıysa görünür).
+        # S-125: kişisel bilgi (ev yolu, e-posta) taraması yalnız herkese açık olabilecek depoda; private olduğu
+        # (çevrimdışı, son doğrulamadan) bilinen vault'ta atlanır. Sır taraması her durumda yapılır.
+        try:
+            from . import gizlilik, senkron
+            priv = senkron.private_dogrulama(root, now)
+            gz = gizlilik.push_check(root, kisisel=priv is None)
+            if priv is not None:
+                gz["kisisel_not"] = (f"atlandı: private depo {priv['slug']} (doğrulama {str(priv['ts'])[:10]})")
+        except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as e:
+            gz = {"ok": None, "error": str(e)[:160]}
+            report["warnings"].append(f"gizlilik taraması yapılamadı: {gz['error']}")
+        report["info"]["gizlilik"] = gz
+        if gz.get("secrets"):
+            shown = [f"{s['path']}:{s['line']} ({s['pattern']})" if s["line"] else f"{s['path']} ({s['pattern']})"
+                     for s in gz["secrets"][:5]]
+            report["warnings"].append(
+                f"gizlilik: git'te izlenen içerikte sır deseni {len(gz['secrets'])} — {shown}. "
+                "Push etmeden önce `bellek gizlilik` ile incele; sır geçmişten silinmeden klonda kalır")
+        # Dışlama kuralı izlenmesi gereken yolu gizliyorsa (ya da sırrı izliyorsa) yukarıdaki denetimler kördür.
+        try:
+            ign = vcs.ignore_problems(root)
+        except (OSError, subprocess.SubprocessError) as e:
+            ign = []
+            report["warnings"].append(f"dışlama kuralları denetlenemedi: {e}")
+        report["info"]["ignore_problems"] = [list(g) for g in ign]
+        if ign:
+            report["errors"].append(
+                f"dışlama kuralları tespiti körleştiriyor: {[f'{p} ({why})' for p, why in ign[:5]]} — "
+                "`git check-ignore -v --no-index <yol>` kuralın yerini gösterir (.gitignore, .git/info/exclude, global)")
+        try:
+            hz = vcs.repo_exec_hazards(root)
+        except (OSError, subprocess.SubprocessError):
+            hz = []
+        report["info"]["repo_exec_hazards"] = hz
+        if hz:
+            report["warnings"].append(
+                f"vault deposunda kod çalıştıran git ayarı/kancası: {hz[:5]} — motorun commit'leri bunları çalıştırmaz, "
+                "senin `git` komutların çalıştırır; sen koymadıysan kaldır")
+    else:
+        report["info"]["git"] = {"repo": False}
+        report["warnings"].append("git takibi kapalı: hafıza değişiklikleri izlenmiyor (`bellek git init`)")
+    # 0b. şema kapısı (M22): daha yeni motorun vault'u/notları bu motorca YAZILMAZ; görünür olmalı.
+    from . import SCHEMA_VERSION, vault as _vault
+    vs = _vault.vault_schema(root)
+    report["info"]["schema"] = {"vault": vs, "engine": SCHEMA_VERSION}
+    if vs is None:
+        report["errors"].append("vault şema damgası (.bellek-vault) okunamadı; yazma reddedilir")
+    elif vs > SCHEMA_VERSION:
+        report["errors"].append(f"vault şeması {vs} > motorun şeması {SCHEMA_VERSION}: yazma reddedilir — "
+                                "motoru güncelle (`bellek update`)")
+    # 1. notlar: parse + şema + id/yol uyumu
+    paths = index.note_paths(root)
+    ids: dict[str, str] = {}
+    future: list[str] = []
+    for p in paths:
+        rel = p.relative_to(root).as_posix()
+        try:
+            meta, body = frontmatter.parse(p.read_text(encoding="utf-8"))
+            if schema.is_future(meta):
+                future.append(rel)  # yorumlanmaz; aşağıda uyarı olarak bildirilir (hata/tahrifat değil)
+                continue
+            schema.validate(meta, body)
+        except (frontmatter.FrontmatterError, schema.ValidationError, UnicodeDecodeError) as e:
+            report["errors"].append(f"geçersiz not {rel}: {e}")
+            continue
+        if p.stem != meta["id"]:
+            report["errors"].append(f"id/dosya adı uyuşmuyor: {rel} ↔ {meta['id']}")
+        if meta["id"] in ids:
+            report["errors"].append(f"yinelenen id: {meta['id']} ({ids[meta['id']]}, {rel})")
+        ids[meta["id"]] = rel
+    # 1b. değişmezlik (D14): yazımdan sonra değişen authored kayıt. Kapı yalnız dosya araçlarını
+    #     görür (Bash, editör, betik görmez); bu kontrol aracı bilmeden içerikten yakalar.
+    #     Yeni kayıtlar dosyanın bayt özetiyle, eskiler anlamsal içerik özetiyle karşılaştırılır.
+    tampered = []
+    by_id = {row.get("id"): row for row in audit.iter_log(root) if row.get("op") in ("write", "adopt")}
+    for nid, rel in ids.items():
+        row = by_id.get(nid)
+        if not row or row.get("path") != rel:
+            continue
+        data = (root / rel).read_bytes()  # bayt: read_text CRLF'yi LF'ye çevirip tahrifatı gizlerdi (index bayta bakar)
+        raw = data.decode("utf-8", errors="replace")
+        if row.get("file_sha256"):
+            same = hashlib.sha256(data).hexdigest() == row["file_sha256"]
+        else:
+            meta, body = frontmatter.parse(raw)
+            same = schema.content_hash(meta, body) == row.get("content_hash")
+        if not same:
+            tampered.append(rel)
+    report["info"]["tampered"] = tampered
+    if tampered:
+        report["errors"].append(f"authored kayıt yazımdan sonra değişmiş (D14): {tampered[:5]} — "
+                                "`bellek commit --geri-al <yol>` ile geri al; düzeltme yeni kayıtla (`--supersedes`) yapılır")
+    # `_atomic_write_new` artıkları yalnız notes/'ta değil, öneri ve reddedilen skill dizinlerinde de kalır.
+    tmps = sorted(p.relative_to(root).as_posix() for sub in ("notes", "proposals", "skills") if (root / sub).is_dir()
+                  for p in (root / sub).rglob(".*.tmp"))
+    if tmps:
+        report["warnings"].append(f"yarım tmp dosyası: {len(tmps)}")
+        if fix_safe:
+            for t in tmps:
+                (root / t).unlink(missing_ok=True)
+            audit.count(root, now, "self_healed", kind="tmp", value=len(tmps))
+    # 3. indeks: yeniden kurulabilir ve not sayısı tutar mı
+    if not index.exists(root):
+        # İndeks türetilmiştir (D13): yoksa (ör. yeni cihazdaki taze klon, `.index` gitignore'da) kurulur;
+        # kurmadan saymak "indeks 0 not" diye sahte hata veriyordu.
+        report["warnings"].append("indeks yoktu: notlardan kuruldu")
+        index.rebuild(root, now)
+        audit.count(root, now, "self_healed", kind="index")
+    else:
+        index.catch_up(root, now)
+    conn = index.connect(root)
+    try:
+        n_idx = conn.execute("SELECT COUNT(*) FROM notes_meta WHERE kind != 'doc'").fetchone()[0]
+        report["info"]["docs"] = conn.execute("SELECT COUNT(*) FROM notes_meta WHERE kind = 'doc'").fetchone()[0]
+        # 2. köken: log karşılığı olmayan / özeti tutmayan not indekslenmez (index.py köken). Bu bir HATADIR:
+        #    diskteki not ile hafızanın gördüğü ayrışmıştır (index_errors gibi) ve Bash ile bırakılmış sahte
+        #    kayıt olabilir. `--fix-safe` authored dosyaya dokunmaz; karar kullanıcınındır.
+        unv = [dict(r) for r in conn.execute("SELECT path, id, reason FROM unverified ORDER BY path")]
+        unv_paths = {u["path"] for u in unv}
+        report["info"]["unverified"] = unv
+        report["info"]["orphans"] = [u["path"] for u in unv if u["reason"].startswith(index.NO_LOG)]
+        shown = [u for u in unv if u["path"] not in tampered]  # değişmiş kayıt yukarıda D14 olarak bildirildi
+        if shown:
+            report["errors"].append(
+                f"log karşılığı olmayan ya da özeti tutmayan not: {len(shown)} — "
+                f"{[u['path'] + ' (' + u['reason'] + ')' for u in shown[:5]]}. Bunlar indekslenmedi; karta, "
+                "recall'a ve görünümlere GİRMEZ. Sen yazmadıysan dosyayı sil; yazım çöküşünden kalan kendi kaydınsa "
+                "terminalden `bellek doctor --adopt <id>` ile benimse")
+        fut = index.future_schema(conn)
+        report["info"]["future_schema"] = fut
+        if fut:
+            report["warnings"].append(
+                f"daha yeni şemalı not: {len(fut)} ({[f['path'] + ' (şema ' + str(f['schema']) + ')' for f in fut[:5]]}) — "
+                f"bu motor (şema {SCHEMA_VERSION}) onları indekslemez ve vault'a yazmaz; motoru güncelle (`bellek update`)")
+        expected = len(ids) - len(unv_paths & set(ids.values()))
+        if n_idx != expected:
+            report["errors"].append(f"indeks {n_idx} not, diskte geçerli ve doğrulanmış {expected}")
+        errs = conn.execute("SELECT path, error FROM index_errors ORDER BY path").fetchall()
+        for e in errs:
+            report["errors"].append(f"indekslenemedi {e['path']}: {e['error']}")
+        state = index.validity(conn)
+        # S-58: unutulan kayıt sayısı (gizlenen + tamamen silinen hedefler). Bunlar HATA değildir:
+        # gizleme meşru bir kullanıcı kararıdır, `--tamamen` ile dosya silinmesi de motorun kendi
+        # commit'iyle tarihe işlenir.
+        report["info"]["forgotten"] = conn.execute(
+            "SELECT COUNT(DISTINCT target) FROM notes_meta WHERE action='forget'").fetchone()[0]
+        # 4. çelişki: aynı scope+agent+entity+attribute için birden çok aktif kayıt
+        conflicts = []
+        rows = conn.execute("SELECT id, scope, agent, entity, attribute FROM notes_meta WHERE entity IS NOT NULL AND attribute IS NOT NULL AND action IS NULL").fetchall()
+        groups: dict[tuple, list[str]] = {}
+        for r in rows:
+            if state.get(r["id"]) == "active":
+                groups.setdefault((r["scope"], r["agent"] or "", r["entity"], r["attribute"]), []).append(r["id"])
+        for k, v in sorted(groups.items()):
+            if len(v) > 1:
+                conflicts.append({"key": list(k), "ids": sorted(v)})
+        if conflicts:
+            report["warnings"].append(f"çelişki: {len(conflicts)} anahtar (bellek dispute / --supersedes ile çöz)")
+        report["info"]["conflicts"] = conflicts
+        # 5. kırık işaretçi
+        # Tamamen silinmiş (unutulmuş) bir hedefe işaret eden supersedes satırı kırık DEĞİLDİR: dosya
+        # `unut --tamamen` ile kullanıcı kararıyla silinmiştir (S-58). Yalnız sahipsiz hedefler hata.
+        forgotten_ids = {r[0] for r in conn.execute("SELECT DISTINCT target FROM notes_meta WHERE action='forget'")}
+        broken = [dict(r) for r in conn.execute("SELECT src, dst FROM supersedes WHERE dst NOT IN (SELECT id FROM notes_meta)")
+                  if r["dst"] not in forgotten_ids]
+        if broken:
+            report["errors"].append(f"kırık supersedes işaretçisi: {broken[:5]}")
+        # 6. zincir derinliği
+        # Aynı anahtarlı (scope+agent+entity+attribute) otomatik süpersede bir durumun zaman çizgisidir
+        # (sürüm 0.4.8 → 0.4.9 → …): uzunluğu kusur değildir, sayılmaz. Yalnız elle kurulan
+        # (`--supersedes`) ya da anahtarı farklı kayıtları bağlayan halkalar derinliğe girer.
+        keys = {r["id"]: (r["scope"], r["agent"] or "", r["entity"], r["attribute"]) for r in conn.execute(
+            "SELECT id, scope, agent, entity, attribute FROM notes_meta WHERE entity IS NOT NULL AND attribute IS NOT NULL")}
+        sup = {}
+        for r in conn.execute("SELECT src, dst FROM supersedes"):
+            if r["src"] in keys and keys.get(r["src"]) == keys.get(r["dst"]):
+                continue
+            sup.setdefault(r["dst"], []).append(r["src"])
+        # Bellekli yinelemesiz DFS: eşkenar-dörtgen (elmas) DAG'da üstel, uzun zincirde RecursionError olmasın.
+        # Döngü: derinlik 99 (eski davranış); döngüdeki düğüm sonucu bellekten kullanılmaz, yalnız kendi kolunda 99 verir.
+        memo: dict[str, int] = {}
+
+        def depth(root_id):
+            if root_id in memo:
+                return memo[root_id]
+            stack = [(root_id, iter(sup.get(root_id, [])))]
+            onpath = {root_id}
+            best = {root_id: 0}
+            while stack:
+                node, it = stack[-1]
+                for s in it:
+                    if s in onpath:
+                        best[node] = max(best[node], 99)
+                        continue
+                    if s in memo:
+                        best[node] = max(best[node], memo[s])
+                        continue
+                    onpath.add(s)
+                    best[s] = 0
+                    stack.append((s, iter(sup.get(s, []))))
+                    break
+                else:
+                    stack.pop()
+                    onpath.discard(node)
+                    memo[node] = 1 + best.pop(node)
+                    if stack:
+                        par = stack[-1][0]
+                        best[par] = max(best[par], memo[node])
+            return memo[root_id]
+        max_depth = C.get("chain_depth_warn")
+        deep = sorted({x for x in sup if depth(x) >= max_depth})
+        if deep:
+            report["warnings"].append(f"süpersede zinciri ≥{max_depth}: {deep[:5]} (elle inceleme önerilir)")
+        # 7. kaynak çürümesi
+        # Yalnız aktif kayıtlar sayılır: geçersiz kılınmış/arşivlenmiş kaydın kaynağının
+        # değişmesi çürüme değil tarihtir; düzeltilmiş bayat kayıt oranı düşürmelidir.
+        fs = conn.execute("SELECT id, source_status FROM notes_meta WHERE source_type='file' AND kind != 'doc' AND action IS NULL").fetchall()
+        dist: dict[str, int] = {}
+        for r in fs:
+            if state.get(r["id"]) == "active":
+                dist[r["source_status"]] = dist.get(r["source_status"], 0) + 1
+        n_file = sum(dist.values())
+        stale_ratio = (dist.get("stale", 0) + dist.get("missing", 0)) / n_file if n_file else None
+        report["info"]["source_status"] = dist
+        report["info"]["stale_ratio"] = None if stale_ratio is None else round(stale_ratio, 4)
+        if stale_ratio is not None:
+            audit.count(root, now, "stale_oran", value=round(stale_ratio, 4))
+            warn_at = C.get("stale_ratio_warn")
+            if stale_ratio > warn_at:
+                report["warnings"].append(f"bayat kaynak oranı %{stale_ratio * 100:.1f} > %{warn_at * 100:g}")
+        # 8. kart taşması (S-64): kayıt sayısı bağlamı büyütmez (bütçe sabit) ama sığmayan tercih/ders
+        # her oturumda görünmez kalır; yalnız sözcüksel recall eşleşirse gelir. Sessiz kalmasın.
+        try:
+            from . import inject, views
+            pr = views.load_prefs(root)
+            if pr["auto"]:
+                card = inject.build_card(root, "global", budget=pr["card_chars"], conn=conn, now=now, record_omitted=False)
+                over = {k: v["omitted"] for k, v in card.sections.items()
+                        if k in ("Kullanıcı ve tercihler", "Kurallar ve dersler") and v["omitted"]}
+                where = ["global"] if over else []
+                # Proje kapsamında kart farklıdır (canlı satır + kapsam kayıtları): en kötü durumu da ölç.
+                for pid in projects.registry(root):
+                    try:
+                        pc = inject.build_card(root, pid, budget=pr["card_chars"], conn=conn, now=now, record_omitted=False)
+                    except Exception:  # noqa: BLE001 — ölçüm yardımcıdır, doctor'u düşürmez
+                        continue
+                    hit = False
+                    for k, v in pc.sections.items():
+                        if k in ("Kullanıcı ve tercihler", "Kurallar ve dersler") and v["omitted"]:
+                            hit = True
+                            if v["omitted"] > over.get(k, 0):
+                                over[k] = v["omitted"]
+                    if hit:
+                        where.append(pid)
+                report["info"]["card"] = {"chars": len(card.text), "sections": card.sections}
+                if over:
+                    # S-126: tarihçe/bilgi bölümleri önce küçüldüğü için tercih/kural ancak KENDİ TOPLAMLARI kart
+                    # bütçesini aşınca düşer: bu, kayıt sayısının yapısal sorunudur (bütçe büyütülemez, S-65).
+                    report["warnings"].append(
+                        "kart taşıyor: " + ", ".join(f"{k} +{n}" for k, n in over.items())
+                        + f" — tercih ve kurallar tek başına kart bütçesini aşıyor ({', '.join(where)}); "
+                        "tarihçe bölümleri zaten küçüldü. Konuyu daha dar alt konulara böl (`bellek konu oner`, "
+                        "`bellek konu ata <id> --konu <alt-konu>`, S-98); eskiyen kaydı `bellek archive`, aynı "
+                        "konuyu aynı --entity/--attribute ile güncelle")
+                    report["info"]["card"]["tasan_kartlar"] = where
+                # S-65: Claude Code tek kanca çıktısını 10.000'de kırpar. Etkin kart bütçesi (prefs ya da
+                # sabit) + en uzun kuyruk güvenli sınırı aşarsa kart sessizce kesilir: uyar.
+                eff = pr["card_chars"] if pr["card_chars"] is not None else C.get("card_budget_chars")
+                tail = inject.max_tail_chars(root)
+                report["info"]["card"]["tail_chars"] = tail
+                # S-121: yeni sürüm bildirimi artık kartta değil, tur bağlamında: kart payı ayrılmaz.
+                if eff + 2 + tail > C.get("hook_output_max_chars"):
+                    report["warnings"].append(
+                        f"kart + kuyruk {eff + 2 + tail} karakter: Claude Code kanca tavanı "
+                        f"{C.get('hook_output_max_chars')} — kart ya da kuyruk kırpılır"
+                        " (`bellek prefs ekonomik` ya da `card_chars` düşür)")
+                # S-72: pinned dosyası kart özet tavanının çok üstündeyse karta yalnız başı girer; dosya
+                # bölünmeli/yenilenmeli (engellemez, bildirir). Tavan kartla AYNI hesaptan (pin_limit_chars).
+                pins = [dict(r) for r in conn.execute(
+                    "SELECT id, path, body FROM notes_meta WHERE kind='doc' AND pinned=1")]
+                pins = [r for r in pins if state.get(r["id"]) == "active"]
+                limit = inject.pin_limit_chars(eff, len(pins) or 1)
+                oversize = [(r["path"], len(r["body"])) for r in pins
+                            if limit and len(r["body"]) > limit * C.get("pinned_oversize_factor")]
+                report["info"]["card"]["pin_limit"] = limit
+                if oversize:
+                    shown = [f"{p} ({n} kr)" for p, n in oversize[:3]] + ([f"+{len(oversize) - 3}"] if len(oversize) > 3 else [])
+                    report["warnings"].append(
+                        f"pinned dosyası kart özet tavanının {C.get('pinned_oversize_factor'):g} katını aşıyor: "
+                        f"{shown} — karta yalnız özet girer; dosyayı böl ya da eskitilmiş bölümü arşivle")
+        except Exception as e:  # noqa: BLE001 — sayılır ve uyarıya yazılır; doctor çalışmayı sürdürür
+            audit.count(root, now, "failopen_total", where="doctor:card", error=type(e).__name__)
+            report["warnings"].append(f"kart denetimi yapılamadı: {type(e).__name__}")
+        # S-72: pinned bayatlığı — sürüm/tarih/commit gerisinde kalmış belge bildirilir. Çökme doctor'u
+        # durdurmaz (fail-open), pinned'e YAZILMAZ.
+        try:
+            _pinned_stale(root, now, report, conn)
+        except Exception as e:  # noqa: BLE001 — fail-open; sayaç görünür
+            audit.count(root, now, "failopen_total", where="doctor:pinned")
+            report["warnings"].append(f"pinned bayatlık denetimi yapılamadı: {type(e).__name__}")
+        # Salt bilgi: ders ↔ kanıt ve bayat karar referans denetimi (doctor'u düşürmez, karta girmez).
+        try:
+            from . import denetle
+            ders_rep = denetle.ders_denetle(root, conn=conn, state=state)
+            karar_rep = denetle.karar_denetle(root, conn=conn, state=state)
+            report["info"]["denetle"] = {
+                "ders_aktif": ders_rep["aktif"],
+                "ders_kanitsiz": ders_rep["sayim"]["kanitsiz"],
+                "ders_kanit_kayip": ders_rep["sayim"]["kanit_kayip"],
+                "ders_bozuk_esleme": len(ders_rep["bozuk_esleme"]),
+                "karar_aktif": karar_rep["aktif"],
+                "karar_suphe": karar_rep["sayim"]["suphe"],
+            }
+        except Exception as e:  # noqa: BLE001 — salt bilgi; doctor çalışmayı sürdürür
+            audit.count(root, now, "failopen_total", where="doctor:denetle")
+            report["warnings"].append(f"ders/karar denetimi yapılamadı: {type(e).__name__}")
+        report["info"]["notes"] = len(ids)
+        docs = {r[0] for r in conn.execute("SELECT id FROM notes_meta WHERE kind='doc'")}
+        report["info"]["active"] = sum(1 for k, v in state.items() if v == "active" and k not in docs)
+    finally:
+        conn.close()
+    # 8. politika: kapı dosyayı varsayılanla birleştirerek uygular (gate.effective_policy), yani eksik girdi
+    #    korumayı kaldırmaz; yine de dosya varsayılandan eksik/gevşekse HATADIR: ya kurcalanmıştır ya da
+    #    bayattır. `--fix-safe` dokunmaz (politika authored yapılandırmadır, türetilmiş değil); eksikleri
+    #    `bellek update` (taşınabilir vault) ya da `bellek init <vault>` ekler, gevşek ekseni kullanıcı düzeltir.
+    try:
+        gaps = gate.policy_gaps(gate.load_policy_file(root))
+    except (OSError, ValueError) as e:
+        gaps = None
+        report["errors"].append(f"policy.json okunamadı ({type(e).__name__}: {e}); kapı her düzenlemeyi reddeder")
+    if gaps:
+        report["info"]["policy_gaps"] = {"missing": gaps["missing"], "looser": {a: list(v) for a, v in gaps["looser"].items()}}
+        if gaps["missing"]:
+            report["errors"].append(f"policy.json varsayılan korumalardan eksik: {gaps['missing']} — kapı yine de "
+                                    "uygular; dosyayı tamamlamak için `bellek update` ya da `bellek init <vault>`")
+        if gaps["looser"]:
+            missing_axes = [(a, d) for a, (f, d) in gaps["looser"].items() if f is None]
+            looser_axes = [(a, f, d) for a, (f, d) in gaps["looser"].items() if f is not None]
+            if missing_axes:
+                report["errors"].append("policy.json varsayılan eksenlerden eksik: " + ", ".join(
+                    f"{a} (varsayılan {d})" for a, d in missing_axes)
+                    + " — kapı varsayılanı uygular; dosyayı tamamlamak için `bellek update` ya da `bellek init <vault>`")
+            if looser_axes:
+                report["errors"].append("policy.json ekseni varsayılandan gevşek: " + ", ".join(
+                    f"{a}={f} (varsayılan {d})" for a, f, d in looser_axes)
+                    + " — kapı varsayılanı uygular; dosyayı düzelt")
+    dec = gate.decide(root, "policy", {"target": "notes/x.md"})
+    if dec.permit:
+        report["errors"].append("politika notes/ yolunu korumuyor")
+    report["info"]["policy_sha256"] = dec.policy_sha256
+    # 9. sayaçlar: fail-open görünürlüğü
+    totals: dict[str, float] = {}
+    for c in audit.read_counters(root):
+        if isinstance(c, dict) and c.get("name") in ("failopen_total", "inject_fail", "lock_conflict", "gate_blocked", "injection_echo", "index_fail",
+                             "secret_blocked", "tamper_detected"):
+            try:
+                totals[c["name"]] = totals.get(c["name"], 0) + float(c.get("value", 1))
+            except (TypeError, ValueError):
+                continue  # bozuk sayaç satırı doctor'u düşürmez
+    report["info"]["counters"] = totals
+    if totals.get("failopen_total"):
+        # Yalnız son 7 günün olayları uyarı üretir; eski olay kalıcı gürültü olmasın (toplam info'da kalır).
+        from datetime import datetime, timedelta, timezone
+        try:
+            sinir = datetime.strptime(now, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) - timedelta(days=7)
+        except ValueError:
+            sinir = None
+        yeni = eski = 0
+        son_yer = ""
+        for c in audit.read_counters(root):
+            if not (isinstance(c, dict) and c.get("name") == "failopen_total"):
+                continue
+            try:
+                n = int(float(c.get("value", 1)))
+                t = datetime.strptime(str(c.get("ts")), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+            except (TypeError, ValueError):
+                yeni += 1  # tarihi okunamayan olay yeni sayılır (gizlenmez)
+                continue
+            if sinir is not None and t < sinir:
+                eski += n
+            else:
+                yeni += n
+                lb = c.get("labels") if isinstance(c.get("labels"), dict) else {}
+                son_yer = f"{lb.get('where', '?')}: {str(lb.get('error') or lb.get('reason') or '')[:80]}"
+        report["info"]["failopen_eski"] = eski
+        if yeni:
+            report["warnings"].append(f"fail-open olayı (son 7 gün): {yeni} — son: {son_yer} (log/counters.jsonl)")
+    # 9b. S-100: kayıtlı iç hatalar (yerel, git dışı); açık olan bildirilebilir
+    from . import hatarapor
+    acik = [r["id"] for r in hatarapor.liste(root) if r.get("durum") == "acik" and r.get("id")]
+    report["info"]["hatalar_acik"] = len(acik)
+    if acik:
+        report["warnings"].append(f"açık iç hata: {len(acik)} ({', '.join(acik[:3])}) — `bellek hata`, "
+                                  f"bildirmek: `bellek hata bildir <id>`, giderildiyse `bellek hata cozuldu <id>`")
+    # 10. bakım: izinler, eski oturum durumları, host yedekleri, bayat git kilidi
+    _perms(root, now, report, fix_safe)
+    _sessions(root, now, report, fix_safe)
+    _backups(root, now, report, fix_safe)
+    _git_lock(root, now, report, fix_safe)
+    _opencode(root, report)
+    _agy(root, report)
+    _skill_sapma(root, now, report)
+    _senkron(root, now, report)
+    report["ok"] = not report["errors"]
+    return report
+
+
+def _pinned_paragraphs(body: str) -> list[str]:
+    """Pinned gövdesini paragraflara böler; `Kapanan/Closed` bölümündeki metin ATLANIR (geçmiş anlatımı
+    bayatlık değildir). Başlıklar paragrafa girmez."""
+    out: list[str] = []
+    cur: list[str] = []
+    closed = False
+    for ln in body.splitlines():
+        if re.match(r"^#{1,6}\s", ln):
+            if cur:
+                if not closed:
+                    out.append(" ".join(cur))
+                cur = []
+            closed = bool(PIN_CLOSED_RE.match(ln))
+            continue
+        if not ln.strip():
+            if cur:
+                if not closed:
+                    out.append(" ".join(cur))
+                cur = []
+            continue
+        if not closed:
+            cur.append(ln.strip())
+    if cur and not closed:
+        out.append(" ".join(cur))
+    return out
+
+
+def _pinned_stale(root: Path, now: str, report: dict, conn) -> None:
+    """Pinned belgelerin bayatlığı (S-72): (i) aynı paragrafta geçen proje sürümü depodaki gerçek sürümden
+    eski, (ii) `Durum (YYYY-AA-GG)` eşikten eski, (iii) pinned'in son vault commit'i alias deposundaki son
+    etiket/commit'ten geride. Geçmiş anlatımı (`0.18.0 → 0.22.0`) ve Kapanan bölümü yanlış pozitif üretmez.
+    Yalnız uyarır: pinned'i kod yazmaz, doctor engellemez."""
+    rep = report["info"].setdefault("pinned_stale", [])
+    try:
+        today = datetime.strptime(str(now)[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return
+    docs = [dict(r) for r in conn.execute("SELECT path, body FROM notes_meta WHERE kind='doc' AND pinned=1")]
+    if not docs:
+        return
+    reg = projects.registry(root)
+    live: dict[str, dict | None] = {}
+    for pid in reg:
+        live[pid] = projects.live_info(root, pid)
+    warnings: list[str] = []
+    seen: set[str] = set()
+    for doc in docs:
+        rel = doc["path"]
+        for para in _pinned_paragraphs(doc["body"]):
+            folded = textnorm.fold_tr(para).lower()
+            history = bool(PIN_ARROW_RE.search(para))  # "0.18.0 → 0.22.0" geçmiş anlatımı: yalnız sürüm denetimi atlanır
+            # (i) sürüm: yalnız paragrafta adı geçen projenin gerçek sürümüyle kıyaslanır
+            for pid, info in live.items():
+                if not info or history:
+                    continue
+                names = [reg[pid]["title"], pid]
+                if not _names_in(names, folded):
+                    continue
+                versions = [tuple(int(x) for x in m.group(1).split(".")) for m in PIN_VER_RE.finditer(para)]
+                if versions and max(versions) < tuple(int(x) for x in info["version"].lstrip("v").split(".")):
+                    msg = (f"{rel}: paragraftaki {reg[pid]['title']} sürümü "
+                           f"v{'.'.join(map(str, max(versions)))} → depoda {info['version']} — pinned elle "
+                           "güncellenmeli (kod pinned'e yazmaz)")
+                    if msg not in seen:
+                        seen.add(msg)
+                        warnings.append(msg)
+            # (ii) Durum tarihi
+            for m in PIN_DURUM_RE.finditer(para):
+                try:
+                    d = datetime.strptime(m.group(1), "%Y-%m-%d").date()
+                except ValueError:
+                    continue
+                age = (today - d).days
+                if age > C.get("pinned_stale_days"):
+                    msg = (f"{rel}: Durum ({m.group(1)}) {age} günlük (eşik "
+                           f"{C.get('pinned_stale_days')} gün) — güncelleyince tarihi de yenile")
+                    if msg not in seen:
+                        seen.add(msg)
+                        warnings.append(msg)
+        # (iii) commit gerisinde: paragraf düzeyinde değil dosya düzeyinde, proje adı geçen dosyalarda
+        body_folded = textnorm.fold_tr(doc["body"]).lower()
+        # Yalnız elle yazılmış sürüm/Durum değeri taşıyan belge "geride" sayılır: değer içermeyen kural/çekirdek
+        # belgeleri depo her ilerlediğinde yanlış uyarı üretirdi.
+        if not (PIN_VER_RE.search(doc["body"]) or PIN_DURUM_RE.search(doc["body"])):
+            continue
+        pinned_date = _last_pinned_commit(root, rel)
+        if not pinned_date:
+            continue
+        for pid, info in live.items():
+            if not info:
+                continue
+            names = [reg[pid]["title"], pid]
+            if not _names_in(names, body_folded):
+                continue
+            repo_date = max(info.get("tag_date") or "", info.get("commit_date") or "")
+            if not repo_date or pinned_date >= repo_date:
+                continue
+            n = _commits_since(info["repo"], pinned_date)
+            if n <= 0:
+                continue
+            msg = (f"{rel}, depodaki {n} commit gerisinde (pinned son commit {pinned_date[:10]} < depo "
+                   f"{repo_date}) — sürüm/test sayısı gibi değerler pinned'e elle yazılmaz, türetilir")
+            if msg not in seen:
+                seen.add(msg)
+                warnings.append(msg)
+    report["warnings"] += warnings
+    rep += [{"path": w.split(":", 1)[0], "warning": w} for w in warnings]
+
+
+def _names_in(names: list, folded: str) -> bool:
+    """Proje adı SÖZCÜK olarak geçiyor mu (alt dize değil: "boxllm" içindeki "x" ya da "proje-a köprüsü" eşleşmez).
+    4 karakterden kısa ad yanlış eşleşme üretir, atlanır."""
+    for n in names:
+        f = textnorm.fold_tr(n).lower() if n else ""
+        if len(f) >= 4 and re.search(r"(?<![\w-])" + re.escape(f) + r"(?![\w-])", folded):
+            return True
+    return False
+
+
+def pinned_stale_warnings(root: Path, now: str) -> list[str]:
+    """Tur sonu kancası için: yalnız bayatlık uyarıları (S-72). Çökme/bağlanamama: boş liste (fail-open)."""
+    try:
+        conn = index.connect(root)
+    except Exception:  # noqa: BLE001
+        return []
+    try:
+        rep: dict = {"info": {}, "warnings": []}
+        _pinned_stale(root, now, rep, conn)
+        return list(rep["warnings"])
+    except Exception:  # noqa: BLE001 — bayatlık bilgisi turu asla bozmaz
+        return []
+    finally:
+        conn.close()
+
+
+def _last_pinned_commit(root: Path, rel: str) -> str:
+    """Pinned dosyanın vault deposundaki son commit tarihi (YYYY-AA-GG); depo/kayıt yoksa ""."""
+    if not vcs.is_repo(root):
+        return ""
+    try:
+        r = vcs._git(root, "log", "-1", "--format=%cI", "--", rel)
+    except (OSError, subprocess.SubprocessError, RuntimeError):
+        return ""
+    out = (r.stdout or "").strip()
+    return out if re.match(r"^\d{4}-\d{2}-\d{2}T", out) else ""
+
+
+def _commits_since(repo: str, date: str) -> int:
+    """Alias deposunda bu tarihten SONRAKİ commit sayısı (yerel, ağ yok). Hata: 0."""
+    try:
+        out = projects.git_out(Path(repo), "rev-list", "--count", f"--since={date}", "HEAD")
+        return int(out) if out and out.isdigit() else 0
+    except (ValueError, OSError):
+        return 0
+
+
+def _senkron(root: Path, now: str, report: dict) -> None:
+    """Otomatik senkron durumu (S-61): art arda hata ya da uzun süre başarılı senkron yoksa UYARI; uzak depo
+    PUBLIC çıktıysa HATA (otomatik senkron zaten kapatılmıştır). Ağa çıkmaz: durum dosyası okunur."""
+    from . import senkron
+    try:
+        sy = senkron.durum(root, now)
+    except (OSError, RuntimeError, ValueError) as e:  # noqa: BLE001 — durum okunamadı: görünür, doctor düşmez
+        report["warnings"].append(f"otomatik senkron durumu okunamadı: {type(e).__name__}")
+        return
+    report["info"]["senkron"] = sy
+    gz = sy.get("gizlilik") or {}
+    if gz and gz.get("private") is False:
+        report["errors"].append(f"uzak depo PUBLIC: {gz.get('slug')} — gönderim durduruldu, otomatik senkron "
+                                "kapatıldı; depoyu private yap, sonra `bellek senkron otomatik --ac`")
+    kr = sy.get("kritik")
+    for w in sy.get("uyarilar") or []:
+        # Kritik senkron hatası (yedek saatlerce geride) UYARI değil HATA: sessiz bozulma yok.
+        (report["errors"] if kr and w.startswith("otomatik senkron art arda") else report["warnings"]).append(w)
+
+
+def _perms(root: Path, now: str, report: dict, fix_safe: bool) -> None:
+    """Gevşek izinli hassas dosya/dizin UYARIDIR (oturum istemleri, indeks, günlük). `--fix-safe` grup/diğer
+    bitlerini kaldırır: içerik değişmez, git yalnız çalıştırma bitini izlediği için `git status`'ta değişiklik
+    görünmez (günlük authored olsa da izin içerik değildir). Windows'ta denetim yoktur."""
+    from . import bakim
+    loose = bakim.loose_paths(root)
+    report["info"]["loose_perms"] = [list(x) for x in loose]
+    if not loose:
+        return
+    shown = [f"{p} ({m})" for p, m in loose[:5]] + ([f"+{len(loose) - 5}"] if len(loose) > 5 else [])
+    if fix_safe:
+        fixed = bakim.tighten(root)
+        report["info"]["perms_fixed"] = fixed
+        audit.count(root, now, "self_healed", kind="perms", value=len(fixed))
+        report["warnings"].append(f"hassas dosya/dizin grup ya da diğerlerine açıktı: {shown} — 0600/0700 yapıldı")
+    else:
+        report["warnings"].append(f"hassas dosya/dizin grup ya da diğerlerine açık: {shown} — "
+                                  "`bellek doctor --fix-safe` 0600/0700 yapar")
+
+
+def _sessions(root: Path, now: str, report: dict, fix_safe: bool) -> None:
+    """Saklama süresi dolmuş oturum durumu (bilgi; gece turu kendiliğinden siler, `--fix-safe` hemen)."""
+    from datetime import datetime, timedelta, timezone
+    from . import session
+    cutoff = (datetime.strptime(now, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+              - timedelta(days=C.get("session_retention_days"))).timestamp()
+    old = session.old_sessions(root, cutoff)
+    report["info"]["old_sessions"] = len(old)
+    if old and fix_safe:
+        gone = session.prune(root, cutoff)
+        report["info"]["sessions_pruned"] = len(gone)
+        audit.count(root, now, "self_healed", kind="sessions", value=len(gone))
+
+
+def _opencode(root: Path, report: dict) -> None:
+    """OpenCode/OpenChamber ayarlarının hafızayla ve token maliyetiyle uyumu (yalnız okur; 0.10.1, araçlar 0.11.0).
+
+    Yalnız vault'ta OpenCode eklentisi kuruluysa bakılır. Ayar dosyası yoksa ya da okunamıyorsa sessiz geçer:
+    bu denetim bilgi verir, hiçbir zaman HATA üretmez. Düzeltme: `bellek openchamber --uygula`."""
+    if not (root / ".opencode" / "plugins" / "bellek.js").is_file():
+        return
+    from . import openchamber, skillscan
+    d = openchamber.durum()
+    report["info"]["opencode"] = {k: d[k] for k in ("warming", "warming_interval", "warming_minutes", "compaction_auto",
+                                                    "compaction_buffer", "compaction_keep_tokens")}
+    if d["kurulu"]:
+        report["info"]["opencode"]["araclar"] = d["araclar"]
+    ost = openchamber.oto_durum()
+    if ost:
+        report["info"]["opencode"]["otomatik"] = {k: ost.get(k) for k in ("surum", "son", "bekleyen", "kullanici")}
+    kullanici = set(ost.get("kullanici") or ())
+    for b in openchamber.bulgular(d):
+        if b["anahtar"] in kullanici:
+            ek = " (sizin ayarınız; önerilene çekmek: `bellek openchamber --uygula`)"
+        else:
+            ek = " (otomatik kurulur; hemen: `bellek openchamber --uygula`)"
+        report["warnings"].append(f"opencode: {b['anahtar']} — {b['neden']}{ek}")
+    if ost.get("bekleyen"):
+        report["warnings"].append("opencode: OpenChamber açık ve parola korumalı olduğu için şu ayarlar bekliyor, uygulama "
+                                  "kapalıyken kendiliğinden yazılır: " + ", ".join(ost["bekleyen"]))
+    # küresel skill listesi: tanımlar her tura yazılır, gövde yalnız çağrılınca gelir (0.12.0)
+    sk = skillscan.durum()
+    report["info"]["opencode"]["skills"] = {k: sk[k] for k in ("skill_sayisi", "reklam_yapan", "tanim_karakter")}
+    for b in skillscan.bulgular():
+        report["warnings"].append(f"opencode: skill {b['kimlik']} — {b['neden']} (`bellek openchamber --uygula`)")
+    if sk["tanim_karakter"] > skillscan.ESIK_TOPLAM_KARAKTER:
+        report["warnings"].append(f"opencode: skill tanımları tur başına ~{sk['tanim_karakter']} karakter; "
+                                  "gereksizleri `bellek openchamber` ile görüp yasaklayın")
+
+
+def _skill_sapma(root: Path, now: str, report: dict) -> None:
+    """Kurulu skill'lerin baseline'a göre sapması (`bellek skill denetle`). Baseline yoksa sessiz geçer (kullanıcı
+    henüz kabul etmedi); sapma ya da bozuk baseline UYARIDIR. Salt okunur; hata doctor'u durdurmaz."""
+    from . import skilldenetle
+    if not (root / skilldenetle.BASELINE_REL).exists():
+        return
+    try:
+        rep = skilldenetle.denetle(root)
+    except Exception as e:  # noqa: BLE001 — fail-open; sayaç görünür
+        audit.count(root, now, "failopen_total", where="doctor:skill_denetle")
+        report["warnings"].append(f"skill sapma denetimi yapılamadı: {type(e).__name__}")
+        return
+    report["info"]["skill_denetle"] = {"baseline": rep["baseline"], "bozuk": rep["bozuk"], **skilldenetle.ozet(rep)}
+    if rep["bozuk"]:
+        report["warnings"].append(f"skill sapma: baseline {rep['neden']} ({rep['yol']}) — kurcalama olabilir; "
+                                  "terminalden `bellek skill denetle --baseline` yeniden yazar")
+    elif rep["sapma"]:
+        s = skilldenetle.ozet(rep)
+        ornek = (rep["yeni_skill"] + rep["degisen_skill"] + rep["silinen_skill"])[:3]
+        report["warnings"].append(
+            f"skill sapma: {s['yeni_skill']} yeni, {s['degisen_skill']} değişen, {s['silinen_skill']} silinen skill "
+            f"({s['yeni_dosya'] + s['degisen_dosya'] + s['silinen_dosya']} dosya) {ornek} — `bellek skill denetle` ile "
+            "incele; bilerek yaptıysan terminalden `bellek skill denetle --baseline`")
+
+
+AGY_EVENTS = ("SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop")
+
+
+def _agy(root: Path, report: dict) -> None:
+    """agy kanca dosyalarının sağlığı (yalnız okur; bilgi + UYARI, HATA üretmez). Vault'un `.agents/hooks.json`'ı ve
+    kişisel `~/.gemini/config/hooks.json` köprüsü: bellek girdisi yoksa sessiz geçer. Bakılanlar: dosya çözülüyor mu,
+    beş olay da var mı (PreToolUse yoksa agy yazma kapısı YOK), köprü bu vault'u gösteriyor mu, vault ve köprü birlikte
+    kuruluysa köprü `--bridge` taşıyor mu (yoksa kart ve görünümler iki kez işlenir)."""
+    import json as _json
+    files = {"vault": Path(root) / ".agents" / "hooks.json",
+             "köprü": Path.home() / ".gemini" / "config" / "hooks.json"}
+    found: dict[str, dict] = {}
+    for label, p in files.items():
+        if not p.is_file():
+            continue
+        try:
+            data = _json.loads(p.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as e:
+            if "bellek" in (p.read_text(encoding="utf-8", errors="replace") if p.exists() else ""):
+                report["warnings"].append(f"agy: {label} kanca dosyası okunamadı ({p}): {type(e).__name__}")
+            continue
+        mine = data.get("bellek") if isinstance(data, dict) else None
+        if isinstance(mine, dict):
+            found[label] = mine
+    if not found:
+        return
+    info = report["info"].setdefault("agy", {})
+    info["kanca_dosyalari"] = sorted(found)
+    for label, mine in found.items():
+        missing = [e for e in AGY_EVENTS if not mine.get(e)]
+        if missing:
+            gate = " (PreToolUse yok: agy'de yazma kapısı KAPALI)" if "PreToolUse" in missing else ""
+            report["warnings"].append(f"agy: {label} kancalarında eksik olay: {', '.join(missing)}{gate} (`bellek install --host agy{' --global' if label == 'köprü' else ' --refresh'}`)")
+    br = found.get("köprü")
+    if br:
+        cmds = [h.get("command", "") for g in (br.get("PreToolUse") or []) for h in (g.get("hooks") or [])] \
+            + [h.get("command", "") for h in (br.get("SessionStart") or [])]
+        txt = " ".join(c for c in cmds if isinstance(c, str))
+        m = re.search(r'--vault "([^"]+)"', txt)
+        if m and Path(m.group(1)).resolve() != Path(root).resolve():
+            report["info"]["agy"]["kopru_vault"] = m.group(1)
+        elif m and not Path(m.group(1)).is_dir():
+            report["warnings"].append(f"agy: köprü var olmayan vault'u gösteriyor: {m.group(1)}")
+        if "vault" in found and "--bridge" not in txt:
+            report["warnings"].append("agy: vault kancası ve küresel köprü birlikte kurulu ama köprüde `--bridge` yok; "
+                                      "vault içinde olaylar iki kez işlenir (`bellek install --host agy --global` yeniden kurar)")
+
+
+def _backups(root: Path, now: str, report: dict, fix_safe: bool) -> None:
+    """Host dosyası yedekleri (`<ad>.bak.N`): en yeni `host_backup_keep` dışındakiler UYARI, `--fix-safe` budar.
+    git'te izlenen yedek ayrıca bildirilir: `.gitignore`'daki `*.bak.*` izlenen dosyayı kapsamaz ve motor geçmişi
+    yeniden yazmaz; budanan izlenen yedek sonraki commit'te silme olarak işlenir."""
+    from . import bakim
+    keep = C.get("host_backup_keep")
+    extra = bakim.excess_backups(root, keep)
+    report["info"]["excess_backups"] = extra
+    if extra:
+        if fix_safe:
+            gone = bakim.prune_host_backups(root, keep)
+            audit.count(root, now, "self_healed", kind="backups", value=len(gone))
+            report["warnings"].append(f"host dosyası yedeği birikmişti: {len(gone)} eski yedek silindi (en yeni {keep} kaldı)")
+        else:
+            report["warnings"].append(f"host dosyası yedeği birikmiş: {len(extra)} fazla ({extra[:3]}) — en yeni {keep} "
+                                      "kalır; `bellek doctor --fix-safe` ya da `bellek install --refresh` budar")
+    if not vcs.is_repo(root):
+        return
+    try:
+        r = vcs._git(root, "ls-files", "-z", "--", ":(glob)**/*.bak.*", ":(glob)*.bak.*")
+    except (OSError, subprocess.SubprocessError, RuntimeError):
+        return
+    tracked = [x for x in r.stdout.split("\0") if x] if r.returncode == 0 else []
+    report["info"]["tracked_backups"] = tracked
+    if tracked:
+        report["warnings"].append(f"git'te izlenen yedek dosyası: {len(tracked)} ({tracked[:3]}) — dışlama kuralı izlenen "
+                                  "dosyayı kapsamaz; izlemeden çıkarmak için `git rm --cached <yol>` (geçmişte kalır)")
+
+
+def _git_lock(root: Path, now: str, report: dict, fix_safe: bool) -> None:
+    """`.git/index.lock` artığı her commit'i engeller. Kanca onu hiç silmez (çalışan git'in kilidini silmek
+    index'i bozabilir). `--fix-safe` yalnız kilit `git_stale_lock_seconds`'tan eskiyse VE bu depoda çalışan git
+    süreci görünmüyorsa siler; süreç listesi okunamıyorsa (Linux dışı) yalnız bildirir."""
+    from . import bakim
+    lk = bakim.git_lock(root)
+    if lk is None:
+        return
+    age, stale_after = int(lk["age"]), C.get("git_stale_lock_seconds")
+    running = bakim.git_running(root) if age >= stale_after else True
+    report["info"]["git_index_lock"] = {"age": age, "running": running}
+    if age < stale_after:
+        report["warnings"].append(f"`.git/index.lock` var ({age} sn): çalışan bir git işlemi olabilir; bitmesini bekle")
+    elif running:
+        report["warnings"].append(f"`.git/index.lock` eski ({age} sn) ama bu depoda çalışan git süreci var; dokunulmadı")
+    elif running is None:
+        report["warnings"].append(f"`.git/index.lock` bayat görünüyor ({age} sn) ve commit'leri engelliyor; çalışan git "
+                                  "süreci denetlenemedi — çalışan git yoksa elle sil: `rm .git/index.lock`")
+    elif fix_safe:
+        try:
+            lk["path"].unlink()
+            audit.count(root, now, "self_healed", kind="git_lock")
+            report["warnings"].append(f"bayat `.git/index.lock` silindi ({age} sn, çalışan git süreci yoktu)")
+        except OSError as e:
+            report["warnings"].append(f"bayat `.git/index.lock` silinemedi: {e}")
+    else:
+        report["warnings"].append(f"bayat `.git/index.lock` ({age} sn, çalışan git süreci yok) commit'leri engelliyor — "
+                                  "`bellek doctor --fix-safe` siler")
+
+
+def _git_secrets(root: Path, report: dict, skip: list[str]) -> None:
+    """Commit dışı kalan gizli bilgi taşıyan dosya HATADIR (vault'ta duruyor; yedeğe/eşitlemeye girebilir);
+    boyut sınırı yüzünden taranamayan dosya uyarıdır. Değer hiçbir zaman raporda yoktur."""
+    try:
+        sec = vcs.secret_suspects(root, skip=skip)
+    except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+        report["warnings"].append(f"gizli bilgi taraması yapılamadı: {e}")
+        return
+    report["info"]["secret"] = [list(s) for s in sec]
+    hits = [f"{p} ({why})" for p, why in sec if not filescan.unscanned(why)]
+    big = [f"{p} ({why})" for p, why in sec if filescan.unscanned(why)]
+    fix = ("dosyayı vault'tan çıkar; bilerek tutuyorsan `.gitignore`'a ekle ya da terminalden "
+           "`bellek commit --onayla <yol>`")
+    if hits:
+        report["errors"].append(f"gizli bilgi taşıyabilen dosya commit'e alınmadı: {hits[:5]} — {fix}")
+    if big:
+        report["warnings"].append(f"taranamayan dosya commit'e alınmadı: {big[:5]} — {fix}")
+
+
+def _git_history(root: Path, report: dict) -> None:
+    """Motor dışı commit'in HEAD'e soktuğu şüpheli HATADIR; taban geçmişte değilse (rebase/eşitleme) uyarıdır."""
+    try:
+        hist = vcs.history_check(root)
+    except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+        report["warnings"].append(f"motor dışı commit denetimi yapılamadı: {e}")
+        return
+    report["info"]["history"] = hist
+    report["info"]["trusted_base"] = vcs.trusted_base(root)
+    rows = [e for e in hist if e["kind"] != vcs.TABAN]
+    if rows:
+        report["errors"].append(
+            "motor dışı commit korumalı yola/nota dokundu ya da gizli bilgi taşıyor: "
+            f"{[e['path'] + ' (commit ' + e['commit'][:12] + ': ' + e['reason'] + ')' for e in rows[:5]]} — "
+            f"`git revert <commit>` ya da `git checkout {rows[0]['base'][:12]} -- <yol>`; bilerek yaptıysan "
+            "terminalden `bellek commit --onayla <yol>`")
+    for e in hist:
+        if e["kind"] == vcs.TABAN:
+            report["warnings"].append(f"{e['reason']} — beklediğin bir eşitlemeyse terminalden "
+                                      "`bellek commit --onayla taban`")
+
+
+def adopt(root: Path, nids: list[str], now: str) -> list[dict]:
+    """Log karşılığı OLMAYAN karantina notunu kullanıcının açık kararıyla benimser: `op=adopt` log
+    satırı (dosyanın bayt özetiyle) yazılır, not indekse girer. Yalnız yetim içindir (yazım dosyayı koyup
+    log'u eklemeden çöktüyse); log'u olan ama özeti tutmayan (değişmiş) not benimsenmez, `git checkout`
+    ile geri alınır (D14). CLI bunu yalnız etkileşimli terminalden çağırır."""
+    import hashlib
+    root = Path(root)
+    index.catch_up(root, now, refresh_sources=False)
+    rows = {u["id"]: u for u in index.unverified(root)}
+    out = []
+    for nid in dict.fromkeys(nids):  # yinelenen kimlik iki `adopt` satırı yazmasın
+        u = rows.get(nid)
+        if u is None:
+            out.append({"id": nid, "adopted": False, "reason": "karantinada böyle bir not yok"})
+            continue
+        if not u["reason"].startswith(index.NO_LOG):
+            out.append({"id": nid, "adopted": False, "reason": f"{u['reason']}; değişmiş kayıt benimsenmez, "
+                                                                "`bellek commit --geri-al <yol>` ile geri al"})
+            continue
+        p = root / u["path"]
+        try:
+            data = p.read_bytes()
+            meta, body = frontmatter.parse(index._decode(data))
+            schema.validate(meta, body)
+        except (OSError, UnicodeDecodeError, frontmatter.FrontmatterError, schema.ValidationError) as e:
+            out.append({"id": nid, "adopted": False, "reason": f"okunamadı/geçersiz: {e}"})
+            continue
+        if p.stem != meta.get("id"):
+            out.append({"id": nid, "adopted": False, "reason": "id/dosya adı uyuşmuyor"})
+            continue
+        conn = index.connect(root)
+        try:
+            other = conn.execute("SELECT path FROM notes_meta WHERE id=?", (nid,)).fetchone()
+        finally:
+            conn.close()
+        if other is not None:
+            out.append({"id": nid, "adopted": False, "reason": f"aynı id'li doğrulanmış kayıt var: {other['path']}"})
+            continue
+        audit.log_event(root, now, {"turn_id": f"adopt-{now}", "op": "adopt", "id": nid, "path": u["path"],
+                                    "content_hash": schema.content_hash(meta, body),
+                                    "file_sha256": hashlib.sha256(data).hexdigest(),
+                                    "policy_sha256": gate.policy_sha256(root), "kind": meta.get("kind"),
+                                    "authored_by": meta.get("authored_by"), "previous_reason": u["reason"]})
+        audit.count(root, now, "manual_interventions", kind="adopt")
+        out.append({"id": nid, "adopted": True, "path": u["path"]})
+    index.catch_up(root, now, refresh_sources=False)
+    return out

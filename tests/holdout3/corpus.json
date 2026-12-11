@@ -1,0 +1,781 @@
+{
+  "version": 1,
+  "now": "2026-11-12T12:00:00Z",
+  "projects": {
+    "kervan-api": "/holdout3/kervan-api",
+    "zeytin-web": "/holdout3/zeytin-web",
+    "pusula-etl": "/holdout3/pusula-etl"
+  },
+  "filler": {
+    "count": 0,
+    "seed": 1,
+    "words_per_note": 1,
+    "vocab": "x"
+  },
+  "common_suffix": "",
+  "sources": {},
+  "notes": [
+    {
+      "key": "sehir-eskisehir",
+      "kind": "fact",
+      "text": "Eskişehir'de, Porsuk Çayı'na yürüme mesafesinde bir apartmanda yaşıyor.",
+      "tags": ["şehir", "eskişehir", "adres", "yaşam"]
+    },
+    {
+      "key": "ev-balkon",
+      "kind": "fact",
+      "text": "Dairesi üçüncü katta ve asansörsüz; balkonunda sarmaşık ile biber yetiştiriyor.",
+      "tags": ["ev", "balkon", "bitki", "bahçe"]
+    },
+    {
+      "key": "es-kerem",
+      "kind": "fact",
+      "text": "Eşi Kerem mimar ve aynı şehirde küçük bir ofiste çalışıyor.",
+      "tags": ["eş", "kerem", "aile", "evlilik"]
+    },
+    {
+      "key": "kizi-elif",
+      "kind": "fact",
+      "text": "Kızı Elif yedi yaşında ve cumartesi sabahları satranç kursuna gidiyor.",
+      "tags": ["kızı", "elif", "çocuk", "satranç"]
+    },
+    {
+      "key": "kedi-zeytin",
+      "kind": "fact",
+      "text": "Tekir kedisi Zeytin dört yaşında ve yalnızca tavuklu yaş mama yiyor.",
+      "tags": ["kedi", "zeytin", "evcil-hayvan", "mama"]
+    },
+    {
+      "key": "anne-bursa",
+      "kind": "fact",
+      "text": "Annesi Bursa'da oturuyor, iki haftada bir cumartesi günü ziyarete gidiyor.",
+      "tags": ["anne", "bursa", "aile", "ziyaret"]
+    },
+    {
+      "key": "abla-nazli",
+      "kind": "fact",
+      "text": "Ablası Nazlı Ankara'da acil tıp uzmanı olarak çalışıyor.",
+      "tags": ["abla", "nazlı", "ankara", "doktor"]
+    },
+    {
+      "key": "dogum-kan-grubu",
+      "kind": "fact",
+      "text": "Doğum tarihi 3 Mart 1991 ve kan grubu A Rh pozitif.",
+      "tags": ["doğum-tarihi", "kan-grubu", "kimlik", "sağlık"]
+    },
+    {
+      "key": "hipotiroidi-ilac",
+      "kind": "fact",
+      "text": "Hipotiroidi hastası, her sabah aç karnına 50 mikrogram levotiron alıyor.",
+      "tags": ["hipotiroidi", "tiroid", "ilaç", "sağlık"]
+    },
+    {
+      "key": "laktoz-hassasiyeti",
+      "kind": "preference",
+      "text": "Laktoz hassasiyeti olduğu için süt yerine laktozsuz ürünleri tercih ediyor.",
+      "tags": ["laktoz", "beslenme", "süt", "hassasiyet"]
+    },
+    {
+      "key": "miyop-gozluk",
+      "kind": "fact",
+      "text": "Gözlerinde 2.5 numara miyop var, ekran başında gözlük kullanıyor.",
+      "tags": ["miyop", "gözlük", "göz", "sağlık"]
+    },
+    {
+      "key": "araba-egea",
+      "kind": "fact",
+      "text": "2016 model dizel Fiat Egea'sı var ve araç 140 bin kilometrede.",
+      "tags": ["araba", "fiat", "egea", "otomobil"]
+    },
+    {
+      "key": "kasko-police",
+      "kind": "fact",
+      "text": "Arabanın kaskosu Anadolu Sigorta'da ve poliçe her yıl mart ayında yenileniyor.",
+      "tags": ["kasko", "sigorta", "poliçe", "araba"]
+    },
+    {
+      "key": "bisiklet-is",
+      "kind": "preference",
+      "text": "Hava güzelse işe şehir bisikletiyle gitmeyi tercih ediyor.",
+      "tags": ["bisiklet", "ulaşım", "iş", "spor"]
+    },
+    {
+      "key": "konut-kredisi",
+      "kind": "fact",
+      "text": "Konut kredisi 2029 yılında bitiyor ve aylık 11.400 lira ödüyor.",
+      "tags": ["kredi", "konut", "borç", "finans"]
+    },
+    {
+      "key": "birikim-altin",
+      "kind": "fact",
+      "text": "Birikimini altın hesabında tutuyor, ayrıca aylık düzenli BES ödemesi yapıyor.",
+      "tags": ["birikim", "altın", "bes", "finans"]
+    },
+    {
+      "key": "otomatik-fatura",
+      "kind": "preference",
+      "text": "Faturaların hepsini otomatik ödemeye bağlamış, gecikme yaşamamak için.",
+      "tags": ["fatura", "otomatik-ödeme", "elektrik", "internet"]
+    },
+    {
+      "key": "banka-garanti",
+      "kind": "fact",
+      "text": "Maaş hesabı Garanti BBVA'da ve kredi kartını sadece market alışverişinde kullanıyor.",
+      "tags": ["banka", "garanti", "kredi-kartı", "hesap"]
+    },
+    {
+      "key": "tatil-kas",
+      "kind": "fact",
+      "text": "Haziran tatili için Kaş'ta deniz manzaralı bir ev ayarladı.",
+      "tags": ["tatil", "kaş", "deniz", "antalya"]
+    },
+    {
+      "key": "tiflis-plani",
+      "kind": "fact",
+      "text": "Ekim ayında Tiflis'e gitmeyi planlıyor ve pasaportu 2028'e kadar geçerli.",
+      "tags": ["seyahat", "tiflis", "gürcistan", "pasaport"]
+    },
+    {
+      "key": "kitap-polisiye",
+      "kind": "preference",
+      "text": "Polisiye roman seviyor, son olarak Ahmet Ümit'in Kayıp Tanrılar Ülkesi'ni okudu.",
+      "tags": ["kitap", "polisiye", "okuma", "ahmet-ümit"]
+    },
+    {
+      "key": "muzik-barok",
+      "kind": "preference",
+      "text": "Çalışırken barok müzik açıyor, en çok Bach'ın Goldberg Varyasyonları'nı dinliyor.",
+      "tags": ["müzik", "barok", "bach", "çalışma"]
+    },
+    {
+      "key": "baglama-kursu",
+      "kind": "fact",
+      "text": "Salı akşamları mahalle derneğinde bağlama kursuna gidiyor.",
+      "tags": ["bağlama", "müzik", "kurs", "hobi"]
+    },
+    {
+      "key": "fotograf-fujifilm",
+      "kind": "fact",
+      "text": "Fujifilm X-T30 makinesiyle sokak fotoğrafçılığı yapıyor.",
+      "tags": ["fotoğraf", "fujifilm", "makine", "hobi"]
+    },
+    {
+      "key": "yuzme-havuz",
+      "kind": "fact",
+      "text": "Haftada iki sabah Büyükşehir Belediyesi havuzunda yüzüyor.",
+      "tags": ["yüzme", "havuz", "spor", "sağlık"]
+    },
+    {
+      "key": "uyku-duzeni",
+      "kind": "preference",
+      "text": "23.30'dan sonra ekrana bakmamaya çalışıyor, uykusunu korumak için.",
+      "tags": ["uyku", "ekran", "düzen", "alışkanlık"]
+    },
+    {
+      "key": "kahve-cekirdek",
+      "kind": "fact",
+      "text": "Kahve çekirdeğini ayda bir Probador Colectiva'dan sipariş ediyor.",
+      "tags": ["kahve", "çekirdek", "sipariş", "probador"]
+    },
+    {
+      "key": "kombi-bakim",
+      "kind": "fact",
+      "text": "Kombisi Vaillant marka ve yıllık bakımı her ekim ayında yapılıyor.",
+      "tags": ["kombi", "vaillant", "bakım", "ev"]
+    },
+    {
+      "key": "ev-sunucu-pi",
+      "kind": "fact",
+      "text": "Raspberry Pi 5 üzerinde Home Assistant ve Pi-hole çalıştırıyor.",
+      "tags": ["raspberry-pi", "home-assistant", "pi-hole", "sunucu"]
+    },
+    {
+      "key": "nas-synology",
+      "kind": "fact",
+      "text": "Synology DS220+ NAS cihazında fotoğraflarını ve film arşivini tutuyor.",
+      "tags": ["nas", "synology", "yedek", "arşiv"]
+    },
+    {
+      "key": "tailscale-vpn",
+      "kind": "preference",
+      "text": "Ev ağına dışarıdan bağlanmak için Tailscale kullanmayı tercih ediyor.",
+      "tags": ["tailscale", "vpn", "ağ", "uzaktan-erişim"]
+    },
+    {
+      "key": "sifre-yoneticisi",
+      "kind": "preference",
+      "text": "Bütün şifrelerini 1Password'da tutuyor, tarayıcıya asla kaydetmiyor.",
+      "tags": ["şifre", "1password", "güvenlik", "parola"]
+    },
+    {
+      "key": "proton-mail",
+      "kind": "preference",
+      "text": "Kişisel yazışmalarını Proton Mail üzerinden yürütmeyi tercih ediyor.",
+      "tags": ["mail", "proton", "e-posta", "gizlilik"]
+    },
+    {
+      "key": "laptop-thinkpad",
+      "kind": "fact",
+      "text": "İş bilgisayarı 32 GB RAM'li ThinkPad T14 ve üzerinde Fedora 41 kurulu.",
+      "tags": ["laptop", "thinkpad", "fedora", "linux"]
+    },
+    {
+      "key": "masaustu-arch",
+      "kind": "fact",
+      "text": "Evdeki masaüstü bilgisayarda Arch Linux ve Hyprland kullanıyor.",
+      "tags": ["masaüstü", "arch", "hyprland", "linux"]
+    },
+    {
+      "key": "monitor-dell",
+      "kind": "fact",
+      "text": "Çalışma masasında 27 inç 4K çözünürlüklü Dell monitör var.",
+      "tags": ["monitör", "dell", "4k", "masa"]
+    },
+    {
+      "key": "klavye-keychron",
+      "kind": "fact",
+      "text": "Bileğini korumak için Keychron K3 klavye ve dikey mouse kullanıyor.",
+      "tags": ["klavye", "keychron", "mouse", "ergonomi"]
+    },
+    {
+      "key": "internet-turknet",
+      "kind": "fact",
+      "text": "Evinde TurkNet'in 1000 Mbps fiber hattı bağlı.",
+      "tags": ["internet", "turknet", "fiber", "bağlantı"]
+    },
+    {
+      "key": "tema-bagis",
+      "kind": "fact",
+      "text": "TEMA Vakfı'na her ay düzenli bağış yapıyor.",
+      "tags": ["bağış", "tema", "vakıf", "destek"]
+    },
+    {
+      "key": "polen-alerjisi",
+      "kind": "fact",
+      "text": "İlkbaharda polen alerjisi azıyor, doktorunun önerdiği antihistamini kullanıyor.",
+      "tags": ["alerji", "polen", "bahar", "antihistamin"]
+    },
+    {
+      "key": "dis-kontrol",
+      "kind": "fact",
+      "text": "Diş hekimi kontrolüne altı ayda bir gidiyor, en son nisan ayında gitti.",
+      "tags": ["diş", "doktor", "kontrol", "sağlık"]
+    },
+    {
+      "key": "obsidian-notlar",
+      "kind": "preference",
+      "text": "Notlarını Obsidian'da tutuyor, günlük kaydı ayrı bir vault'ta.",
+      "tags": ["not", "obsidian", "vault", "düzen"]
+    },
+    {
+      "key": "ajanda-plan",
+      "kind": "preference",
+      "text": "Haftalık planını pazar akşamı kâğıt ajandaya yazmayı seviyor.",
+      "tags": ["plan", "ajanda", "haftalık", "düzen"]
+    },
+    {
+      "key": "gunluk-adim",
+      "kind": "fact",
+      "text": "Günde ortalama sekiz bin adım atıyor, telefonu adımları sayıyor.",
+      "tags": ["adım", "yürüyüş", "aktivite", "sağlık"]
+    },
+    {
+      "key": "cay-tercihi",
+      "kind": "preference",
+      "text": "Çayı açık ve şekersiz içiyor, günde en fazla üç bardak.",
+      "tags": ["çay", "içecek", "şekersiz", "alışkanlık"]
+    },
+    {
+      "key": "memleket-yozgat",
+      "kind": "fact",
+      "text": "Ailesi aslen Yozgatlı ve bayramlarda memlekete gidiyorlar.",
+      "tags": ["memleket", "yozgat", "aile", "bayram"]
+    },
+    {
+      "key": "go-tercihi",
+      "kind": "decision",
+      "text": "Yeni servislerde Python yerine Go kullanmaya karar verdi, ekip de onayladı.",
+      "tags": ["go", "python", "karar", "servis"]
+    },
+    {
+      "key": "podman-karari",
+      "kind": "preference",
+      "text": "Ev sunucusunda Docker yerine rootless Podman kullanmayı tercih ediyor.",
+      "tags": ["podman", "docker", "konteyner", "sunucu"]
+    },
+    {
+      "key": "yedek-sifreleme",
+      "kind": "decision",
+      "text": "NAS yedeklerini restic ile şifrelemeye karar verdi, anahtar 1Password'da duruyor.",
+      "tags": ["yedek", "restic", "şifreleme", "güvenlik"]
+    },
+    {
+      "key": "yedek-prosedur",
+      "kind": "procedure",
+      "text": "Her pazar NAS'taki fotoğrafları harici diske kopyalayıp dört haftalık snapshot alıyor.",
+      "tags": ["yedek", "prosedür", "nas", "snapshot"]
+    },
+    {
+      "key": "araba-yag",
+      "kind": "procedure",
+      "text": "Egea'nın motor yağını her 10 bin kilometrede yetkili serviste değiştirtiyor.",
+      "tags": ["araba", "yağ", "bakım", "servis"]
+    },
+    {
+      "key": "editor-eski",
+      "kind": "fact",
+      "text": "Varsayılan editörü uzun süre Vim olarak kullandı.",
+      "entity": "editör",
+      "attribute": "varsayılan",
+      "tags": ["editör", "vim", "terminal", "eski"]
+    },
+    {
+      "key": "editor-yeni",
+      "kind": "fact",
+      "text": "Artık varsayılan editörü olarak Helix kullanıyor.",
+      "entity": "editör",
+      "attribute": "varsayılan",
+      "tags": ["editör", "helix", "terminal", "yeni"]
+    },
+    {
+      "key": "kabuk-eski",
+      "kind": "fact",
+      "text": "Kabuğu yıllarca bash olarak kullandı, takma adları ona göre yazmıştı.",
+      "entity": "kabuk",
+      "attribute": "varsayılan",
+      "tags": ["kabuk", "bash", "shell", "eski"]
+    },
+    {
+      "key": "kabuk-yeni",
+      "kind": "fact",
+      "text": "Geçen aydan beri varsayılan kabuğu fish ve tamamlama özelliğinden memnun.",
+      "entity": "kabuk",
+      "attribute": "varsayılan",
+      "tags": ["kabuk", "fish", "shell", "yeni"]
+    },
+    {
+      "key": "terminal-font-eski",
+      "kind": "fact",
+      "text": "Terminalde JetBrains Mono yazı tipini kullanıyordu.",
+      "entity": "terminal-yazı-tipi",
+      "attribute": "varsayılan",
+      "tags": ["font", "jetbrains-mono", "terminal", "eski"]
+    },
+    {
+      "key": "terminal-font-yeni",
+      "kind": "fact",
+      "text": "Artık terminalde Berkeley Mono yazı tipini kullanıyor, gözü daha az yoruyor.",
+      "entity": "terminal-yazı-tipi",
+      "attribute": "varsayılan",
+      "tags": ["font", "berkeley-mono", "terminal", "yeni"]
+    },
+    {
+      "key": "kahve-eski",
+      "kind": "fact",
+      "text": "Sabahları Türk kahvesi içmeyi tercih ediyordu.",
+      "entity": "sabah-kahvesi",
+      "attribute": "tercih",
+      "tags": ["kahve", "türk-kahvesi", "sabah", "eski"]
+    },
+    {
+      "key": "kahve-yeni",
+      "kind": "fact",
+      "text": "Sabahları artık filtre kahve içmeyi tercih ediyor, midesine daha iyi geliyor.",
+      "entity": "sabah-kahvesi",
+      "attribute": "tercih",
+      "tags": ["kahve", "filtre", "sabah", "yeni"]
+    },
+    {
+      "key": "telefon-eski",
+      "kind": "fact",
+      "text": "Bir süre telefon olarak iPhone 13 kullandı, bataryası günü zor çıkarıyordu.",
+      "entity": "telefon",
+      "attribute": "model",
+      "tags": ["telefon", "iphone", "batarya", "eski"]
+    },
+    {
+      "key": "telefon-yeni",
+      "kind": "fact",
+      "text": "Telefonu artık Pixel 9 ve kamerasından oldukça memnun.",
+      "entity": "telefon",
+      "attribute": "model",
+      "tags": ["telefon", "pixel", "android", "yeni"]
+    },
+    {
+      "key": "izleme-eski",
+      "kind": "fact",
+      "text": "Sunucuları uzun süre Datadog ile izledi, faturası her ay artıyordu.",
+      "entity": "izleme",
+      "attribute": "araç",
+      "tags": ["izleme", "datadog", "monitoring", "eski"]
+    },
+    {
+      "key": "izleme-yeni",
+      "kind": "fact",
+      "text": "Sunucu izlemesini artık Grafana Cloud üzerinden yapıyor.",
+      "entity": "izleme",
+      "attribute": "araç",
+      "tags": ["izleme", "grafana", "monitoring", "yeni"]
+    },
+    {
+      "key": "kervan-api-port",
+      "kind": "fact",
+      "text": "kervan-api geliştirme ortamında 8080 portunu dinliyor.",
+      "scope": "kervan-api",
+      "tags": ["port", "8080", "kervan-api", "sunucu"]
+    },
+    {
+      "key": "kervan-api-veritabani",
+      "kind": "fact",
+      "text": "kervan-api'nin veritabanı PostgreSQL 17 ve yedekleri her gece alınıyor.",
+      "scope": "kervan-api",
+      "tags": ["postgresql", "veritabanı", "kervan-api", "yedek"]
+    },
+    {
+      "key": "kervan-api-log",
+      "kind": "fact",
+      "text": "kervan-api loglarını Loki'ye gönderiyor ve Grafana'dan okunuyor.",
+      "scope": "kervan-api",
+      "tags": ["log", "loki", "grafana", "kervan-api"]
+    },
+    {
+      "key": "kervan-api-test",
+      "kind": "fact",
+      "text": "kervan-api'de testler gotestsum ile koşuluyor ve raporu CI'a yükleniyor.",
+      "scope": "kervan-api",
+      "tags": ["test", "gotestsum", "go", "ci"]
+    },
+    {
+      "key": "kervan-api-redis",
+      "kind": "fact",
+      "text": "kervan-api sepet verisini Redis 7'de tutuyor, kayıtların ömrü on beş dakika.",
+      "scope": "kervan-api",
+      "tags": ["redis", "cache", "önbellek", "kervan-api"]
+    },
+    {
+      "key": "kervan-api-auth",
+      "kind": "decision",
+      "text": "kervan-api'de kimlik doğrulama için JWT yerine kısa ömürlü oturum çerezleri kullanılacak.",
+      "scope": "kervan-api",
+      "tags": ["jwt", "oturum", "kimlik-doğrulama", "güvenlik"]
+    },
+    {
+      "key": "kervan-api-hata-sarma",
+      "kind": "preference",
+      "text": "kervan-api'de hataları fmt.Errorf ile %w kullanarak sarmalamayı tercih ediyor.",
+      "scope": "kervan-api",
+      "tags": ["go", "hata-yönetimi", "fmt", "sarmalama"]
+    },
+    {
+      "key": "kervan-api-n1-dersi",
+      "kind": "lesson",
+      "text": "kervan-api'de sipariş listesi ekranındaki N+1 sorgusu ancak yük testinde fark edildi.",
+      "scope": "kervan-api",
+      "pattern": "Liste uçlarında ilişkili kayıtları döngü içinde ayrı ayrı çekmek",
+      "why_wrong": "Sipariş sayısı artınca yüzlerce sorgu atıldı ve uç noktanın yanıt süresi on katına çıktı.",
+      "tags": ["n+1", "sorgu", "performans", "kervan-api"]
+    },
+    {
+      "key": "kervan-deploy-eski",
+      "kind": "fact",
+      "text": "kervan-api uzun süre Fly.io üzerinde çalıştı, ölçeklenmesi kolaydı.",
+      "scope": "kervan-api",
+      "entity": "kervan-api",
+      "attribute": "deploy-hedefi",
+      "tags": ["deploy", "fly-io", "kervan-api", "eski"]
+    },
+    {
+      "key": "kervan-deploy-yeni",
+      "kind": "fact",
+      "text": "kervan-api artık Hetzner'daki sunucuya deploy ediliyor, maliyeti yarıya indi.",
+      "scope": "kervan-api",
+      "entity": "kervan-api",
+      "attribute": "deploy-hedefi",
+      "tags": ["deploy", "hetzner", "kervan-api", "yeni"]
+    },
+    {
+      "key": "zeytin-web-port",
+      "kind": "fact",
+      "text": "zeytin-web yerelde 3000 portunda çalışıyor, API'ye proxy ile bağlanıyor.",
+      "scope": "zeytin-web",
+      "tags": ["port", "3000", "zeytin-web", "nextjs"]
+    },
+    {
+      "key": "zeytin-web-deploy",
+      "kind": "fact",
+      "text": "zeytin-web Vercel'e deploy ediliyor ve önizleme ortamları her pull request'te açılıyor.",
+      "scope": "zeytin-web",
+      "tags": ["deploy", "vercel", "önizleme", "zeytin-web"]
+    },
+    {
+      "key": "zeytin-web-e2e",
+      "kind": "fact",
+      "text": "zeytin-web'de uçtan uca testler Playwright ile yazılıyor.",
+      "scope": "zeytin-web",
+      "tags": ["test", "playwright", "e2e", "zeytin-web"]
+    },
+    {
+      "key": "zeytin-web-state",
+      "kind": "fact",
+      "text": "zeytin-web'de istemci durumu Zustand ile yönetiliyor.",
+      "scope": "zeytin-web",
+      "tags": ["zustand", "state", "react", "zeytin-web"]
+    },
+    {
+      "key": "zeytin-web-stil",
+      "kind": "fact",
+      "text": "zeytin-web'in arayüzü Tailwind CSS 4 ile yazılıyor, tasarım tokenları tek dosyada.",
+      "scope": "zeytin-web",
+      "tags": ["tailwind", "css", "tasarım", "zeytin-web"]
+    },
+    {
+      "key": "zeytin-web-i18n",
+      "kind": "fact",
+      "text": "zeytin-web'de çeviri için next-intl kullanılıyor ve Türkçe ile İngilizce destekleniyor.",
+      "scope": "zeytin-web",
+      "tags": ["i18n", "next-intl", "çeviri", "zeytin-web"]
+    },
+    {
+      "key": "zeytin-web-hata-izleme",
+      "kind": "fact",
+      "text": "zeytin-web'de istemci hataları Sentry'ye raporlanıyor, kaynak haritaları otomatik yükleniyor.",
+      "scope": "zeytin-web",
+      "tags": ["sentry", "hata", "izleme", "zeytin-web"]
+    },
+    {
+      "key": "zeytin-web-router-karari",
+      "kind": "decision",
+      "text": "zeytin-web'de sayfa yönlendirmesi için App Router kullanılmasına karar verildi.",
+      "scope": "zeytin-web",
+      "tags": ["app-router", "nextjs", "karar", "zeytin-web"]
+    },
+    {
+      "key": "zeytin-paket-eski",
+      "kind": "fact",
+      "text": "zeytin-web'de paket yöneticisi olarak npm kullanılıyordu, kurulumlar yavaştı.",
+      "scope": "zeytin-web",
+      "entity": "zeytin-web",
+      "attribute": "paket-yoneticisi",
+      "tags": ["npm", "paket", "zeytin-web", "eski"]
+    },
+    {
+      "key": "zeytin-paket-yeni",
+      "kind": "fact",
+      "text": "zeytin-web'de artık paket yöneticisi pnpm, kilit dosyası da ona göre tutuluyor.",
+      "scope": "zeytin-web",
+      "entity": "zeytin-web",
+      "attribute": "paket-yoneticisi",
+      "tags": ["pnpm", "paket", "zeytin-web", "yeni"]
+    },
+    {
+      "key": "pusula-airflow",
+      "kind": "fact",
+      "text": "pusula-etl'de zamanlanmış işler Airflow 2.10 üzerinde çalışıyor.",
+      "scope": "pusula-etl",
+      "tags": ["airflow", "zamanlama", "etl", "pusula-etl"]
+    },
+    {
+      "key": "pusula-clickhouse",
+      "kind": "fact",
+      "text": "pusula-etl'nin veri ambarı ClickHouse ve günlük yaklaşık 40 milyon satır yükleniyor.",
+      "scope": "pusula-etl",
+      "tags": ["clickhouse", "veri-ambarı", "etl", "pusula-etl"]
+    },
+    {
+      "key": "pusula-deploy",
+      "kind": "fact",
+      "text": "pusula-etl Hetzner'daki k3s kümesine deploy ediliyor, imajlar GHCR'den çekiliyor.",
+      "scope": "pusula-etl",
+      "tags": ["kubernetes", "k3s", "deploy", "pusula-etl"]
+    },
+    {
+      "key": "pusula-log",
+      "kind": "fact",
+      "text": "pusula-etl iş loglarını S3 kovasına yazıyor ve yedi gün sonra siliyor.",
+      "scope": "pusula-etl",
+      "tags": ["log", "s3", "arşiv", "pusula-etl"]
+    },
+    {
+      "key": "pusula-test",
+      "kind": "fact",
+      "text": "pusula-etl'de testler pytest ile koşuluyor ve kapsam eşiği yüzde seksende tutuluyor.",
+      "scope": "pusula-etl",
+      "tags": ["pytest", "test", "python", "pusula-etl"]
+    },
+    {
+      "key": "pusula-vault",
+      "kind": "fact",
+      "text": "pusula-etl'in sırları Vault'tan okunuyor, kod içinde anahtar tutulmuyor.",
+      "scope": "pusula-etl",
+      "tags": ["vault", "sır", "güvenlik", "pusula-etl"]
+    },
+    {
+      "key": "pusula-metrik-port",
+      "kind": "fact",
+      "text": "pusula-etl metriklerini 9100 portundan Prometheus'a açıyor.",
+      "scope": "pusula-etl",
+      "tags": ["metrik", "9100", "prometheus", "pusula-etl"]
+    },
+    {
+      "key": "pusula-python-karari",
+      "kind": "decision",
+      "text": "pusula-etl'de Python sürümü 3.12 olarak sabitlendi, bağımlılıklar uv ile kilitleniyor.",
+      "scope": "pusula-etl",
+      "tags": ["python", "uv", "sürüm", "pusula-etl"]
+    },
+    {
+      "key": "pusula-kaynak-dersi",
+      "kind": "lesson",
+      "text": "pusula-etl'de kaynak limiti konmayan bir pod, düğümdeki diğer işleri açlığa düşürdü.",
+      "scope": "pusula-etl",
+      "pattern": "Kubernetes'e deploy ederken requests ve limits değerlerini boş bırakmak",
+      "why_wrong": "Bellek sızıntısı olan pod düğümdeki tüm belleği aldı ve diğer podlar tahliye edildi.",
+      "tags": ["kubernetes", "limit", "bellek", "pusula-etl"]
+    },
+    {
+      "key": "pusula-sema-gorevi",
+      "kind": "task",
+      "text": "pusula-etl'de ClickHouse şema göçünü tamamlayıp eski tabloları arşivle.",
+      "scope": "pusula-etl",
+      "state": "open",
+      "due": "2026-11-25",
+      "tags": ["clickhouse", "göç", "şema", "pusula-etl"]
+    },
+    {
+      "key": "ders-turkce-dosya-adi",
+      "kind": "lesson",
+      "text": "Türkçe karakterli dosya adlarını normalize etmeden Git'e eklemek ekipte sorun çıkardı.",
+      "pattern": "Dosya adlarında ç, ğ, ş gibi karakterleri olduğu gibi commit etmek",
+      "why_wrong": "Mac ve Linux makinelerde adlar farklı kodlandı, aynı dosya iki kez göründü ve birleştirme çakıştı.",
+      "tags": ["git", "dosya-adı", "türkçe", "unicode"]
+    },
+    {
+      "key": "ders-migration-geri-alma",
+      "kind": "lesson",
+      "text": "Üretimde geri alma planı olmadan çalıştırılan migration, servisi yarım saat durdurdu.",
+      "pattern": "Veritabanı göçünü yedek ve geri alma betiği olmadan doğrudan üretimde koşmak",
+      "why_wrong": "Kolon tipi değişimi yarıda kaldı ve uygulama eski şemayla yazamaz hale geldi.",
+      "tags": ["migration", "veritabanı", "üretim", "geri-alma"]
+    },
+    {
+      "key": "ders-cron-saat-dilimi",
+      "kind": "lesson",
+      "text": "cron ifadesindeki saat dilimini unutunca gece raporu sabah iki yerine akşamüstü çalıştı.",
+      "pattern": "Zamanlanmış işleri sunucunun yerel saatiyle varsayıp UTC ayarını kontrol etmemek",
+      "why_wrong": "Konteyner UTC kullandığı için iş üç saat kaydı ve rapor yanlış dilimde üretildi.",
+      "tags": ["cron", "saat-dilimi", "zamanlama", "utc"]
+    },
+    {
+      "key": "ders-go-dongu-degiskeni",
+      "kind": "lesson",
+      "text": "Go'da döngü değişkenini goroutine içinde yakalamak, eski sürümde hep son değeri yazdırdı.",
+      "pattern": "for döngüsünde range değişkenini kopyalamadan goroutine'e geçirmek",
+      "why_wrong": "Go 1.22 öncesinde tüm goroutine'ler aynı değişkeni paylaştı ve yanlış kayıtlar işlendi.",
+      "tags": ["go", "goroutine", "döngü", "eşzamanlılık"]
+    },
+    {
+      "key": "ders-ssh-parolasiz-anahtar",
+      "kind": "lesson",
+      "text": "Parolasız üretilen SSH anahtarı, eski bir sunucuda hâlâ geçerli olduğu için kaldırıldı.",
+      "pattern": "Anahtar üretirken parola koymayı atlayıp özel anahtarı yedeksiz bırakmak",
+      "why_wrong": "Dizüstü çalındığında anahtar korumasızdı; tüm sunucularda anahtarı iptal etmek gerekti.",
+      "tags": ["ssh", "anahtar", "güvenlik", "parola"]
+    },
+    {
+      "key": "ders-docker-latest",
+      "kind": "lesson",
+      "text": "Docker imajında latest etiketi kullanmak, beklenmedik bir güncellemeyle derlemeyi bozdu.",
+      "pattern": "Dockerfile içinde temel imajı belirli sürüm etiketi yerine latest ile çekmek",
+      "why_wrong": "Üst imaj habersiz değişti ve uyumsuz kütüphane yüzünden CI derlemesi düştü.",
+      "tags": ["docker", "imaj", "latest", "ci"]
+    },
+    {
+      "key": "ders-kis-akusu",
+      "kind": "lesson",
+      "text": "Kışın aküyü kontrol ettirmemek, soğuk bir sabah Egea'yı yolda bıraktı.",
+      "pattern": "Kışa girerken akü voltajını ve kutup başlarını kontrol ettirmemek",
+      "why_wrong": "Sıfırın altındaki havada akü marş basmadı ve çekici çağırmak zorunda kaldı.",
+      "tags": ["akü", "araba", "kış", "bakım"]
+    },
+    {
+      "key": "ders-toplanti-notu",
+      "kind": "lesson",
+      "text": "Toplantı notlarını aynı gün yazmamak, kararların iki hafta sonra yanlış hatırlanmasına yol açtı.",
+      "pattern": "Karar toplantısından sonra notları erteleyip sözlü hatırlamaya güvenmek",
+      "why_wrong": "Hangi seçeneğin kabul edildiği karıştı ve ekip iki gün yanlış yönde çalıştı.",
+      "tags": ["toplantı", "not", "karar", "ekip"]
+    },
+    {
+      "key": "gorev-kasko-yenile",
+      "kind": "task",
+      "text": "Mart ayında biten kasko poliçesini yenilemek için sigorta acentesini ara.",
+      "state": "open",
+      "due": "2027-03-01",
+      "tags": ["kasko", "sigorta", "yenileme", "araba"]
+    },
+    {
+      "key": "gorev-baglama-teli",
+      "kind": "task",
+      "text": "Bağlama kursu için yedek tel takımı ve mızrap al.",
+      "state": "open",
+      "due": "2026-11-20",
+      "tags": ["bağlama", "tel", "mızrap", "müzik"]
+    },
+    {
+      "key": "gorev-kas-rezervasyon",
+      "kind": "task",
+      "text": "Kaş'taki evin rezervasyonunu kesinleştir ve ulaşım planını eşinle konuş.",
+      "state": "open",
+      "due": "2026-11-30",
+      "tags": ["kaş", "rezervasyon", "tatil", "plan"]
+    },
+    {
+      "key": "gorev-dis-randevu",
+      "kind": "task",
+      "text": "Diş hekiminden altı aylık kontrol için randevu al.",
+      "state": "open",
+      "due": "2026-11-18",
+      "tags": ["diş", "randevu", "kontrol", "sağlık"]
+    },
+    {
+      "key": "gorev-nas-disk",
+      "kind": "task",
+      "text": "NAS'a dört terabaytlık yedek diski al ve mevcut diski RAID'e ekle.",
+      "state": "open",
+      "due": "2026-12-05",
+      "tags": ["nas", "disk", "yedek", "donanım"]
+    },
+    {
+      "key": "gorev-ekstre-kontrol",
+      "kind": "task",
+      "text": "Kredi kartı ekstresindeki abonelik ödemelerini kontrol et ve gereksizleri iptal et.",
+      "state": "done",
+      "due": "2026-11-10",
+      "tags": ["ekstre", "kredi-kartı", "abonelik", "bütçe"]
+    },
+    {
+      "key": "gorev-almanca-sinav",
+      "kind": "task",
+      "text": "Almanca A2 sınavına kaydolmak için Goethe Enstitüsü'nün sitesini kontrol et.",
+      "state": "open",
+      "due": "2026-12-15",
+      "tags": ["almanca", "sınav", "kurs", "dil"]
+    },
+    {
+      "key": "gorev-kombi-bakim",
+      "kind": "task",
+      "text": "Kombinin yıllık bakımı için servisten randevu al ve filtreleri temizlet.",
+      "state": "done",
+      "due": "2026-10-20",
+      "tags": ["kombi", "bakım", "servis", "ev"]
+    },
+    {
+      "key": "gorev-satranc-turnuva",
+      "kind": "task",
+      "text": "Elif'i okullar arası satranç turnuvasına kaydettir ve veli izin formunu doldur.",
+      "state": "open",
+      "due": "2026-11-28",
+      "tags": ["elif", "satranç", "turnuva", "okul"]
+    }
+  ]
+}

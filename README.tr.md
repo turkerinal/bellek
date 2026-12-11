@@ -1,0 +1,260 @@
+# bellek
+
+**Markdown-kanonik, deterministik, yerel ajan hafızası.** Claude Code, OpenCode, Codex, Kiro,
+Antigravity CLI (`agy`), Pi, OMP ve Hermes oturumlarına kullanıcıyı, kararları, açık işleri ve dersleri kaynaklı olarak hatırlatır.
+Yazma yolu ağ ve model çağırmaz; doğruluk kaynağı insan-okur Markdown dosyalarıdır, SQLite
+indeksi silinip yeniden kurulabilen bir türevdir. Sıfır bağımlılık: Python ≥ 3.10.12 stdlib.
+
+> English: [README.md](README.md)
+
+## Kurulum
+
+### Kolay kurulum (ajanla, önerilen)
+
+Herhangi bir klasörde bir ajan CLI'si (Claude Code, OpenCode, Codex, agy…) aç ve şu mesajı gönder:
+
+```text
+https://raw.githubusercontent.com/turkerinal/bellek/main/INSTALL.md dosyasını izleyerek bellek'i kur.
+```
+
+Önceden bir şey klonlaman gerekmez: ajan [INSTALL.md](INSTALL.md)'yi okur, nelerin kurulup indirileceğini ve açılacağını önce söyler, tek komutla (`bin/bellek setup ... --global`) kurar, doğrular ve isteğe bağlı özellikleri (gerekirse alternatif LLM uç noktası, GitHub yedeği, yeni sürüm bildirimi) sorar. Aynı dosya GitHub'da: https://github.com/turkerinal/bellek/blob/main/INSTALL.md
+
+### Elle kurulum
+
+```bash
+git clone https://github.com/turkerinal/bellek.git ~/bellek-projects/bellek                  # kaynak; vault'a değil
+~/bellek-projects/bellek/bin/bellek setup "$HOME/bellek" --projects "$HOME/bellek-projects" --global
+cd ~/bellek && claude                                                                        # ya da: opencode — her projede çalışır
+```
+
+Terminalde bayraksız `bellek setup` (ya da `--sihirbaz`) kurulum sihirbazını açar: önce dili sorar (Türkçe, English
+ya da adını yazdığınız başka bir dil; ajanlar sizinle o dilde konuşur), sonra işletim sistemini tanır (Linux, Windows,
+macOS; git, Python, kurulu ajan CLI'leri ve o sisteme özgü notlar), en sonda **Enter** ile varsayılanlarla kurar ya da
+`o` ile tek tek özelleştirmenizi sağlar. Ajanlar ve betikler sihirbazı görmez (terminal yok ya da bayrak verildi);
+dili `--dil tr|en|<dil adı>` ile verirler, sihirbazı tamamen kapatmak için `--sorusuz`.
+
+`setup` üç özelliği bayrak gerekmeden varsayılan olarak açar (hepsi hata anında fail-open çalışır): yerel CPU vektör araması (diskte ~451 MB / 0,44 GB; kapatmak: `--no-vektor`), giriş yapılmış OpenCode veya Claude Code oturumunuzla anahtarsız gece LLM denetimi (gece başına en çok 20 CLI çağrısı; kaldırmak: `bellek gece kaldir`, kurulumda atlamak: `--no-gece`) ve OpenChamber/OpenCode kuruluysa önerilen ayarları kurma (çakışan üç araç kapalı, sıcak tutma ve sıkıştırma [docs/cache.tr.md](docs/cache.tr.md)'deki gibi; yedekli; güncellemeden sonra ve oturum başında yeniden bakılır, sonradan kurulan da yakalanır; sizin sonraki değişikliğiniz korunur; görmek/geri almak: `./bellek openchamber`, atlamak: `--no-openchamber` ya da `BELLEK_OPENCHAMBER=0`). Global köprü de varsayılan açıktır (atlamak: `--no-global`): yalnız bu makinede kurulu ajan CLI'leri için `.bak` yedeğiyle köprü ekler (geri alma: `bellek install --host <host> --global --uninstall`). Eski `--vektor` ve `--gece` bayrakları uyumluluk için kabul edilir.
+
+Hedef verilmezse `setup` vault'u `~/bellek`'e (içinde bir vault varsa orayı kullanır), proje çalışma
+klasörünü yanına `~/bellek-projects/` olarak kurar ve ikisini `~/.config/bellek/config.json`'a yazar.
+`~/bellek` dolu ve vault değilse durur. Başka yer: `bellek setup <klasör> [--projects <klasör>]`;
+proje klasörü istemezseniz `--no-projects`. Ajanlar hedef verilmeyen kod/proje işini
+`bellek projects dir` klasöründe yapar; kod vault'un içine konmaz (indeks, git, yedek ve gizli bilgi
+taraması vault'u kapsar).
+
+`setup` motoru `<vault>/.bellek/motor/` içine kopyalar. Claude Code kancası `$CLAUDE_PROJECT_DIR`
+ile, OpenCode eklentisi kendi konumundan vault'u bulur: klasör taşınsa/klonlansa da çalışır.
+Yerleşik `bellek` ve `bellek-doktor` skill'leri `.claude/`, `.agents/`, `.opencode/`, `.kiro/`
+skill klasörlerine yazılır. Obsidian notlarınızı vault'a koyabilirsiniz (aranır); `pinned/`
+altındaki dosyalar her oturumun kartına girer.
+
+`bin/bellek` kurulumsuz çalışır; isterseniz `pip install .` (ya da `-e .`) ile `bellek` komutu olur.
+Diğer hostlar: `--host codex` (`.codex/hooks.json`; Codex'te `/hooks` ile güven onayı),
+`--host opencode` (`.opencode/plugins/bellek.js`, 1.x ve 2.x API), `--host kiro`.
+
+Antigravity CLI, OpenChamber ve diğer host ayrıntıları: [Hosta özel kurulum](#hosta-özel-kurulum).
+
+## Neden
+
+Ajan hafızası iki yoldan bozulur: model ne yazacağını unutur (hafıza boş kalır) ya da her şeyi
+yazar (hafıza kendi yankısıyla dolar). `bellek` ikisini de **makine kapısına** bağlar, modele
+bırakmaz:
+
+| Sorun | `bellek`'in cevabı | Test |
+|---|---|---|
+| Hafıza sessizce kaybolur | Tek yazar (`flock`), atomik tek dosya, yerinde düzenleme yok | 8 paralel yazma: kayıp 0, yarım dosya 0 |
+| Model kendi enjeksiyonunu geri yazar | Son 24 saatte enjekte edilen metin otomatik yolda reddedilir | `injection_echo` bandı |
+| "Kaynak var" der ama yoktur | Her kayıt kaynak taşır; dosya alıntısı yazma anında **birebir** doğrulanır | sabit literal / bulunmayan alıntı reddi |
+| Kaynak silinir, iddia kalır | Kayıt silinmez, `missing` olur, güveni ve sırası düşer | `stale` bandı |
+| Eski bilgi döner | `supersedes` zinciri; eski dosyaya dokunulmaz, geçerlilik hesaplanır | `superseded` bandı |
+| Proje bilgisi sızar | `scope` = proje kimliği; kapsam dışı kayıt hiç dönmez | `scope` bandı |
+| Ajan dosyayı elle düzenler | `PreToolUse` kapısı vault'taki authored yolları **reddeder** | kanca testi |
+| Ajan "çalışıyor" der ama testi koşmamıştır | Geliştirme modu: kod son testten sonra değiştiyse tur sonunda bir kez hatırlatır | `test_gelistirme` |
+| Ajan iş bitirip kaydetmez | `Stop` bir kez engeller; yine yazılmazsa `SessionEnd` deterministik episode yazar | kanca testi |
+| Model kendini "kullanıcı" sayar | `authored_by=user` yalnız kancanın yakaladığı gerçek kullanıcı mesajında alıntı bulunursa | `user_unverified` |
+| Gizli bilgi hafızaya girer | API anahtarı / token desenleri reddedilir; `<private>…</private>` ayıklanır | `secret_detected` |
+| Sessiz arıza | Her fail-open bir sayaç; `bellek status` kırmızıya döner | statik `except` denetimi |
+| "Yedek var" ama çalışmaz | `bellek canary`: boş dizine aç, hash doğrula, yeniden kur, spot kontrol; kendi kırmızısını üretir | `--self-test` |
+
+## Ölçüm (dürüst)
+
+| Set | Kim yazdı | n | recall@5 | MRR |
+|---|---|---|---|---|
+| `tests/fixtures` (16 bant, donmuş + SHA-256) | motor yazarı | 49 | 1,000 | 1,000 |
+| `tests/holdout` v1 (9 bant) | motoru görmeyen ayrı ajan | 65 | 0,892 | 0,892 |
+
+Kendi setindeki 1,0 tek başına kanıt değildir; bu yüzden her eşik için **öldürücü test** vardır
+(eşiği bozunca ilgili bant kırmızıya dönmek zorunda) ve kör bir holdout koşulmuştur. Holdout'ta
+eşanlamlı (`paraphrase`) bandı **0,33**'tür: sözcüksel motorun yapısal sınırı. Karşılığı yazma
+anında `--tag` eşanlamlıları. Ayrıntı: [`tests/holdout/README.md`](tests/holdout/README.md).
+
+Canlı host kanaryası (Claude Code, araçlar kapalı, tek tur): vault'a yazılan, eğitim verisinde
+olamayacak bir kelime modelin cevabında göründü — enjeksiyon gerçekten sistem tarafına giriyor.
+
+## Hosta özel kurulum
+
+### Antigravity CLI (`agy`)
+
+`bellek setup` vault'a `.agents/hooks.json` yazar, `cd ~/bellek && agy` ek adım istemez. Vault dışı projeler için:
+`~/bellek/bellek install --host agy --global --vault ~/bellek` (`--uninstall` kaldırır). Kanca ayrıntıları: [docs/hosts.tr.md](docs/hosts.tr.md).
+
+### OpenChamber ile kullanım
+
+Vault klasörünü proje olarak açmak yeter; `.opencode/plugins/bellek.js` eklentisi kendiliğinden yüklenir. OpenChamber ya da OpenCode fark edilince bellek önerilen ayarları kendisi kurar (çakışan araçlar kapalı, sıcak tutma, sıkıştırma; yedekli): kurulumda, güncellemeden sonra ve oturum başında; `--no-openchamber` / `BELLEK_OPENCHAMBER=0` atlar. `./bellek openchamber` durumu, yedeği ve önerileri gösterir; `./bellek openchamber --uygula` her şeyi (sizin değişiklikleriniz dahil) ve yabancı araçlı skill kurallarını uygular. Ayrıntılar: [docs/hosts.tr.md](docs/hosts.tr.md).
+
+- **Önbellek, sıcak tutma ve sıkıştırma (barındırılan sağlayıcılar dahil):** önerilen ayarlar ve ölçümler [docs/cache.tr.md](docs/cache.tr.md)'de.
+- **Sesli okuma (Türkçe, isteğe bağlı):** `./bellek ses kur` yerel EMA Lightning sesini kurar; bkz. [docs/voice.tr.md](docs/voice.tr.md).
+
+## Ek paketler (isteğe bağlı)
+
+İsteğe bağlı eklentiler ayrı, herkese açık [bellek-extra](https://github.com/turkerinal/bellek-extra) deposunda birikir; oradan hiçbir şey kendiliğinden kurulmaz. Şu an içinde:
+
+- **OpenChamber kota uzantıları:** bir LLM sağlayıcı hesabının ya da Antigravity CLI'nin (`agy`; Gemini ve Claude/GPT havuzları, 5 saatlik ve haftalık) kotasını Kullanım sayfasında kullanılan yüzde olarak gösterir.
+
+`./bellek extra liste` paketleri listeler, `goster <ad>` birini gösterir, `kur <ad>` projeler klasörüne kopyalar; ajan paketin `AGENTS.md` dosyasını yalnız senin onayınla uygular. Katalog vault'ta not olarak durur (`.bellek/extra/`), oturum kartına girmez. Mesajın bir paketin tetik sözcükleriyle eşleşirse bellek oturumda bir kez tek satırlık öneri ekler (ağ kullanmaz; kurulu paket önerilmez). Ayrıntı: [docs/extra.tr.md](docs/extra.tr.md).
+
+## Dar sudo yetkisi (`bellek yetki`)
+
+İsteğe bağlı: ajan sabit bir bakım komutu listesini şifresiz, her seferinde senin onayınla çalıştırabilir. Bkz. [docs/sudo.tr.md](docs/sudo.tr.md).
+
+## Varsayılan düzen
+
+```
+~/bellek/                      vault — ikinci beyin (Claude Code / OpenCode burada açılır)
+├── notes/ pinned/ current/ …  hafıza
+└── .bellek/motor/             çalışan motor (korumalı; kancalar bunu çağırır)
+~/bellek-projects/             varsayılan proje çalışma klasörü (vault dışında)
+└── bellek/                    motorun geliştirme deposu (git) — düzenlenebilir
+```
+
+Motoru geliştirmek: `~/bellek-projects/bellek/` içinde düzenle → `python3 -m unittest discover -s tests -t .`
+→ vault kökünde `./bellek update` (kaynak `.bellek/motor/SOURCE`'tan okunur; duman testi başarısızsa geri alır).
+
+## Geliştirme modu
+
+Ajan bir git deposunda ilk kez kod dosyası düzenleyince kendiliğinden açılır: kısa bir önce-test protokolü ve tur sonu test hatırlatması. Kapatmak: `BELLEK_GELISTIRME=0`. Bkz. [docs/development-mode.tr.md](docs/development-mode.tr.md).
+
+## Karar kapısı
+
+Önemli bir öneriden (ayar değiştiren, para harcayan, geri alınması zor) önce ajan `bellek-karar` skill'ini uygular: amaç, ölçülen/varsayılan, ön ölüm, geri alma; riskliler `./bellek karar sina` ile taze bağlamlı, salt okunur bir çürütmeden geçer. `~/.config` ya da `/etc` altında ayar dosyası düzenlenince bir kezlik not gelir. Bkz. [docs/decision-gate.tr.md](docs/decision-gate.tr.md).
+
+Bir değişikliği taze bağlamda incelemek için `./bellek devret --review` yalnız tanımı, diff'i ve test sonuçlarını (oturum geçmişi ve hafıza kartı olmadan) salt okunur bir ajana verir; yanıt BLOCKING / NON-BLOCKING / TESTS MISSING / `VERDICT: PASS|FAIL` biçimindedir. Bkz. [docs/review.tr.md](docs/review.tr.md).
+
+## Güncelleme ve hatalar
+
+- **Yeni sürüm:** ajan oturum başında, isteğini yerine getirmeden önce güncellemeyi önerir ve ısrar eder; onay verirsen `./bellek guncelleme uygula` ile günceller (klonda etiketleri çekip en yüksek `vX.Y.Z` etiketine ilerletir, imzalı etiketi doğrular, fark özeti gösterir; vault'ta `./bellek update`, ardından `./bellek doctor`) ve isteğine döner. Onayın olmadan hiçbir şey kurulmaz. Kapatmak: `bellek guncelleme kapat`.
+- **Hatalar:** iç hata yerelde kaydedilir; ajan önce çözmeyi dener, `bellek hata bildir <id>` senin göndereceğin, kişisel bilgisiz bir issue taslağı basar.
+
+Ayrıntılar: [docs/updates-and-errors.tr.md](docs/updates-and-errors.tr.md).
+
+## Vektör araması (`bellek vektor`)
+
+`bellek setup` ile varsayılan olarak kurulur (atlamak: `--no-vektor`; ayrıca `./bellek vektor kur`): küçük bir yerel CPU gömme modeli ekler (~232 MB venv + ~219 MB model ≈ 451 MB / 0,44 GB disk); farklı sözcüklerle sorulan soru da bulunur (kör test: kanca recall@5 0,58 → 0,75). Kullanılamazsa sözcüksel aramaya düşer. CPU her zaman varsayılandır ve GPU kurulumda önerilmez; isteğe bağlı elle GPU (`./bellek vektor kur --gpu`) ve ölçülen bedeller: [docs/vector-search.tr.md](docs/vector-search.tr.md).
+
+## Gece LLM denetimi (`bellek gece`)
+
+`bellek setup` ile varsayılan olarak açılır (atlamak: `--no-gece`; sonradan `./bellek gece kur`): giriş yapılmış **OpenCode** veya **Claude Code** oturumunu otomatik algılar (API anahtarı gerekmez; ikisi de girişliyse `opencode → claude` yedek zincirini kendiliğinden kurar; `agy` kullanılmaz; `--cli opencode|claude [--model <model>]` ile zorlanabilir), `~/.config/bellek/` altında `0600` ayar ve günlük `03:30` zamanlayıcı kurar (Linux'ta `systemd --user`, Windows'ta Görev Zamanlayıcısı, macOS'ta launchd LaunchAgent; kurulamazsa elle çalıştırma yönergesi); kancalar susturulur (`BELLEK_KANCA=0`) ve abonelik kotası gece başına varsayılan 20 CLI çağrısıyla sınırlanır. Kayıt metinleri aynı sağlayıcıya gider; başarısız koşu sonraki oturum kartında görünür (`./bellek gece durum`, kapatmak: `./bellek gece kaldir`). Bir hesap ya da model düşse de çalışsın diye sıralı yedek listesi verilebilir: `./bellek gece kur --zincir "opencode:hesap1/model, opencode:hesap2/model, claude:sonnet"` kurulumda her halkayı bir kez sınar; gece düşen halka (hata, zaman aşımı, boş ya da ayrıştırılamayan yanıt) işi sıradakine verir, çalışan halka gecenin kalanında kullanılır, `gece durum` hangi halkanın çalıştığını ve hangisinin düştüğünü gösterir. Aynı gece koşusu `doctor` uyarılarından güvenle düzeltilebilenleri de düzeltir: dosya kaynağı değişen kayda güncel dosyadan harfi harfine yeni alıntı bulunur (dosyada aranır, ikinci çağrıyla doğrulanır) ya da onu tümüyle karşılayan daha yeni kayıt varsa arşivlenir; pinned dosyadaki bayat `Durum (tarih):` paragrafı son kayıtlardan yeniden yazılır (sürüm/test sayısı yok, boyut tavanı, ikinci çağrıyla doğrulama). Linux'ta 12 saat sonra ikinci bir bakım turu (`bellek-bakim.timer`) yalnız kart ve doktor onarımlarını yineler; `./bellek gece bakim --kapat` kaldırır. Düzeltilemeyen uyarılar `gece durum`da ölçüm zamanıyla listelenir (`--tazele` şimdi ölçer). Özel OpenAI uyumlu uç nokta alternatif olarak sürer: `./bellek gece kur --base <URL> [--model <model>] --key-env <ENV>|--key-file <YOL>|--provider <hesap>`.
+
+## Günlük kullanım
+
+```bash
+bellek write --kind preference --text "Kullanıcıya dostum diye hitap edilir." \
+  --source-type user --ref conv:2026-11-12 --quote "bana dostum de" --authored-by user \
+  --entity kullanici --attribute hitap --tag hitap --tag ünvan
+bellek recall "hitap" --explain          # neden döndü: terimler, r_idf, kapı, boost
+bellek recall "sunucu portu" --as-of 2026-03-01T00:00:00Z   # o tarihte geçerli olan
+bellek task add "Holdout v2 üret" --due 2026-11-20
+bellek task done <id>
+bellek show <id> [@kısa ...]                         # en çok 10 kimlik tek çağrıda; verilen sırayla, yinelenen bir kez (S-89)
+bellek dispute <id> --reason "yanlış ölçüm"          # dosya değişmez, karar kaydı yazılır
+bellek card                                           # oturum kartını gör
+bellek card --breakdown [--short-ids off]             # kartın karakter dökümü: önek/kimlik/metin payı (S-88/S-107)
+bellek receipt --summary "Sonuç" --ref src/x.py --learned "Tek cümle öğrenim"
+bellek recap --days 7 && bellek views                 # son olaylar, current/ görünümleri
+bellek prefs ekonomik                                 # normal | ekonomik | manuel
+bellek prefs --short-ids off                          # kart ve kanca bağlamında kısa kimlik [@xxxx] (varsayılan açık; show/dispute/archive/restore/unut/task çözer)
+bellek prefs --dikkat off                             # oturum kartındaki bekleyen dikkat satırını kapat (varsayılan açık; ya da prefs.json'da `"dikkat": false`)
+bellek prefs --reply-language Turkish                 # yanıt dili kartın ilk satırı olur, soru başka dilde olsa da uyulur (`off` kaldırır; ayar yoksa `reply-language`/`yanit-dili` etiketli tercih/ders kullanılır)
+bellek gece kur|durum|kaldir|bakim                    # gece LLM denetimi (OpenCode/Claude Code oturumu ya da --base uç nokta; ~/.config/bellek/ 0600; systemd / Görev Zamanlayıcısı / launchd)
+bellek update --check && bellek update                # gömülü motoru yenile (başarısızsa geri alır)
+bellek rollback
+bellek doctor && bellek status
+bellek kullanim --days 14                             # kayıt başına kart/istem/recall görünmesi, hiç görünmeyen kurallar (salt okuma)
+bellek ders denetle [--baseline-yaz]                  # aktif derslerin test/kural kanıtı denetimi (isteğe bağlı eşleme: .bellek/ders-esleme.json; temel çizgi: .index/ders-baseline.json)
+bellek ders sina <id> [-n 3] [--to claude] [--yeniden]     # ders sınavı: baskı senaryosu, kartsız/kartlı yanıtlar, kör hakem (docs/lesson-exam.tr.md)
+bellek skill denetle [--baseline]                     # kurulu skill sapması: yeni/değişen/silinen skill ve dosyalar (salt okunur; sapmada çıkış 1; --baseline yalnız terminal, docs/skill-audit.tr.md)
+bellek karar denetle                                  # aktif kararlarda eksik komut, bayrak, dosya yolu, S-NN tasarım kaydı veya sürüm denetimi (salt okunur)
+bellek backup && bellek canary <arşiv>
+```
+
+Kayıt türleri: `fact`, `preference`, `procedure` (+`skill`), `decision`, `episode`,
+`lesson` (`--pattern`, `--why-wrong`: anti-hafıza), `task` (`open|done`, `--due`).
+
+Mevcut bir Markdown yardımcı vault'undan geçiş — kaynak salt-okunur kalır, köken korunur:
+
+```bash
+bellek import-vault /yol/eski-vault --dry-run
+bellek import-vault /yol/eski-vault
+```
+
+## GitHub'a yedek / çok cihaz
+
+`./bellek github kur` vault'u **gizli** bir GitHub deposuna yedekler ve cihazları kendiliğinden senkronlar; `./bellek gizlilik` her gönderimden önce gizli bilgi arar (`bellek gizlilik --path <dizin>` vault gerekmeden herhangi bir git deposunu tarar). Bkz. [docs/github-backup.tr.md](docs/github-backup.tr.md).
+
+## Mimari
+
+Notlar değişmez Markdown dosyalarıdır; SQLite indeksi atılabilir, notlardan yeniden kurulur. Düzen, modüller ve sıralama: [docs/architecture.tr.md](docs/architecture.tr.md). Kararlar: [docs/DECISIONS.md](docs/DECISIONS.md).
+
+## Test
+
+```bash
+python3 -m unittest discover -s tests -t .        # ~1240 test, ~2 dk
+python3 scripts/fixture_run.py                     # donmuş fixture, bant kırılımı
+python3 scripts/fixture_run.py --no-manifest --corpus tests/holdout/corpus.json --cases tests/holdout/cases.json
+python3 scripts/kurulum_sinama.py                  # temiz HOME uçtan uca kurulum sınaması (ağsız, adım adım PASS/FAIL)
+```
+
+## Bilinen sınırlar
+
+- **Her dil, her yazı.** Kayıtlar kullanıcının kullandığı dilde yazılır ve aranır; hiçbir şey Türkçeyle sınırlı
+  değildir. İngilizce, Almanca, Rusça, Arapça, Hintçe, Bengalce, Tamilce, Tayca, Khmerce, Birmanca, Çince, Japonca,
+  Korece ve Vietnamcada uçtan uca denendi (`tests/test_cok_dilli.py`, `tests/test_coverage.py`). Hafif ek budama yalnız
+  Türkçe içindir: başka dillerde çekimli biçim (çoğul, hâl eki) kaydedilen biçimle eşleşmeyebilir. Boşluksuz yazılar
+  (Çince, Japonca, Korece, Tayca, Lao, Khmer, Birmanca) karakter ikililerine bölünür; metindeki her sözcük bulunur.
+  CLI'nin kendi iletileri şimdilik Türkçe.
+- Salt sözcüksel arama (çevrimdışı ya da `--no-vektor` ile kurulumda) eşanlamlı ve çapraz dil sorgularda zayıftır
+  (holdout `paraphrase` 0,33). Yerel CPU vektör araması (`setup` ile varsayılan açık, ya da `./bellek vektor kur`)
+  bunu büyük ölçüde kapatır; `bellek recall`'da boş dönmesi gereken sorgularda daha sık sonuç döndürür (kör v3:
+  10 vakadan 4'ü).
+- `PreToolUse` kapısı dosya araçlarını durdurur; ajan `bash` ile vault dosyasına yazarsa bunu
+  önleyemez (`doctor` yetim/geçersiz not olarak görür). Gerçek sınır işletim sistemi izinleridir.
+- `authored_by=user` doğrulaması kancanın yakaladığı mesajlara dayanır; kanca yoksa yalnız
+  etkileşimli terminal geçer.
+- Kiro ve Hermes adaptörleri host API sözleşmesiyle test edildi; canlı kanarya
+  koşulmadı. Claude Code, OpenCode, Codex, Pi, OMP ve agy (Antigravity CLI 1.5.14) gerçek host + gerçek modelle
+  canlı doğrulandı (Codex/Pi/OMP ayrıca yerel sahte modelle istek gövdesi düzeyinde).
+- Geliştirme modu (S-96) Claude Code 2.1.330 ve OpenCode 2.3.2'de canlı doğrulandı; Codex ve agy'de yalnız
+  sözleşme testiyle.
+- Windows 11: tüm test takımı geçer, gece Görev Zamanlayıcısı görevi uçtan uca doğrulandı. Claude Code kancaları
+  Git Bash ister; vektör araması çalışır (yerel `127.0.0.1` taşıması; Visual C++ çalışma kitaplığı gerekir,
+  `setup --vcredist` / `vektor kur --vcredist` kurar); `yetki` ve NTFS izin denetimi yoktur. Gece görevi yalnız kullanıcı oturumu açıkken
+  çalışır. macOS (launchd) yalnız birim testleriyle sınandı; gerçek bir Mac'te koşulmadı.
+- Sayıların çoğu `PROVISIONAL`'dır; gerçek kullanımın ilk aylarında "gerçek vaka" defteri tutulup
+  fixture'a eklenmelidir.
+
+## Lisans
+
+bellek, **GNU Affero Genel Kamu Lisansı v3.0 ya da sonraki sürümleri** ([LICENSE](LICENSE)) ve
+[NOTICE](NOTICE) dosyasındaki ek atıf şartlarıyla özgür yazılımdır. Kısaca:
+
+- **Olduğu gibi kullanmak**, kişisel olarak, şirket içinde ya da bulut hizmeti olarak, serbesttir; sizden bir şey
+  istemez.
+- **Değiştirilmiş bir sürümü paylaşırsanız**, dağıtarak ya da ağ üzerinden kullanıcılara sunarak, kaynak kodunu aynı
+  lisansla yayımlamanız, değiştirildiğini belirtmeniz ve
+  `Based on bellek — https://github.com/turkerinal/bellek` atfını korumanız gerekir.
+- **Ücret yoktur.** Geliştirmelerinizi bu depoya katkı olarak göndermeniz memnuniyetle karşılanır:
+  [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## English
+
+Bu README'nin İngilizce sürümü: [README.md](README.md).

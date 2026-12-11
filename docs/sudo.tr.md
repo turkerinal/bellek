@@ -1,0 +1,20 @@
+# Dar sudo yetkisi (`bellek yetki`)
+
+> [README](../README.tr.md)'ye dön. English: the `.md` file with the same name.
+
+Ajan bazı bakım işlerini (paket önbelleği, yetim paketler, kullanılmayan Flatpak runtime'ları) **şifre
+sormadan ve şifre saklamadan** yapabilsin diye. Şifre hiçbir yerde tutulmaz; sınır işletim sisteminin sudoers'ıdır:
+
+```bash
+bellek yetki durum                    # katalog, etkin eylemler, sudoers izni
+bellek yetki kur [eylem …]            # etkinleştirir + ~/.config/bellek/yetki-kur.sh üretir (çalıştırmaz)
+sudo sh ~/.config/bellek/yetki-kur.sh # SİZ, bir kez: visudo denetimi geçerse /etc/sudoers.d/bellek-yetki
+bellek yetki calistir paket-onbellek --neden "…"  # ajan: masaüstü onayı, sonra sudo -n; iz log/'a
+bellek yetki calistir resmi-paket-kur clamav --neden "…"  # yalnız resmi + imzalı depodan paket kurar (S-50)
+bellek yetki kaldir                   # kaldırma betiği üretir
+```
+
+sudoers yalnız katalogdaki **tam** komutları izinler (joker yok); ajan bunu genişletemez. Kanca sudo'ya şifre
+beslemeyi (`-S`, `SUDO_ASKPASS`) her zaman, izin listesi dışı sudo'yu yetki etkinken reddeder. Her çalıştırma somut
+bir gerekçe ister ve kullanıcıya masaüstü penceresiyle sorulur (eylem, komut, etki, geri alınabilirlik, gerekçe);
+bu ayar root'a ait `/etc/bellek-yetki.json`'dadır, ajan kapatamaz. Gerekçe: DECISIONS S-48, S-49.

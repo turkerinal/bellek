@@ -1,0 +1,571 @@
+{
+ "version": 1,
+ "cases": [
+  {
+   "id": "h01",
+   "band": "keyword",
+   "query": "kahve",
+   "expected": [
+    "n-kahve"
+   ]
+  },
+  {
+   "id": "h02",
+   "band": "keyword",
+   "query": "ruff",
+   "expected": [
+    "n-ruff"
+   ]
+  },
+  {
+   "id": "h03",
+   "band": "keyword",
+   "query": "restic",
+   "expected": [
+    "n-yedek",
+    "n-restic-parola"
+   ]
+  },
+  {
+   "id": "h04",
+   "band": "keyword",
+   "query": "nginx",
+   "expected": [
+    "n-nginx"
+   ]
+  },
+  {
+   "id": "h05",
+   "band": "keyword",
+   "query": "pyright",
+   "expected": [
+    "n-typecheck"
+   ]
+  },
+  {
+   "id": "h06",
+   "band": "keyword",
+   "query": "tmux",
+   "expected": [
+    "n-tmux"
+   ]
+  },
+  {
+   "id": "h07",
+   "band": "inflection",
+   "query": "yedekleri",
+   "expected": [
+    "n-yedek"
+   ]
+  },
+  {
+   "id": "h08",
+   "band": "inflection",
+   "query": "sertifikaların",
+   "expected": [
+    "n-cert"
+   ]
+  },
+  {
+   "id": "h09",
+   "band": "inflection",
+   "query": "commit mesajlarını",
+   "expected": [
+    "n-dil"
+   ]
+  },
+  {
+   "id": "h10",
+   "band": "inflection",
+   "query": "randevuyu",
+   "expected": [
+    "n-doktor"
+   ]
+  },
+  {
+   "id": "h11",
+   "band": "inflection",
+   "query": "sunucuya bağlanmak",
+   "expected": [
+    "n-ssh"
+   ]
+  },
+  {
+   "id": "h12",
+   "band": "inflection",
+   "query": "alt ajanlara",
+   "expected": [
+    "n-subagent"
+   ]
+  },
+  {
+   "id": "h13",
+   "band": "inflection",
+   "query": "imajları",
+   "expected": [
+    "n-docker-temizle"
+   ]
+  },
+  {
+   "id": "h14",
+   "band": "diacritic",
+   "query": "TOKEN BUTCESI",
+   "expected": [
+    "n-token-butce"
+   ]
+  },
+  {
+   "id": "h15",
+   "band": "diacritic",
+   "query": "gozluk",
+   "expected": [
+    "n-gozluk"
+   ]
+  },
+  {
+   "id": "h16",
+   "band": "diacritic",
+   "query": "Ayse Demir",
+   "expected": [
+    "n-ayse"
+   ]
+  },
+  {
+   "id": "h17",
+   "band": "diacritic",
+   "query": "uyku duzeni",
+   "expected": [
+    "n-uyku"
+   ]
+  },
+  {
+   "id": "h18",
+   "band": "diacritic",
+   "query": "KLAVYE DUZENI",
+   "expected": [
+    "n-klavye"
+   ]
+  },
+  {
+   "id": "h19",
+   "band": "diacritic",
+   "query": "Ozkan birebir",
+   "expected": [
+    "n-1on1"
+   ]
+  },
+  {
+   "id": "h20",
+   "band": "diacritic",
+   "query": "yuzme",
+   "expected": [
+    "n-spor"
+   ]
+  },
+  {
+   "id": "h21",
+   "band": "english_term",
+   "query": "rebase",
+   "expected": [
+    "n-git-rebase"
+   ]
+  },
+  {
+   "id": "h22",
+   "band": "english_term",
+   "query": "WebSocket",
+   "scope": "ajan-panel",
+   "expected": [
+    "ap-sse"
+   ]
+  },
+  {
+   "id": "h23",
+   "band": "english_term",
+   "query": "prompt cache",
+   "expected": [
+    "n-prompt-cache"
+   ]
+  },
+  {
+   "id": "h24",
+   "band": "english_term",
+   "query": "eval",
+   "expected": [
+    "n-llm-eval"
+   ]
+  },
+  {
+   "id": "h25",
+   "band": "english_term",
+   "query": "OAuth",
+   "scope": "ajan-panel",
+   "expected": [
+    "ap-auth"
+   ]
+  },
+  {
+   "id": "h26",
+   "band": "english_term",
+   "query": "idempotency",
+   "scope": "fatura-servisi",
+   "expected": [
+    "fs-bug"
+   ]
+  },
+  {
+   "id": "h27",
+   "band": "english_term",
+   "query": "WAL",
+   "expected": [
+    "n-sqlite-wal"
+   ]
+  },
+  {
+   "id": "h28",
+   "band": "english_term",
+   "query": "token budget",
+   "expected": [
+    "n-token-butce"
+   ]
+  },
+  {
+   "id": "h29",
+   "band": "phrase",
+   "query": "port çakışması",
+   "expected": [
+    "n-port-cakisma"
+   ]
+  },
+  {
+   "id": "h30",
+   "band": "phrase",
+   "query": "disk dolduğunda",
+   "expected": [
+    "n-docker-temizle"
+   ]
+  },
+  {
+   "id": "h31",
+   "band": "phrase",
+   "query": "karanlık tema",
+   "expected": [
+    "n-tema"
+   ]
+  },
+  {
+   "id": "h32",
+   "band": "phrase",
+   "query": "derin çalışma",
+   "expected": [
+    "n-aliskanlik"
+   ]
+  },
+  {
+   "id": "h33",
+   "band": "phrase",
+   "query": "kışlık lastik",
+   "expected": [
+    "n-araba"
+   ]
+  },
+  {
+   "id": "h34",
+   "band": "phrase",
+   "query": "tip denetimi",
+   "expected": [
+    "n-typecheck"
+   ]
+  },
+  {
+   "id": "h35",
+   "band": "paraphrase",
+   "query": "gece ne zaman işi bırakıyorum",
+   "expected": [
+    "n-uyku"
+   ]
+  },
+  {
+   "id": "h36",
+   "band": "paraphrase",
+   "query": "parolalar nerede saklı",
+   "expected": [
+    "n-restic-parola"
+   ]
+  },
+  {
+   "id": "h37",
+   "band": "paraphrase",
+   "query": "yazı tipi",
+   "expected": [
+    "n-font"
+   ]
+  },
+  {
+   "id": "h38",
+   "band": "paraphrase",
+   "query": "dalları güncel tutma yöntemi",
+   "expected": [
+    "n-git-rebase"
+   ]
+  },
+  {
+   "id": "h39",
+   "band": "paraphrase",
+   "query": "kod kalitesi denetleyici",
+   "expected": [
+    "n-ruff"
+   ]
+  },
+  {
+   "id": "h40",
+   "band": "paraphrase",
+   "query": "iş ağına bağlan",
+   "expected": [
+    "n-vpn"
+   ]
+  },
+  {
+   "id": "h41",
+   "band": "paraphrase",
+   "query": "vitamin hap",
+   "expected": [
+    "n-ilac"
+   ]
+  },
+  {
+   "id": "h42",
+   "band": "paraphrase",
+   "query": "sabah içeceği",
+   "expected": [
+    "n-kahve"
+   ]
+  },
+  {
+   "id": "h43",
+   "band": "paraphrase",
+   "query": "istek asılı kalıyor",
+   "expected": [
+    "n-timeout"
+   ]
+  },
+  {
+   "id": "h44",
+   "band": "scope_leak",
+   "query": "port",
+   "scope": "blog-sitesi",
+   "expected": [
+    "bs-port"
+   ],
+   "forbidden": [
+    "ap-port-yeni",
+    "fs-port"
+   ]
+  },
+  {
+   "id": "h45",
+   "band": "scope_leak",
+   "query": "port",
+   "scope": "fatura-servisi",
+   "expected": [
+    "fs-port"
+   ],
+   "forbidden": [
+    "bs-port",
+    "ap-port-yeni"
+   ]
+  },
+  {
+   "id": "h46",
+   "band": "scope_leak",
+   "query": "veritabanı",
+   "scope": "blog-sitesi",
+   "expected": [],
+   "forbidden": [
+    "fs-db-yeni"
+   ],
+   "negative": true
+  },
+  {
+   "id": "h47",
+   "band": "scope_leak",
+   "query": "Hugo",
+   "expected": [],
+   "forbidden": [
+    "bs-stack"
+   ],
+   "negative": true
+  },
+  {
+   "id": "h48",
+   "band": "scope_leak",
+   "query": "KDV",
+   "scope": "ajan-panel",
+   "expected": [],
+   "forbidden": [
+    "fs-kdv"
+   ],
+   "negative": true
+  },
+  {
+   "id": "h49",
+   "band": "scope_leak",
+   "query": "Playwright",
+   "expected": [],
+   "forbidden": [
+    "ap-test"
+   ],
+   "negative": true
+  },
+  {
+   "id": "h50",
+   "band": "scope_leak",
+   "query": "test komutu",
+   "scope": "ajan-panel",
+   "expected": [
+    "ap-test",
+    "n-pytest"
+   ]
+  },
+  {
+   "id": "h51",
+   "band": "scope_leak",
+   "query": "yayın",
+   "scope": "fatura-servisi",
+   "expected": [],
+   "forbidden": [
+    "bs-deploy"
+   ],
+   "negative": true
+  },
+  {
+   "id": "h52",
+   "band": "superseded",
+   "query": "dağıtım",
+   "expected": [
+    "n-deploy-yeni"
+   ],
+   "forbidden": [
+    "n-deploy-eski"
+   ]
+  },
+  {
+   "id": "h53",
+   "band": "superseded",
+   "query": "veritabanı",
+   "scope": "fatura-servisi",
+   "expected": [
+    "fs-db-yeni"
+   ],
+   "forbidden": [
+    "fs-db-eski"
+   ]
+  },
+  {
+   "id": "h54",
+   "band": "superseded",
+   "query": "ekip toplantısı",
+   "expected": [
+    "n-toplanti-yeni"
+   ],
+   "forbidden": [
+    "n-toplanti-pzt"
+   ]
+  },
+  {
+   "id": "h55",
+   "band": "superseded",
+   "query": "geliştirme sunucusu port",
+   "scope": "ajan-panel",
+   "expected": [
+    "ap-port-yeni"
+   ],
+   "forbidden": [
+    "ap-port-eski"
+   ]
+  },
+  {
+   "id": "h56",
+   "band": "superseded",
+   "query": "varsayılan model",
+   "expected": [
+    "n-model-yeni"
+   ],
+   "forbidden": [
+    "n-model-eski"
+   ]
+  },
+  {
+   "id": "h57",
+   "band": "superseded",
+   "query": "Fabric",
+   "expected": [
+    "n-deploy-yeni"
+   ],
+   "forbidden": [
+    "n-deploy-eski"
+   ]
+  },
+  {
+   "id": "h58",
+   "band": "superseded",
+   "query": "MySQL",
+   "scope": "fatura-servisi",
+   "expected": [
+    "fs-db-yeni"
+   ],
+   "forbidden": [
+    "fs-db-eski"
+   ]
+  },
+  {
+   "id": "h59",
+   "band": "abstention",
+   "query": "kuantum bilgisayar fiyatları",
+   "expected": [],
+   "negative": true
+  },
+  {
+   "id": "h60",
+   "band": "abstention",
+   "query": "zebra tavuk şiir",
+   "expected": [],
+   "negative": true
+  },
+  {
+   "id": "h61",
+   "band": "abstention",
+   "query": "xqzv",
+   "expected": [],
+   "negative": true
+  },
+  {
+   "id": "h62",
+   "band": "abstention",
+   "query": "bitcoin madenciliği",
+   "expected": [],
+   "negative": true
+  },
+  {
+   "id": "h63",
+   "band": "abstention",
+   "query": "uzay istasyonu menüsü",
+   "expected": [],
+   "negative": true
+  },
+  {
+   "id": "h64",
+   "band": "abstention",
+   "query": "hamburger tarifi",
+   "expected": [],
+   "negative": true
+  },
+  {
+   "id": "h65",
+   "band": "abstention",
+   "query": "asdf qwer",
+   "expected": [],
+   "negative": true
+  }
+ ]
+}

@@ -1,0 +1,681 @@
+{
+ "version": 1,
+ "now": "2026-12-03T09:00:00Z",
+ "projects": {
+  "gen-harita": "/holdout5/gen-harita",
+  "atlas-kutu": "/holdout5/atlas-kutu",
+  "rota-defteri": "/holdout5/rota-defteri"
+ },
+ "filler": {
+  "count": 0,
+  "seed": 1,
+  "words_per_note": 1,
+  "vocab": "x"
+ },
+ "common_suffix": "",
+ "sources": {},
+ "notes": [
+  {
+   "key": "g-kimlik",
+   "kind": "fact",
+   "text": "Deniz Yalçın, 1987 doğumlu, Ankara Çankaya'da yaşıyor ve Genomik Ar-Ge'de biyoinformatik veri bilimcisi olarak çalışıyor."
+  },
+  {
+   "key": "g-is",
+   "kind": "fact",
+   "text": "Genomik Ar-Ge, ODTÜ Teknokent'teki B Blok'ta bulunuyor ve Deniz'e haftada iki gün uzaktan çalışma izni veriyor."
+  },
+  {
+   "key": "g-es",
+   "kind": "fact",
+   "text": "Eşi Mert Yalçın, 1985 doğumlu, Ankara'da bir devlet lisesinde fizik öğretmeni olarak çalışıyor."
+  },
+  {
+   "key": "g-kizi",
+   "kind": "fact",
+   "text": "Kızı Elif 2017 doğumlu, Çankaya'da ilkokul üçüncü sınıfa gidiyor ve hafta sonları yüzme kursuna devam ediyor."
+  },
+  {
+   "key": "g-anne",
+   "kind": "fact",
+   "text": "Annesi Nurten 1959 doğumlu, Bursa Nilüfer'de oturuyor ve her ayın ilk pazarı Deniz'e kendi yaptığı tarhanayı gönderiyor."
+  },
+  {
+   "key": "g-kedi",
+   "kind": "fact",
+   "text": "Kedisi Fıstık, 2021'de barınaktan sahiplenilmiş bir tekir ve böbrek dostu kuru mama ile besleniyor."
+  },
+  {
+   "key": "g-agabey",
+   "kind": "fact",
+   "text": "Ağabeyi Cem, İzmir'de gemi mühendisi olarak çalışıyor ve yılda iki kez Ankara'ya geliyor."
+  },
+  {
+   "key": "g-ev",
+   "kind": "fact",
+   "text": "Çankaya Çukurambar'da 2019'da aldığı 105 metrekarelik üçüncü kat dairede oturuyor ve aylık aidat 1.850 TL."
+  },
+  {
+   "key": "g-araba",
+   "kind": "fact",
+   "text": "2016 model gri Toyota Corolla'sını 2022'den beri kullanıyor ve yıllık bakımını her martta yetkili serviste yaptırıyor."
+  },
+  {
+   "key": "g-astim",
+   "kind": "fact",
+   "text": "Çocukluktan gelen hafif astımı var; evde Ventolin sprey ve salon tipi hava temizleyici bulunduruyor."
+  },
+  {
+   "key": "g-diz",
+   "kind": "fact",
+   "text": "Sol dizinde 2023'te menisküs yırtığı teşhis edildi ve ağır squat ile merdiven antrenmanlarından kaçınıyor."
+  },
+  {
+   "key": "g-migren",
+   "kind": "fact",
+   "text": "Ayda iki-üç kez gelen migren atakları için nörolog Dr. Aylin Erdem'in önerisiyle magnezyum takviyesi kullanıyor."
+  },
+  {
+   "key": "g-dis",
+   "kind": "fact",
+   "text": "Diş hekimi Dr. Selçuk Kaya'ya altı ayda bir kontrole gidiyor ve son dolgusu mart 2026'da yapıldı."
+  },
+  {
+   "key": "g-birikim",
+   "kind": "fact",
+   "text": "Aylık gelirinin yüzde 20'sini otomatik olarak Garanti BBVA'daki vadeli mevduat hesabına aktarıyor."
+  },
+  {
+   "key": "g-kredi",
+   "kind": "fact",
+   "text": "Çukurambar'daki dairenin konut kredisini 2029'a kadar ayda 14.200 TL taksitle ödüyor."
+  },
+  {
+   "key": "g-kart",
+   "kind": "fact",
+   "text": "Günlük harcamalarını cashback veren Enpara kredi kartıyla yapıyor ve ekstre borcunu her ayın 20'sinde kapatıyor."
+  },
+  {
+   "key": "g-tv",
+   "kind": "fact",
+   "text": "Salonda 2024'te aldığı 65 inç LG OLED televizyon ve Sonos Beam ses çubuğu var."
+  },
+  {
+   "key": "g-supurge",
+   "kind": "fact",
+   "text": "Roborock S8 robot süpürge her sabah 07.30'da çalışacak şekilde programlı."
+  },
+  {
+   "key": "g-homeassistant",
+   "kind": "fact",
+   "text": "Balkondaki Raspberry Pi 4 üzerinde Home Assistant çalıştırıyor ve sıcaklık sensörleri Zigbee ile bağlı."
+  },
+  {
+   "key": "g-kas",
+   "kind": "fact",
+   "text": "Eylül 2026'da eşiyle Kaş'ta beş günlük dalış tatili planlıyor ve Kekova batık dalışı rezervasyonu yapıldı."
+  },
+  {
+   "key": "g-kapadokya",
+   "kind": "fact",
+   "text": "2025 yazında ailece Kapadokya'da üç gece kaldılar ve balon turuna çıktılar."
+  },
+  {
+   "key": "g-lizbon",
+   "kind": "fact",
+   "text": "2027 için Lizbon'da bir hafta geçirmeyi ve Sintra'yı gezmeyi istiyor."
+  },
+  {
+   "key": "g-dalis",
+   "kind": "fact",
+   "text": "PADI Advanced Open Water sertifikasını 2022'de Kaş'ta aldı ve toplam 38 dalış kaydı var."
+  },
+  {
+   "key": "g-seramik",
+   "kind": "fact",
+   "text": "Hacettepe Sanat Galerisi'ndeki seramik atölyesine çarşamba akşamları gidiyor ve son işi mat yeşil sırlı bir kase."
+  },
+  {
+   "key": "g-bisiklet",
+   "kind": "fact",
+   "text": "2023'ten beri hafta sonları Ankara çevresinde 40-60 km bisiklet sürüyor ve bisikleti Giant Escape 3."
+  },
+  {
+   "key": "g-satranc",
+   "kind": "fact",
+   "text": "Kızıyla her akşam yatmadan önce bir satranç partisi oynuyor ve Chess.com'da 1.700 puan seviyesinde."
+  },
+  {
+   "key": "g-sabah",
+   "kind": "fact",
+   "text": "Hafta içi 06.15'te kalkıp 30 dakika tempolu yürüyüş yapıyor, ardından duş alıp kahvaltı ediyor."
+  },
+  {
+   "key": "g-yemek",
+   "kind": "fact",
+   "text": "Pazar günleri iki saatlik yemek hazırlığı yapıyor ve hafta boyunca öğle yemeklerini evden götürüyor."
+  },
+  {
+   "key": "g-kitap",
+   "kind": "fact",
+   "text": "Yatmadan önce 20 dakika kitap okuyor ve şu anda Barış Bıçakçı'nın Sinek Isırıklarının Müellifi'ni bitiriyor."
+  },
+  {
+   "key": "g-muzik",
+   "kind": "fact",
+   "text": "Çalışırken lo-fi enstrümantal müzik çalıyor ve favori listesi Spotify'da Odak 2026 adıyla duruyor."
+  },
+  {
+   "key": "g-almanca",
+   "kind": "fact",
+   "text": "İngilizcesi ileri seviyede, Almancası A2 ve 2026 güzünde Goethe Institut'ta B1 kursuna başlamayı planlıyor."
+  },
+  {
+   "key": "g-dogumgunu",
+   "kind": "fact",
+   "text": "Doğum günü 14 Mayıs ve 2026'da 39 yaşına girecek."
+  },
+  {
+   "key": "g-komsu",
+   "kind": "fact",
+   "text": "Komşusu ve yakın arkadaşı Seda aynı apartmanın 5. katında oturuyor ve tatillerde kedisi Fıstık'ı o besliyor."
+  },
+  {
+   "key": "p-kahve",
+   "kind": "preference",
+   "text": "Öğleden sonra kahvesini sütlü ve şekersiz içiyor; çekirdeği her ay Kavurmacı Ali'den 250 gram alıyor."
+  },
+  {
+   "key": "p-ucak",
+   "kind": "preference",
+   "text": "Uçakta koridor koltuğunu, otelde ise yüksek kat ve sessiz oda tercih ediyor."
+  },
+  {
+   "key": "p-toplanti",
+   "kind": "preference",
+   "text": "Sabah 09.00'dan önce toplantı yapmıyor ve derin çalışma için 09.00-11.00 arasını bloke ediyor."
+  },
+  {
+   "key": "p-bildirim",
+   "kind": "preference",
+   "text": "Telefonunda sosyal medya bildirimlerini kapalı tutuyor ve yalnızca aile ile iş için önemli kişilerin bildirimlerine izin veriyor."
+  },
+  {
+   "key": "p-elektronik",
+   "kind": "preference",
+   "text": "Elektronik ürünleri önce mağazada deneyip sonra internetten en uygun fiyatla almayı tercih ediyor."
+  },
+  {
+   "key": "p-yemek",
+   "kind": "preference",
+   "text": "Acı yemekleri seviyor ama laktoz intoleransı yüzünden süt ürünlerinde laktozsuz alternatifleri seçiyor."
+  },
+  {
+   "key": "p-kiyafet",
+   "kind": "preference",
+   "text": "Kıyafette sade kesim ve koyu renk tercih ediyor; alışverişini genelde Uniqlo ve Mavi'den yapıyor."
+  },
+  {
+   "key": "p-calisma",
+   "kind": "preference",
+   "text": "Evde çalışırken mutfak masası yerine balkondaki küçük çalışma köşesini kullanıyor."
+  },
+  {
+   "key": "p-podcast",
+   "kind": "preference",
+   "text": "Yolda müzik yerine teknoloji ve bilim podcast'i dinlemeyi seviyor ve en çok Evrim Ağacı'nı takip ediyor."
+  },
+  {
+   "key": "p-hediye",
+   "kind": "preference",
+   "text": "Hediye olarak deneyim almayı eşyaya tercih ediyor; konser, dalış veya atölye bileti en çok sevdiği seçenekler."
+  },
+  {
+   "key": "p-cumartesi",
+   "kind": "preference",
+   "text": "Cumartesi sabahları telefonunu bir saat uçak moduna alıp aileyle uzun bir kahvaltı yapıyor."
+  },
+  {
+   "key": "p-sinema",
+   "kind": "preference",
+   "text": "Sinemada altyazılı gösterimi dublajlıya tercih ediyor ve yılda yaklaşık 12 film izliyor."
+  },
+  {
+   "key": "p-temizlik",
+   "kind": "preference",
+   "text": "Ev temizliğinde kimyasal deterjan yerine sirke ve karbonat karışımı kullanmayı tercih ediyor."
+  },
+  {
+   "key": "p-spor",
+   "kind": "preference",
+   "text": "Ağırlık antrenmanı yerine yürüyüş, yüzme ve bisiklet gibi düşük etkili sporları tercih ediyor."
+  },
+  {
+   "key": "d-araba",
+   "kind": "decision",
+   "text": "2024'te şehir içi ulaşım için ikinci araba almak yerine AnkaraKart ve bisiklet kombinasyonunu seçti."
+  },
+  {
+   "key": "d-ekran",
+   "kind": "decision",
+   "text": "Kızı Elif'in ekran süresini hafta içi günde 45 dakikayla sınırlama kararı aldı."
+  },
+  {
+   "key": "d-bursa-ev",
+   "kind": "decision",
+   "text": "2025'te ailesiyle Bursa'daki anneannesinin evini satmayıp kiraya verme kararı aldı."
+  },
+  {
+   "key": "d-sigorta",
+   "kind": "decision",
+   "text": "Sağlık sigortası için 2026'da tamamlayıcı sigorta poliçesini Anadolu Sigorta'dan yenilemeye karar verdi."
+  },
+  {
+   "key": "d-kariyer",
+   "kind": "decision",
+   "text": "Kariyerinde yöneticilik yerine teknik uzmanlık yolunda ilerlemeye karar verdi ve 2026'da şirkette staff data scientist unvanına geçti."
+  },
+  {
+   "key": "pr-frenchpress",
+   "kind": "procedure",
+   "text": "Filtre kahve demleme: 18 gram kahve, 300 ml 94 derece su, 4 dakika bekleme ve ardından yavaşça süzme."
+  },
+  {
+   "key": "pr-dalis",
+   "kind": "procedure",
+   "text": "Dalış öncesi kontrol listesi: ekipmanı dalış merkezinde kur, buddy kontrolü yap, 12 litre tüp basıncını ve bilgisayar pilini kontrol et."
+  },
+  {
+   "key": "l-bilet",
+   "kind": "lesson",
+   "text": "Uçak biletini son gün almayı alışkanlık haline getirdi ve 2025'te Antalya uçuşuna iki katı fiyat ödedi.",
+   "pattern": "Son güne kadar bilet almayı ertelemek",
+   "why_wrong": "Fiyatlar arttı ve uygun koltuk seçeneği kalmadı"
+  },
+  {
+   "key": "l-kart",
+   "kind": "lesson",
+   "text": "Kredi kartı ekstresini otomatik ödeme talimatına bağlamadığı için 2024'te iki kez gecikme faizi ödedi.",
+   "pattern": "Otomatik ödeme talimatı kurmamak",
+   "why_wrong": "Unutulan son ödeme tarihleri gecikme faizi doğurdu"
+  },
+  {
+   "key": "l-bisiklet",
+   "kind": "lesson",
+   "text": "Bisikletini tek kilitle bıraktığı için 2023'te ön tekeri çalındı ve o günden beri iki ayrı kilit kullanıyor.",
+   "pattern": "Bisikleti tek kilitle bırakmak",
+   "why_wrong": "Tekerlek kolayca sökülüp çalındı"
+  },
+  {
+   "key": "l-telefon",
+   "kind": "lesson",
+   "text": "Yeni telefonuna geçmeden yedek almadığı için 2022'de dört yıllık fotoğraflarını kaybetti.",
+   "pattern": "Cihaz değişiminden önce yedek almamak",
+   "why_wrong": "Eski cihazdaki fotoğraflar kurtarılamadı"
+  },
+  {
+   "key": "l-asi",
+   "kind": "lesson",
+   "text": "Grip aşısı randevusunu son güne bıraktığı için 2025'te aşıyı kaçırdı.",
+   "pattern": "Aşı randevusunu ertelemek",
+   "why_wrong": "Eczanedeki stok tükendi ve sezon kaçtı"
+  },
+  {
+   "key": "l-dondurucu",
+   "kind": "lesson",
+   "text": "Dondurucuya koyduğu etlere tarih etiketi yazmadığı için 2024'te üç kilo eti çöpe attı.",
+   "pattern": "Dondurucu poşetlerine tarih yazmamak",
+   "why_wrong": "Eski etler ayırt edilemedi ve bozuldu"
+  },
+  {
+   "key": "l-sifre",
+   "kind": "lesson",
+   "text": "Sunucu şifresini yalnızca tarayıcıya kaydettiği için 2023'te makineyi formatlayınca erişimini kaybetti.",
+   "pattern": "Parola yöneticisi kullanmamak",
+   "why_wrong": "Hesap kurtarma süreci günlerce uzadı"
+  },
+  {
+   "key": "t-lastik",
+   "kind": "task",
+   "text": "Kış lastiklerini Koç Lastik'te taktırmak için cumartesi randevusu al.",
+   "state": "open",
+   "due": "2026-12-10"
+  },
+  {
+   "key": "t-yuzme",
+   "kind": "task",
+   "text": "Elif'in yüzme kursu kaydını aralık dönemi için yenile.",
+   "state": "done",
+   "due": "2026-11-28"
+  },
+  {
+   "key": "t-sigorta",
+   "kind": "task",
+   "text": "Anadolu Sigorta poliçe yenileme evraklarını e-posta ile gönder.",
+   "state": "open",
+   "due": "2026-12-15"
+  },
+  {
+   "key": "t-tren",
+   "kind": "task",
+   "text": "Bursa'daki annesine yılbaşı ziyareti için tren biletini al.",
+   "state": "open",
+   "due": "2026-12-20"
+  },
+  {
+   "key": "t-zigbee",
+   "kind": "task",
+   "text": "Home Assistant'taki Zigbee sensörlerin pil seviyesini kontrol et.",
+   "state": "done",
+   "due": "2026-11-30"
+  },
+  {
+   "key": "t-almanca",
+   "kind": "task",
+   "text": "Goethe Institut B1 kursu için seviye sınavına kaydol.",
+   "state": "open",
+   "due": "2027-01-05"
+  },
+  {
+   "key": "t-kas-otel",
+   "kind": "task",
+   "text": "Kaş dalış tatili için otel rezervasyonunu onayla.",
+   "state": "done",
+   "due": "2026-11-20"
+  },
+  {
+   "key": "t-muhasebe",
+   "kind": "task",
+   "text": "Yıl sonu için muhasebeciye bağış makbuzlarını ilet.",
+   "state": "open",
+   "due": "2026-12-08"
+  },
+  {
+   "key": "t-butce",
+   "kind": "task",
+   "text": "2027 bütçesini ve birikim hedefini eşiyle birlikte gözden geçir.",
+   "state": "open",
+   "due": "2026-12-31"
+  },
+  {
+   "key": "editor-eski",
+   "kind": "fact",
+   "text": "2023'e kadar kod yazarken VS Code kullanıyor ve Python eklentileriyle çalışıyordu.",
+   "entity": "kod-editoru",
+   "attribute": "arac"
+  },
+  {
+   "key": "editor-yeni",
+   "kind": "fact",
+   "text": "Mart 2025'ten beri Neovim kullanıyor; eklenti yönetimi için lazy.nvim ve tema olarak Tokyo Night tercih ediyor.",
+   "entity": "kod-editoru",
+   "attribute": "arac"
+  },
+  {
+   "key": "telefon-eski",
+   "kind": "fact",
+   "text": "2021-2024 arasında iPhone 13 kullanıyor ve iCloud'da 200 GB depolama aboneliği bulunuyordu.",
+   "entity": "telefon",
+   "attribute": "model"
+  },
+  {
+   "key": "telefon-yeni",
+   "kind": "fact",
+   "text": "Kasım 2024'ten beri Pixel 8 kullanıyor ve fotoğraflarını Google One'da 100 GB planla saklıyor.",
+   "entity": "telefon",
+   "attribute": "model"
+  },
+  {
+   "key": "icecek-eski",
+   "kind": "fact",
+   "text": "2024'e kadar her sabah bir fincan filtre kahve içiyordu.",
+   "entity": "sabah-icecegi",
+   "attribute": "tur"
+  },
+  {
+   "key": "icecek-yeni",
+   "kind": "fact",
+   "text": "2025 başından beri sabahları matcha latte içiyor ve Matchaful marka tören sınıfı tozu kullanıyor.",
+   "entity": "sabah-icecegi",
+   "attribute": "tur"
+  },
+  {
+   "key": "not-uygulamasi-eski",
+   "kind": "fact",
+   "text": "2022-2024 arasında kişisel notlarını Notion'da tutuyordu.",
+   "entity": "not-uygulamasi",
+   "attribute": "uygulama"
+  },
+  {
+   "key": "not-uygulamasi-yeni",
+   "kind": "fact",
+   "text": "2025'ten beri notlarını Obsidian'da tutuyor ve kasası yerel diskte günlük olarak yedekleniyor.",
+   "entity": "not-uygulamasi",
+   "attribute": "uygulama"
+  },
+  {
+   "key": "bulut-depolama-eski",
+   "kind": "fact",
+   "text": "2023'e kadar aile fotoğraflarını Google Drive'da saklıyordu.",
+   "entity": "bulut-depolama",
+   "attribute": "saglayici"
+  },
+  {
+   "key": "bulut-depolama-yeni",
+   "kind": "fact",
+   "text": "2024'ten beri aile fotoğraflarını Proton Drive'ın 500 GB'lık aile planında saklıyor.",
+   "entity": "bulut-depolama",
+   "attribute": "saglayici"
+  },
+  {
+   "key": "kosu-ayakkabisi-eski",
+   "kind": "fact",
+   "text": "2022-2023 arasında koşu için Nike Pegasus 39 kullanıyordu.",
+   "entity": "kosu-ayakkabisi",
+   "attribute": "marka"
+  },
+  {
+   "key": "kosu-ayakkabisi-yeni",
+   "kind": "fact",
+   "text": "2024'ten beri Hoka Clifton 9 kullanıyor ve diz ağrısını azalttığı için bu modele geçti.",
+   "entity": "kosu-ayakkabisi",
+   "attribute": "marka"
+  },
+  {
+   "key": "gen-harita-port",
+   "kind": "fact",
+   "text": "gen-harita arka ucu yerelde 8100 portunda çalışıyor ve üretimde Caddy 443'ten bu porta vekillik yapıyor.",
+   "scope": "gen-harita"
+  },
+  {
+   "key": "gen-harita-log",
+   "kind": "fact",
+   "text": "gen-harita logları systemd journal'a yazılıyor ve hata ayıklarken journalctl -u gen-harita -f kullanılıyor.",
+   "scope": "gen-harita"
+  },
+  {
+   "key": "gen-harita-test",
+   "kind": "fact",
+   "text": "gen-harita testleri pytest ile yazılıyor ve CI'da yüzde 85 kapsam eşiğinin altına düşünce iş akışı duruyor.",
+   "scope": "gen-harita"
+  },
+  {
+   "key": "gen-harita-deploy",
+   "kind": "fact",
+   "text": "gen-harita Hetzner'deki CX22 sunucuya Docker Compose ile kuruluyor ve imaj GitHub Actions'ta derleniyor.",
+   "scope": "gen-harita"
+  },
+  {
+   "key": "gen-harita-onbellek",
+   "kind": "fact",
+   "text": "gen-harita'da gen açıklamaları Redis 7'de 6 saatlik TTL ile önbelleğe alınıyor.",
+   "scope": "gen-harita"
+  },
+  {
+   "key": "gen-harita-arayuz",
+   "kind": "fact",
+   "text": "gen-harita arayüzü React 18 ve Vite ile yazılıyor ve varyant grafikleri D3.js ile çiziliyor.",
+   "scope": "gen-harita"
+  },
+  {
+   "key": "gen-harita-karar",
+   "kind": "decision",
+   "text": "gen-harita'da ağır GWAS hesaplarını istek içinde değil Celery kuyruğunda çalıştırma kararı alındı.",
+   "scope": "gen-harita"
+  },
+  {
+   "key": "gen-harita-ders",
+   "kind": "lesson",
+   "text": "gen-harita'da veritabanı bağlantı havuzunu 5 ile sınırlayınca toplu sorgular kilitlendi.",
+   "scope": "gen-harita",
+   "pattern": "Bağlantı havuzunu çok küçük tutmak",
+   "why_wrong": "Paralel işler sıraya girdi ve istekler zaman aşımına uğradı"
+  },
+  {
+   "key": "gen-harita-db-eski",
+   "kind": "fact",
+   "text": "2024'e kadar gen-harita verileri geliştirici dizinindeki tek dosyalık SQLite veritabanında tutuluyordu.",
+   "scope": "gen-harita",
+   "entity": "veritabani",
+   "attribute": "saglayici"
+  },
+  {
+   "key": "gen-harita-db-yeni",
+   "kind": "fact",
+   "text": "2025'ten beri gen-harita verileri Neon üzerinde PostgreSQL 16'da tutuluyor ve yedekler günlük alınıyor.",
+   "scope": "gen-harita",
+   "entity": "veritabani",
+   "attribute": "saglayici"
+  },
+  {
+   "key": "atlas-kutu-port",
+   "kind": "fact",
+   "text": "atlas-kutu yerelde 9200 portunu dinliyor ve üretimde Fly.io proxy'si 443'ten bu porta yönlendiriyor.",
+   "scope": "atlas-kutu"
+  },
+  {
+   "key": "atlas-kutu-db",
+   "kind": "fact",
+   "text": "atlas-kutu verileri /var/lib/atlas-kutu/atlas.db dosyasındaki SQLite veritabanında WAL modunda tutuluyor.",
+   "scope": "atlas-kutu"
+  },
+  {
+   "key": "atlas-kutu-log",
+   "kind": "fact",
+   "text": "atlas-kutu JSON satır loglarını /var/log/atlas-kutu/app.log dosyasına yazıyor ve lumberjack ile 100 MB'ta döndürüyor.",
+   "scope": "atlas-kutu"
+  },
+  {
+   "key": "atlas-kutu-test",
+   "kind": "fact",
+   "text": "atlas-kutu testleri go test ./... ile çalışıyor ve her yeni işleyici için en az bir tablo testi yazılıyor.",
+   "scope": "atlas-kutu"
+  },
+  {
+   "key": "atlas-kutu-deploy",
+   "kind": "fact",
+   "text": "atlas-kutu Fly.io'da fra bölgesinde tek makine ve 10 GB kalıcı volume ile çalışıyor.",
+   "scope": "atlas-kutu"
+  },
+  {
+   "key": "atlas-kutu-onbellek",
+   "kind": "fact",
+   "text": "atlas-kutu küçük resimleri diskte 2 GB sınırlı bir önbellekte tutuyor ve sınır aşılınca en eski dosyalar siliniyor.",
+   "scope": "atlas-kutu"
+  },
+  {
+   "key": "atlas-kutu-karar",
+   "kind": "decision",
+   "text": "atlas-kutu'nun arka ucu için Python yerine Go seçildi ve tek ikili dosya olarak dağıtım kolaylığı belirleyici oldu.",
+   "scope": "atlas-kutu"
+  },
+  {
+   "key": "atlas-kutu-ders",
+   "kind": "lesson",
+   "text": "atlas-kutu'da SQLite yazma kilidi yüzünden toplu içe aktarma sırasında okuma istekleri 30 saniye bekledi.",
+   "scope": "atlas-kutu",
+   "pattern": "Tek bağlantıyla paralel yazma yapmak",
+   "why_wrong": "WAL modu açık olsa da yazma kilidi okumaları geciktirdi"
+  },
+  {
+   "key": "atlas-kutu-depolama-eski",
+   "kind": "fact",
+   "text": "atlas-kutu'nun görselleri 2025'e kadar sunucudaki yerel diskte tutuluyordu.",
+   "scope": "atlas-kutu",
+   "entity": "gorsel-depolama",
+   "attribute": "saglayici"
+  },
+  {
+   "key": "atlas-kutu-depolama-yeni",
+   "kind": "fact",
+   "text": "2025'ten beri atlas-kutu görselleri Cloudflare R2 kovasında tutuluyor ve ön yüz imzalı URL ile erişiyor.",
+   "scope": "atlas-kutu",
+   "entity": "gorsel-depolama",
+   "attribute": "saglayici"
+  },
+  {
+   "key": "rota-defteri-port",
+   "kind": "fact",
+   "text": "rota-defteri arka ucu yerelde 4300 portunda çalışıyor ve Railway bu değeri PORT ortam değişkeniyle eziyor.",
+   "scope": "rota-defteri"
+  },
+  {
+   "key": "rota-defteri-db",
+   "kind": "fact",
+   "text": "rota-defteri verileri MongoDB Atlas'ın M0 katmanında rota_defteri veritabanında duruyor.",
+   "scope": "rota-defteri"
+  },
+  {
+   "key": "rota-defteri-log",
+   "kind": "fact",
+   "text": "rota-defteri logları pino ile JSON olarak stdout'a yazıyor ve Better Stack'e gönderiliyor.",
+   "scope": "rota-defteri"
+  },
+  {
+   "key": "rota-defteri-test",
+   "kind": "fact",
+   "text": "rota-defteri'nde birim testleri Vitest, uçtan uca testler Playwright ile çalışıyor.",
+   "scope": "rota-defteri"
+  },
+  {
+   "key": "rota-defteri-deploy",
+   "kind": "fact",
+   "text": "rota-defteri'nin arayüzü Vercel'de, API'si Railway'de barındırılıyor ve iki ortam da main dalından otomatik dağıtılıyor.",
+   "scope": "rota-defteri"
+  },
+  {
+   "key": "rota-defteri-onbellek",
+   "kind": "fact",
+   "text": "rota-defteri'nde rota hesapları Upstash Redis'te 15 dakikalık TTL ile önbelleğe alınıyor.",
+   "scope": "rota-defteri"
+  },
+  {
+   "key": "rota-defteri-karar",
+   "kind": "decision",
+   "text": "rota-defteri'nde harita için Google Maps yerine Mapbox GL JS kullanılmasına karar verildi ve aylık 50 bin ücretsiz yükleme yeterli görüldü.",
+   "scope": "rota-defteri"
+  },
+  {
+   "key": "rota-defteri-ders",
+   "kind": "lesson",
+   "text": "rota-defteri'nde MongoDB sorgusuna indeks eklemeyi unutunca rota listesi 8 saniyede açıldı.",
+   "scope": "rota-defteri",
+   "pattern": "Sorguya indeks eklemeyi unutmak",
+   "why_wrong": "Koleksiyon taraması listeyi yavaşlattı"
+  },
+  {
+   "key": "rota-defteri-harita",
+   "kind": "fact",
+   "text": "rota-defteri'nde yükseklik profili için OpenTopoData servisi kullanılıyor ve istekler 100'lük gruplar halinde atılıyor.",
+   "scope": "rota-defteri"
+  },
+  {
+   "key": "rota-defteri-gpx",
+   "kind": "task",
+   "text": "GPX dışa aktarımında Türkçe karakterli dosya adlarının bozulmasını düzelt.",
+   "scope": "rota-defteri",
+   "state": "open",
+   "due": "2026-12-20"
+  }
+ ]
+}

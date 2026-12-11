@@ -1,0 +1,47 @@
+# GitHub backup / multiple devices
+
+> Back to the [README](../README.md). Türkçesi: aynı adın `.tr.md` dosyası.
+
+The vault is backed up in a **private** GitHub repository and devices sync automatically (S-61).
+Three steps:
+
+```bash
+gh auth login                                # (1) GitHub identity — or GITHUB_TOKEN in the environment
+./bellek github kur                          # (2) private repository + first push + automatic sync
+./bellek github baglan <sahip>/bellek-vault  # (3) the other device: clone
+cd ~/bellek && ./bellek setup                #     and install; the approval came with the repository, automatic sync is on
+```
+
+What `bellek github kur` does: if the repository doesn't exist it creates it as **private**, **verifies** with GitHub that it is private
+(public/unknown → rejects), if the repository is non-empty it looks for shared history with this vault (rejects if unrelated: foreign history is not pushed
+into an existing repository, clone it instead), writes the remote as `origin`, runs the `bellek gizlilik` scan
+(rejects if there are secrets), does the first push and turns on automatic sync. A human gives the approval; the approval
+lives in `policy.json` (the agent can't write that file, it can only turn it off), and because it travels with the repository, every device
+that clones the repository syncs automatically.
+
+**If you're away from the computer, the approval isn't lost.** If the agent session has a desktop window (or you pass `--bekle`),
+the approval window opens in a separate process **indefinitely**; the command returns immediately, and when you come back and
+press "Onayla" (Approve), the installation proceeds by itself. Only one window opens at a time; the result is shown by
+`bellek github durum` (or `bellek senkron durum`): pending / done / rejected / error.
+If you run `./bellek github kur` from your own terminal, you approve instantly.
+
+Automatic sync: at every session start and turn end (after the commit), a detached, silent
+`bellek sync --otomatik` runs; at most once per `senkron_min_aralik_sn` (120 s), without overlapping.
+Before every push, it re-verifies that the repository is private (1-hour cache, S-115; if it can't be verified, it pushes if the last
+successful verification is less than 7 days old). If the repository turns out to be public, pushing stops, automatic sync
+is turned off and `bellek doctor` reports an ERROR. Verification is platform-independent (including manual `bellek sync`): on GitHub via the
+API; on other servers (GitLab, Gitea, your own server) and when the API is unreachable, it tries to read the repository without credentials;
+if it can be read, the repository is public and nothing is pushed. Only a local path/`file://` remote is unchecked. To turn it off: `./bellek senkron otomatik --kapat` (no approval needed; safe).
+
+```bash
+bellek gizlilik                 # check BEFORE push: secrets, absolute home paths, e-mail
+bellek gizlilik --path <dir>    # same pre-push check on any git repository (no vault required)
+bellek sync                     # manual: fetch, merge, push (push only from the terminal)
+bellek github durum             # approval status + last sync
+```
+
+`bellek gizlilik` scans the HEAD tree and the reachable git history; if it finds a secret, the exit code is
+non-zero and it doesn't print the value, only `yol:satır (desen)`. A secret that has once entered the history
+stays in the clone and the remote copy: it must be cleaned before pushing (`filter-repo` in the terminal).
+The repository must be **private**; `.index`, session state, locks and `serve-token` stay out of git.
+`bellek backup` produces an unencrypted tar.gz — **don't upload** this archive to the cloud or a repository.

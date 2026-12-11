@@ -1,0 +1,554 @@
+{
+ "version": 1,
+ "now": "2026-11-12T12:00:00Z",
+ "projects": {
+  "ajan-panel": "/holdout/ajan-panel",
+  "fatura-servisi": "/holdout/fatura-servisi",
+  "blog-sitesi": "/holdout/blog-sitesi"
+ },
+ "sources": {},
+ "notes": [
+  {
+   "key": "n-editor",
+   "kind": "preference",
+   "text": "Kod yazarken Neovim kullanıyorum, VS Code yalnızca uzak oturumlarda."
+  },
+  {
+   "key": "n-dil",
+   "kind": "preference",
+   "text": "Commit mesajlarını İngilizce, kod yorumlarını Türkçe yazarım."
+  },
+  {
+   "key": "n-kahve",
+   "kind": "fact",
+   "text": "Sabahları sade filtre kahve içiyorum, öğleden sonra kafeini kesiyorum."
+  },
+  {
+   "key": "n-uyku",
+   "kind": "preference",
+   "text": "Gece 23:30'dan sonra çalışmamaya karar verdim, uyku düzeni için."
+  },
+  {
+   "key": "n-spor",
+   "kind": "fact",
+   "text": "Salı ve cuma akşamları yüzmeye gidiyorum."
+  },
+  {
+   "key": "n-doktor",
+   "kind": "task",
+   "text": "Diş hekimi kontrolü için randevu al.",
+   "state": "open",
+   "due": "2026-11-20"
+  },
+  {
+   "key": "n-pytest",
+   "kind": "procedure",
+   "text": "Testleri çalıştırmak için uv run pytest -x -q komutunu kullan.",
+   "body": "## Notlar\n- -x ilk hatada durur\n- -q çıktıyı kısaltır"
+  },
+  {
+   "key": "n-uv",
+   "kind": "preference",
+   "text": "Python paket yönetimi için pip yerine uv tercih ediyorum."
+  },
+  {
+   "key": "n-git-rebase",
+   "kind": "preference",
+   "text": "Feature dallarını merge yerine rebase ile güncelliyorum."
+  },
+  {
+   "key": "n-docker-temizle",
+   "kind": "procedure",
+   "text": "Disk dolduğunda docker system prune -af --volumes ile eski imajları temizle."
+  },
+  {
+   "key": "n-ssh",
+   "kind": "fact",
+   "text": "Sunucuya bağlanırken ~/.ssh/config içindeki hetzner-1 takma adını kullanıyorum."
+  },
+  {
+   "key": "n-ayse",
+   "kind": "fact",
+   "text": "Ayşe Demir ürün yöneticisi; sprint planlamasını o yapıyor."
+  },
+  {
+   "key": "n-mert",
+   "kind": "fact",
+   "text": "Mert Kaya altyapı tarafında; Kubernetes erişimleri için ona yazılır."
+  },
+  {
+   "key": "n-toplanti-pzt",
+   "kind": "fact",
+   "text": "Pazartesi 10:00'da haftalık ekip toplantısı var.",
+   "entity": "ekip-toplantisi",
+   "attribute": "zaman"
+  },
+  {
+   "key": "n-toplanti-yeni",
+   "kind": "fact",
+   "text": "Haftalık ekip toplantısı Çarşamba 11:00'e taşındı.",
+   "entity": "ekip-toplantisi",
+   "attribute": "zaman"
+  },
+  {
+   "key": "n-model-eski",
+   "kind": "fact",
+   "text": "Ajanlarda varsayılan model Haiku olarak ayarlı.",
+   "entity": "ajan-model",
+   "attribute": "varsayilan"
+  },
+  {
+   "key": "n-model-yeni",
+   "kind": "decision",
+   "text": "Ajan görevlerinde varsayılan model olarak Sonnet kullanılacak, Opus yalnız zor planlamada.",
+   "body": "## Gerekçe\nMaliyet ve hız dengesi; Haiku kod görevlerinde yetersiz kaldı.",
+   "entity": "ajan-model",
+   "attribute": "varsayilan"
+  },
+  {
+   "key": "n-deploy-eski",
+   "kind": "procedure",
+   "text": "Dağıtım için Fabric betikleri kullanılıyor.",
+   "entity": "dagitim",
+   "attribute": "arac"
+  },
+  {
+   "key": "n-deploy-yeni",
+   "kind": "decision",
+   "text": "Dağıtım artık GitHub Actions ile yapılıyor, Fabric kaldırıldı.",
+   "entity": "dagitim",
+   "attribute": "arac"
+  },
+  {
+   "key": "n-mcp",
+   "kind": "fact",
+   "text": "MCP sunucuları ~/.config/agents/mcp.json dosyasında tanımlı."
+  },
+  {
+   "key": "n-hook-hata",
+   "kind": "episode",
+   "text": "Ekim'de pre-commit hook'u sessizce atlandı; sebep core.hooksPath ayarının boş kalmasıydı."
+  },
+  {
+   "key": "n-tmux",
+   "kind": "preference",
+   "text": "Terminalde tmux ile iki panel: solda editör, sağda test."
+  },
+  {
+   "key": "n-font",
+   "kind": "preference",
+   "text": "Terminal fontu JetBrains Mono 13 punto."
+  },
+  {
+   "key": "n-tema",
+   "kind": "preference",
+   "text": "Karanlık tema kullanıyorum, açık tema gözümü yoruyor."
+  },
+  {
+   "key": "n-vpn",
+   "kind": "procedure",
+   "text": "Şirket ağına bağlanmak için wg-quick up work komutunu çalıştır."
+  },
+  {
+   "key": "n-yedek",
+   "kind": "procedure",
+   "text": "Yedekler her gece 03:00'te restic ile Backblaze'e gidiyor."
+  },
+  {
+   "key": "n-restic-parola",
+   "kind": "fact",
+   "text": "restic parolası parola yöneticisinde 'backup-restic' kaydında."
+  },
+  {
+   "key": "n-ilac",
+   "kind": "fact",
+   "text": "D vitamini takviyesini kahvaltıdan sonra alıyorum."
+  },
+  {
+   "key": "n-aliskanlik",
+   "kind": "preference",
+   "text": "Derin çalışma için telefonu başka odada bırakıyorum."
+  },
+  {
+   "key": "n-kitap",
+   "kind": "fact",
+   "text": "Şu an Designing Data-Intensive Applications kitabını okuyorum, 6. bölümdeyim."
+  },
+  {
+   "key": "n-timeout",
+   "kind": "fact",
+   "text": "HTTP istemcisinde zaman aşımı belirtmezsen istek sonsuza kadar asılı kalabilir."
+  },
+  {
+   "key": "n-ruff",
+   "kind": "preference",
+   "text": "Lint ve format için ruff kullanıyorum, black ve flake8 kaldırıldı."
+  },
+  {
+   "key": "n-typecheck",
+   "kind": "decision",
+   "text": "Tip denetimi için mypy yerine pyright seçildi çünkü daha hızlı."
+  },
+  {
+   "key": "n-llm-eval",
+   "kind": "procedure",
+   "text": "Ajan değişikliklerinden sonra eval setini çalıştır: make eval; skor %2'den fazla düşerse geri al."
+  },
+  {
+   "key": "n-prompt-cache",
+   "kind": "fact",
+   "text": "Prompt cache ömrü beş dakika; uzun oturumlarda sistem istemini sabit tut."
+  },
+  {
+   "key": "n-token-butce",
+   "kind": "decision",
+   "text": "Bir ajan oturumu için token bütçesi 200 bin ile sınırlandı."
+  },
+  {
+   "key": "n-sqlite-wal",
+   "kind": "fact",
+   "text": "SQLite'ta eşzamanlı okuma için WAL modunu açtım."
+  },
+  {
+   "key": "n-retro",
+   "kind": "episode",
+   "text": "Geçen cuma retro toplantısında deploy sürelerinin uzadığı konuşuldu; Mert önbellek önerdi."
+  },
+  {
+   "key": "n-monorepo",
+   "kind": "decision",
+   "text": "Üç servis tek monorepoda toplanmayacak, ayrı depolar olarak kalacak."
+  },
+  {
+   "key": "n-1on1",
+   "kind": "fact",
+   "text": "Yönetici Can Özkan ile her ayın ilk perşembesi birebir görüşme yapılıyor."
+  },
+  {
+   "key": "n-kira",
+   "kind": "fact",
+   "text": "Ev kirası her ayın 5'inde ödeniyor."
+  },
+  {
+   "key": "n-elektrik",
+   "kind": "task",
+   "text": "Elektrik faturasını öde.",
+   "state": "open",
+   "due": "2026-11-14"
+  },
+  {
+   "key": "n-pasaport",
+   "kind": "task",
+   "text": "Pasaport yenileme başvurusunu yap.",
+   "state": "open",
+   "due": "2027-01-10"
+  },
+  {
+   "key": "n-araba",
+   "kind": "fact",
+   "text": "Arabanın kışlık lastik değişimi kasım ayında yapılacak."
+  },
+  {
+   "key": "n-diyet",
+   "kind": "preference",
+   "text": "Akşam yemeğinden sonra tatlı yemiyorum."
+  },
+  {
+   "key": "n-su",
+   "kind": "fact",
+   "text": "Günde en az iki litre su içmeyi hedefliyorum."
+  },
+  {
+   "key": "n-gozluk",
+   "kind": "fact",
+   "text": "Ekran gözlüğü numarası değişti; yeni gözlük aralıkta hazır olacak."
+  },
+  {
+   "key": "n-port-cakisma",
+   "kind": "procedure",
+   "text": "Port çakışması olursa lsof -i :PORT ile süreci bul ve kill et."
+  },
+  {
+   "key": "n-journalctl",
+   "kind": "procedure",
+   "text": "Servis loglarına bakmak için journalctl -u servis-adi -f kullan."
+  },
+  {
+   "key": "n-nginx",
+   "kind": "fact",
+   "text": "nginx yapılandırması /etc/nginx/sites-enabled altında."
+  },
+  {
+   "key": "n-cert",
+   "kind": "procedure",
+   "text": "TLS sertifikaları certbot ile yenilenir; certbot renew --dry-run ile dene."
+  },
+  {
+   "key": "n-redis",
+   "kind": "fact",
+   "text": "Redis önbelleği yalnız oturum verisi ve rate limit için kullanılıyor."
+  },
+  {
+   "key": "n-ci-saat",
+   "kind": "episode",
+   "text": "CI'da testler yerelde geçip sunucuda düşüyordu; saat dilimi UTC olmadığı içindi."
+  },
+  {
+   "key": "n-apikey",
+   "kind": "preference",
+   "text": "API anahtarlarını asla repoya koyma; direnv ve .envrc kullan."
+  },
+  {
+   "key": "n-subagent",
+   "kind": "decision",
+   "text": "Uzun araştırma görevleri alt ajanlara bölünecek; her alt ajan tek soruya odaklanır."
+  },
+  {
+   "key": "n-ajan-hafiza",
+   "kind": "fact",
+   "text": "Ajan hafızası Markdown dosyalarında tutuluyor; gerçek kaynak dosyalar, indeks yalnızca türetilmiş."
+  },
+  {
+   "key": "n-rapor",
+   "kind": "preference",
+   "text": "Haftalık özeti Cuma günü öğleden sonra yazıyorum."
+  },
+  {
+   "key": "n-konferans",
+   "kind": "fact",
+   "text": "PyCon TR konferansına konuşmacı başvurusu eylülde yapıldı, yanıt bekleniyor."
+  },
+  {
+   "key": "n-laptop",
+   "kind": "fact",
+   "text": "Yeni dizüstü bilgisayar ThinkPad X1 Carbon, Arch tabanlı dağıtım kurulu."
+  },
+  {
+   "key": "n-klavye",
+   "kind": "preference",
+   "text": "Mekanik klavyede Colemak-DH düzeni kullanıyorum."
+  },
+  {
+   "key": "n-uyari",
+   "kind": "decision",
+   "text": "Üretimde hata uyarıları yalnız Telegram'a gider, e-posta kapatıldı."
+  },
+  {
+   "key": "n-oncall",
+   "kind": "fact",
+   "text": "Nöbet çizelgesinde ben ayın son haftasındayım."
+  },
+  {
+   "key": "n-ingilizce",
+   "kind": "preference",
+   "text": "Teknik dokümantasyonu İngilizce okurum ama notları Türkçe tutarım."
+  },
+  {
+   "key": "n-fts",
+   "kind": "fact",
+   "text": "SQLite FTS5 ile tam metin arama yapıyorum; unicode61 tokenizer remove_diacritics ayarlı."
+  },
+  {
+   "key": "n-kisa-kayit",
+   "kind": "decision",
+   "text": "Hafıza kayıtları kısa tutulacak; uzun açıklama gövdeye yazılır."
+  },
+  {
+   "key": "ap-stack",
+   "kind": "fact",
+   "scope": "ajan-panel",
+   "text": "ajan-panel arayüzü React ve TypeScript, arka ucu FastAPI ile yazıldı."
+  },
+  {
+   "key": "ap-sse",
+   "kind": "decision",
+   "scope": "ajan-panel",
+   "text": "ajan-panel canlı log akışı için WebSocket yerine Server-Sent Events kullanıyor."
+  },
+  {
+   "key": "ap-auth",
+   "kind": "fact",
+   "scope": "ajan-panel",
+   "text": "ajan-panel girişi GitHub OAuth ile; oturum çerezi 7 gün geçerli."
+  },
+  {
+   "key": "ap-bug",
+   "kind": "episode",
+   "scope": "ajan-panel",
+   "text": "Log akışı proxy arkasında kopuyordu; nginx'te proxy_buffering off yapılınca düzeldi."
+  },
+  {
+   "key": "ap-test",
+   "kind": "procedure",
+   "scope": "ajan-panel",
+   "text": "ajan-panel e2e testleri için npx playwright test komutunu çalıştır."
+  },
+  {
+   "key": "ap-port-eski",
+   "kind": "fact",
+   "scope": "ajan-panel",
+   "text": "ajan-panel geliştirme sunucusu 3000 portunda çalışır.",
+   "entity": "ajan-panel-dev",
+   "attribute": "port"
+  },
+  {
+   "key": "ap-port-yeni",
+   "kind": "fact",
+   "scope": "ajan-panel",
+   "text": "ajan-panel geliştirme sunucusu 5173 portunda (Vite) çalışır.",
+   "entity": "ajan-panel-dev",
+   "attribute": "port"
+  },
+  {
+   "key": "ap-sayfa",
+   "kind": "preference",
+   "scope": "ajan-panel",
+   "text": "ajan-panel'de tablolar 50 satırlık sayfalarla gösterilir."
+  },
+  {
+   "key": "ap-env",
+   "kind": "fact",
+   "scope": "ajan-panel",
+   "text": "ajan-panel için .env.local dosyasında VITE_API_URL tanımlı olmalı."
+  },
+  {
+   "key": "ap-tema",
+   "kind": "task",
+   "scope": "ajan-panel",
+   "text": "ajan-panel için koyu tema geçişini bitir.",
+   "state": "open",
+   "due": "2026-11-18"
+  },
+  {
+   "key": "ap-rl",
+   "kind": "task",
+   "scope": "ajan-panel",
+   "text": "ajan-panel'e rate limit middleware'i ekle.",
+   "state": "done"
+  },
+  {
+   "key": "fs-stack",
+   "kind": "fact",
+   "scope": "fatura-servisi",
+   "text": "fatura-servisi Go ile yazıldı, HTTP katmanında chi router var."
+  },
+  {
+   "key": "fs-db-eski",
+   "kind": "fact",
+   "scope": "fatura-servisi",
+   "text": "fatura-servisi veritabanı olarak MySQL 8 kullanıyor.",
+   "entity": "fatura-db",
+   "attribute": "motor"
+  },
+  {
+   "key": "fs-db-yeni",
+   "kind": "decision",
+   "scope": "fatura-servisi",
+   "text": "fatura-servisi veritabanı PostgreSQL 16'ya geçti, MySQL bırakıldı.",
+   "entity": "fatura-db",
+   "attribute": "motor"
+  },
+  {
+   "key": "fs-kdv",
+   "kind": "decision",
+   "scope": "fatura-servisi",
+   "text": "KDV hesaplamasında float yerine kuruş cinsinden tamsayı kullanıyoruz."
+  },
+  {
+   "key": "fs-pdf",
+   "kind": "fact",
+   "scope": "fatura-servisi",
+   "text": "PDF faturalar wkhtmltopdf yerine chromedp ile üretiliyor."
+  },
+  {
+   "key": "fs-bug",
+   "kind": "episode",
+   "scope": "fatura-servisi",
+   "text": "Kasım başında çift fatura kesildi; idempotency anahtarı eksikti."
+  },
+  {
+   "key": "fs-migr",
+   "kind": "procedure",
+   "scope": "fatura-servisi",
+   "text": "Migrasyon çalıştırmak için make migrate-up; geri almak için make migrate-down."
+  },
+  {
+   "key": "fs-gib",
+   "kind": "fact",
+   "scope": "fatura-servisi",
+   "text": "e-Fatura entegrasyonu için GİB test portalı kimlik bilgileri staging'de."
+  },
+  {
+   "key": "fs-iade",
+   "kind": "task",
+   "scope": "fatura-servisi",
+   "text": "fatura-servisi için iade faturası uç noktasını yaz.",
+   "state": "open",
+   "due": "2026-11-25"
+  },
+  {
+   "key": "fs-port",
+   "kind": "fact",
+   "scope": "fatura-servisi",
+   "text": "fatura-servisi yerelde 8080 portunda çalışır."
+  },
+  {
+   "key": "bs-stack",
+   "kind": "fact",
+   "scope": "blog-sitesi",
+   "text": "blog-sitesi Hugo ile üretiliyor, tema olarak PaperMod kullanıyor."
+  },
+  {
+   "key": "bs-deploy",
+   "kind": "procedure",
+   "scope": "blog-sitesi",
+   "text": "blog-sitesi her main push'unda Cloudflare Pages'e yayınlanır."
+  },
+  {
+   "key": "bs-yazi",
+   "kind": "task",
+   "scope": "blog-sitesi",
+   "text": "Agent memory üzerine blog yazısını Pazar gününe kadar taslak yap.",
+   "state": "open",
+   "due": "2026-11-15"
+  },
+  {
+   "key": "bs-port",
+   "kind": "fact",
+   "scope": "blog-sitesi",
+   "text": "blog-sitesi yerelde hugo server ile 1313 portunda açılır."
+  },
+  {
+   "key": "bs-gorsel",
+   "kind": "decision",
+   "scope": "blog-sitesi",
+   "text": "Blog yazılarında kapak görseli WebP formatında ve 1200x630 olmalı."
+  },
+  {
+   "key": "bs-yorum",
+   "kind": "decision",
+   "scope": "blog-sitesi",
+   "text": "Yorum sistemi olarak Giscus seçildi, Disqus reddedildi çünkü izleyici takibi var."
+  },
+  {
+   "key": "bs-slug",
+   "kind": "episode",
+   "scope": "blog-sitesi",
+   "text": "Türkçe başlıklardaki ı ve ş harfleri slug'da bozuluyordu; slugify ayarı düzeltildi."
+  },
+  {
+   "key": "bs-stat",
+   "kind": "fact",
+   "scope": "blog-sitesi",
+   "text": "Blog istatistiği için Plausible kullanılıyor."
+  }
+ ],
+ "after": [],
+ "filler": {
+  "count": 0,
+  "seed": 1,
+  "words_per_note": 1,
+  "vocab": "x"
+ },
+ "common_suffix": ""
+}
