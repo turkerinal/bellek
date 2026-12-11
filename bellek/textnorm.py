@@ -91,8 +91,9 @@ _SUFFIXES = tuple(sorted(
     """
     iyorum iyorsun iyoruz iyor uyor irken arken erken urken makta mekte mak mek
     melisiniz malisiniz meliyim maliyim melisin malisin meliyiz maliyiz meli mali
-    abilirim ebilirim abilir ebilir yalim yelim alim elim mam mem
-    acak ecek dik dim din duk dum tik tim mis mus ince unca ip up
+    abilirim ebilirim abilir ebilir yalim yelim alim elim mam mem yayim yeyim ayim eyim
+    arsa erse irsa irse ursa urse ir ur ar er
+    acak ecek dik dim din duk dum dun tik tim di du mis mus inca ince unca unce ip up
     larindan lerinden larinda lerinde larina lerine larini lerini lariyla leriyle
     lari leri lar ler
     sindan sinden sinda sinde sina sine sini siyla siyle
@@ -207,6 +208,27 @@ fold_tr = functools.lru_cache(maxsize=16)(_fold_tr_hesap)
 fold_tr.__doc__ = _fold_tr_hesap.__doc__
 stem = functools.lru_cache(maxsize=65536)(_stem_hesap)
 stem.__doc__ = _stem_hesap.__doc__
+
+
+# İndeks terimleri bu modülün tablolarından türer (ek tablosu, durak sözcükler, katlama, bölme). 0.75.0'da tablo
+# değişti ama indeks sürümü artmadı: güncellenen motor eski köklerle kurulu indekse yeni köklerle soru sordu
+# (canlı vault kopyasında sınav-2 MRR 0,956 → 0,911). Parmak izi indeks sürümüne girer; terim üretimi değişince
+# indeks kendiliğinden yeniden kurulur, elle sürüm artırmayı unutmak artık mümkün değil.
+_PARMAK_IZI_ORNEK = (
+    "Kullanıcıların sertifikaları yenilenmeliydi; yapayım, geldi, azalınca, olursa, kotası, hitabım, "
+    "ışığı kitabı S-60 Straße 𝐒𝐞𝐫𝐯𝐞𝐫 東京都 서울특별시 ภาษาไทย हिन्दी العربية Ελληνικά bana nerede etmek"
+)
+
+
+def terim_parmak_izi() -> str:
+    """Terim üretiminin (`terms`) kısa parmak izi: tablolar ve sabit bir örnek metnin çıktısı."""
+    h = hashlib.sha256()
+    for parca in (_SUFFIXES, sorted(STOPWORDS), sorted(ARAMA_STOPWORDS), sorted(_UZUN_KOK_EKLERI),
+                  sorted(_SOFTEN.items()), _MIN_STEM, _terms_hesap_ham(_PARMAK_IZI_ORNEK),
+                  [_stem_hesap(t) for t in _terms_hesap_ham(_PARMAK_IZI_ORNEK)], id_tokens(_PARMAK_IZI_ORNEK)):
+        h.update(repr(parca).encode("utf-8"))
+        h.update(b"\0")
+    return h.hexdigest()[:10]
 
 
 def onbellek_temizle() -> None:
