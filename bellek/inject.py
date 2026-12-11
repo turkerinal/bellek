@@ -13,7 +13,7 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from . import audit
@@ -237,6 +237,14 @@ def _clip(line: str, limit: int) -> str:
     return head + CLIP_SUFFIX
 
 
+def _gun_farki(ts: str | None, today: str) -> int | None:
+    """`ts` (ISO tarih/zaman) ile `today` (YYYY-MM-DD) arasındaki tam gün; okunamazsa None."""
+    try:
+        return (date.fromisoformat(today[:10]) - date.fromisoformat((ts or "")[:10])).days
+    except ValueError:
+        return None
+
+
 def _line(r, pin_limit: int = 700, label: str | None = None, today: str | None = None) -> str:
     # Derinlemesine savunma: diske elle bırakılmış ya da eski sürümün yazdığı kayıt satır sonu
     # taşısa bile her alan tek satır basılır; kart yapısı (## bölüm, - [id] öğe) yalnız bizden gelir.
@@ -256,6 +264,12 @@ def _line(r, pin_limit: int = 700, label: str | None = None, today: str | None =
         # gelecekteki gibi okunuyor, ajan gecikmeyi kullanıcıya hatırlatmıyordu.
         if r["due"] and today and r["due"][:10] < today:
             due += " · overdue"
+        elif not r["due"] and today:
+            # İkinci denetim 2026-12-12: vadesiz iş haftalarca güncellenmeden kartta kalıyordu (yapılmış olanlar
+            # dahil); yaşı görünür olunca ajan kapatmayı ya da durumunu kullanıcıya sorabilir.
+            yas = _gun_farki(r["valid_from"] or r["created"], today)
+            if yas is not None and yas >= C.get("card_stale_task_days"):
+                due += f" · open {yas}d, still current?"
         return f"- [{lid}] {r['text']}{due}"
     st = "" if r["source_status"] == "fresh" else f" (source: {r['source_status']})"
     prefix = f"- [{lid}] "

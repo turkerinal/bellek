@@ -143,6 +143,9 @@ CONSTANTS: dict[str, dict] = {
     "recall_log_max_rows": {"value": 100000, "class": "VARSAYILAN", "ref": "test:test_coverage.RecallLogReason"},
     # --- kart ---
     "card_recent_episodes": {"value": 3, "class": "VARSAYILAN", "ref": "PROVISIONAL"},
+    # İkinci denetim 2026-12-12: vadesiz açık iş bu kadar gün hiç güncellenmediyse kartta yaşıyla işaretlenir; ajan
+    # kullanıcıya hâlâ geçerli mi diye sorabilir (canlıda 25 günlük ve aslında yapılmış işler kartı dolduruyordu).
+    "card_stale_task_days": {"value": 14, "class": "VARSAYILAN", "ref": "test:test_kart_s2.BayatIs"},
     "card_recent_decisions": {"value": 5, "class": "VARSAYILAN", "ref": "PROVISIONAL"},
     # S-65: karar/oturum satırının karttaki tavanı (kimlik korunur, kesme ` […]` ile görünür; tam metin
     # `bellek show <id>`'de). Tercih ve ders satırları tavanlanmaz: ajan kuralı bütün görmeli.
