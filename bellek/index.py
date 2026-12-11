@@ -67,7 +67,9 @@ CREATE TABLE IF NOT EXISTS future_schema(path TEXT PRIMARY KEY, id TEXT, schema 
 # 7: log_cursor.prefix_sha256 — birleşim (union) sonrası imleç kayarsa dosya baştan okunur (S-59).
 # 9: notes_meta.topic (S-98 konu katmanı).
 # 10: hece yazılarının (Hint, Tay, Khmer...) işaretleri korunur, Tay/Lao/Myanmar/Khmer ikililere bölünür: terimler değişti.
-INDEX_VERSION = "10"
+# 11: terim üretiminin parmak izi sürüme girer (textnorm.terim_parmak_izi): ek tablosu ya da tokenizer değişince
+#     indeks kendiliğinden yeniden kurulur (0.75.0 tabloyu değiştirip sürümü 10'da bırakmıştı).
+INDEX_VERSION = "11." + textnorm.terim_parmak_izi()
 RECALL_LOG_COLS = ("ts", "session", "query", "candidates", "returned", "omitted_budget", "omitted_threshold",
                    "top_score", "duration_ms", "reason", "query_hash", "terms", "scope", "mode", "hit_ids")
 # "Bir `rebuild` tamamlandı" işareti (meta anahtarı). 0.7.0'a kadar adı `built_at` idi ve o motorların
