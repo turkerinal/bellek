@@ -13,7 +13,7 @@ class EvEsleme(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="bellek-ev-"))
         (self.tmp / "proj").mkdir()
-        (self.tmp / "proj" / "x.md").write_text("Kök neden: önbellek bayattı.\n", encoding="utf-8")
+        (self.tmp / "proj" / "x.md").write_text("Kök neden: önbellek bayattı.\n", encoding="utf-8", newline="")
         self.src = {"type": "file", "ref": "/home/baska-kullanici-zz/proj/x.md", "quote": "önbellek bayattı"}
         p = mock.patch.object(Path, "home", return_value=self.tmp)
         p.start()
