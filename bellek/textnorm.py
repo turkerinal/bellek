@@ -64,6 +64,10 @@ STOPWORDS = frozenset(
     ve veya ile ama fakat ancak ya da de ki mi mu bir bu su o icin gibi kadar daha cok
     en hem ne nasil niye hangi her hic sey ben sen biz siz onlar bunu sunu onu
     bunlar olarak olan oldu olur olsun var yok degil ise eger diye ayni sadece yalniz
+    bana beni sana seni bize bizi size sizi onlara bunlara sunlara bende sende
+    misin miyim miyiz misiniz musun muyum muyuz musunuz midir mudur
+    nerede neresi nereye nereden nerde hangisi hangileri kim kimin kime nedir zaman
+    etmek etmeli etmelisin etmeliyim etmeliyiz etmem edeyim edelim eder ederim ederiz edebilir edebilirim
     the a an and or of to in on for is are was were be been it this that with as at by
     from not no yes do does did can will
     """.split()
@@ -76,6 +80,8 @@ STOPWORDS = frozenset(
 _SUFFIXES = tuple(sorted(
     """
     iyorum iyorsun iyoruz iyor uyor irken arken erken urken makta mekte mak mek
+    melisiniz malisiniz meliyim maliyim melisin malisin meliyiz maliyiz meli mali
+    abilirim ebilirim abilir ebilir yalim yelim alim elim mam mem
     acak ecek dik dim din duk dum tik tim mis mus ince unca ip up
     larindan lerinden larinda lerinde larina lerine larini lerini lariyla leriyle
     lari leri lar ler
@@ -83,12 +89,15 @@ _SUFFIXES = tuple(sorted(
     ndan nden nda nde nin nun nan nen ina ine ini inu
     dan den tan ten da de ta te
     yla yle yi yu ya ye
-    la le si su in un
+    imiz umuz miz muz larim lerim la le si su in un im um
     i u a e
     """.split(),
     key=len, reverse=True,
 ))
 _MIN_STEM = 4
+# Kısa iyelik ekleri (-im/-um) yalnız en az _MIN_STEM karakter kök bırakıyorsa budanır: "hitabım"→hitap,
+# "adresim"→adres; ama "doğum"→dog, "günüm"→gun gibi kökün kendisini yiyen kesimler yapılmaz.
+_UZUN_KOK_EKLERI = frozenset({"im", "um"})
 _SOFTEN = {"g": "k", "b": "p", "d": "t"}  # ışığı→isig→isik, kitabı→kitab→kitap
 
 
@@ -118,7 +127,7 @@ def _stem_hesap(token: str) -> str:
     # (sertifikaların→sertifika, sertifikaları→sertifik); holdout h08 bunu gösterdi.
     for _ in range(4):
         for suf in _SUFFIXES:
-            if t.endswith(suf) and len(t) - len(suf) >= _MIN_STEM - 1:
+            if t.endswith(suf) and len(t) - len(suf) >= _MIN_STEM - (suf not in _UZUN_KOK_EKLERI):
                 t = t[: -len(suf)]
                 break
         else:
