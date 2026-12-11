@@ -53,8 +53,8 @@ class TurAgirligi(VaultCase):
         # Çarpan olmadan created DESC eşitlik kuralı episode'u öne alırdı.
         # Episode daha kısa (daha az terim) ve daha yeni: çarpan olmadan sözcüksel skoru ve eşitlik kuralı onu
         # öne alır; tercih 1,25 ve kanca episode'u 0,75 ile sıra döner.
-        self.w(draft("Kullanıcıya hitap şekli: Efendim diye seslen, resmi ve nazik bir dil kullan.", kind="preference"))
-        self.w(draft("Hitap şekli Efendim olarak konuşuldu.", kind="episode", authored_by="hook"),
+        self.w(draft("Kullanıcıya hitap şekli: Üstadım diye seslen, resmi ve nazik bir dil kullan.", kind="preference"))
+        self.w(draft("Hitap şekli Üstadım olarak konuşuldu.", kind="episode", authored_by="hook"),
                now="2026-11-13T12:00:00Z")
         res = recall.search(self.root, "hitap şekli nasıl olmalı", scope="global", now="2026-11-14T12:00:00Z",
                             log=False, vector=False)
@@ -62,7 +62,7 @@ class TurAgirligi(VaultCase):
         self.assertEqual(kinds[:2], ["preference", "episode"], [(h.kind, h.score) for h in res.hits])
 
     def test_aciklamada_carpan_gorunur(self):
-        self.w(draft("Kullanıcıya hitap şekli: Efendim diye seslen.", kind="preference"))
+        self.w(draft("Kullanıcıya hitap şekli: Üstadım diye seslen.", kind="preference"))
         res = recall.search(self.root, "hitap şekli", scope="global", now=NOW, log=False, vector=False,
                             explain=True)
         self.assertEqual(res.hits[0].explain["kind_mult"], C.get("kind_mult_preference"))

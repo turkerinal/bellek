@@ -291,13 +291,13 @@ def exists(vault: Path) -> bool:
 _LINE_SUFFIX = re.compile(r"^(.*?):(\d+)(?:-\d+)?$")
 
 
-# Başka makinenin ev dizini: /home/<kullanıcı>/..., /Users/<kullanıcı>/..., C:\Users\<kullanıcı>\...
+# Başka makinenin ev dizini öneki (Linux home, macOS Users, Windows Users); kalan yol bu makinenin evine eklenir.
 _FOREIGN_HOME = re.compile(r"^(?:/home/[^/]+|/Users/[^/]+|[A-Za-z]:[\\/]Users[\\/][^\\/]+)[\\/](.+)$")
 
 
 def _remap_home(p: Path) -> Path:
     """Denetim 2026-12-11: vault başka makinede (ya da başka kullanıcı adıyla) açılınca kayıtların mutlak kaynak yolu
-    (/home/eski/proje/x.md) yok sayılıyor, kayıtların çoğu `missing` olup aramada 0,4 çarpanı yiyordu. Yol bulunamazsa
+    (eski makinedeki ev dizini altında bir proje dosyası) yok sayılıyor, kayıtların çoğu `missing` olup aramada 0,4 çarpanı yiyordu. Yol bulunamazsa
     ev dizini öneki bu makinenin ev dizinine çevrilip bir kez daha bakılır. Kayıt YENİDEN YAZILMAZ; yalnız türetilmiş
     durum (indeks, doktor) bu eşlemeyi kullanır, yazım doğrulaması kullanmaz."""
     m = _FOREIGN_HOME.match(str(p))
