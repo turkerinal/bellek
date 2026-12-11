@@ -291,13 +291,34 @@ def exists(vault: Path) -> bool:
 _LINE_SUFFIX = re.compile(r"^(.*?):(\d+)(?:-\d+)?$")
 
 
-def resolve_file_ref(vault: Path, ref: str) -> Path:
+# Başka makinenin ev dizini: /home/<kullanıcı>/..., /Users/<kullanıcı>/..., C:\Users\<kullanıcı>\...
+_FOREIGN_HOME = re.compile(r"^(?:/home/[^/]+|/Users/[^/]+|[A-Za-z]:[\\/]Users[\\/][^\\/]+)[\\/](.+)$")
+
+
+def _remap_home(p: Path) -> Path:
+    """Denetim 2026-12-11: vault başka makinede (ya da başka kullanıcı adıyla) açılınca kayıtların mutlak kaynak yolu
+    (/home/eski/proje/x.md) yok sayılıyor, kayıtların çoğu `missing` olup aramada 0,4 çarpanı yiyordu. Yol bulunamazsa
+    ev dizini öneki bu makinenin ev dizinine çevrilip bir kez daha bakılır. Kayıt YENİDEN YAZILMAZ; yalnız türetilmiş
+    durum (indeks, doktor) bu eşlemeyi kullanır, yazım doğrulaması kullanmaz."""
+    m = _FOREIGN_HOME.match(str(p))
+    if not m:
+        return p
+    cand = Path.home() / m.group(1).replace("\\", "/")
+    return cand if cand != p and cand.exists() else p
+
+
+def resolve_file_ref(vault: Path, ref: str, *, remap: bool = False) -> Path:
     ref = ref[5:] if ref.startswith("file:") else ref
     m = _LINE_SUFFIX.match(ref)
     if m and not Path(ref).exists():
         ref = m.group(1)
     p = Path(ref).expanduser()
-    return p if p.is_absolute() else Path(vault) / p
+    if not p.is_absolute():
+        p = Path(vault) / p
+    if remap and not p.exists():
+        q = _remap_home(Path(ref))
+        return q if q.exists() else p
+    return p
 
 
 class _SrcFile:
@@ -329,7 +350,8 @@ def _load_source(p: Path, cap: int, truncate: bool) -> _SrcFile:
     return _SrcFile(text=raw.decode("utf-8", errors="replace"))
 
 
-def source_status(vault: Path, src: dict, cache: dict | None = None, refresh: bool = False) -> str | None:
+def source_status(vault: Path, src: dict, cache: dict | None = None, refresh: bool = False,
+                  remap: bool = False) -> str | None:
     """fresh: alıntı kaynakta duruyor · stale: dosya var, alıntı yok · missing: dosya yok.
 
     Durum TÜRETİLİR (D4): dosyaya yazılmaz, her indekslemede yeniden hesaplanır.
@@ -341,7 +363,7 @@ def source_status(vault: Path, src: dict, cache: dict | None = None, refresh: bo
     """
     if src.get("type") != "file":
         return "fresh"
-    p = resolve_file_ref(vault, src.get("ref", ""))
+    p = resolve_file_ref(vault, src.get("ref", ""), remap=remap)
     key = str(p)
     f = cache.get(key) if cache is not None else None
     if f is None:
@@ -613,7 +635,7 @@ def index_note(conn: sqlite3.Connection, vault: Path, path: Path, now: str) -> s
         "due": meta.get("due"), "status": meta["status"], "authored_by": meta.get("authored_by"),
         "action": meta.get("action"), "target": meta.get("target"), "reason_code": meta.get("reason_code"),
         "source_type": src["type"], "source_ref": src["ref"], "source_quote": src.get("quote"), "source_hash": src["hash"],
-        "source_status": source_status(vault, src), "created": meta["created"], "valid_from": meta["valid_from"],
+        "source_status": source_status(vault, src, remap=True), "created": meta["created"], "valid_from": meta["valid_from"],
         "content_hash": schema.content_hash(meta, body), "text": meta["text"], "body": body,
         "skill_name": sk.get("name") if sk else None, "applies_to": ",".join(meta.get("applies_to") or []),
         "pattern": meta.get("pattern"), "why_wrong": meta.get("why_wrong"), "indexed_at": now,
@@ -866,7 +888,8 @@ def catch_up(vault: Path, now: str, refresh_sources: bool = True) -> dict:
         if refresh_sources:
             cache: dict = {}  # S-74: aynı dosyaya bağlı kayıtlar dosyayı bir kez okutur
             for r in conn.execute("SELECT id, source_type, source_ref, source_quote, source_status FROM notes_meta WHERE source_type='file' AND kind != 'doc'").fetchall():
-                st = source_status(vault, {"type": "file", "ref": r["source_ref"], "quote": r["source_quote"]}, cache, refresh=True)
+                st = source_status(vault, {"type": "file", "ref": r["source_ref"], "quote": r["source_quote"]}, cache, refresh=True,
+                                   remap=True)
                 if st is not None and st != r["source_status"]:
                     conn.execute("UPDATE notes_meta SET source_status=? WHERE id=?", (st, r["id"]))
                     changed += 1
