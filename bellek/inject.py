@@ -237,7 +237,7 @@ def _clip(line: str, limit: int) -> str:
     return head + CLIP_SUFFIX
 
 
-def _line(r, pin_limit: int = 700, label: str | None = None) -> str:
+def _line(r, pin_limit: int = 700, label: str | None = None, today: str | None = None) -> str:
     # Derinlemesine savunma: diske elle bırakılmış ya da eski sürümün yazdığı kayıt satır sonu
     # taşısa bile her alan tek satır basılır; kart yapısı (## bölüm, - [id] öğe) yalnız bizden gelir.
     r = textnorm.one_line_row(r)
@@ -252,6 +252,10 @@ def _line(r, pin_limit: int = 700, label: str | None = None) -> str:
         return f"- [{lid}] {AGENT_MARK + ' ' if agent_written(r) else ''}{r['text']}"
     if r["kind"] == "task":
         due = f" · due {r['due'][:10]}" if r["due"] else ""
+        # Denetim 2026-12-11: vadesi geçmiş açık iş kartta tarihle birlikte işaretlenir; yoksa geçmiş bir tarih
+        # gelecekteki gibi okunuyor, ajan gecikmeyi kullanıcıya hatırlatmıyordu.
+        if r["due"] and today and r["due"][:10] < today:
+            due += " · overdue"
         return f"- [{lid}] {r['text']}{due}"
     st = "" if r["source_status"] == "fresh" else f" (source: {r['source_status']})"
     prefix = f"- [{lid}] "
@@ -599,6 +603,10 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
             # Geçerlilik zamanına göre yeniden eskiye (normal yazımda created ile aynı); yalnız kanıtı yenilenen eski
             # kayıt (doktor bakımı, valid_from korunur) "son" sayılmaz. Kararlı sıralama: eşitlikte created sırası.
             buckets[name].sort(key=lambda r: r["valid_from"] or r["created"], reverse=True)
+        # Denetim 2026-12-11: kancanın kendiliğinden yazdığı oturum kaydı ("kayıt yazılmadı", devir özeti) insan ya da
+        # ajan kaydının ardına düşer; her biri kendi yenilik sırasında kalır (kararlı sıralama). Yoksa birkaç otomatik
+        # kayıt `card_recent_episodes` tavanını doldurup gerçek oturum notunu karttan itiyordu.
+        buckets["Son oturumlar"].sort(key=lambda r: r["authored_by"] == "hook")
         for name, key in (("Son kararlar", "card_recent_decisions"), ("Son oturumlar", "card_recent_episodes")):
             sliced += max(0, len(buckets[name]) - C.get(key))
             buckets[name] = buckets[name][: C.get(key)]
@@ -640,7 +648,7 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
             spent, rest, strict = 0, [], name in STRICT_ORDER
             queue = pending[name]
             for i, r in enumerate(queue):
-                ln = _line(r, pin_limit, labels.get(r["id"]))
+                ln = _line(r, pin_limit, labels.get(r["id"]), ts[:10])
                 cost = len(ln) + 1 + (0 if chosen[name] else len(SECTION_TITLES[name]) + 5)
                 if spent + cost <= remaining:
                     chosen[name].append((r["id"], ln))
@@ -674,7 +682,7 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
             if name == SECTIONS[0][0]:
                 cap = min(cap, PIN_SHARE_MAX)
             if name in HISTORY_SECTIONS and pending[name]:
-                head_cost = len(_line(pending[name][0], pin_limit, labels.get(pending[name][0]["id"]))) + 1 \
+                head_cost = len(_line(pending[name][0], pin_limit, labels.get(pending[name][0]["id"]), ts[:10])) + 1 \
                     + len(SECTION_TITLES[name]) + 5
                 cap = min(cap, head_cost)
             if name not in _PRIORITY_SECTIONS:
