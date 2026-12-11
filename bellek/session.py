@@ -299,7 +299,7 @@ def _generic(term: str) -> bool:
 
 def quote_overlap(quote: str, text: str) -> tuple[int, int]:
     """(alıntının metinde karşılığı olan içerik kelimesi sayısı, gereken asgari sayı)."""
-    qt = {a for a in textnorm.term_set(quote) if not _generic(a)}
+    qt = {a for a in textnorm.content_terms(quote) if not _generic(a)}
     tt = textnorm.term_set(text)
     hit = sum(1 for a in qt if any(_term_match(a, b) for b in tt))
     # Uzun alıntının tek ortak kelimesi tesadüf olabilir: her 4 içerik kelimesine 1 eşleşme (en az 1).
@@ -311,7 +311,7 @@ def verify_user_quote(root: Path, quote: str | None, text: str, session: str | N
     quote = quote or ""
     if not quote.strip():
         return False, "--quote yok"
-    n_terms = len(textnorm.term_set(quote))
+    n_terms = len(textnorm.content_terms(quote))
     if n_terms < MIN_QUOTE_TERMS or len("".join(quote.split())) < MIN_QUOTE_CHARS:
         return False, (f"alıntı çok kısa: en az {MIN_QUOTE_TERMS} içerik kelimesi ve {MIN_QUOTE_CHARS} harf gerekli "
                        f"(bulunan {n_terms} kelime); kullanıcının sözünü daha uzun alıntıla")

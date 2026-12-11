@@ -64,12 +64,22 @@ STOPWORDS = frozenset(
     ve veya ile ama fakat ancak ya da de ki mi mu bir bu su o icin gibi kadar daha cok
     en hem ne nasil niye hangi her hic sey ben sen biz siz onlar bunu sunu onu
     bunlar olarak olan oldu olur olsun var yok degil ise eger diye ayni sadece yalniz
+    the a an and or of to in on for is are was were be been it this that with as at by
+    from not no yes do does did can will
+    """.split()
+)
+
+# Denetim 2026-12-11: yalnız ARAMA terimlerinden düşen ek sözcükler (zamir, soru sözcüğü, soru eki, "etmek" yardımcı
+# fiili). Kişisel asistan sorusu bunlarla dolu ("bana nasıl hitap etmelisin", "ne zaman", "kurabilir miyim") ve
+# kayıtta karşılıkları yoktur; ortak terim sayısını şişirip ilgisiz kaydı kapıdan geçiriyor ya da gerçek kaydı
+# bırakıyorlardı. Kullanıcı alıntısı eşiği, slug ve onay-sözcüğü denetimi çekirdek STOPWORDS'le kalır
+# (güvenlik kuralı değişmesin: "bana üstadım de" yine iki içerik kelimesi sayılır).
+ARAMA_STOPWORDS = STOPWORDS | frozenset(
+    """
     bana beni sana seni bize bizi size sizi onlara bunlara sunlara bende sende
     misin miyim miyiz misiniz musun muyum muyuz musunuz midir mudur
     nerede neresi nereye nereden nerde hangisi hangileri kim kimin kime nedir zaman
     etmek etmeli etmelisin etmeliyim etmeliyiz etmem edeyim edelim eder ederim ederiz edebilir edebilirim
-    the a an and or of to in on for is are was were be been it this that with as at by
-    from not no yes do does did can will
     """.split()
 )
 
@@ -170,12 +180,18 @@ def id_tokens(text: str) -> list[str]:
 
 def _terms_hesap_ham(text: str) -> list[str]:
     """terms'in budanmamış belirteçleri (stopword ve tek karakter düşmüş, kimlikler hariç)."""
-    return [tok for tok in raw_tokens(text) if not ((len(tok) < 2 and not _CJK_RE.match(tok)) or tok in STOPWORDS)]
+    return [tok for tok in raw_tokens(text) if not ((len(tok) < 2 and not _CJK_RE.match(tok)) or tok in ARAMA_STOPWORDS)]
 
 
 @functools.lru_cache(maxsize=8)
 def _terms_onbellek(text: str) -> tuple[str, ...]:
     return tuple([stem(tok) for tok in _terms_hesap_ham(text)] + id_tokens(text))
+
+
+def content_terms(text: str) -> set[str]:
+    """Kullanıcı alıntısı eşiği için içerik kelimeleri: yalnız çekirdek STOPWORDS düşer (arama listesi değil)."""
+    return {stem(tok) for tok in raw_tokens(text)
+            if not ((len(tok) < 2 and not _CJK_RE.match(tok)) or tok in STOPWORDS)} | set(id_tokens(text))
 
 
 def terms(text: str) -> list[str]:
