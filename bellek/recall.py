@@ -108,6 +108,17 @@ def status_mult(source_status: str) -> float:
     return {"fresh": 1.0, "stale": C.get("stale_score_mult"), "missing": C.get("missing_score_mult")}[source_status]
 
 
+def kind_mult(kind: str, authored_by: str | None) -> float:
+    """Kayıt türü çarpanı: tercih/ders öne, otomatik kanca episode'u geriye (yalnız sıralama, kapı değil)."""
+    if kind == "preference":
+        return C.get("kind_mult_preference")
+    if kind == "lesson":
+        return C.get("kind_mult_lesson")
+    if kind == "episode" and authored_by == "hook":
+        return C.get("hook_episode_mult")
+    return 1.0
+
+
 _HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
 
 
@@ -447,7 +458,7 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
         title_terms = textnorm.term_set(r["text"])
         s_title = sum(r_idf[t] for t in shared if t in title_terms)
         weight = (s_r + C.get("title_weight") * s_title) / math.log(10 + len(vset))
-        score = weight * status_mult(r["source_status"])
+        score = weight * status_mult(r["source_status"]) * kind_mult(r["kind"], r["authored_by"])
         # İsim = yapısal ad alanları (entity/attribute/skill). id slug'ı metinden türediği
         # için DAHİL DEĞİL: dahil edilirse her eşleşen kayıt aynı boost'u alır (ölü boost).
         name_terms = textnorm.term_set(" ".join(filter(None, [r["entity"], r["attribute"], r["skill_name"]])))
@@ -465,6 +476,7 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
         if explain:
             ex = {"shared": shared, "r_idf": {t: round(r_idf[t], 4) for t in shared}, "sum_r_idf": round(s_r, 4),
                   "len_V": len(vset), "weight": round(weight, 4), "status_mult": status_mult(r["source_status"]),
+                  "kind_mult": kind_mult(r["kind"], r["authored_by"]),
                   "boost": round(boost, 4), "gate": "single" if len(qterms) == 1 else f"multi(min_shared={need})", "discriminative": sorted(disc)}
         passed.append(Hit(r["id"], r["kind"], r["scope"], r["text"], score,
                           confidence(r["source_type"], r["source_status"]), r["source_status"],

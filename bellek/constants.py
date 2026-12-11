@@ -52,6 +52,12 @@ CONSTANTS: dict[str, dict] = {
     # bağımsızdır; mutlak boost (0,15) uzunluk cezasını yenemiyordu (title_salience bandı).
     "title_weight": {"value": 1.0, "class": "BASLANGIC", "ref": "fixture:title_salience"},
     "boost_unit": {"value": 0.01, "class": "BASLANGIC", "ref": "fixture:boost_scale"},
+    # Denetim 2026-12-11: kişisel asistan sorusu çoğu kez bir tercih/kuralı arar; tercih ve dersler aynı sözcüksel
+    # skorda episode/fact'in önüne geçer. Otomatik kanca episode'ları (oturum özeti, "kayıt yazılmadı") geri itilir.
+    # Kapıyı değiştirmez, yalnız sıralamayı; fixture/holdout aynı kalır, ref'teki test sırayı ölçer.
+    "kind_mult_preference": {"value": 1.25, "class": "BASLANGIC", "ref": "test:test_recall_tur_agirligi"},
+    "kind_mult_lesson": {"value": 1.25, "class": "BASLANGIC", "ref": "test:test_recall_tur_agirligi"},
+    "hook_episode_mult": {"value": 0.75, "class": "BASLANGIC", "ref": "test:test_recall_tur_agirligi"},
     "missing_score_mult": {"value": 0.4, "class": "BASLANGIC", "ref": "fixture:stale"},
     "stale_score_mult": {"value": 0.7, "class": "BASLANGIC", "ref": "fixture:stale"},
     # --- blok (passage) ---
