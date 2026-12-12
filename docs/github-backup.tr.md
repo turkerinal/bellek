@@ -45,3 +45,40 @@ sıfırdan farklıdır ve değeri yazmaz, yalnız `yol:satır (desen)` verir. Ge
 sır klonda ve uzak kopyada kalır: push etmeden önce temizlenmeli (terminalde `filter-repo`).
 Depo **private** olmalı; `.index`, oturum durumu, kilitler ve `serve-token` git dışında kalır.
 `bellek backup` şifresiz tar.gz üretir — bu arşivi buluta ya da depoya **yükleme**.
+
+## Cihaz yedeği
+
+GitHub kasayı taşır, yalnız cihazda duranları taşımaz. `bellek cihaz-yedek` (S-132) bu parçaları kasanın
+`cihaz-yedek/` klasöründe [age](https://age-encryption.org) ile şifreli tutar (önce kur: `sudo pacman -S age`,
+`sudo apt install age`, `brew install age`).
+
+| Kasadaki dosya | Ne |
+| --- | --- |
+| `cihaz-yedek/alici.txt` | açık anahtar (gizli değil); yedek almak yalnız bunu ister |
+| `cihaz-yedek/anahtar.age` | gizli anahtar, senin parolanla kilitli (age, scrypt) |
+| `cihaz-yedek/<cihaz>/paket.age` | o cihazın şifreli paketi |
+| `cihaz-yedek/<cihaz>/icerik.json` | şifresiz özet: öğe adları ve sayıları, değer yok |
+| `cihaz-yedek/<cihaz>/projeler.json` | proje klasörünün yalnız bilgi listesi: ad, yol, uzak, dal, son commit |
+| `cihaz-yedek/bagli-projeler.txt` | isteğe bağlı: gönderilmemiş işi pakete girecek ek proje adları (satır başına bir) |
+
+Pakette: `~/.config/bellek` (cihaz kimliği, LLM anahtarı, gece ayarı), Telegram yönlendiricisinin ayarı, belirteci,
+eşleşmesi ve kuyruğu, `~/.config/bellek-servis`, OpenCode MCP giriş dosyası, `~/.claude.json`, `opencode.json` ve agy
+`mcp_config.json` içindeki MCP bölümleri, elle eklenen skill'ler (motorun kendi skill'leri `setup` ile gelir),
+Telegram/ses/hata bildirimi servis birimleri ve kasaya bağlı projelerin yalnız uzağında olmayanlar (gönderilmemiş
+commit'ler git bundle olarak, commit edilmemiş değişiklik, küçük izlenmeyen dosyalar). Dışarıda: vektör ve ses
+ortamları, konuşma modelleri, wayland-mcp ortamı (yeniden kurulur; kaynakları listelenir), 2 MB'tan büyük dosyalar.
+
+```
+./bellek cihaz-yedek anahtar        # bir kez, kendi terminalinde: parolayı belirle, kâğıda yaz
+./bellek cihaz-yedek dene           # parolayı sorar, paketi açar, hiçbir şey yazmaz
+./bellek cihaz-yedek durum          # neyin kurulu olduğu, son yedek
+./bellek cihaz-yedek al --kuru      # pakete ne gireceği
+```
+
+`bellek sync` (elle ve otomatik) paketi parola sormadan, en çok 30 dakikada bir ve yalnız bir şey değiştiyse tazeler
+(`BELLEK_CIHAZ_YEDEK=0` kapatır). Yeni cihazda kasayı klonlayıp `setup` çalıştırdıktan sonra:
+`./bellek cihaz-yedek geri --kuru`, ardından `./bellek cihaz-yedek geri` (`--anahtari-sakla` gizli anahtarı o cihazda
+tutar). Farklı olan var olan dosyanın üstüne `--ustune` olmadan yazılmaz; servisler geri konur ama etkinleştirilmez.
+Parola olmadan paketi kimse açamaz: bir kopyasını cihaz dışında tut.
+Misafir cihaz (`BELLEK_CIHAZ` etiketi ya da kasadaki kaydı misafir diyen cihaz, ör. web oturumu) yedek almaz ve
+`anahtar`, `dene`, `geri` komutlarını reddeder; gizli anahtar ona hiç gelmez.
