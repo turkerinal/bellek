@@ -1138,7 +1138,7 @@ yazılmamasını söyler. **Reddedilen:** ayrı `person` türü ve doğum tarihi
 kayıtlarını karta tam basmak (bütçe); yaş hesaplamak (yıl tutulmaz). *Öldürücü:* `tests/test_kisisel.py` (Etiket,
 KartBolumu, TurBasi, Indeks, TestVerisi, Doktor, Tarayici, GeceDislamasi).
 
-**S-128: çok cihazlı bellek: cihaz kimliği, tek yönetici, cihaz dalları (2026-12-12, sürümsüz dal).** Proje sahibi
+**S-128: çok cihazlı bellek: cihaz kimliği, tek yönetici, cihaz dalları (2026-12-12, 0.78.0).** Proje sahibi
 tasarım taslağında cihaz dallarını (B) seçti ve beş öneriyi onayladı. Kararlar: (1) her cihaz rastgele kalıcı bir
 kimlik (`c-` + 8 onaltılık) ve ad taşır; kimlik `~/.config/bellek/cihaz.json`dadır, kasaya girmez; kasada yalnız o
 cihazın yazdığı `cihazlar/<id>.json` kaydı durur; makine adı yazılmaz, eski damga özeti eşleme için saklanır.
