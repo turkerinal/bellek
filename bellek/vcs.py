@@ -1067,9 +1067,15 @@ def _commit_locked(root: Path, now: str, message: str, trusted: tuple = (), seed
     badset = set(bad)
     if bad and all(p in badset for _, p in porc):
         return {"committed": False, "reason": "tampered_only", **extra}
+    # Dallı modda uydu, yöneticinin ürettiği görünümleri commit etmez (S-128): yerelde kalır, bulgu değildir.
+    held = [p for _, p in porc if p not in badset and uydu_tutar(p)] if uydu_dalli(root) else []
+    if held:
+        extra["held"] = held
+        if all(p in badset or p in held for _, p in porc):
+            return {"committed": False, "reason": "held_only", **extra}
     _need(_write_reserve())  # yazan adımlar başlamadan: yetmeyecekse depo hiç değişmeden ertelenir
-    _unstage(root, porc, bad)
-    spec = ["--", ".", *[f":(exclude,literal){p}" for p in bad]]
+    _unstage(root, porc, bad + held)
+    spec = ["--", ".", *[f":(exclude,literal){p}" for p in bad + held]]
     for attempt in range(3):
         r = _git(root, "add", "-A", *spec)
         if r.returncode == 0:
@@ -1325,3 +1331,75 @@ def record_integration(root: Path, head: str, findings=(), remotes: dict | None 
             st["open"] = _unresolved(root, st["open"], head)
         _save_state(root, st)
         return st
+
+
+# ---------------------------------------------------------------- cihaz dalları (S-128, P2)
+# `cihazlar.mod` "dalli" iken her cihaz yalnız kendi `cihaz/<id>` dalına gönderir, ana dalı yalnız yönetici
+# günceller. Rol ve mod `cihaz` modülünden (P1) okunur; modül yoksa ya da politika okunamıyorsa davranış bugünkü
+# gibidir (tek dal). Bu bölüm `device_id` bölümüne dokunmaz.
+DEVICE_BRANCH_PREFIX = "cihaz/"
+MOD_TEK = "tek-dal"
+MOD_DALLI = "dalli"
+ROL_YONETICI = "yonetici"
+ROL_UYDU = "uydu"
+# Yöneticiye ait yollar: cihaz dalından gelen değişikliği ana dala alınmaz, bulgu olarak gösterilir.
+YONETICI_YOLLARI = (POLICY_FILE, "AGENTS.md", "skills/", "pinned/", "current/", MOTOR_DIR, LAUNCHER_FILE)
+# Uydunun hiç commit etmediği yollar: yönetici üretir, uydu yerelde üretip yerelde tutar.
+UYDU_TUTULAN = ("current/", "pinned/")
+_BRANCH_ID = re.compile(r"[0-9A-Za-z][0-9A-Za-z._-]{0,63}")
+
+
+def device_branch(dev_id: str) -> str:
+    """Cihazın uzak dal adı. Kimlik git dal adına güvenli değilse ValueError (yol ayırıcı, `..`, `.lock`)."""
+    if not isinstance(dev_id, str) or not _BRANCH_ID.fullmatch(dev_id) or ".." in dev_id \
+            or dev_id.endswith((".", ".lock")):
+        raise ValueError(f"cihaz kimliği dal adı olamaz: {dev_id!r}")
+    return DEVICE_BRANCH_PREFIX + dev_id
+
+
+def yonetici_yolu(rel: str) -> bool:
+    return any(rel == p or (p.endswith("/") and rel.startswith(p)) for p in YONETICI_YOLLARI)
+
+
+def uydu_tutar(rel: str) -> bool:
+    return rel.startswith(UYDU_TUTULAN)
+
+
+def cihaz_durumu(root: Path) -> dict:
+    """{"mod", "rol", "id"}: P1'in `cihaz` arayüzünden. Arayüz yoksa ya da hata verirse tek dal (fail-safe:
+    bugünkü davranış); rol okunamazsa uydu (ana dala yazmamak güvenli taraftır)."""
+    try:
+        from . import cihaz  # type: ignore[attr-defined]
+    except ImportError:
+        return {"mod": MOD_TEK, "rol": ROL_YONETICI, "id": device_id()}
+    try:
+        mod = cihaz.mod(root)
+    except Exception:  # noqa: BLE001 — politika okunamadı: bugünkü davranış
+        mod = MOD_TEK
+    if mod != MOD_DALLI:
+        return {"mod": MOD_TEK, "rol": ROL_YONETICI, "id": device_id()}
+    try:
+        rol = ROL_YONETICI if cihaz.yonetici_mi(root) else ROL_UYDU
+    except Exception:  # noqa: BLE001
+        rol = ROL_UYDU
+    try:
+        k = cihaz.kimlik()
+    except Exception:  # noqa: BLE001
+        k = None
+    dev = k.get("id") if isinstance(k, dict) else k
+    return {"mod": MOD_DALLI, "rol": rol, "id": dev if isinstance(dev, str) and dev else device_id()}
+
+
+def uydu_dalli(root: Path) -> bool:
+    d = cihaz_durumu(root)
+    return d["mod"] == MOD_DALLI and d["rol"] == ROL_UYDU
+
+
+def cihaz_kaydi_tazele(root: Path, now: str) -> dict | None:
+    """Senkron öncesi bu cihazın kasadaki `cihazlar/<id>.json` kaydını tazeler (P1 `cihaz.kayit_tazele`; günde en
+    çok bir kez yazar, tanıtılmamış cihazda yazmaz). Arayüz yoksa ya da hata verirse None: senkron düşmez."""
+    try:
+        from . import cihaz  # type: ignore[attr-defined]
+        return cihaz.kayit_tazele(root, now)
+    except Exception:  # noqa: BLE001 — kayıt bilgi amaçlıdır, senkronu durdurmaz
+        return None

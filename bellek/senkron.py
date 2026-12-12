@@ -299,6 +299,9 @@ def run(root: Path, now: str, *, kontrol: bool = False, push: bool = False, remo
     added = vcs.ensure_attributes(root)
     if added:
         res["attributes_added"] = added
+    cd = vcs.cihaz_durumu(root)
+    if cd["mod"] == vcs.MOD_DALLI:
+        return _run_dalli(root, now, res, cd, kontrol=kontrol, push=push)
 
     with vcs.budget(NETWORK_TIMEOUT):
         try:
@@ -342,6 +345,9 @@ def run(root: Path, now: str, *, kontrol: bool = False, push: bool = False, remo
     inspect_exc: BaseException | None = None
     findings: list[dict] = []
     with WriteLock(root / ".locks" / "write.lock"):
+        kayit = vcs.cihaz_kaydi_tazele(root, now)
+        if kayit and kayit.get("yazildi"):
+            res["cihaz_kaydi"] = kayit.get("yol")
         cres = vcs.commit(root, now, "bellek: senkron öncesi değişiklikler")
         res["commit"] = cres
         # Commit'e girmeyen (kurcalanmış/onay bekleyen) dosya bütün senkronu durdurmaz: canlı vault'ta tek bir
@@ -397,52 +403,62 @@ def run(root: Path, now: str, *, kontrol: bool = False, push: bool = False, remo
 
     # --- gönderim: yalnız kullanıcının açık isteğiyle; ajan oturumunda çağıran `push=False` geçirir
     if push:
-        # Push öncesi kapı (S-60): geçmişte sır deseni ya da yarım tarama varsa ya da gelen commit'lerde
-        # açık bulgu varsa gönderilmez — uzak depoya giden geçmiş geri alınamaz.
-        from . import gizlilik
-        # Yalnız bu uzağa gönderilecek nesneler taranır (S-91): fetch az önce izleme dallarını tazeledi.
-        gz = gizlilik.push_check(root, remote=rem)
-        if not gz.get("ok") or res.get("bulgu_sayisi"):
-            res["ok"] = False
-            res["gizlilik"] = {k: gz.get(k) for k in ("ok", "abs_paths", "emails", "scanned")} | {
-                "secrets": [f"{s['path']}:{s.get('line') or '-'} ({s['pattern']})" for s in gz.get("secrets", [])[:10]]}
-            res["push_hata"] = ("gönderim durduruldu: " + ("gizlilik taraması sır deseni buldu ya da tamamlanamadı — "
-                                "`bellek gizlilik` ile incele" if not gz.get("ok") else "açık senkron bulgusu var — "
-                                "`bellek doctor`"))
+        if not _gonder(root, res, rem, url, now, f"refs/heads/{branch}"):
             return res
-        # Uzak deponun herkese açık olmadığı elle gönderimde de doğrulanır (S-75): platform fark etmez.
-        # Otomatik senkron aynı kararı az önce vermiştir; burada önbellekten döner.
-        uzak = gizlilik_karari(root, url, now)
-        res["gizlilik_dogrulama"] = uzak
-        if not uzak.get("ok"):
-            res["ok"] = False
-            res["push_hata"] = ("gönderim durduruldu: uzak depo HERKESE AÇIK — vault yalnız gizli depoya gönderilir"
-                                if uzak.get("public") else
-                                "gönderim durduruldu: uzak deponun gizli olduğu doğrulanamadı (ağ yok ya da sunucu "
-                                "kimliksiz okuma denemesine yanıt vermedi); sonra yeniden `bellek sync`")
-            return res
-        with vcs.budget(NETWORK_TIMEOUT):
-            try:
-                r = _git_net(root, "push", "--porcelain", rem, f"HEAD:refs/heads/{branch}",
-                             timeout=NETWORK_TIMEOUT)
-            except subprocess.TimeoutExpired:
-                res["ok"] = False
-                res["push_hata"] = _timeout_error("gönderim", rem)
-                return res
-            except (subprocess.SubprocessError, vcs.Deferred) as e:
-                res["ok"] = False
-                res["push_hata"] = f"gönderim yarıda kaldı ({type(e).__name__}); yeniden `bellek sync`"
-                return res
-        if r.returncode != 0:
-            res["ok"] = False
-            res["push_hata"] = _out(r) + " — başka bir cihaz önce göndermiş olabilir; yeniden `bellek sync`"
-            return res
-        res["push"] = True
     else:
-        res["push_engellendi"] = ("gönderim (push) yalnız kullanıcının etkileşimli terminalinde yapılır; "
-                                  "bellek içeriği hazır, göndermek için terminalde `bellek sync`")
+        res["push_engellendi"] = PUSH_ENGEL
     res["ok"] = True
     return res
+
+
+PUSH_ENGEL = ("gönderim (push) yalnız kullanıcının etkileşimli terminalinde yapılır; "
+              "bellek içeriği hazır, göndermek için terminalde `bellek sync`")
+
+
+def _gonder(root: Path, res: dict, rem: str, url: str | None, now: str, hedef: str) -> bool:
+    """Gizlilik kapısı + private doğrulaması + `push HEAD:<hedef>`. Başarısızsa `res`e nedeni yazar, False."""
+    # Push öncesi kapı (S-60): geçmişte sır deseni ya da yarım tarama varsa ya da gelen commit'lerde
+    # açık bulgu varsa gönderilmez — uzak depoya giden geçmiş geri alınamaz.
+    from . import gizlilik
+    # Yalnız bu uzağa gönderilecek nesneler taranır (S-91): fetch az önce izleme dallarını tazeledi.
+    gz = gizlilik.push_check(root, remote=rem)
+    if not gz.get("ok") or res.get("bulgu_sayisi"):
+        res["ok"] = False
+        res["gizlilik"] = {k: gz.get(k) for k in ("ok", "abs_paths", "emails", "scanned")} | {
+            "secrets": [f"{s['path']}:{s.get('line') or '-'} ({s['pattern']})" for s in gz.get("secrets", [])[:10]]}
+        res["push_hata"] = ("gönderim durduruldu: " + ("gizlilik taraması sır deseni buldu ya da tamamlanamadı — "
+                            "`bellek gizlilik` ile incele" if not gz.get("ok") else "açık senkron bulgusu var — "
+                            "`bellek doctor`"))
+        return False
+    # Uzak deponun herkese açık olmadığı elle gönderimde de doğrulanır (S-75): platform fark etmez.
+    # Otomatik senkron aynı kararı az önce vermiştir; burada önbellekten döner.
+    uzak = gizlilik_karari(root, url, now)
+    res["gizlilik_dogrulama"] = uzak
+    if not uzak.get("ok"):
+        res["ok"] = False
+        res["push_hata"] = ("gönderim durduruldu: uzak depo HERKESE AÇIK — vault yalnız gizli depoya gönderilir"
+                            if uzak.get("public") else
+                            "gönderim durduruldu: uzak deponun gizli olduğu doğrulanamadı (ağ yok ya da sunucu "
+                            "kimliksiz okuma denemesine yanıt vermedi); sonra yeniden `bellek sync`")
+        return False
+    with vcs.budget(NETWORK_TIMEOUT):
+        try:
+            r = _git_net(root, "push", "--porcelain", rem, f"HEAD:{hedef}",
+                         timeout=NETWORK_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            res["ok"] = False
+            res["push_hata"] = _timeout_error("gönderim", rem)
+            return False
+        except (subprocess.SubprocessError, vcs.Deferred) as e:
+            res["ok"] = False
+            res["push_hata"] = f"gönderim yarıda kaldı ({type(e).__name__}); yeniden `bellek sync`"
+            return False
+    if r.returncode != 0:
+        res["ok"] = False
+        res["push_hata"] = _out(r) + " — başka bir cihaz önce göndermiş olabilir; yeniden `bellek sync`"
+        return False
+    res["push"] = True
+    return True
 
 
 def merge_base(root: Path, a: str, b: str) -> str | None:
@@ -450,6 +466,311 @@ def merge_base(root: Path, a: str, b: str) -> str | None:
     r = vcs._git(root, "merge-base", a, b)
     out = r.stdout.strip()
     return out if r.returncode == 0 and out else None
+
+
+# ================================================================ cihaz dalları (S-128, `cihazlar.mod` = dalli)
+# Her cihaz yalnız kendi `cihaz/<id>` dalına gönderir; ana dalı yalnız yönetici günceller. Her dalın tek yazarı
+# olduğu için gönderimler ileri sarımdır, ana dalda yarış kalmaz. Uydu ana dalı VE öbür cihaz dallarını kendi
+# yerel dalına birleştirir: yönetici kapalıyken de cihazlar birbirinin notlarını görür. Yönetici cihaz dallarını
+# aynı denetimlerden (inspect_range) geçirip ana dala birleştirir. Cihaz dalından gelen yöneticiye ait yol
+# (policy.json, AGENTS.md, skills/, pinned/, current/, motor) ana dala ALINMAZ: yöneticinin sürümü kalır, değişiklik
+# bulgu olarak kaydedilir; sen onaylarsan elle alınır. Uydu da öbür uyduların bu yollardaki değişikliğini almaz.
+# Yerelden ileri sarılabilen birleşme commit üretmez: aksi hâlde iki taraf boş birleşme commit'lerini her
+# senkronda birbirine geri yollardı.
+
+DALLI_BULGU_AZAMI = 50
+_TRAILER_FMT = f"%(trailers:key={vcs.DEVICE_TRAILER},valueonly,separator=%x2C)"
+
+
+def _fetch_args(rem: str) -> tuple[str, ...]:
+    """Dallı modda bütün dallar getirilir: depo ayarındaki dar refspec cihaz dallarını kaçırmasın."""
+    return ("fetch", "--no-tags", "--prune", rem, f"+refs/heads/*:refs/remotes/{rem}/*")
+
+
+def _hedefler(root: Path, rem: str, branch: str) -> list[dict]:
+    """Birleştirilecek uzak uçlar: önce ana dal, sonra cihaz dalları (ad sırasıyla). Kendi dalı da listededir:
+    yeniden klonlanmış bir cihazın yerel dalı kendi eski gönderimlerini içermeyebilir."""
+    out = []
+    tip = _rev(root, f"refs/remotes/{rem}/{branch}")
+    if tip:
+        out.append({"dal": branch, "uc": tip, "ana": True})
+    pre = f"refs/remotes/{rem}/{vcs.DEVICE_BRANCH_PREFIX}"
+    r = vcs._git(root, "for-each-ref", "--format=%(refname)", pre)
+    for ref in sorted(r.stdout.split()) if r.returncode == 0 else []:
+        name = ref[len(f"refs/remotes/{rem}/"):]
+        tip = _rev(root, ref)
+        if tip and name != branch:
+            out.append({"dal": name, "uc": tip, "ana": False})
+    return out
+
+
+def _is_ancestor(root: Path, a: str, b: str) -> bool:
+    return vcs._git(root, "merge-base", "--is-ancestor", a, b).returncode == 0
+
+
+def _trailers(root: Path, rng: str) -> list[str]:
+    r = vcs._git(root, "log", "--no-merges", f"--format={_TRAILER_FMT}", rng)
+    out: list[str] = []
+    for line in r.stdout.splitlines() if r.returncode == 0 else []:
+        out += [x.strip() for x in line.split(",") if x.strip()]
+    return list(dict.fromkeys(out))
+
+
+def _yolu_geri_al(root: Path, rel: str, pre: str) -> None:
+    """Birleşme sırasında `rel`i birleşme öncesi (`pre`) sürümüne döndürür; orada yoksa siler."""
+    lit = f":(literal){rel}"
+    if vcs._git(root, "cat-file", "-e", f"{pre}:{rel}").returncode == 0:
+        r = vcs._git(root, "checkout", pre, "--", lit)
+    else:
+        r = vcs._git(root, "rm", "-q", "-f", "--ignore-unmatch", "--", lit)
+    if r.returncode != 0:
+        raise SyncError(f"yöneticiye ait yol geri alınamadı ({rel}): {_out(r)}")
+
+
+def _birlestir(root: Path, rem: str, hedef: dict, *, yonetici_yollari_tut: bool) -> dict:
+    """Tek bir uzak ucu yerel dala birleştirir (git kilidi altında çağrılır). Dönüş: {pre, post, mb, merge,
+    tutulan}. `yonetici_yollari_tut`: uçtan gelen yöneticiye ait yol değişikliği alınmaz (bulgu)."""
+    tip = hedef["uc"]
+    pre = _head(root)
+    mb = merge_base(root, pre, tip) if pre else None
+    if not mb:
+        raise SyncError(f"{rem}/{hedef['dal']} ile ortak ata yok (ilgisiz geçmiş); senkron reddedildi")
+    tutulan = sorted(p for p in _changed(root, mb, tip) if vcs.yonetici_yolu(p)) if yonetici_yollari_tut else []
+    if mb == pre and not tutulan:
+        r = vcs._git(root, "merge", "--ff-only", "-q", tip)
+        if r.returncode != 0:
+            raise SyncError(f"ileri sarım başarısız ({rem}/{hedef['dal']}): {_out(r)}")
+        return {"pre": pre, "post": _head(root), "mb": mb, "merge": False, "tutulan": []}
+    r = vcs._git(root, "merge", "--no-commit", "--no-ff", "--no-edit", tip, ident=True)
+    if r.returncode != 0:
+        bad = _unmerged(root)
+        if not bad:
+            raise SyncError(f"birleştirme başarısız ({rem}/{hedef['dal']}): {_out(r)}{_abort_merge(root)}")
+        # Cihaz dalındaki yöneticiye ait yol çakışması bizim sürümle çözülür (zaten alınmayacak). Ana daldan
+        # gelen çakışma (iki cihaz aynı anda yönetici olmaya çalıştı) birleştirmeyi iptal eder.
+        rest = [p for p in bad if p not in tutulan]
+        try:
+            for p in bad:
+                if p in tutulan:
+                    _yolu_geri_al(root, p, pre)
+            _resolve_logs(root, rest)
+        except SyncError as e:
+            ipucu = (" — policy.json çakışıyor: iki cihaz aynı anda yönetici olmaya çalışmış olabilir; "
+                     "`bellek doctor` ve hangi cihazın yönetici olacağına sen karar ver") \
+                if vcs.POLICY_FILE in rest else ""
+            raise SyncError(f"{e} ({rem}/{hedef['dal']}){ipucu}{_abort_merge(root)}") from None
+    try:
+        for p in tutulan:
+            _yolu_geri_al(root, p, pre)
+    except SyncError as e:
+        raise SyncError(f"{e}{_abort_merge(root)}") from None
+    merged = False
+    if _merge_in_progress(root):
+        _commit_merge(root, f"bellek: senkron {rem}/{hedef['dal']}")
+        merged = True
+    return {"pre": pre, "post": _head(root), "mb": mb, "merge": merged, "tutulan": tutulan}
+
+
+def _policy_at(root: Path, rev: str) -> dict | None:
+    r = vcs._git(root, "show", f"{rev}:{vcs.POLICY_FILE}")
+    try:
+        v = json.loads(r.stdout) if r.returncode == 0 else None
+    except ValueError:
+        return None
+    return v if isinstance(v, dict) else None
+
+
+def _yalniz_cihazlar(root: Path, a: str, b: str) -> bool:
+    """Ana daldan gelen politika değişikliği YALNIZ `cihazlar` anahtarında mı (yönetici devri)? Bu anahtarı
+    yönetici insan onayıyla yazar (P1); ancak o zaman bulgu sayılmaz, uydu yeni rolünü öğrenir. Politikanın
+    başka her değişikliği bugünkü gibi bulgudur (`bellek commit --onayla policy.json`)."""
+    x, y = _policy_at(root, a), _policy_at(root, b)
+    if x is None or y is None:
+        return False
+    x.pop("cihazlar", None)
+    y.pop("cihazlar", None)
+    return x == y
+
+
+def _yerel_gorunumleri_birak(root: Path, gelen: set[str]) -> list[str]:
+    """Uydu: gelen değişikliğin değdiği yerel `current/` görünümlerini bırakır (türetilmiştir, yeniden üretilir).
+    Elle yazılan `pinned/` bırakılmaz: çakışırsa senkron durur."""
+    porc = vcs._porcelain(root)
+    drop = [(xy, p) for xy, p in porc if p.startswith("current/") and p in gelen]
+    for xy, p in drop:
+        if xy.startswith("?"):
+            (Path(root) / p).unlink(missing_ok=True)
+        else:
+            vcs._git(root, "checkout", "HEAD", "--", f":(literal){p}")
+    return [p for _, p in drop]
+
+
+def _run_dalli(root: Path, now: str, res: dict, cd: dict, *, kontrol: bool, push: bool) -> dict:
+    """Dallı senkron. Yönetici: cihaz dallarını denetleyip ana dala birleştirir, ana dalı gönderir. Uydu: ana dalı
+    ve öbür cihaz dallarını birleştirir, yalnız kendi `cihaz/<id>` dalını gönderir."""
+    from .locking import WaitLock, WriteLock
+    rem, branch = res["remote"], res["branch"]
+    url = remote_url(root, rem)
+    # Tanıtılmamış cihaz (yerel kimlik dosyası yok) eski damgasıyla (`cihaz-` + özet) kendi dalını kullanır: dallı
+    # modda ana dala yalnız yönetici yazar, tanıtılmamış cihaz da buna uyar.
+    try:
+        own = vcs.device_branch(cd["id"])
+    except ValueError as e:
+        raise SyncError(str(e)) from None
+    yonetici = cd["rol"] == vcs.ROL_YONETICI
+    res.update({"mod": vcs.MOD_DALLI, "rol": cd["rol"], "cihaz_dali": own})
+    with vcs.budget(NETWORK_TIMEOUT):
+        try:
+            r = _git_net(root, *_fetch_args(rem), timeout=NETWORK_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            raise SyncError(_timeout_error("fetch", rem)) from None
+        except (subprocess.SubprocessError, vcs.Deferred) as e:
+            raise SyncError(f"fetch başarısız ({rem}): {type(e).__name__}") from None
+    if r.returncode != 0:
+        raise SyncError(f"fetch başarısız ({rem}): {_out(r)}")
+    local = _head(root)
+    if not local:
+        raise SyncError("yerel commit yok; önce `bellek commit`")
+    hedefler = _hedefler(root, rem, branch)
+    bekleyen = [h for h in hedefler if not _is_ancestor(root, h["uc"], local)]
+    gelen: set[str] = set()
+    for h in bekleyen:
+        mb = merge_base(root, local, h["uc"])
+        if not mb:
+            raise SyncError(f"{rem}/{h['dal']} ile ortak ata yok (ilgisiz geçmiş); senkron reddedildi")
+        h["geri"] = _counts(root, local, h["uc"])[1]
+        h["dosyalar"] = _changed(root, mb, h["uc"])
+        gelen.update(h["dosyalar"])
+    res.update({"geri": sum(h["geri"] for h in bekleyen), "gelecek_dosyalar": sorted(gelen),
+                "dallar": [{"dal": h["dal"], "geri": h.get("geri", 0)} for h in hedefler]})
+    if kontrol:
+        res["ok"] = True
+        res["yapilacak"] = ("değişiklik yok" if not bekleyen else
+                            f"{res['geri']} commit getirilecek ({', '.join(h['dal'] for h in bekleyen)}), "
+                            f"{len(gelen)} dosya değişecek")
+        return res
+
+    findings: list[dict] = []
+    tutulan: list[dict] = []
+    yabanci: list[str] = []
+    birlesen: list[str] = []
+    inspect_exc: BaseException | None = None
+    with WriteLock(root / ".locks" / "write.lock"):
+        kayit = vcs.cihaz_kaydi_tazele(root, now)
+        if kayit and kayit.get("yazildi"):
+            res["cihaz_kaydi"] = kayit.get("yol")
+        res["commit"] = vcs.commit(root, now, "bellek: senkron öncesi değişiklikler")
+        if bekleyen and not yonetici:
+            birakilan = _yerel_gorunumleri_birak(root, gelen)
+            if birakilan:
+                res["birakilan_gorunumler"] = birakilan
+        porc = vcs._porcelain(root)
+        left = list(dict.fromkeys(p for _, p in porc))
+        staged = [p for xy, p in porc if xy[:1] not in (" ", "?")]
+        if left and (staged or set(left) & gelen):
+            raise SyncError(f"bekleyen değişiklikler işlenemedi (commit dışı {len(left)}: {left[:3]}); "
+                            "senkron birleştirmeye başlamadı")
+        if left:
+            res["commit_disi"] = left
+        if bekleyen:
+            hz = _config_hazards(root)
+            if hz:
+                raise SyncError(f"depoda senkronun çalıştıracağı yerel git ayarı var: {hz[:5]} — "
+                                "kaldır (`git config --unset <anahtar>`); aksi hâlde komut çalışabilir")
+        for h in bekleyen:
+            with WaitLock(root / ".locks" / "git.lock", timeout=vcs._lock_wait()):
+                if _is_ancestor(root, h["uc"], _head(root) or ""):
+                    continue  # önceki birleşme bu ucu zaten getirdi
+                b = _birlestir(root, rem, h, yonetici_yollari_tut=not h["ana"])
+                found: list[dict] = []
+                if b["post"] != b["pre"]:
+                    try:
+                        found = vcs.inspect_range(root, b["mb"], h["uc"], skip=b["tutulan"])
+                        if h["ana"] and any(f["path"] == vcs.POLICY_FILE for f in found) \
+                                and _yalniz_cihazlar(root, b["mb"], h["uc"]):
+                            found = [f for f in found if f["path"] != vcs.POLICY_FILE]
+                    except BaseException as e:  # noqa: BLE001 — birleşme yine de kaydedilir (B-8)
+                        inspect_exc = e
+            if b["post"] != b["pre"]:
+                vcs.record_integration(root, b["post"], found, {f"{rem}/{h['dal']}": h["uc"]})
+                birlesen.append(h["dal"])
+            findings += found
+            for p in b["tutulan"]:
+                tutulan.append({"dal": h["dal"], "yol": p, "uc": h["uc"], "ts": now})
+            if inspect_exc is not None:
+                raise inspect_exc
+            if h["ana"] and yonetici:
+                yabanci = _trailers(root, f"{b['mb']}..{h['uc']}")
+        res["merge"] = bool(birlesen)
+        res["birlesen_dallar"] = birlesen
+        # Ana dalla gelen politika rolü değiştirmiş olabilir (yönetici devri): yeniden okunur.
+        if yonetici and not vcs.cihaz_durumu(root)["rol"] == vcs.ROL_YONETICI:
+            yonetici, yabanci = False, []
+            res["rol"] = vcs.ROL_UYDU
+            res["rol_degisti"] = "ana dalın politikası başka bir cihazı yönetici gösteriyor; bu cihaz artık uydu"
+        if yonetici and birlesen:
+            res["gorunumler"] = _gorunumleri_uret(root, now)
+        res["indeks"] = _index_catch_up(root, now)
+        res["bulgular"] = findings[:20]
+        res["bulgu_sayisi"] = len(findings)
+        if tutulan:
+            res["tutulan_yollar"] = tutulan[:20]
+        _dal_kaydet(root, now, yonetici, birlesen, tutulan, [y for y in yabanci if y != cd["id"]])
+
+    hedef = f"refs/heads/{branch}" if yonetici else f"refs/heads/{own}"
+    res["gonderim_hedefi"] = hedef[len("refs/heads/"):]
+    uzak_uc = _rev(root, f"refs/remotes/{rem}/{res['gonderim_hedefi']}")
+    if push:
+        if uzak_uc and uzak_uc == _head(root):
+            res["push"] = False
+            res["gonderim_gereksiz"] = "uzak dal zaten güncel"
+        elif not _gonder(root, res, rem, url, now, hedef):
+            return res
+    else:
+        res["push_engellendi"] = PUSH_ENGEL
+    res["ok"] = True
+    return res
+
+
+def _gorunumleri_uret(root: Path, now: str) -> dict:
+    """Yönetici: birleşmeden sonra `current/` görünümlerini yeniden üretir ve motor commit'iyle işler."""
+    from . import views
+    try:
+        index.ensure(root, now)
+        index.catch_up(root, now)
+        views.build(root)
+        return vcs.commit(root, now, "bellek: görünümler (yönetici)")
+    except Exception as e:  # noqa: BLE001 — görünüm türevdir: senkronu düşürmez ama görünür olmalı
+        return {"hata": f"{type(e).__name__}: {e}"}
+
+
+def _dal_kaydet(root: Path, now: str, yonetici: bool, birlesen: list[str], tutulan: list[dict],
+                yabanci: list[str]) -> None:
+    """Dallı senkronun izi (`senkron-durum.json` → "dallar"): doctor (P3) ve `bellek sync --json` okur."""
+    st = load_state(root)
+    d = st.get("dallar") if isinstance(st.get("dallar"), dict) else {}
+    d["son"] = now
+    d["rol"] = vcs.ROL_YONETICI if yonetici else vcs.ROL_UYDU
+    if birlesen:
+        d["son_birlesme"] = {"ts": now, "dallar": birlesen}
+    if tutulan:
+        eski = d.get("yonetici_bulgulari") if isinstance(d.get("yonetici_bulgulari"), list) else []
+        seen = {(e.get("dal"), e.get("yol"), e.get("uc")) for e in eski if isinstance(e, dict)}
+        yeni = [e for e in tutulan if (e["dal"], e["yol"], e["uc"]) not in seen]
+        d["yonetici_bulgulari"] = [*eski, *yeni][-DALLI_BULGU_AZAMI:] if yonetici else eski
+    if yonetici and yabanci:
+        d["ana_dala_yazan"] = {"ts": now, "cihazlar": yabanci}
+    try:
+        st["dallar"] = d
+        save_state(root, st)
+    except OSError as e:
+        print(f"bellek: senkron durumu yazılamadı: {e}", file=sys.stderr)
+
+
+def dal_durumu(root: Path) -> dict:
+    """Ağa çıkmaz: son dallı senkronun özeti (doctor uyarıları için)."""
+    d = load_state(Path(root)).get("dallar")
+    return d if isinstance(d, dict) else {}
 
 
 # ================================================================ otomatik senkron (S-61)
@@ -929,15 +1250,22 @@ def baslangic_cek(root: Path, now: str) -> dict:
         branch = _branch(root)
         if not branch:
             return {"cekildi": False, "neden": "dal yok"}
+        dalli = vcs.cihaz_durumu(root)["mod"] == vcs.MOD_DALLI
+        fetch = _fetch_args(rem) if dalli else ("fetch", "--no-tags", "--prune", rem)
         with vcs.budget(C.get("senkron_baslangic_cekim_sn")):
-            r = _git_net(root, "fetch", "--no-tags", "--prune", rem, timeout=C.get("senkron_baslangic_cekim_sn"))
+            r = _git_net(root, *fetch, timeout=C.get("senkron_baslangic_cekim_sn"))
         if r.returncode != 0:
             return {"cekildi": False, "neden": "ağ"}
-        tip = _rev(root, f"refs/remotes/{rem}/{branch}")
         local = _head(root)
-        if not tip or not local:
+        if dalli:
+            # Ana dal ve öbür cihaz dalları: yönetici kapalıyken de başka cihazın son turu bu kartta görünsün.
+            tips = [h["uc"] for h in _hedefler(root, rem, branch)]
+        else:
+            tip = _rev(root, f"refs/remotes/{rem}/{branch}")
+            tips = [tip] if tip else []
+        if not tips or not local:
             return {"cekildi": False, "neden": "uzak boş"}
-        _, behind = _counts(root, local, tip)
+        behind = sum(_counts(root, local, t)[1] for t in tips if not _is_ancestor(root, t, local))
         if behind == 0:
             return {"cekildi": False, "neden": "güncel"}
         left = vcs.remaining()
