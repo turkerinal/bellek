@@ -64,10 +64,14 @@ class Etiket(unittest.TestCase):
     def test_cihaz_etiketi(self):
         self.assertEqual(kisisel.cihaz_etiketi("Cihaz-Ornek-A"), "cihaz:cihaz-ornek-a")
         self.assertEqual(kisisel.cihaz_etiketi("c-00000000"), "cihaz:c-00000000")
-        for bozuk in ("", "-a", "a-", "a b", "a_b", "ş", "x" * 35):
+        # P1 ile aynı ad kuralı: nokta, alt çizgi, büyük harf (küçültülür), misafir etiketi ve eski özet kimliği.
+        for ad, etiket in (("Ev.PC", "cihaz:ev.pc"), ("cihaz_ornek_b", "cihaz:cihaz_ornek_b"), ("duet-web", "cihaz:duet-web"),
+                           ("cihaz-0000000000", "cihaz:cihaz-0000000000")):
+            self.assertEqual(kisisel.cihaz_etiketi(ad), etiket)
+        for bozuk in ("", ".a", "a b", "a/b", "ş", "x" * 33):
             with self.assertRaises(ValueError, msg=bozuk):
                 kisisel.cihaz_etiketi(bozuk)
-        self.assertLessEqual(len(kisisel.cihaz_etiketi("x" * 34)), 40)  # şema: etiket ≤40
+        self.assertLessEqual(len(kisisel.cihaz_etiketi("x" * 32)), 40)  # şema: etiket ≤40
 
     def test_cihazlar_yalniz_gecerli(self):
         self.assertEqual(kisisel.cihazlar(["cihaz:b", "cihaz:a", "cihaz:a", "cihaz:A B", "yillik:01-01"]), ["a", "b"])
@@ -79,6 +83,11 @@ class Etiket(unittest.TestCase):
             self.assertFalse(b.dalli)
             self.assertFalse(b.ozel_kapali)
             self.assertIsNone(b.hedef({"tags": "cihaz:cihaz-ornek-a"}))
+
+    def test_nokta_ve_buyuk_harfli_ad_eslesir(self):
+        with sahte_cihaz(ad="Ev.PC_1"):
+            b = kisisel.cihaz_baglami("/yok")
+        self.assertEqual(b.hedef({"tags": kisisel.cihaz_etiketi("ev.pc_1")}), "bu")
 
     def test_baglam_hedef(self):
         with sahte_cihaz():
