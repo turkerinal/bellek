@@ -49,14 +49,16 @@ The repository must be **private**; `.index`, session state, locks and `serve-to
 ## Device backup
 
 GitHub carries the vault, but not what lives only on a device. `bellek cihaz-yedek` (S-132) keeps those parts in
-the vault's `cihaz-yedek/` folder, encrypted with [age](https://age-encryption.org) (install it first:
-`sudo pacman -S age`, `sudo apt install age`, `brew install age`).
+the vault's `cihaz-yedek/` folder, encrypted. Nothing extra to install: the encryption (S-133) uses only Python's
+standard library, so the same files open on Linux, Windows and macOS. It is public-key encryption (X25519, checked
+against the RFC 7748 test vectors) with HKDF-SHA256, a SHAKE256 stream and HMAC-SHA256; the secret key is locked
+with your passphrase through scrypt.
 
 | File in the vault | What it is |
 | --- | --- |
 | `cihaz-yedek/alici.txt` | public key (not a secret); taking a backup needs only this |
-| `cihaz-yedek/anahtar.age` | secret key, locked with your passphrase (age, scrypt) |
-| `cihaz-yedek/<device>/paket.age` | that device's encrypted package |
+| `cihaz-yedek/anahtar.json` | secret key, locked with your passphrase (scrypt) |
+| `cihaz-yedek/<device>/paket.bcy` | that device's encrypted package |
 | `cihaz-yedek/<device>/icerik.json` | plain summary: item names and counts, no values |
 | `cihaz-yedek/<device>/projeler.json` | info-only list of the projects folder: name, path, remote, branch, last commit |
 | `cihaz-yedek/bagli-projeler.txt` | optional: extra project names (one per line) whose unpushed work goes into the package |

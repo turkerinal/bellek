@@ -3708,8 +3708,7 @@ def _cihaz_yedek_oto(root: Path) -> None:
 
 
 def _cy_satir(d: dict) -> str:
-    lines = [f"age: {'kurulu' if d['age'] else 'YOK (sudo pacman -S age)'} · açık anahtar: "
-             f"{'var' if d['alici'] else 'yok'} · parolalı anahtar: {'var' if d['anahtar'] else 'yok'}"
+    lines = [f"açık anahtar: {'var' if d['alici'] else 'yok'} · parolalı anahtar: {'var' if d['anahtar'] else 'yok'}"
              f" · anahtar bu cihazda: {'evet' if d['anahtar_cihazda'] else 'hayır'}",
              f"bu cihaz: {d['cihaz']}" + (" (misafir: yedek tutulmaz)" if d["misafir"] else "")
              + f" · son yedek: {d.get('son_yedek') or 'yok'}"
@@ -3720,6 +3719,43 @@ def _cy_satir(d: dict) -> str:
     if not d["alici"]:
         lines.append("kurmak için kendi terminalinde: bellek cihaz-yedek anahtar")
     return "\n".join(lines)
+
+
+_CY_PAROLA_EN_AZ = 12
+_CY_ALFABE = "abcdefghjkmnpqrstuvwxyz23456789"
+
+
+def _cy_parola_uret() -> str:
+    import secrets
+    return "-".join("".join(secrets.choice(_CY_ALFABE) for _ in range(5)) for _ in range(5))
+
+
+def _cy_parola_yeni() -> str:
+    """Yeni parola, kullanıcının terminalinde (yazılan görünmez). Boş: güçlü bir parola üretilir, gösterilir ve
+    kâğıda yazıldığı bir kez geri yazdırılarak doğrulanır."""
+    import getpass
+    for _ in range(3):
+        a = getpass.getpass("Yeni parola (boş bırakırsan ben üretirim): ")
+        if not a:
+            a = _cy_parola_uret()
+            print(f"\nÜretilen parola:  {a}\nBunu şimdi kâğıda yaz. Yazınca aynısını aşağıya gir.\n")
+            b = getpass.getpass("Kâğıttaki parolayı gir: ")
+            if b.strip() == a:
+                return a
+            print("Eşleşmedi, yeniden deneyelim.")
+            continue
+        if len(a) < _CY_PAROLA_EN_AZ:
+            print(f"En az {_CY_PAROLA_EN_AZ} karakter olmalı.")
+            continue
+        if getpass.getpass("Parolayı yeniden gir: ") == a:
+            return a
+        print("Parolalar eşleşmedi, yeniden deneyelim.")
+    raise SystemExit("bellek cihaz-yedek anahtar: parola belirlenemedi, hiçbir şey yazılmadı")
+
+
+def _cy_parola_sor() -> str:
+    import getpass
+    return getpass.getpass("Cihaz yedeği parolası: ")
 
 
 def cmd_cihaz_yedek(args) -> int:
@@ -3740,10 +3776,14 @@ def cmd_cihaz_yedek(args) -> int:
                 print("bellek cihaz-yedek anahtar: parolayı yalnız sen belirlersin; bu komutu kendi terminalinde "
                       "çalıştır (ajan oturumu çalıştıramaz)", file=sys.stderr)
                 return 2
-            print("Yedeği açacak parolayı belirle. age parolayı iki kez soracak; boş bırakırsan güçlü bir parola "
-                  "üretip gösterir. Parolayı kâğıda yaz: o olmadan yeni bir cihaz yedeği açamaz.")
+            if (root / cy.ANAHTAR).exists() and not args.yenile:
+                raise cy.YedekHata("kasada zaten bir anahtar var; yenilemek için --yenile")
+            print("Yedeği açacak parolayı belirle. Parola iki kez sorulur ve yazarken görünmez; boş bırakırsan "
+                  "güçlü bir parola üretip gösteririm. Parolayı kâğıda yaz: o olmadan yeni bir cihaz yedeği açamaz.")
+            parola = _cy_parola_yeni()
             pre = _guard_pre(root)
-            res = cy.anahtar_olustur(root, sakla=args.anahtari_sakla, yenile=args.yenile)
+            res = cy.anahtar_olustur(root, parola, sakla=args.anahtari_sakla, yenile=args.yenile)
+            del parola
             _engine_commit(root, now, "bellek: cihaz yedeği anahtarı", pre, (cy.DIZIN + "/",))
             print(f"anahtar hazır: {cy.ALICI} ve {cy.ANAHTAR} kasada"
                   + (f" · gizli anahtar bu cihazda da saklandı ({res['saklandi']})" if res["saklandi"] else ""))
@@ -3776,7 +3816,7 @@ def cmd_cihaz_yedek(args) -> int:
             _out(args, r, "\n".join(msg))
             return 0
         if op in ("dene", "geri"):
-            kimlik, kaynak = cy.kimlik_bul(root, args.kimlik)
+            kimlik, kaynak = cy.kimlik_bul(root, args.kimlik, parola=_cy_parola_sor)
             alici = cy.alici_oku(root)
             if alici and cy._kimlik_alici(kimlik) != alici:
                 print(f"UYARI: bu gizli anahtar kasadaki açık anahtarla ({cy.ALICI}) eşleşmiyor", file=sys.stderr)
@@ -4413,7 +4453,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--golge", action="store_true", help="gölge kipteki sınıfların would_block sayıları ve örnekleri")
     s.add_argument("--gun", type=int, default=7, help="--golge: son kaç gün (varsayılan 7)")
     s.add_argument("--axis", default="policy", choices=gate.AXES)
-    s = p("cihaz-yedek", cmd_cihaz_yedek, "cihaz parçalarının kasada şifreli yedeği (age): durum | anahtar | al | dene | geri")
+    s = p("cihaz-yedek", cmd_cihaz_yedek, "cihaz parçalarının kasada şifreli yedeği (ek program gerekmez): durum | anahtar | al | dene | geri")
     s.add_argument("op", nargs="?", default="durum", choices=("durum", "anahtar", "al", "dene", "geri"))
     s.add_argument("--kuru", action="store_true", help="al/geri: yalnız ne olacağını göster")
     s.add_argument("--zorla", action="store_true", help="al: içerik değişmese de yeniden şifrele")

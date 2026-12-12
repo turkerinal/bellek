@@ -5,22 +5,22 @@ Laptop kurtarma sınaması (2026-12-12) yalnız GitHub'la 52 öğeden 25'inin ge
 kayıtları, elle eklenen skill'ler ve proje klasöründe gönderilmemiş iş yalnız yerel yedekte vardı. Bu modül onları
 kasanın içinde, `cihaz-yedek/` altında şifreli tutar; kasa zaten gizli depoya senkronlanır.
 
-Şifreleme `age` ile (dış program; motor stdlib kalır):
-- `cihaz-yedek/alici.txt`: açık anahtar (`age1…`). Yedek almak YALNIZ bunu ister: hiçbir cihazda sır gerekmez,
+Şifreleme `sifre.py` ile (S-133: yalnız Python standart kitaplığı, dış program yok; Linux, Windows, macOS aynı biçim):
+- `cihaz-yedek/alici.txt`: açık anahtar (`bcy1…`, X25519). Yedek almak YALNIZ bunu ister: hiçbir cihazda sır gerekmez,
   otomatik senkron yedeği kendiliğinden tazeler.
-- `cihaz-yedek/anahtar.age`: gizli anahtar, kullanıcının parolasıyla kilitli (`age -p`, scrypt). Parola yalnız
-  kullanıcının terminalinde, `age`'in kendi isteminde yazılır; motor parolayı görmez, saklamaz.
-- `cihaz-yedek/<cihaz>/paket.age`: o cihazın şifreli paketi (tar.gz). `icerik.json`: şifresiz özet (öğe adları,
+- `cihaz-yedek/anahtar.json`: gizli anahtar, kullanıcının parolasıyla kilitli (scrypt). Parolayı yalnız komut
+  satırı, kullanıcının kendi terminalinde sorar; parola hiçbir yere yazılmaz.
+- `cihaz-yedek/<cihaz>/paket.bcy`: o cihazın şifreli paketi (tar.gz). `icerik.json`: şifresiz özet (öğe adları,
   sayılar; değer ya da özet yok). `projeler.json`: proje klasörünün YALNIZ bilgi listesi (ad, yol, uzak, dal,
   son commit, kirli mi); içerik gitmez.
 - Kasaya bağlı projeler (gömülü motorun kaynak klonu, servis birimlerinin gösterdiği proje, `bagli-projeler.txt`)
   için pakete yalnız uzaklarda olmayan commit'ler (git bundle), commit edilmemiş değişiklik ve küçük izlenmeyen
   dosyalar girer; kod zaten kendi deposundadır.
 
-Paket içeriği değişmedikçe yeniden şifrelenmez (age çıktısı her seferinde farklıdır, kasa geçmişi şişmesin): son
+Paket içeriği değişmedikçe yeniden şifrelenmez (şifreli çıktı her seferinde farklıdır, kasa geçmişi şişmesin): son
 paketin düz içerik özeti cihazda `~/.local/state/bellek/cihaz-yedek.json`'da durur, kasaya yazılmaz.
 
-Bu modül YAPMAZ: parola sormaz ya da okumaz, servis etkinleştirmez, var olan dosyanın üstüne `--ustune` olmadan
+Bu modül YAPMAZ: parolayı kendisi sormaz ya da saklamaz, servis etkinleştirmez, var olan dosyanın üstüne `--ustune` olmadan
 yazmaz, ağa çıkmaz (geri yüklemede eksik proje klonu dışında).
 """
 
@@ -39,13 +39,13 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import _io
+from . import _io, sifre
 
 DIZIN = "cihaz-yedek"
 ALICI = f"{DIZIN}/alici.txt"
-ANAHTAR = f"{DIZIN}/anahtar.age"
+ANAHTAR = f"{DIZIN}/anahtar.json"
 BAGLI_LISTE = f"{DIZIN}/bagli-projeler.txt"
-PAKET = "paket.age"
+PAKET = "paket.bcy"
 ICERIK = "icerik.json"
 PROJELER = "projeler.json"
 SURUM = 1
@@ -57,8 +57,6 @@ ATLANAN_DIZIN = {"stt", "venv", ".venv", "__pycache__", "node_modules", ".cache"
                  "model", "vektor", "ses", ".git"}
 ATLANAN_DOSYA = ("*.pyc", "*.tmp", "*.lock", "*.sock")
 BIRIM_ONEK = ("telegram-yonlendirici", "ema-tts", "hata-bildir")
-_ALICI_RE = re.compile(r"^age1[0-9a-z]{58}$")
-_AGE_TIMEOUT = 120
 
 
 class YedekHata(RuntimeError):
@@ -150,10 +148,6 @@ def mcp_dosyalari() -> dict[str, tuple[Path, str]]:
     return {"claude": (h / ".claude.json", "mcpServers"),
             "opencode": (c / "opencode" / "opencode.json", "mcp"),
             "agy": (h / ".gemini" / "config" / "mcp_config.json", "mcpServers")}
-
-
-def age_yolu() -> tuple[str | None, str | None]:
-    return shutil.which("age"), shutil.which("age-keygen")
 
 
 def _now() -> str:
@@ -442,29 +436,14 @@ def tar_yap(uyeler: dict[str, tuple[bytes, int]]) -> bytes:
     return buf.getvalue()
 
 
-# ---------------------------------------------------------------- age
-
-
-def _age(argv: list[str], inp: bytes | None, tty: bool = False) -> bytes:
-    age, _ = age_yolu()
-    if not age:
-        raise YedekHata("`age` kurulu değil (ör. `sudo pacman -S age`, `sudo apt install age`, `brew install age`)")
-    try:
-        r = subprocess.run([age, *argv], input=inp, stdout=subprocess.PIPE,
-                           stderr=None if tty else subprocess.PIPE, timeout=None if tty else _AGE_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        raise YedekHata("age zaman aşımı") from None
-    if r.returncode != 0:
-        err = "" if tty else (r.stderr or b"").decode("utf-8", "replace").strip().splitlines()[-1:]
-        raise YedekHata(f"age başarısız (çıkış {r.returncode})" + (f": {err[0][:160]}" if err else ""))
-    return r.stdout
+# ---------------------------------------------------------------- şifreleme (sifre.py, stdlib)
 
 
 def alici_oku(root: Path) -> str | None:
     try:
         for ln in (Path(root) / ALICI).read_text(encoding="utf-8").splitlines():
             ln = ln.strip()
-            if _ALICI_RE.match(ln):
+            if sifre.alici_coz(ln):
                 return ln
     except OSError:
         pass
@@ -472,45 +451,29 @@ def alici_oku(root: Path) -> str | None:
 
 
 def sifrele(data: bytes, alici: str) -> bytes:
-    return _age(["-r", alici], data)
-
-
-def _kimlik_dosyasi(kimlik: bytes, td: str) -> Path:
-    p = Path(td) / "kimlik.txt"
-    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _io.O_BINARY, 0o600)
-    with os.fdopen(fd, "wb") as f:
-        f.write(kimlik)
-    return p
+    acik = sifre.alici_coz(alici)
+    if not acik:
+        raise YedekHata(f"{ALICI} geçersiz")
+    return sifre.muhurle(data, acik)
 
 
 def coz(data: bytes, kimlik: bytes) -> bytes:
-    with tempfile.TemporaryDirectory(prefix="bellek-cy-") as td:
-        os.chmod(td, 0o700)
-        p = _kimlik_dosyasi(kimlik, td)
-        try:
-            return _age(["-d", "-i", str(p)], data)
-        finally:
-            p.unlink(missing_ok=True)
+    try:
+        return sifre.ac(data, sifre.gizli_coz(kimlik))
+    except sifre.SifreHata as e:
+        raise YedekHata(str(e)) from None
 
 
 def _kimlik_alici(kimlik: bytes) -> str | None:
-    m = re.search(rb"#\s*public key:\s*(age1[0-9a-z]{58})", kimlik)
-    if m:
-        return m.group(1).decode()
-    _, kg = age_yolu()
-    if not kg:
+    try:
+        return sifre.alici_metni(sifre.acik_anahtar(sifre.gizli_coz(kimlik)))
+    except sifre.SifreHata:
         return None
-    with tempfile.TemporaryDirectory(prefix="bellek-cy-") as td:
-        p = _kimlik_dosyasi(kimlik, td)
-        r = subprocess.run([kg, "-y", str(p)], capture_output=True, timeout=30)
-        p.unlink(missing_ok=True)
-    s = r.stdout.decode().strip()
-    return s if r.returncode == 0 and _ALICI_RE.match(s) else None
 
 
-def kimlik_bul(root: Path, dosya: str | None = None) -> tuple[bytes, str]:
-    """Gizli anahtar: verilen dosya > cihazdaki önbellek > kasadaki parolalı anahtar (age parolayı terminalde
-    kendisi sorar). (kimlik, kaynak)"""
+def kimlik_bul(root: Path, dosya: str | None = None, parola=None) -> tuple[bytes, str]:
+    """Gizli anahtar: verilen dosya > cihazdaki önbellek > kasadaki parolalı anahtar. Son durumda `parola()`
+    çağrılır (komut satırı kullanıcının terminalinde sorar; modül kendisi sormaz). (kimlik, kaynak)"""
     if dosya:
         return Path(dosya).expanduser().read_bytes(), "dosya"
     ob = kimlik_onbellek()
@@ -519,7 +482,13 @@ def kimlik_bul(root: Path, dosya: str | None = None) -> tuple[bytes, str]:
     a = Path(root) / ANAHTAR
     if not a.is_file():
         raise YedekHata(f"kasada {ANAHTAR} yok: önce `bellek cihaz-yedek anahtar` (kullanıcı terminalinde)")
-    return _age(["-d", str(a)], None, tty=True), "kasadaki parolalı anahtar"
+    if parola is None:
+        raise YedekHata("gizli anahtar için parola gerekiyor (kendi terminalinde çalıştır)")
+    try:
+        gizli = sifre.kilit_ac(a.read_text(encoding="utf-8"), parola())
+    except sifre.SifreHata as e:
+        raise YedekHata(str(e)) from None
+    return sifre.gizli_metni(gizli), "kasadaki parolalı anahtar"
 
 
 def kimlik_sakla(kimlik: bytes) -> Path:
@@ -533,39 +502,32 @@ def kimlik_sakla(kimlik: bytes) -> Path:
     return p
 
 
-def anahtar_olustur(root: Path, sakla: bool = False, yenile: bool = False) -> dict:
-    """Yeni anahtar çifti: açık yarısı `alici.txt`'ye, gizli yarısı parolayla `anahtar.age`'e. Parola `age -p`
-    isteminde kullanıcının terminalinde yazılır. Çift, yazmadan önce bir deneme şifrelemesiyle doğrulanır."""
+def anahtar_olustur(root: Path, parola: str, sakla: bool = False, yenile: bool = False) -> dict:
+    """Yeni anahtar çifti: açık yarısı `alici.txt`'ye, gizli yarısı parolayla kilitli `anahtar.json`'a. Çift ve
+    kilit, yazmadan önce bir deneme şifrelemesi ve parolayla geri açmayla doğrulanır."""
     root = Path(root)
-    age, kg = age_yolu()
-    if not age or not kg:
-        raise YedekHata("`age` ve `age-keygen` kurulu değil (ör. `sudo pacman -S age`)")
     a, al = root / ANAHTAR, root / ALICI
     if (a.exists() or al.exists()) and not yenile:
         raise YedekHata("kasada zaten bir anahtar var; yenilemek için --yenile (eski paketler sonraki "
                         "senkronda yeni anahtarla yeniden şifrelenir)")
-    r = subprocess.run([kg], capture_output=True, timeout=30)
-    if r.returncode != 0:
-        raise YedekHata("age-keygen başarısız")
-    kimlik = r.stdout
-    alici = _kimlik_alici(kimlik)
-    if not alici:
-        raise YedekHata("age-keygen çıktısında açık anahtar bulunamadı")
+    gizli, acik = sifre.anahtar_cifti()
+    alici = sifre.alici_metni(acik)
     deneme = os.urandom(32)
-    if coz(sifrele(deneme, alici), kimlik) != deneme:
+    kilitli = sifre.kilitle(gizli, parola)
+    if sifre.ac(sifre.muhurle(deneme, acik), gizli) != deneme or sifre.kilit_ac(kilitli, parola) != gizli:
         raise YedekHata("anahtar çifti doğrulanamadı")
     (root / DIZIN).mkdir(parents=True, exist_ok=True)
     tmp = a.with_name(f".{a.name}.{os.getpid()}.tmp")
     try:
-        r = subprocess.run([age, "-p", "-a", "-o", str(tmp)], input=kimlik, timeout=None)
-        if r.returncode != 0 or not tmp.is_file():
-            raise YedekHata("parolalı anahtar yazılamadı (age -p iptal edildi ya da başarısız)")
+        tmp.write_text(kilitli, encoding="utf-8", newline="")
         os.replace(tmp, a)
     finally:
         tmp.unlink(missing_ok=True)
-    al.write_text("# bellek cihaz yedeği açık anahtarı (gizli değil). Gizli yarısı anahtar.age içinde, parolalı.\n"
+    al.write_text("# bellek cihaz yedeği açık anahtarı (gizli değil). Gizli yarısı anahtar.json içinde, parolalı.\n"
                   f"{alici}\n", encoding="utf-8", newline="")
-    out = {"alici": alici, "yazilan": [ANAHTAR, ALICI], "saklandi": None}
+    kimlik = sifre.gizli_metni(gizli)
+    out = {"alici": alici, "yazilan": [ANAHTAR, ALICI], "saklandi": None,
+           "kdf": sifre.kilit_bilgi(kilitli)["kdf"]["ad"]}
     if sakla:
         out["saklandi"] = _goster(kimlik_sakla(kimlik))
     return out
@@ -679,9 +641,9 @@ def _eski_zaman(p: Path, default: str) -> str:
 
 
 def otomatik(root: Path, now: str) -> dict:
-    """Senkron öncesi sessiz tazeleme: kurulmamışsa, misafirse, age yoksa ya da son denemeden bu yana
+    """Senkron öncesi sessiz tazeleme: kurulmamışsa, misafirse ya da son denemeden bu yana
     `OTO_ARALIK_SN` geçmediyse hiçbir şey yapmaz. Hata senkronu durdurmaz (çağıran yutar)."""
-    if os.environ.get("BELLEK_CIHAZ_YEDEK") == "0" or not alici_oku(root) or not age_yolu()[0]:
+    if os.environ.get("BELLEK_CIHAZ_YEDEK") == "0" or not alici_oku(root):
         return {"atlandi": "kapalı ya da kurulmamış"}
     dur = _oku_durum()
     try:
@@ -909,9 +871,8 @@ def geri(root: Path, kimlik: bytes, cid: str | None = None, kuru: bool = False, 
 
 def durum(root: Path) -> dict:
     root = Path(root)
-    age, kg = age_yolu()
     cid, misafir = _cihaz_id(root)
-    d = {"age": bool(age and kg), "alici": bool(alici_oku(root)), "anahtar": (root / ANAHTAR).is_file(),
+    d = {"alici": bool(alici_oku(root)), "anahtar": (root / ANAHTAR).is_file(),
          "cihaz": cid, "misafir": misafir, "cihaz_paketleri": cihazlar(root),
          "anahtar_cihazda": kimlik_onbellek().is_file()}
     try:

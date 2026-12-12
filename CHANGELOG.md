@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.83.0 — 2026-12-12
+
+- **Device backup needs no extra program (S-133).** `bellek cihaz-yedek` no longer calls `age`: the encryption is
+  now in `bellek/sifre.py`, Python's standard library only, so the same files open on Linux, Windows and macOS with
+  nothing to install. Public-key encryption stays (X25519, checked against the RFC 7748 test vectors, with
+  HKDF-SHA256, a SHAKE256 stream and HMAC-SHA256), so taking a backup still needs no passphrase. The secret key is
+  locked with your passphrase through scrypt (PBKDF2-SHA256 where Python lacks scrypt) in `cihaz-yedek/anahtar.json`;
+  packages are `paket.bcy`. `anahtar` asks the passphrase itself, hidden, twice; at least 12 characters, or leave it
+  empty to get a generated one that you type back once after writing it down. A wrong passphrase now says so.
+  - Why: `age` had to be installed on every device, and on one device `age` failed with only its generic last line
+    shown; the real error line was cut off. No vault had a key yet, so nothing needs converting.
+
 ## 0.82.0 — 2026-12-12
 
 - **Device backup, encrypted inside the vault (S-132).** A recovery test showed that GitHub alone brought back 25
@@ -23,7 +35,7 @@
     does not enable services. `--anahtari-sakla` keeps the secret key on that device so the passphrase is not asked
     again. Guest devices (a `BELLEK_CIHAZ` label, or a device the vault registry marks as a guest) keep no
     device backup and refuse `anahtar`, `dene` and `geri`, so the secret key never reaches them.
-  - Needs the `age` program (`sudo pacman -S age`, `sudo apt install age`, `brew install age`).
+  - Needed the `age` program; 0.83.0 removes that need.
 
 ## 0.81.1 — 2026-12-12
 

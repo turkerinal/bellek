@@ -243,8 +243,8 @@ bellek import-vault /yol/eski-vault
 `./bellek github kur` vault'u **gizli** bir GitHub deposuna yedekler ve cihazları kendiliğinden senkronlar; `./bellek gizlilik` her gönderimden önce gizli bilgi arar (`bellek gizlilik --path <dizin>` vault gerekmeden herhangi bir git deposunu tarar). Bkz. [docs/github-backup.tr.md](docs/github-backup.tr.md).
 
 Yalnız cihazda duranlar (cihaz kimliği, `~/.config/bellek`, Telegram belirteci ve eşleşmesi, MCP girişleri ve
-kayıtları, elle eklenen skill'ler, kasaya bağlı projelerin gönderilmemiş işi) [age](https://age-encryption.org) ile
-şifrelenip kasayla taşınabilir: kendi terminalinde bir kez `./bellek cihaz-yedek anahtar` çalıştırıp parolayı
+kayıtları, elle eklenen skill'ler, kasaya bağlı projelerin gönderilmemiş işi) ek program kurmadan (yalnız Python'un
+standart kitaplığıyla; Linux, Windows ve macOS'ta aynı) şifrelenip kasayla taşınabilir: kendi terminalinde bir kez `./bellek cihaz-yedek anahtar` çalıştırıp parolayı
 belirle; bundan sonra `bellek sync` `cihaz-yedek/` klasörünü parola sormadan güncel tutar. Yeni cihazda:
 `./bellek cihaz-yedek geri` (parolayı bir kez sorar). Öbür projeler yalnız listelenir, kopyalanmaz. Bkz.
 [docs/github-backup.tr.md](docs/github-backup.tr.md#cihaz-yedeği).

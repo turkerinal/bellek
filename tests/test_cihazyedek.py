@@ -12,9 +12,9 @@ from pathlib import Path
 from unittest import mock
 
 from bellek import cihazyedek as cy
+from bellek import sifre
 from bellek import vault
 
-AGE = shutil.which("age") and shutil.which("age-keygen")
 POSIX = os.name != "nt"
 
 
@@ -87,11 +87,11 @@ class _Ev(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def kimlik(self) -> tuple[bytes, str]:
-        r = subprocess.run(["age-keygen"], capture_output=True, check=True)
-        alici = cy._kimlik_alici(r.stdout)
+        gizli, acik = sifre.anahtar_cifti()
+        kimlik, alici = sifre.gizli_metni(gizli), sifre.alici_metni(acik)
         (self.root / cy.DIZIN).mkdir(exist_ok=True)
         (self.root / cy.ALICI).write_text(f"# acik\n{alici}\n", encoding="utf-8", newline="")
-        return r.stdout, alici
+        return kimlik, alici
 
 
 class Toplama(_Ev):
@@ -157,7 +157,6 @@ class Toplama(_Ev):
         cy.misafir_engeli(self.root, "geri yükleme")
 
 
-@unittest.skipUnless(AGE, "age kurulu değil")
 class GidisDonus(_Ev):
     def test_backup_restore_roundtrip_into_empty_home(self):
         kimlik, alici = self.kimlik()
@@ -204,9 +203,34 @@ class GidisDonus(_Ev):
     def test_wrong_key_does_not_open(self):
         self.kimlik()
         cy.al(self.root)
-        baska = subprocess.run(["age-keygen"], capture_output=True, check=True).stdout
+        baska = sifre.gizli_metni(sifre.anahtar_cifti()[0])
         with self.assertRaises(cy.YedekHata):
             cy.geri(self.root, baska, kuru=True)
+
+    def test_passphrase_key_opens_only_with_the_right_passphrase(self):
+        res = cy.anahtar_olustur(self.root, "dogru-parola-uzun")
+        self.assertEqual(cy.alici_oku(self.root), res["alici"])
+        self.assertNotIn(b"dogru-parola-uzun", (self.root / cy.ANAHTAR).read_bytes())
+        cy.al(self.root)
+        cy.kimlik_onbellek().unlink(missing_ok=True)  # bu cihazda saklı anahtar yok: parola sorulur
+        kimlik, kaynak = cy.kimlik_bul(self.root, parola=lambda: "dogru-parola-uzun")
+        self.assertEqual(kaynak, "kasadaki parolalı anahtar")
+        self.assertTrue(cy.paket_ac(self.root, cy._cihaz_id(self.root)[0], kimlik))
+        with self.assertRaisesRegex(cy.YedekHata, "parola yanlış"):
+            cy.kimlik_bul(self.root, parola=lambda: "yanlis-parola-uzun")
+        with self.assertRaises(cy.YedekHata):
+            cy.anahtar_olustur(self.root, "baska-parola-uzun")
+
+    def test_windows_line_endings_still_open(self):
+        cy.anahtar_olustur(self.root, "dogru-parola-uzun")
+        cy.al(self.root)
+        for rel in (cy.ALICI, cy.ANAHTAR):
+            f = self.root / rel
+            f.write_bytes(f.read_bytes().replace(b"\n", b"\r\n"))
+        self.assertTrue(cy.alici_oku(self.root))
+        cy.kimlik_onbellek().unlink(missing_ok=True)
+        kimlik, _ = cy.kimlik_bul(self.root, parola=lambda: "dogru-parola-uzun")
+        self.assertTrue(cy.paket_ac(self.root, cy._cihaz_id(self.root)[0], kimlik.replace(b"\n", b"\r\n")))
 
 
 class Cli(unittest.TestCase):
@@ -222,6 +246,43 @@ class Cli(unittest.TestCase):
             self.assertFalse((root / cy.ANAHTAR).exists())
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_key_creation_in_a_human_terminal_then_dene(self):
+        from bellek import cli
+        tmp = Path(tempfile.mkdtemp(prefix="bellek-cy-cli-"))
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "BELLEK_CIHAZ")}
+        env.update(HOME=str(tmp), USERPROFILE=str(tmp))
+        try:
+            with mock.patch.dict(os.environ, env, clear=True):
+                root = vault.init_vault(tmp / "v")
+                girdiler = iter(["kisa", "dogru-parola-uzun", "dogru-parola-uzun"])
+                with mock.patch.object(cli, "_interactive_human", return_value=True), \
+                        mock.patch("getpass.getpass", side_effect=lambda *_a, **_k: next(girdiler)), \
+                        mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                    self.assertEqual(cli.main(["cihaz-yedek", "anahtar", "--vault", str(root)]), 0)
+                self.assertIn("En az", out.getvalue())
+                self.assertTrue((root / cy.ANAHTAR).is_file())
+                with mock.patch("getpass.getpass", return_value="dogru-parola-uzun"), \
+                        mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                    self.assertEqual(cli.main(["cihaz-yedek", "dene", "--vault", str(root)]), 0)
+                self.assertIn("parola ve anahtar doğru", out.getvalue())
+                with mock.patch("getpass.getpass", return_value="yanlis-parola-uzun"), \
+                        mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                    self.assertEqual(cli.main(["cihaz-yedek", "dene", "--vault", str(root)]), 1)
+                self.assertIn("parola yanlış", err.getvalue())
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_generated_passphrase_must_be_typed_back(self):
+        from bellek import cli
+        girdiler = iter(["", "yanlis", "", "aaaaa-bbbbb-ccccc-ddddd-eeeee"])
+        with mock.patch.object(cli, "_cy_parola_uret", return_value="aaaaa-bbbbb-ccccc-ddddd-eeeee"), \
+                mock.patch("getpass.getpass", side_effect=lambda *_a, **_k: next(girdiler)), \
+                mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            self.assertEqual(cli._cy_parola_yeni(), "aaaaa-bbbbb-ccccc-ddddd-eeeee")
+        self.assertIn("Eşleşmedi", out.getvalue())
+        self.assertEqual(len(cli._cy_parola_uret()), 29)
 
     def test_strip_credentials(self):
         self.assertEqual(cy.temiz_uzak("https://u:t@github.com/a/b.git"), "https://github.com/a/b.git")

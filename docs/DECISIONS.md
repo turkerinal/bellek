@@ -1251,4 +1251,19 @@ kalır; `age` dış programdır, yoksa komut kurulum satırını söyler, senkro
 şifresiz gizli depo (kasayı okuyan her oturum ve depoya erişen her uygulama sırları görür); yalnız parolayla
 simetrik şifreleme (her otomatik yedek parola isterdi); gizli anahtarı yalnız parola yöneticisinde ya da kâğıtta
 tutmak (kullanıcı tek parolayla geri kurulumu seçti; kâğıt kopyası önerilir); bütün proje klasörünü yedeklemek (çok
-büyük, kod zaten uzak depolarda). *Öldürücü:* `tests/test_cihazyedek.py`.
+büyük, kod zaten uzak depolarda). *Öldürücü:* `tests/test_cihazyedek.py`. *S-133 ile şifreleme `age`'den
+stdlib'e geçti; yukarıdaki `age` ayrıntıları yerini S-133'e bıraktı.*
+
+**S-133: cihaz yedeğinin şifrelemesi yalnız Python standart kitaplığıyla (2026-12-12, 0.83.0).** Proje sahibi
+kararı: sistem Linux ve Windows'ta ek program olmadan çalışmalı; `age` her cihazda kurulum istiyordu ve laptopta ilk
+denemede yalnız genel son satırını göstererek başarısız oldu. `bellek/sifre.py`: X25519 (RFC 7748; elle yazılı tek
+parça, RFC test vektörleri ve 1000 tur vektörüyle sınanır) + HKDF-SHA256 (RFC 5869) + SHAKE256 akışıyla XOR + HMAC-
+SHA256 (önce şifrele sonra doğrula). Her paket yeni geçici anahtarla şifrelenir, akış yeniden kullanılmaz. Gizli
+anahtar scrypt (n=2^17, r=8, p=1; Python'da yoksa PBKDF2-SHA256 600 000 tur, seçilen yöntem dosyada yazılı) ile
+kilitlenir; etiket başlığı da kapsar, açılan anahtar açık yarısıyla karşılaştırılır. Parolayı komut satırı
+`getpass` ile kullanıcının terminalinde sorar (Windows konsolunda da çalışır); modül parola sormaz. 64 MB paket
+yaklaşık yarım saniyede şifrelenir. **Reddedilen seçenekler:** `openssl` (Git for Windows içinde gelir ama PATH'te
+değildir, sürüme göre `cms`/`enc` seçenekleri ve doğrulamalı kip değişir, macOS'ta LibreSSL'dir); `gpg` (Git for
+Windows'ta da var ama anahtarlık ve pinentry cihaza durum ve etkileşim ekler); saf Python AES/ChaCha20 (64 MB için
+dakikalar sürer); yalnız parolalı simetrik şifreleme (her yedek ya parola ya da cihazda gizli anahtar isterdi).
+*Öldürücü:* `tests/test_sifre.py`, `tests/test_cihazyedek.py`.
