@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.76.0 — 2026-12-12
+
+- **The index rebuilds itself when term generation changes.** 0.75.0 changed the stemmer but left
+  `INDEX_VERSION` at 10, and `bellek update` does not rebuild the index, so an updated machine searched an index
+  built with the old stems (measured on a live vault copy: second question set MRR 0.956 → 0.911). The index
+  version is now `11.` plus a fingerprint of term generation (`textnorm.terim_parmak_izi`: suffix table, stopwords,
+  softening and the terms of a fixed sample text); any change to these rebuilds the index on the next connect.
+- **Stemmer: more verb endings.** The optative (-(y)ayım), past tense and converbs (-di/-du, -dun, -ınca/-ince),
+  the conditional (-arsa/-erse) and the aorist (-ır/-ur/-ar/-er) are stripped; roots ending in t ("port", "kart",
+  "özet") are kept. Fixture 57/57 unchanged; holdouts 1–5 no new failures (MRR within −0.005). Live vault
+  question sets: 18 → 19 of 25 and 18 → 19 of 20.
+- **Card: old undated tasks show their age.** An open task with no due date that has not changed for
+  `card_stale_task_days` (14) days gets `· open Nd, still current?`, so the agent can ask whether it still holds.
+- Voice server: a dead model worker's stdin/stdout pipes are closed before it is restarted, and `stop_worker`
+  closes both pipes (file descriptors leaked on every crash).
+
 ## 0.75.0 — 2026-12-11
 
 - **Personal-assistant questions find the user's preferences and rules.** An audit with realistic questions found
