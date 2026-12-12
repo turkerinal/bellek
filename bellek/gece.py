@@ -409,7 +409,15 @@ def _check_variants(links: list[tuple[str, str]], warnings: list[str]) -> list[t
     return list(dict.fromkeys(out))
 
 
-def _install_chain(root: Path, zincir: str, clean_saat: str, now: str) -> dict:
+def validate_timeout(timeout: int | None) -> int | None:
+    if timeout is None:
+        return None
+    if isinstance(timeout, bool) or not isinstance(timeout, int) or not (1 <= timeout <= 3600):
+        raise GeceError("--timeout 1-3600 arası tamsayı saniye olmalı")
+    return timeout
+
+
+def _install_chain(root: Path, zincir: str, clean_saat: str, now: str, timeout: int | None = None) -> dict:
     """Yedek zinciri kurulumu: her halka bir deneme çağrısıyla sınanır (gece her biri gerekirse denenecek);
     düşen halka uyarıdır, hiçbiri çalışmıyorsa kurulmaz (her gece başarısız olacak zamanlayıcı kurulmaz)."""
     try:
@@ -444,7 +452,10 @@ def _install_chain(root: Path, zincir: str, clean_saat: str, now: str) -> dict:
     manual = manual_command(root, ep, clean_saat)
     raw = ",".join(f"{c}:{m}" if m else c for c, m in links)
     clis = list(dict.fromkeys(c for c, _ in links))
-    _write_private(ep, f"BELLEK_LLM_ZINCIR={_env_val(raw)}\nPATH={_env_val(_service_path(*clis))}\n")
+    env_lines = [f"BELLEK_LLM_ZINCIR={_env_val(raw)}", f"PATH={_env_val(_service_path(*clis))}"]
+    if timeout is not None:
+        env_lines.append(f"BELLEK_LLM_TIMEOUT={timeout}")
+    _write_private(ep, "\n".join(env_lines) + "\n")
     _cleanup_managed_key(cfg=prev_cfg)
     scheduler = _install_scheduler(root, ep, clean_saat, warnings)
     first_c, first_m = links[0]
@@ -452,21 +463,25 @@ def _install_chain(root: Path, zincir: str, clean_saat: str, now: str) -> dict:
            "base_scheme": None, "model": first_m or None, "zincir": [f"{c}/{m}" if m else c for c, m in links],
            "zincir_calisan": ok, "auth": "cli", "provider": None, "key_file": None, "key_managed": False,
            "saat": clean_saat, "env_file": str(ep), "scheduler": scheduler, "installed": now}
+    if timeout is not None:
+        cfg["timeout"] = timeout
     _write_private(config_path(), json.dumps(cfg, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
     return {**cfg, "warnings": warnings, "manual": manual}
 
 
 def install(root: Path, *, base: str | None = None, cli: str | None = None, model: str | None = None,
             key_env: str | None = None, key_file: str | None = None, provider: str | None = None,
-            saat: str | None = None, now: str = "", zincir: str | None = None) -> dict:
+            saat: str | None = None, now: str = "", zincir: str | None = None,
+            timeout: int | None = None) -> dict:
     """0600 ayar/ortam dosyalarını (ve varsa systemd --user zamanlayıcısını) kurar."""
     root = Path(root).resolve()
     clean_saat = validate_saat(saat)
+    clean_timeout = validate_timeout(timeout)
     if zincir is not None:
         if cli or model or base or key_env or key_file or provider:
             raise GeceError("--zincir ile --cli/--model/--base/--key-env/--key-file/--provider birlikte kullanılamaz "
                             "(her halka kendi cli:model değerini taşır)")
-        return _install_chain(root, zincir, clean_saat, now)
+        return _install_chain(root, zincir, clean_saat, now, timeout=clean_timeout)
     if model is not None:
         model = model.strip()
         if not model or not _TOKEN_RE.match(model):
@@ -510,13 +525,15 @@ def install(root: Path, *, base: str | None = None, cli: str | None = None, mode
                 # S-122: iki girişli CLI varsa bayraksız kurulum yedek zinciri kurar: biri kota/hatayla düşerse gece
                 # LLM'i yine çalışır (kullanıcı tercihi: "gece llm i mutlaka çalışsın"). Yalnız deneme çağrısından
                 # geçen CLI'ler eklenir; açıkça --cli/--model verilirse tek CLI kalır.
-                return _install_chain(root, "opencode, claude", clean_saat, now)
+                return _install_chain(root, "opencode, claude", clean_saat, now, timeout=clean_timeout)
             if reasons:
                 warnings.append(f"{'; '.join(reasons)} → {chosen_cli} seçildi "
                                 f"(opencode için: bellek gece kur --cli opencode --model sağlayıcı/model)")
         env_lines = [f"BELLEK_LLM_CLI={_env_val(chosen_cli)}", f"PATH={_env_val(_service_path(chosen_cli))}"]
         if model:
             env_lines.append(f"BELLEK_LLM_MODEL={_env_val(model)}")
+        if clean_timeout is not None:
+            env_lines.append(f"BELLEK_LLM_TIMEOUT={clean_timeout}")
         _write_private(ep, "\n".join(env_lines) + "\n")
         _cleanup_managed_key(cfg=prev_cfg)
         scheduler = _install_scheduler(root, ep, clean_saat, warnings)
@@ -537,6 +554,8 @@ def install(root: Path, *, base: str | None = None, cli: str | None = None, mode
             "scheduler": scheduler,
             "installed": now,
         }
+        if clean_timeout is not None:
+            cfg["timeout"] = clean_timeout
         _write_private(config_path(), json.dumps(cfg, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
         return {**cfg, "warnings": warnings, "manual": manual}
 
@@ -549,6 +568,8 @@ def install(root: Path, *, base: str | None = None, cli: str | None = None, mode
     env_lines = [f"BELLEK_LLM_BASE={_env_val(clean_base)}"]
     if model:
         env_lines.append(f"BELLEK_LLM_MODEL={_env_val(model)}")
+    if clean_timeout is not None:
+        env_lines.append(f"BELLEK_LLM_TIMEOUT={clean_timeout}")
 
     auth_kind = ""
     key_managed = False
@@ -619,6 +640,8 @@ def install(root: Path, *, base: str | None = None, cli: str | None = None, mode
         "scheduler": scheduler,
         "installed": now,
     }
+    if clean_timeout is not None:
+        cfg["timeout"] = clean_timeout
     _write_private(config_path(), json.dumps(cfg, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
     return {**cfg, "warnings": warnings, "manual": manual}
 

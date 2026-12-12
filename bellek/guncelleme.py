@@ -388,10 +388,24 @@ def uygula(root: Path, run=None) -> dict:
             adimlar.pop()
             uyar("ileri sarma", f"yerel klon {etiket} ile ayrışmış (ff mümkün değil); hiçbir şey birleştirilmedi "
                                 "ya da sıfırlanmadı, güncelleme yerel HEAD'den yapılıyor")
-    tamam = (adim("update", [*launcher, "update", "--vault", str(root)], cwd=str(root), timeout=600)
-             and adim("doctor", [*launcher, "doctor", "--vault", str(root)], cwd=str(root), timeout=300))
-    return {"tamam": tamam, "kaynak": str(src), "etiket": etiket, "imza": imza, "adimlar": adimlar,
-            "uyarilar": uyarilar}
+    from . import kasa
+    upd_ok = adim("update", [*launcher, "update", "--vault", str(root)], cwd=str(root), timeout=600)
+    doc_root, doc_launcher, kasa_yeni = root, launcher, None
+    if upd_ok:
+        t = kasa.tasindi(root)
+        if t:
+            doc_root = Path(t["yeni"])
+            kasa_yeni = str(doc_root)
+            yeni_motor = doc_root / ".bellek" / "motor" / "bin" / "bellek"
+            if yeni_motor.is_file():
+                doc_launcher = [sys.executable, str(yeni_motor)]
+    tamam = upd_ok and adim("doctor", [*doc_launcher, "doctor", "--vault", str(doc_root)],
+                            cwd=str(doc_root), timeout=300)
+    out = {"tamam": tamam, "kaynak": str(src), "etiket": etiket, "imza": imza, "adimlar": adimlar,
+           "uyarilar": uyarilar}
+    if kasa_yeni:
+        out["kasa_yeni"] = kasa_yeni
+    return out
 
 
 def durum(now: str) -> dict:

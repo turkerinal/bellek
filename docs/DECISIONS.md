@@ -1193,3 +1193,14 @@ habersiz değiştirir); klasörü `mv` ile taşımak (seçici değil, doğrulana
 sırasında izlenen eski kayıtları ayıklamak; eski klasörü silmek; kabuk dosyalarını otomatik düzeltmek; git `pre-push`
 kancası (motor kancaları bilerek kapatır, `vcs.SAFE_CFG`). *Öldürücü:* `tests/test_kasa.py`, `tests/test_layout.py`,
 `tests/test_install_doc.py`.
+
+**S-130: eski `~/bellek` kasası kurulum ve güncellemede sorusuz taşınır (2026-12-12, 0.80.0).** Proje sahibi
+kararı: S-129'daki "taşıma yalnız insan terminalinden, `TASI` yazılınca" kuralı kaldırıldı; yeni sürüme geçen herkes
+`~/bellek-vault` yapısıyla ilerler. `setup`, `update` ve `guncelleme uygula` sonunda `kasa.otomatik_tasi` çalışır.
+Aday yalnız eski varsayılan yoldaki (`~/bellek`), taşınmamış, `kasa geri` ile geri alınmamış ve `config.json` ile
+çelişmeyen kasadır. Taşıma S-129'daki seçici, doğrulanmış yolla yapılır; plan bir engel bulursa (commit edilmemiş
+değişiklik, izlenmeyen dosya, git dışı kasa, korumalı yapılandırmada açıklanmamış değişiklik, dolu hedef) taşıma
+zorlanmaz, eski klasöre dokunulmadan ertelenir ve çıktıda söylenir. `update`'te taşıma yeni motorla alt süreçte
+çalışır (`kasa tasi --oto`); OpenChamber/ortak ayar tazelemesi ve `guncelleme uygula`'nın `doctor` adımı yeni kasada
+yapılır. `BELLEK_KASA_OTO=0` otomatiği kapatır. `kasa tasi` artık onay sormaz. *Öldürücü:* `tests/test_kasa.py`
+(`Otomatik`).
