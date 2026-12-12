@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.81.1 — 2026-12-12
+
+- **A session left open in the moved folder no longer blocks the deletion.** Log and counter lines that an agent
+  session still running in the old folder writes (for example its tool gate) now go to the new vault, or are dropped
+  if the new vault is gone. Before, they changed `log/` in the old folder, so the deletion of a verified move was put
+  off until those lines were dealt with by hand.
+- **The reason a deletion was put off is kept.** When the old folder cannot be deleted yet, the reason and the time
+  are written to the move journal, and `bellek kasa denetle` and `bellek doctor` show them. An update driven by the
+  0.80.0 engine ran the deletion in a step whose output it did not print, so the reason was not visible.
+- Two made-up home folder paths in a test now use a name the release privacy scan accepts, so the scan is clean.
+
 ## 0.81.0 — 2026-12-12
 
 - **The old vault folder is deleted after a verified move (S-131).** After the automatic (or `bellek kasa tasi`)

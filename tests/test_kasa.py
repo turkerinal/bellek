@@ -329,6 +329,47 @@ class EskiSilme(Base):
         git(self.old, "checkout", "--", "AGENTS.md")
         self.assertEqual(kasa.eski_sil(NOW2)["durum"], "silindi")
 
+    def test_deferral_reason_is_recorded_and_shown(self):
+        """0.81.1: ertelenen silmenin nedeni günlüğe yazılır; `denetle` ve `doctor` onu gösterir (eski motordan
+        çalışan bir `update` alt sürecin çıktısını göstermez)."""
+        new = self.tasi()
+        self.put("notes/elle.md", "taşınmadı\n")
+        self.assert_kaldi(kasa.eski_sil(NOW2), "izlemediği")
+        d = kasa.denetle()
+        satir = [b for b in d["bilgiler"] if "henüz duruyor" in b]
+        self.assertEqual(len(satir), 1, d)
+        self.assertIn("izlemediği", satir[0])
+        self.assertIn(NOW2, satir[0])
+        report = {"errors": [], "warnings": [], "info": {}}
+        kasa.doktor(new, report)
+        self.assertIn("izlemediği", report["info"]["eski_kasa"])
+        (self.old / "notes/elle.md").unlink()
+        self.assertEqual(kasa.eski_sil(NOW2)["durum"], "silindi")
+        self.assertFalse(any("henüz duruyor" in b for b in kasa.denetle()["bilgiler"]))
+
+    def test_log_lines_of_a_session_left_in_old_go_to_new(self):
+        """0.81.1: eski klasörde açık kalan oturumun günlük ve sayaç satırları eski klasörü değiştirmez (silmeyi
+        ertelemezdi), yeni kasaya eklenir; yeni kasa sağlam değilse satır düşer."""
+        from bellek import audit
+        self.assertEqual(audit._TASINDI, kasa.TASINDI)
+        new = self.tasi()
+        audit.count(self.old, NOW2, "lock_timeout", event="PreToolUse", host="claude")
+        audit.log_event(self.old, NOW2, {"turn_id": "t", "op": "gate", "id": "-", "path": "-",
+                                         "content_hash": "-", "policy_sha256": "-"})
+        self.assertEqual(git(self.old, "status", "--porcelain", "--", "log").stdout.strip(), "", "eski klasör değişmez")
+        self.assertIn("lock_timeout", (new / "log/counters.jsonl").read_text(encoding="utf-8"))
+        self.assertIn('"op": "gate"', (new / f"log/{NOW2[:10]}.jsonl").read_text(encoding="utf-8"))
+        self.assertEqual(kasa.eski_sil(NOW2)["durum"], "silindi")
+
+    def test_log_line_dropped_when_new_vault_is_gone(self):
+        from bellek import audit
+        new = self.tasi()
+        (new / ".bellek-vault").unlink()
+        audit.count(self.old, NOW2, "lock_timeout", event="PreToolUse", host="claude")
+        self.assertEqual(git(self.old, "status", "--porcelain", "--", "log").stdout.strip(), "")
+        self.assertFalse((new / "log/counters.jsonl").exists()
+                         and "lock_timeout" in (new / "log/counters.jsonl").read_text(encoding="utf-8"))
+
     def test_commit_only_in_old_defers(self):
         self.tasi()
         self.put("notes/eskide.md", "yalnız eskide\n")

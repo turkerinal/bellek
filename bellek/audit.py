@@ -89,7 +89,32 @@ def log_path(vault: Path, p: str) -> str:
 _NT = os.name == "nt"
 
 
+# Taşınmış (eski) kasa klasörünün işareti (S-129; adı `kasa.TASINDI` ile aynı, döngüsel içe aktarma olmasın diye burada).
+_TASINDI = ".bellek-tasindi.json"
+
+
+def _tasinmis_hedef(path: Path) -> Path | None:
+    """`<kasa>/log/<ad>` taşınmış bir kasadaysa satırın gideceği yer (0.81.1). Eski klasörde açık kalmış bir oturumun
+    (kapı kancası, MCP sunucusu, eski motor) günlük satırı eski klasöre yazılmaz: yeni kasa sağlamsa oraya eklenir,
+    değilse satır düşer. Aksi hâlde eski klasör değişmiş sayılır ve doğrulanmış taşımanın silinmesi ertelenirdi (S-131)."""
+    kasa_dizini = path.parent.parent
+    isaret = kasa_dizini / _TASINDI
+    if not os.path.exists(isaret):
+        return path
+    try:
+        yeni = Path(json.loads(isaret.read_text(encoding="utf-8"))["yeni"]).expanduser()
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if yeni.resolve() == kasa_dizini.resolve() or not (yeni / ".bellek-vault").exists() or (yeni / _TASINDI).exists():
+        return None
+    return yeni / path.parent.name / path.name
+
+
 def _append_line(path: Path, obj: dict) -> None:
+    hedef = _tasinmis_hedef(Path(path))
+    if hedef is None:
+        return
+    path = hedef
     path.parent.mkdir(parents=True, exist_ok=True)
     line = (json.dumps(obj, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8")
     if not _NT:

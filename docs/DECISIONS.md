@@ -1228,3 +1228,9 @@ günlükten bulur. Silindikten sonra `kasa geri` açık bir iletiyle durur. `BEL
 silmeyi bir sonraki güne ertelemek (kullanıcı tek klasör istedi; doğrulama zaten içerik eşitliğini arar); eski klasörü
 çöp kutusuna taşımak (platforma göre değişir, yer kaplamaya devam eder); `shutil.rmtree` ile yerinde silmek (yarıda
 kalırsa eski adın altında yarım kasa kalır). *Öldürücü:* `tests/test_kasa.py` (`EskiSilme`).
+*Ek (0.81.1):* ilk gerçek silmede eski klasörde açık kalmış bir ajan oturumu (kapı kancası, MCP sunucusu)
+`log/` altına satır yazıp silmeyi erteledi ve `update` 0.80 motoruyla çalıştığı için neden görünmedi. İki değişiklik:
+`audit._append_line` taşınmış kasanın `log/` satırını yeni kasaya ekler (yeni kasa sağlam değilse düşürür) — günlük
+türetilmiş veri sayılmaz, satır kaybolmasın diye silinebilir listesine alınmadı; ertelenen silmenin nedeni ve zamanı
+`tasima.json` içinde `eski_silme` alanına yazılır, `kasa denetle` ve `doctor` onu gösterir. *Öldürücü:*
+`tests/test_kasa.py` (`test_deferral_reason_is_recorded_and_shown`, `test_log_lines_of_a_session_left_in_old_go_to_new`).
