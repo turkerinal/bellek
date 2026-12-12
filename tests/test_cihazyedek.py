@@ -1,4 +1,4 @@
-"""Cihaz yedeği (S-132): kasada şifreli cihaz paketi, bağlı projelerin gönderilmemiş işi, bilgi listesi."""
+"""Cihaz yedeği (S-132, S-134): cihaz parçaları kasada düz dosya, bağlı projelerin gönderilmemiş işi, bilgi listesi."""
 
 import io
 import json
@@ -12,7 +12,6 @@ from pathlib import Path
 from unittest import mock
 
 from bellek import cihazyedek as cy
-from bellek import sifre
 from bellek import vault
 
 POSIX = os.name != "nt"
@@ -74,7 +73,7 @@ class _Ev(unittest.TestCase):
             h / ".claude" / "skills" / "bellek" / "SKILL.md": "# motorun kendi skill'i",
             c / "systemd" / "user" / "telegram-yonlendirici.service":
                 f"[Service]\nWorkingDirectory={self.pdir}/ek-paket/paketler/x\n",
-            cy.kimlik_onbellek(): "ONBELLEKTEKI-ANAHTAR",
+            c / "bellek" / "telegram.env": "TOKEN=ghp_" + "A1b2C3d4" * 5 + "\n",
         }
         for p, t in files.items():
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -86,12 +85,11 @@ class _Ev(unittest.TestCase):
         self.envp.stop()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def kimlik(self) -> tuple[bytes, str]:
-        gizli, acik = sifre.anahtar_cifti()
-        kimlik, alici = sifre.gizli_metni(gizli), sifre.alici_metni(acik)
+    def ac(self) -> None:
         (self.root / cy.DIZIN).mkdir(exist_ok=True)
-        (self.root / cy.ALICI).write_text(f"# acik\n{alici}\n", encoding="utf-8", newline="")
-        return kimlik, alici
+
+    def agac(self, root=None) -> Path:
+        return cy.kok(root or self.root) / cy._cihaz_id(root or self.root)[0] / cy.AGAC
 
 
 class Toplama(_Ev):
@@ -106,7 +104,6 @@ class Toplama(_Ev):
             self.assertIn(want, arcs)
         self.assertFalse(any("/stt/" in a for a in arcs), "yeniden kurulan model pakete girmemeli")
         self.assertNotIn("ev/.claude/skills/bellek/SKILL.md", arcs)
-        self.assertNotIn("ev/.config/bellek/" + cy.KIMLIK_ONBELLEK, arcs, "gizli anahtar kendi paketine girmemeli")
         mcp = json.loads(t["uyeler"]["mcp/claude.json"][0])
         self.assertEqual(mcp, {"mcpServers": {"masaustu": {"command": "a"}}}, "yalnız MCP bölümü alınır")
 
@@ -122,23 +119,37 @@ class Toplama(_Ev):
         self.assertFalse(baska["bagli"])
         self.assertEqual(baska["uzak"], "https://example.invalid/x/baska.git", "uzak adresinden belirteç ayıklanır")
 
+    def test_logs_and_mcp_entries_do_not_tie_a_project(self):
+        # 0.83.0: Telegram günlüğü ve Claude'un proje başı MCP kayıtları her projenin yolunu anıyordu
+        kuyruk = self.home / ".local" / "state" / "telegram-yonlendirici" / "kuyruk.json"
+        kuyruk.write_text(json.dumps({"mesaj": f"cd {self.pdir}/baska ve bak"}), encoding="utf-8", newline="")
+        (self.home / ".claude.json").write_text(json.dumps({"mcpServers": {"a": {"command": "a"}}, "projects": {
+            str(self.pdir / "baska"): {"mcpServers": {"b": {"command": "b"}}}}}), encoding="utf-8", newline="")
+        self.assertEqual(cy.topla(self.root)["icerik"]["bagli_projeler"], ["ek-paket", "motor-klonu"])
+
+    def test_oversized_tied_project_stays_in_the_list_only(self):
+        with mock.patch.object(cy, "PROJE_SINIR", 10):
+            t = cy.topla(self.root)
+        self.assertFalse(any(a.startswith("proje/motor-klonu/") for a in t["uyeler"]))
+        self.assertTrue(any("bağlı proje çok büyük" in x["neden"] for x in t["icerik"]["atlanan"]))
+        m = next(p for p in t["projeler"] if p["ad"] == "motor-klonu")
+        self.assertTrue(m["bagli"])
+        self.assertIn("çok büyük", m["not"])
+
     def test_user_list_adds_a_tied_project(self):
         (self.root / cy.DIZIN).mkdir(exist_ok=True)
         (self.root / cy.BAGLI_LISTE).write_text("baska  # elle\nolmayan\n", encoding="utf-8", newline="")
         self.assertIn("baska", cy.topla(self.root)["icerik"]["bagli_projeler"])
 
-    def test_digest_tracks_content_and_recipient(self):
-        u = cy.topla(self.root)["uyeler"]
-        a = cy.ozet(u, "age1" + "q" * 58)
-        self.assertEqual(a, cy.ozet(cy.topla(self.root)["uyeler"], "age1" + "q" * 58))
-        self.assertNotEqual(a, cy.ozet(u, "age1" + "p" * 58))
-        (self.home / ".config" / "telegram-yonlendirici" / "ayar.json").write_text("{}", encoding="utf-8", newline="")
-        self.assertNotEqual(a, cy.ozet(cy.topla(self.root)["uyeler"], "age1" + "q" * 58))
-
-    def test_guest_and_unset_vault_skip(self):
-        self.assertIn("atlandi", cy.al(self.root))  # açık anahtar yok
+    def test_guest_untitled_and_switched_off_skip(self):
         with mock.patch.dict(os.environ, {"BELLEK_CIHAZ": "duet-web"}):
-            self.assertIn("misafir", cy.al(self.root)["atlandi"])
+            self.assertIn("misafir", cy.otomatik(self.root, "2026-12-12T10:00:00Z")["atlandi"])
+        with mock.patch.dict(os.environ, {"BELLEK_CIHAZ_YEDEK": "0"}):
+            self.assertIn("kapalı", cy.otomatik(self.root, "2026-12-12T10:00:00Z")["atlandi"])
+        (self.home / ".config" / "bellek" / "cihaz.json").unlink()
+        cy.durum_dosyasi().unlink(missing_ok=True)
+        self.assertIn("tanıtılmamış", cy.otomatik(self.root, "2026-12-12T11:00:00Z")["atlandi"])
+        self.assertFalse((self.root / cy.DIZIN).exists(), "kasaya cihaz klasörü açılmaz")
 
     def test_registry_marks_guest_device(self):
         from bellek import cihaz
@@ -147,8 +158,7 @@ class Toplama(_Ev):
         (self.root / "cihazlar" / f"{cid}.json").write_text(
             json.dumps({"id": cid, "ad": "duet-web", "misafir": True, "rol": "misafir"}),
             encoding="utf-8", newline="")
-        (self.root / cy.DIZIN).mkdir(exist_ok=True)
-        (self.root / cy.ALICI).write_text("age1" + "q" * 58 + "\n", encoding="utf-8", newline="")
+        self.ac()
         self.assertIn("misafir", cy.al(self.root)["atlandi"])
         with self.assertRaises(cy.MisafirCihaz):
             cy.misafir_engeli(self.root, "geri yükleme")
@@ -158,29 +168,49 @@ class Toplama(_Ev):
 
 
 class GidisDonus(_Ev):
-    def test_backup_restore_roundtrip_into_empty_home(self):
-        kimlik, alici = self.kimlik()
+    def test_plain_tree_written_once_and_kept_in_step(self):
         r = cy.al(self.root)
         self.assertTrue(r["degisti"])
-        self.assertEqual(cy.al(self.root)["yazilan"], [], "değişmeyen içerik yeniden şifrelenmez")
-        for p in (self.root / cy.DIZIN).rglob("*"):
-            if p.is_file():
-                b = p.read_bytes()
-                for s in (b"SAHTE-LLM-DEGERI", b"SAHTE-TELEGRAM-DEGERI", b"SAHTE-OAUTH", b"GIZLIUZAK99"):
-                    self.assertNotIn(s, b, f"{p.name} düz sır taşıyor")
-        # yeni cihaz: yalnız kasa
+        d = self.agac()
+        llm = d / "ev/.config/bellek/llm.key"
+        self.assertEqual(llm.read_bytes(), b"SAHTE-LLM-DEGERI", "parça kasada düz durur")
+        if POSIX:
+            self.assertEqual(llm.stat().st_mode & 0o777, 0o600)
+        kip = json.loads((d.parent / cy.KIPLER).read_text(encoding="utf-8"))
+        if POSIX:
+            self.assertEqual(kip["ev/.config/bellek/llm.key"], 0o600)
+        once = llm.stat().st_mtime_ns
+        self.assertEqual(cy.al(self.root)["yazilan"], [], "değişmeyen içerik yeniden yazılmaz")
+        self.assertEqual(llm.stat().st_mtime_ns, once)
+        (self.home / ".config" / "bellek" / "llm.key").unlink()
+        r = cy.al(self.root)
+        self.assertIn(f"{cy.DIZIN}/{d.parent.name}/{cy.AGAC}/ev/.config/bellek/llm.key", r["yazilan"])
+        self.assertFalse(llm.exists(), "kaynaktan silinen parça kasadan da silinir")
+        self.assertTrue((d.parent / cy.ICERIK).is_file() and (d.parent / cy.PROJELER).is_file())
+        baska = json.loads((d.parent / cy.PROJELER).read_text(encoding="utf-8"))
+        self.assertNotIn("GIZLIUZAK99", json.dumps(baska), "uzak adresinden belirteç ayıklanır")
+
+    def test_backup_restore_roundtrip_into_empty_home(self):
+        cy.al(self.root)
+        # yeni cihaz: yalnız kasanın klonu (git kipleri tutmaz: dosyalar 0644 gelir)
         ev2 = self.tmp / "ev2"
         shutil.copytree(self.root, ev2 / "bellek-vault")
+        if POSIX:
+            for f in (ev2 / "bellek-vault" / cy.DIZIN).rglob("*"):
+                if f.is_file():
+                    os.chmod(f, 0o644)
         with mock.patch.dict(os.environ, {"HOME": str(ev2), "USERPROFILE": str(ev2)}):
             root2 = ev2 / "bellek-vault"
-            res = cy.geri(root2, kimlik)
+            res = cy.geri(root2, cid="c-aaaaaaaa" if "c-aaaaaaaa" in cy.cihazlar(root2) else None)
             self.assertEqual(res["atlanan"], [])
-            for rel in (".config/bellek/cihaz.json", ".config/bellek/llm.key",
+            if POSIX:
+                self.assertFalse([f for f in (root2 / cy.DIZIN).rglob("*")
+                                  if f.is_file() and f.stat().st_mode & 0o077], "kasadaki kopya 0600'e çekilir")
+            for rel in (".config/bellek/cihaz.json", ".config/bellek/llm.key", ".config/bellek/telegram.env",
                         ".config/telegram-yonlendirici/ayar.json", ".claude/skills/pdf/SKILL.md"):
                 self.assertEqual((ev2 / rel).read_bytes(), (self.home / rel).read_bytes(), rel)
             if POSIX:
                 self.assertEqual((ev2 / ".config/bellek/llm.key").stat().st_mode & 0o777, 0o600)
-            self.assertFalse((ev2 / ".config/bellek" / cy.KIMLIK_ONBELLEK).exists())
             self.assertEqual(json.loads((ev2 / ".claude.json").read_text(encoding="utf-8"))["mcpServers"], {"masaustu": {"command": "a"}})
             m2 = ev2 / "bellek-projects" / "motor-klonu"
             self.assertEqual((m2 / "yerel.txt").read_text(encoding="utf-8"), "yerel", "gönderilmemiş commit geri gelir")
@@ -188,101 +218,103 @@ class GidisDonus(_Ev):
             self.assertEqual((m2 / "taslak.txt").read_text(encoding="utf-8"), "taslak")
             self.assertFalse((ev2 / "bellek-projects" / "baska").exists(), "bağsız proje klonlanmaz")
 
+    def test_setup_restores_only_on_a_fresh_clone(self):
+        cy.al(self.root)
+        cid = cy.cihazlar(self.root)[0]
+        ev2 = self.tmp / "ev2"
+        shutil.copytree(self.root, ev2 / "bellek-vault")
+        with mock.patch.dict(os.environ, {"HOME": str(ev2), "USERPROFILE": str(ev2)}):
+            root2 = ev2 / "bellek-vault"
+            res = cy.kurulumda_geri(root2, tanitildi=False)
+            self.assertEqual(res["cihaz"], cid)
+            self.assertEqual((ev2 / ".config/bellek/llm.key").read_bytes(), b"SAHTE-LLM-DEGERI")
+            (ev2 / ".config/bellek/llm.key").unlink()
+            self.assertTrue(cy.kurulumda_geri(root2, tanitildi=True).get("sessiz"),
+                            "kurulu cihazda silinen parça kendiliğinden geri gelmez")
+            self.assertFalse((ev2 / ".config/bellek/llm.key").exists())
+            self.assertEqual(cy.kurulumda_geri(root2, tanitildi=True, secim=cid)["cihaz"], cid)
+            self.assertTrue((ev2 / ".config/bellek/llm.key").exists())
+            (root2 / cy.DIZIN / "c-bbbbbbbb" / cy.AGAC).mkdir(parents=True)
+            self.assertIn("birden çok", cy.kurulumda_geri(root2, tanitildi=False)["atlandi"])
+            with mock.patch.dict(os.environ, {"BELLEK_CIHAZ": "duet-web"}):
+                self.assertIn("misafir", cy.kurulumda_geri(root2, tanitildi=False, secim=cid)["atlandi"])
+
     def test_restore_keeps_a_different_existing_file_unless_ustune(self):
-        kimlik, _ = self.kimlik()
         cy.al(self.root)
         f = self.home / ".config" / "telegram-yonlendirici" / "ayar.json"
         f.write_text("yerel", encoding="utf-8", newline="")
-        res = cy.geri(self.root, kimlik)
+        res = cy.geri(self.root)
         self.assertIn("~/.config/telegram-yonlendirici/ayar.json", res["atlanan"])
         self.assertEqual(f.read_text(encoding="utf-8"), "yerel")
-        cy.geri(self.root, kimlik, ustune=True)
+        cy.geri(self.root, ustune=True)
         self.assertIn("SAHTE-TELEGRAM-DEGERI", f.read_text(encoding="utf-8"))
         self.assertTrue(list(f.parent.glob("ayar.json.bak.cihaz-yedek-*")), "eskisi yedeklenir")
-
-    def test_wrong_key_does_not_open(self):
-        self.kimlik()
+        idf = self.home / ".config" / "bellek" / "cihaz.json"
+        idf.write_text(json.dumps({"id": "c-bbbbbbbb"}), encoding="utf-8", newline="")
+        res = cy.geri(self.root, cid=cy.cihazlar(self.root)[0], ustune=True)
+        self.assertIn("c-bbbbbbbb", idf.read_text(encoding="utf-8"), "ikinci cihaz kendi kimliğini korur")
+        self.assertTrue(any("kimliği var, korundu" in x for x in res["diger"]))
         cy.al(self.root)
-        baska = sifre.gizli_metni(sifre.anahtar_cifti()[0])
-        with self.assertRaises(cy.YedekHata):
-            cy.geri(self.root, baska, kuru=True)
+        self.assertFalse(list(self.agac().rglob("*.bak.cihaz-yedek-*")), "geri yüklemenin yedeği kasaya girmez")
 
-    def test_passphrase_key_opens_only_with_the_right_passphrase(self):
-        res = cy.anahtar_olustur(self.root, "dogru-parola-uzun")
-        self.assertEqual(cy.alici_oku(self.root), res["alici"])
-        self.assertNotIn(b"dogru-parola-uzun", (self.root / cy.ANAHTAR).read_bytes())
-        cy.al(self.root)
-        cy.kimlik_onbellek().unlink(missing_ok=True)  # bu cihazda saklı anahtar yok: parola sorulur
-        kimlik, kaynak = cy.kimlik_bul(self.root, parola=lambda: "dogru-parola-uzun")
-        self.assertEqual(kaynak, "kasadaki parolalı anahtar")
-        self.assertTrue(cy.paket_ac(self.root, cy._cihaz_id(self.root)[0], kimlik))
-        with self.assertRaisesRegex(cy.YedekHata, "parola yanlış"):
-            cy.kimlik_bul(self.root, parola=lambda: "yanlis-parola-uzun")
-        with self.assertRaises(cy.YedekHata):
-            cy.anahtar_olustur(self.root, "baska-parola-uzun")
+    def test_sync_collects_without_any_command(self):
+        self.assertTrue(cy.otomatik(self.root, "2026-12-12T10:00:00Z")["yazilan"], "ilk senkron kendiliğinden toplar")
+        (self.home / ".config" / "telegram-yonlendirici" / "ayar.json").write_text("{}", encoding="utf-8", newline="")
+        self.assertIn("atlandi", cy.otomatik(self.root, "2026-12-12T10:10:00Z"), "30 dakika dolmadan denemez")
+        r = cy.otomatik(self.root, "2026-12-12T10:45:00Z")
+        self.assertTrue(r["yazilan"])
+        self.assertEqual((self.agac() / "ev/.config/telegram-yonlendirici/ayar.json").read_bytes(), b"{}")
 
-    def test_windows_line_endings_still_open(self):
-        cy.anahtar_olustur(self.root, "dogru-parola-uzun")
-        cy.al(self.root)
-        for rel in (cy.ALICI, cy.ANAHTAR):
-            f = self.root / rel
-            f.write_bytes(f.read_bytes().replace(b"\n", b"\r\n"))
-        self.assertTrue(cy.alici_oku(self.root))
-        cy.kimlik_onbellek().unlink(missing_ok=True)
-        kimlik, _ = cy.kimlik_bul(self.root, parola=lambda: "dogru-parola-uzun")
-        self.assertTrue(cy.paket_ac(self.root, cy._cihaz_id(self.root)[0], kimlik.replace(b"\n", b"\r\n")))
+
+class SirTaramasi(_Ev):
+    """S-134: cihaz-yedek/ kasada bilerek düz; kasanın geri kalanı ve başka depolar eskisi gibi taranır."""
+
+    def test_commit_and_push_scan_skip_only_the_device_folder_in_a_vault(self):
+        from bellek import cli, gizlilik, vcs
+        self.assertTrue((self.root / ".bellek-vault").is_file())
+        env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+        with mock.patch.dict(os.environ, env):
+            vcs.init(self.root, "2026-12-12T10:00:00Z")
+            self._cli_al(cli)
+        r = subprocess.run(["git", "-C", str(self.root), "status", "--porcelain", "--", cy.DIZIN],
+                           capture_output=True, text=True, check=True)
+        self.assertTrue(subprocess.run(["git", "-C", str(self.root), "ls-files", cy.DIZIN],
+                                       capture_output=True, text=True, check=True).stdout.strip())
+        self.assertEqual(r.stdout.strip(), "", "cihaz klasörü commit'e girdi")
+        rep = gizlilik.push_check(self.root)
+        self.assertEqual(rep["secrets"], [], rep["secrets"])
+        self.assertTrue(rep["ok"], rep)
+        self.assertGreater(rep["sir_serbest"]["nesne"], 0)
+        # aynı belirteç kasanın başka yerinde: yakalanır
+        sizan = self.root / "notlar-disi.txt"
+        sizan.write_text("TOKEN=ghp_" + "A1b2C3d4" * 5 + "\n", encoding="utf-8", newline="")
+        self.assertTrue(vcs.secret_suspects(self.root), "kasanın geri kalanı taranmaya devam eder")
+
+    def _cli_al(self, cli):
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            cli._cihaz_yedek_oto(self.root)  # `bellek sync` öncesi adım
+        self.assertEqual(err.getvalue(), "")
+
+    def test_outside_a_vault_the_folder_is_scanned(self):
+        from bellek import gizlilik, vcs
+        d = self.tmp / "baska-depo"
+        (d / cy.DIZIN).mkdir(parents=True)
+        _git(d, "init", "-q")
+        (d / cy.DIZIN / "x.env").write_text("TOKEN=ghp_" + "A1b2C3d4" * 5 + "\n", encoding="utf-8", newline="")
+        self.assertTrue(vcs.secret_suspects(d))
+        _git(d, "add", "-A")
+        _git(d, "commit", "-qm", "x")
+        self.assertTrue(gizlilik.push_check(d)["secrets"])
 
 
 class Cli(unittest.TestCase):
-    def test_key_creation_refuses_without_a_human_terminal(self):
+    def test_there_is_no_separate_command(self):
         from bellek import cli
-        tmp = Path(tempfile.mkdtemp(prefix="bellek-cy-cli-"))
-        try:
-            root = vault.init_vault(tmp / "v")
-            with mock.patch.object(cli, "_interactive_human", return_value=False), \
-                    mock.patch("sys.stderr", new_callable=io.StringIO) as err:
-                self.assertEqual(cli.main(["cihaz-yedek", "anahtar", "--vault", str(root)]), 2)
-            self.assertIn("kendi terminalinde", err.getvalue())
-            self.assertFalse((root / cy.ANAHTAR).exists())
-        finally:
-            shutil.rmtree(tmp, ignore_errors=True)
-
-    def test_key_creation_in_a_human_terminal_then_dene(self):
-        from bellek import cli
-        tmp = Path(tempfile.mkdtemp(prefix="bellek-cy-cli-"))
-        env = {k: v for k, v in os.environ.items()
-               if k not in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "BELLEK_CIHAZ")}
-        env.update(HOME=str(tmp), USERPROFILE=str(tmp))
-        try:
-            with mock.patch.dict(os.environ, env, clear=True):
-                root = vault.init_vault(tmp / "v")
-                girdiler = iter(["kisa", "dogru-parola-uzun", "dogru-parola-uzun"])
-                with mock.patch.object(cli, "_interactive_human", return_value=True), \
-                        mock.patch("getpass.getpass", side_effect=lambda *_a, **_k: next(girdiler)), \
-                        mock.patch("sys.stdout", new_callable=io.StringIO) as out:
-                    self.assertEqual(cli.main(["cihaz-yedek", "anahtar", "--vault", str(root)]), 0)
-                self.assertIn("En az", out.getvalue())
-                self.assertTrue((root / cy.ANAHTAR).is_file())
-                with mock.patch("getpass.getpass", return_value="dogru-parola-uzun"), \
-                        mock.patch("sys.stdout", new_callable=io.StringIO) as out:
-                    self.assertEqual(cli.main(["cihaz-yedek", "dene", "--vault", str(root)]), 0)
-                self.assertIn("parola ve anahtar doğru", out.getvalue())
-                with mock.patch("getpass.getpass", return_value="yanlis-parola-uzun"), \
-                        mock.patch("sys.stderr", new_callable=io.StringIO) as err:
-                    self.assertEqual(cli.main(["cihaz-yedek", "dene", "--vault", str(root)]), 1)
-                self.assertIn("parola yanlış", err.getvalue())
-        finally:
-            shutil.rmtree(tmp, ignore_errors=True)
-
-    def test_generated_passphrase_must_be_typed_back(self):
-        from bellek import cli
-        girdiler = iter(["", "yanlis", "", "aaaaa-bbbbb-ccccc-ddddd-eeeee"])
-        with mock.patch.object(cli, "_cy_parola_uret", return_value="aaaaa-bbbbb-ccccc-ddddd-eeeee"), \
-                mock.patch("getpass.getpass", side_effect=lambda *_a, **_k: next(girdiler)), \
-                mock.patch("sys.stdout", new_callable=io.StringIO) as out:
-            self.assertEqual(cli._cy_parola_yeni(), "aaaaa-bbbbb-ccccc-ddddd-eeeee")
-        self.assertIn("Eşleşmedi", out.getvalue())
-        self.assertEqual(len(cli._cy_parola_uret()), 29)
+        for eski in ("cihaz-yedek", "cihaz-yedek al"):
+            with mock.patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
+                cli.main(eski.split())
+        self.assertFalse(hasattr(cli, "cmd_cihaz_yedek"))
 
     def test_strip_credentials(self):
         self.assertEqual(cy.temiz_uzak("https://u:t@github.com/a/b.git"), "https://github.com/a/b.git")

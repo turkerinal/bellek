@@ -48,39 +48,39 @@ Depo **private** olmalı; `.index`, oturum durumu, kilitler ve `serve-token` git
 
 ## Cihaz yedeği
 
-GitHub kasayı taşır, yalnız cihazda duranları taşımaz. `bellek cihaz-yedek` (S-132) bu parçaları kasanın
-`cihaz-yedek/` klasöründe şifreli tutar. Ek bir şey kurulmaz: şifreleme (S-133) yalnız Python'un standart
-kitaplığını kullanır, aynı dosyalar Linux, Windows ve macOS'ta açılır. Açık anahtarlı şifrelemedir (X25519, RFC 7748
-test vektörleriyle sınanır), HKDF-SHA256, SHAKE256 akışı ve HMAC-SHA256 ile; gizli anahtar parolanla scrypt üzerinden
-kilitlenir.
+GitHub kasayı taşır, yalnız cihazda duranları taşımaz. Kasa (S-132, S-134) bu parçaları kendi
+içinde, `cihaz-yedek/` altında **düz dosya** olarak tutar: tek gizli uzak depo, `bellek-vault`, yedeğin tamamıdır ve
+onu hangi cihaza klonlarsan her şey oraya gelir. Parola da ayrı depo da yoktur. Bu, içindeki belirteçlerin
+(Telegram, LLM anahtarı, MCP girişleri) kasayı okuyabilen her kişi ya da oturum tarafından okunabileceği anlamına
+gelir; kasa gizli kalmalıdır: `bellek sync` her gönderimden önce bunu doğrular ve herkese açık uzağa göndermez.
 
 | Kasadaki dosya | Ne |
 | --- | --- |
-| `cihaz-yedek/alici.txt` | açık anahtar (gizli değil); yedek almak yalnız bunu ister |
-| `cihaz-yedek/anahtar.json` | gizli anahtar, senin parolanla kilitli (scrypt) |
-| `cihaz-yedek/<cihaz>/paket.bcy` | o cihazın şifreli paketi |
-| `cihaz-yedek/<cihaz>/icerik.json` | şifresiz özet: öğe adları ve sayıları, değer yok |
-| `cihaz-yedek/<cihaz>/projeler.json` | proje klasörünün yalnız bilgi listesi: ad, yol, uzak, dal, son commit |
-| `cihaz-yedek/bagli-projeler.txt` | isteğe bağlı: gönderilmemiş işi pakete girecek ek proje adları (satır başına bir) |
+| `cihaz-yedek/<cihaz>/dosyalar/` | o cihazın parçaları, ev dizinine göre yollarıyla (`ev/…`), MCP bölümleri (`mcp/<ajan>.json`), bağlı projelerin gönderilmemiş işi (`proje/<ad>/…`) |
+| `cihaz-yedek/<cihaz>/kipler.json` | dosya kipleri (git yalnız çalıştırma bitini tutar) |
+| `cihaz-yedek/<cihaz>/icerik.json` | özet: öğe adları ve sayıları |
+| `cihaz-yedek/<cihaz>/projeler.json` | proje klasörünün yalnız bilgi listesi: ad, yol, uzak (kimlik bilgisi ayıklanmış), dal, son commit |
+| `cihaz-yedek/bagli-projeler.txt` | isteğe bağlı: gönderilmemiş işi tutulacak ek proje adları (satır başına bir) |
 
-Pakette: `~/.config/bellek` (cihaz kimliği, LLM anahtarı, gece ayarı), Telegram yönlendiricisinin ayarı, belirteci,
-eşleşmesi ve kuyruğu, `~/.config/bellek-servis`, OpenCode MCP giriş dosyası, `~/.claude.json`, `opencode.json` ve agy
-`mcp_config.json` içindeki MCP bölümleri, elle eklenen skill'ler (motorun kendi skill'leri `setup` ile gelir),
-Telegram/ses/hata bildirimi servis birimleri ve kasaya bağlı projelerin yalnız uzağında olmayanlar (gönderilmemiş
-commit'ler git bundle olarak, commit edilmemiş değişiklik, küçük izlenmeyen dosyalar). Dışarıda: vektör ve ses
-ortamları, konuşma modelleri, wayland-mcp ortamı (yeniden kurulur; kaynakları listelenir), 2 MB'tan büyük dosyalar.
+Tutulanlar: `~/.config/bellek` (cihaz kimliği, LLM anahtarı, gece ayarı), Telegram yönlendiricisinin ayarı,
+belirteci, eşleşmesi ve kuyruğu, `~/.config/bellek-servis`, OpenCode MCP giriş dosyası, `~/.claude.json`,
+`opencode.json` ve agy `mcp_config.json` içindeki MCP bölümleri, elle eklenen skill'ler (motorun kendi skill'leri
+`setup` ile gelir), Telegram/ses/hata bildirimi servis birimleri ve kasaya bağlı projelerin (motorun kaynak klonu,
+bir servis biriminin gösterdiği proje, `bagli-projeler.txt`'deki adlar) yalnız uzağında olmayanlar: gönderilmemiş
+commit'ler git bundle olarak, commit edilmemiş değişiklik, küçük izlenmeyen dosyalar. Payı 16 MB'ı aşan bağlı proje
+yalnız listede kalır. Dışarıda: vektör ve ses ortamları, konuşma modelleri, wayland-mcp ortamı (yeniden kurulur;
+kaynakları listelenir), 2 MB'tan büyük dosyalar, `*.bak.*` kopyaları; toplamı 64 MB'ı aşan cihaz yedek almaz ve en
+büyük parçalarını söyler.
 
-```
-./bellek cihaz-yedek anahtar        # bir kez, kendi terminalinde: parolayı belirle, kâğıda yaz
-./bellek cihaz-yedek dene           # parolayı sorar, paketi açar, hiçbir şey yazmaz
-./bellek cihaz-yedek durum          # neyin kurulu olduğu, son yedek
-./bellek cihaz-yedek al --kuru      # pakete ne gireceği
-```
+Ayrı bir komut yoktur. `bellek sync` (elle ve otomatik) tanıtılmış her cihazda (`bellek cihaz tanit`) parçaları en
+çok 30 dakikada bir toplar; yalnız baytları değişen dosya yeniden yazılır, kaybolan parça silinir
+(`BELLEK_CIHAZ_YEDEK=0` kapatır). Sır taraması kasada yalnız `cihaz-yedek/`i atlar: kasanın geri kalanı ve başka her
+depo eskisi gibi taranır, `bellek gizlilik` orada kaç nesneyi atladığını söyler.
 
-`bellek sync` (elle ve otomatik) paketi parola sormadan, en çok 30 dakikada bir ve yalnız bir şey değiştiyse tazeler
-(`BELLEK_CIHAZ_YEDEK=0` kapatır). Yeni cihazda kasayı klonlayıp `setup` çalıştırdıktan sonra:
-`./bellek cihaz-yedek geri --kuru`, ardından `./bellek cihaz-yedek geri` (`--anahtari-sakla` gizli anahtarı o cihazda
-tutar). Farklı olan var olan dosyanın üstüne `--ustune` olmadan yazılmaz; servisler geri konur ama etkinleştirilmez.
-Parola olmadan paketi kimse açamaz: bir kopyasını cihaz dışında tut.
-Misafir cihaz (`BELLEK_CIHAZ` etiketi ya da kasadaki kaydı misafir diyen cihaz, ör. web oturumu) yedek almaz ve
-`anahtar`, `dene`, `geri` komutlarını reddeder; gizli anahtar ona hiç gelmez.
+Yeni cihazda kasayı klonla ve `./bellek setup` çalıştır. Cihazın henüz kimliği yoksa ve kasada tek cihazın parçaları
+varsa setup onları yerine koyar; birden çok cihaz varsa `./bellek setup --cihazdan <id>` ile seçilir
+(`--no-cihaz-parcalari` bu adımı atlar). Zaten kurulu cihazda setup parçaları kendiliğinden geri getirmez, böylece
+sildiğin bir şey silinmiş kalır; `--cihazdan <id>` başka bir cihazın parçalarını alır ve cihaz kendi kimliğini korur.
+Var olan farklı dosyanın üstüne hiç yazılmaz. MCP girişleri birleştirilir, eksik bağlı projeler klonlanır, servisler
+geri konur ama etkinleştirilmez, kasadaki kopya yalnız sahibine açık (0600) yapılır. Misafir cihaz (`BELLEK_CIHAZ`
+etiketi ya da kasadaki kaydı misafir diyen cihaz, ör. web oturumu) ne toplar ne de geri kurar.

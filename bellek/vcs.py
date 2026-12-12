@@ -515,6 +515,10 @@ ROOT_LAUNCHER = (_LAUNCHER_HEAD
                  + "esac\n" + _LAUNCHER_EXEC)
 LAUNCHER_TEXTS = (ROOT_LAUNCHER, _LAUNCHER_HEAD + _LAUNCHER_EXEC)  # 0.55.0+, 0.54.x ve öncesi
 MOTOR_DIR = ".bellek/motor/"
+# S-134: kullanıcı cihaz parçalarını (belirteçler dahil) gizli kasada DÜZ tutmayı seçti; bu önek sır taramasından
+# muaftır (commit, gelen commit incelemesi, push öncesi tarama). Kasanın geri kalanı eskisi gibi taranır; kasa yalnız
+# private olduğu doğrulanmış uzağa gider.
+SIR_SERBEST = ("cihaz-yedek/",)
 LOG_DIR = "log/"
 # bellek'in kurduğu host dosyaları; hosts/install.py buradan okur (çekirdek host import etmez, D11).
 HOST_FILES = {
@@ -890,8 +894,10 @@ def secret_suspects(root: Path, porc: list[tuple[str, str]] | None = None, base:
     porc = _porcelain(root) if porc is None else porc
     ctx = ctx or _GuardCtx(root, _items(porc), base, rev)
     cand: dict[str, bool] = {}
+    serbest = (Path(root) / ".bellek-vault").is_file()  # S-134: muafiyet yalnız bellek kasasında
     for xy, p in porc:
-        if p in cand or p.endswith("/") or set(xy) <= set("D ") or _is_trusted(p, skip):
+        if p in cand or p.endswith("/") or set(xy) <= set("D ") or _is_trusted(p, skip) \
+                or (serbest and _is_trusted(p, SIR_SERBEST)):
             continue
         cand[p] = xy == "??" or bool(set(xy) & set("ARC"))
     if not cand:

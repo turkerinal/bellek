@@ -48,39 +48,41 @@ The repository must be **private**; `.index`, session state, locks and `serve-to
 
 ## Device backup
 
-GitHub carries the vault, but not what lives only on a device. `bellek cihaz-yedek` (S-132) keeps those parts in
-the vault's `cihaz-yedek/` folder, encrypted. Nothing extra to install: the encryption (S-133) uses only Python's
-standard library, so the same files open on Linux, Windows and macOS. It is public-key encryption (X25519, checked
-against the RFC 7748 test vectors) with HKDF-SHA256, a SHAKE256 stream and HMAC-SHA256; the secret key is locked
-with your passphrase through scrypt.
+GitHub carries the vault, but not what lives only on a device. The vault (S-132, S-134) keeps those
+parts inside the vault, in `cihaz-yedek/`, as **plain files**: one private remote, `bellek-vault`, is the whole
+backup, and cloning it onto any device brings everything back. There is no password and no separate repository.
+This means the tokens in it (Telegram, LLM key, MCP sign-ins) are readable by anyone or any session that can read
+the vault, and the vault must stay private: `bellek sync` checks that before every push and refuses a public
+remote.
 
 | File in the vault | What it is |
 | --- | --- |
-| `cihaz-yedek/alici.txt` | public key (not a secret); taking a backup needs only this |
-| `cihaz-yedek/anahtar.json` | secret key, locked with your passphrase (scrypt) |
-| `cihaz-yedek/<device>/paket.bcy` | that device's encrypted package |
-| `cihaz-yedek/<device>/icerik.json` | plain summary: item names and counts, no values |
-| `cihaz-yedek/<device>/projeler.json` | info-only list of the projects folder: name, path, remote, branch, last commit |
-| `cihaz-yedek/bagli-projeler.txt` | optional: extra project names (one per line) whose unpushed work goes into the package |
+| `cihaz-yedek/<device>/dosyalar/` | that device's parts, by their path under home (`ev/…`), MCP sections (`mcp/<agent>.json`), tied projects' unpushed work (`proje/<name>/…`) |
+| `cihaz-yedek/<device>/kipler.json` | file modes (git keeps only the executable bit) |
+| `cihaz-yedek/<device>/icerik.json` | summary: item names and counts |
+| `cihaz-yedek/<device>/projeler.json` | info-only list of the projects folder: name, path, remote (credentials removed), branch, last commit |
+| `cihaz-yedek/bagli-projeler.txt` | optional: extra project names (one per line) whose unpushed work is kept |
 
-In the package: `~/.config/bellek` (device identity, LLM key, nightly settings), Telegram router settings, token,
-pairing and queue, `~/.config/bellek-servis`, the OpenCode MCP sign-in file, the MCP sections of `~/.claude.json`,
+Kept: `~/.config/bellek` (device identity, LLM key, nightly settings), Telegram router settings, token, pairing
+and queue, `~/.config/bellek-servis`, the OpenCode MCP sign-in file, the MCP sections of `~/.claude.json`,
 `opencode.json` and agy's `mcp_config.json`, skills you added by hand (the engine's own skills come with `setup`),
-the Telegram/voice/error-notice service units, and, for projects tied to the vault, only what their remote lacks
-(unpushed commits as a git bundle, uncommitted changes, small untracked files). Left out: vector and voice
-environments, speech models, wayland-mcp's environment (rebuilt; their source is listed), files over 2 MB.
+the Telegram/voice/error-notice service units, and, for projects tied to the vault (the engine's source clone, a
+project a service unit points at, names in `bagli-projeler.txt`), only what their remote lacks: unpushed commits as
+a git bundle, uncommitted changes, small untracked files. A tied project whose share is over 16 MB stays on the list
+only. Left out: vector and voice environments, speech models, wayland-mcp's environment (rebuilt; their source is
+listed), files over 2 MB, `*.bak.*` copies; a device over 64 MB in total takes no backup and names its largest parts.
 
-```
-./bellek cihaz-yedek anahtar        # once, in your own terminal: choose the passphrase, write it on paper
-./bellek cihaz-yedek dene           # asks the passphrase, opens the package, writes nothing
-./bellek cihaz-yedek durum          # what is set up, last backup
-./bellek cihaz-yedek al --kuru      # what would go into the package
-```
+There is no separate command. `bellek sync` (manual and automatic) collects the parts on every device that has been
+introduced (`bellek cihaz tanit`), at most every 30 minutes; only files whose bytes changed are rewritten and parts
+that disappeared are removed (`BELLEK_CIHAZ_YEDEK=0` turns this off). The secret scan skips `cihaz-yedek/` in a
+vault and nothing else: the rest of the vault, and any other repository, is scanned as before, and
+`bellek gizlilik` says how many objects it skipped there.
 
-`bellek sync` (manual and automatic) refreshes the package without a passphrase, at most every 30 minutes and only
-when something changed (`BELLEK_CIHAZ_YEDEK=0` turns it off). On a new device, after cloning the vault and running
-`setup`: `./bellek cihaz-yedek geri --kuru`, then `./bellek cihaz-yedek geri` (add `--anahtari-sakla` to keep the
-secret key on that device). A different existing file is not overwritten without `--ustune`; services are restored
-but not enabled. Without the passphrase the package cannot be opened, by anyone: keep a copy of it off the device.
-A guest device (a `BELLEK_CIHAZ` label, or one the vault registry marks as a guest, such as a web session) takes
-no backup and refuses `anahtar`, `dene` and `geri`, so the secret key never reaches it.
+On a new device, clone the vault and run `./bellek setup`. If the device has no identity yet and the vault holds one
+device's parts, setup puts them back; with several devices, choose with `./bellek setup --cihazdan <id>`
+(`--no-cihaz-parcalari` skips this). On a device that is already set up, setup does not bring parts back by itself,
+so something you deleted stays deleted; `--cihazdan <id>` takes another device's parts, and the device keeps its own
+identity. A different existing file is never overwritten. MCP entries are merged, missing tied projects are cloned,
+services are restored but not enabled, and the vault's copy is set to owner-only (0600). A guest device (a
+`BELLEK_CIHAZ` label, or one the vault registry marks as a guest, such as a web session) collects nothing and gets
+nothing put back.

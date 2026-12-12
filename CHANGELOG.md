@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.84.0 — 2026-12-12
+
+- **Device parts live in the vault as plain files; no password, no extra command (S-134).** You asked for one
+  private remote, `bellek-vault`, that you clone onto any device and carry on, with tokens and settings inside it.
+  So the encryption and the `bellek cihaz-yedek` command are gone (`sifre.py`, `anahtar`, `dene`, `al`, `geri`).
+  - `bellek sync` collects each introduced device's parts into `cihaz-yedek/<device>/dosyalar/` (modes in
+    `kipler.json`), at most every 30 minutes; only files whose bytes changed are rewritten and parts that disappeared
+    are removed. `BELLEK_CIHAZ_YEDEK=0` turns it off.
+  - `bellek setup` on a fresh clone puts them back when the vault holds one device; with several, or on a device that
+    is already set up, `setup --cihazdan <id>` chooses (`--no-cihaz-parcalari` skips). An already set-up device is
+    left alone, so something you deleted stays deleted; a device keeps its own identity; a different existing file is
+    never overwritten; the vault's copy is set to owner-only, since git does not keep modes.
+  - The secret scan skips `cihaz-yedek/` only in a vault and only there; the rest of the vault and every other
+    repository is scanned as before, the vault still goes only to a remote verified as private, and
+    `bellek gizlilik` reports how many objects it skipped.
+  - Fewer tied projects: 0.83.0 looked for project paths in every small file, so a Telegram log and Claude's
+    per-project MCP entries tied 20 projects and one device came to 296 MB. Now only the engine's source clone,
+    service unit files and `cihaz-yedek/bagli-projeler.txt` tie a project, and a tied project whose share is over
+    16 MB stays on the list only. When the 64 MB total is passed, the error names the three largest parts.
+  - No vault had an encrypted package, so nothing needs converting.
+
 ## 0.83.0 — 2026-12-12
 
 - **Device backup needs no extra program (S-133).** `bellek cihaz-yedek` no longer calls `age`: the encryption is

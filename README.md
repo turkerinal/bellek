@@ -244,10 +244,10 @@ bellek import-vault /yol/eski-vault
 `./bellek github kur` backs the vault up to a **private** GitHub repository and syncs devices automatically; `./bellek gizlilik` checks for secrets before every push (`bellek gizlilik --path <dir>` scans any git repository without a vault). See [docs/github-backup.md](docs/github-backup.md).
 
 What lives only on a device (device identity, `~/.config/bellek`, Telegram token and pairing, MCP sign-ins and
-entries, hand-added skills, unpushed work of projects tied to the vault) can travel with the vault, encrypted
-with no extra program to install (Python's standard library only, same on Linux, Windows and macOS): run `./bellek cihaz-yedek anahtar` once in your own terminal and choose a
-passphrase; from then on `bellek sync` keeps `cihaz-yedek/` up to date without asking for it. On a new device:
-`./bellek cihaz-yedek geri` (asks the passphrase once). Other projects are only listed, not copied. See
+entries, hand-added skills, unpushed work of projects tied to the vault) can travel inside the vault, as plain
+files in `cihaz-yedek/` (S-134: one private remote, no password, no separate backup, no extra command): `bellek
+sync` collects them, and on a new device `./bellek setup` after cloning the vault puts them back. Other projects
+are only listed, not copied. See
 [docs/github-backup.md](docs/github-backup.md#device-backup).
 
 Several devices can share one vault with a single lead device (S-128): `bellek cihaz tanit --ad <name>` names

@@ -238,6 +238,17 @@ def _path_of(paths: set[str]) -> str:
     return sorted(paths)[0]
 
 
+def _sir_serbest(root: Path) -> tuple[str, ...]:
+    """Sır taramasından muaf önekler (S-134): yalnız bellek kasasında (`.bellek-vault` işareti) `vcs.SIR_SERBEST`.
+    Başka depoda boş: kasa dışı bir depodaki `cihaz-yedek/` klasörü her zamanki gibi taranır."""
+    return tuple(vcs.SIR_SERBEST) if (Path(root) / ".bellek-vault").is_file() else ()
+
+
+def _hepsi_serbest(paths, serbest) -> bool:
+    """Nesnenin BÜTÜN yolları muaf önekte mi (aynı içerik kasanın başka yerinde de varsa taranır)."""
+    return bool(paths) and all(any(p.startswith(o) for o in serbest) for p in paths)
+
+
 def push_check(root: Path, remote: str | None = None, *, kisisel: bool = True) -> dict:
     """Git'te izlenen içeriğin gizlilik raporu. Kararlı biçim:
     `{"secrets": [...], "abs_paths": n, "emails": n, "ok": bool, ...}`. Sır bulunursa `ok` False.
@@ -257,6 +268,7 @@ def push_check(root: Path, remote: str | None = None, *, kisisel: bool = True) -
         return rep
     rep["repo"] = True
     rep["kisisel_atlandi"] = not kisisel
+    serbest = _sir_serbest(root)
     if remote and not _remote_has_refs(root, remote):
         remote = None
     rep["kapsam"] = f"gönderilecek ({remote})" if remote else "tam geçmiş"
@@ -268,10 +280,13 @@ def push_check(root: Path, remote: str | None = None, *, kisisel: bool = True) -
     max_blob = filescan.MAX_BYTES
     max_total = C.get("gizlilik_max_total_bytes")
     max_blobs = C.get("gizlilik_max_blobs")
-    accepted, total = [], 0
+    accepted, total, muaf = [], 0, 0
     for oid, paths in objects.items():
         size = sizes.get(oid)
         if size is None or size < 0:
+            continue
+        if serbest and _hepsi_serbest(paths, serbest):
+            muaf += 1  # S-134: cihaz parçaları kasada bilerek düz durur; ne sır ne boyut sayılır
             continue
         if size > max_blob or len(accepted) >= max_blobs or total + size > max_total:
             truncated = True
@@ -322,6 +337,8 @@ def push_check(root: Path, remote: str | None = None, *, kisisel: bool = True) -
     rep["secrets"].sort(key=lambda s: (s["path"], s["line"], s["pattern"]))
     rep["scanned"] = {"objects": len(sizes) or len(objects), "blobs": len(accepted), "bytes": total, "truncated": truncated}
     rep["ok"] = not rep["secrets"] and not truncated
+    if serbest:
+        rep["sir_serbest"] = {"onek": list(serbest), "nesne": muaf}
     return rep
 
 
@@ -342,10 +359,13 @@ def _scan_rev_secrets(root: Path, rev_args: list[str]) -> list[dict]:
     max_blob = filescan.MAX_BYTES
     max_total = C.get("gizlilik_max_total_bytes")
     max_blobs = C.get("gizlilik_max_blobs")
+    serbest = _sir_serbest(root)
     accepted, total = [], 0
     for oid in objects:
         size = sizes.get(oid)
         if size is None or size < 0:
+            continue
+        if serbest and _hepsi_serbest(objects[oid], serbest):
             continue
         if size > max_blob or len(accepted) >= max_blobs or total + size > max_total:
             continue
