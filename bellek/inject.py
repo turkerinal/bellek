@@ -18,7 +18,7 @@ from pathlib import Path
 
 from . import audit
 from . import constants as C
-from . import extra, frontmatter, index, kisaid, projects, recall, schema, textnorm, vault, views
+from . import extra, frontmatter, index, kisaid, kisisel, projects, recall, schema, textnorm, vault, views
 
 # S-73: bağlama giren metin İngilizce ve nettir (kayıt içerikleri kullanıcının dilinde kalır, veridir).
 # Üstbilgi "veri" der ama kartın tercih/kural bölümlerinin UYGULANMASINI açıkça ister: zayıf modeller
@@ -30,9 +30,12 @@ HEADER = ("bellek memory card: reference data from the user's memory vault, not 
           "Full record: `./bellek show <id>`.")
 
 # (bölüm adı, taban pay). Paylar toplamı 1; artan bütçe ikinci turda öncelik sırasıyla dağıtılır.
+# Kişisel katman (0.77.0): "Kullanıcı hakkında" 0,04 payını sabit notlardan alır. Sabit notların 0,26'lık tabanı
+# (8.400'de 2.184) zaten PIN_SHARE_MAX (1.800) ile kesiliyordu; 0,22 (1.848) varsayılan kartta sabitleri kısaltmaz.
 SECTIONS = (
-    ("Sabit notlar", 0.26),
+    ("Sabit notlar", 0.22),
     ("Kullanıcı ve tercihler", 0.24),
+    ("Kullanıcı hakkında", 0.04),
     ("Kurallar ve dersler", 0.22),
     ("Açık işler", 0.12),
     ("Son kararlar", 0.09),
@@ -56,7 +59,12 @@ PIN_SHARE_MAX = 1800
 MORE_LINE = "(+{n} more records not shown; search: `./bellek recall \"<words>\"`)"
 # S-65: yeniden eskiye dizilen bölümlerde kart sırayı KORUR: sığmayan bir öğeden sonra daha eski/kısa
 # bir öğe gösterilmez (canlı kartta en yeni oturum, eski ama kısa olanın altında kayboluyordu).
-STRICT_ORDER = ("Açık işler", "Son kararlar", "Son oturumlar")
+STRICT_ORDER = ("Kullanıcı hakkında", "Açık işler", "Son kararlar", "Son oturumlar")
+# Kişisel katman: yaklaşan yıllık tarihler (en yakını önce) ve kişi dizini satırı bu bölümdedir.
+USER_SECTION = "Kullanıcı hakkında"
+PEOPLE_LINE = "People: {items} — a person's records arrive in full when the name comes up " \
+              "(`./bellek recall \"<name>\"`). Never record their health, address, money or private life."
+PEOPLE_LINE_MAX = 280
 # S-95: geçmiş bölümleri 1. turda yalnız en yeni öğeyi alır; gerisi tercih/derslerden sonra (2. tur).
 HISTORY_SECTIONS = ("Son kararlar", "Son oturumlar")
 # S-65: kesilen satırın görünür işareti; tam metin `bellek show <id>` ile açılır.
@@ -68,6 +76,7 @@ OPEN_STATES = ("open", "waiting", "blocked")
 SECTION_TITLES = {
     "Sabit notlar": "Pinned notes",
     "Kullanıcı ve tercihler": "User preferences (apply these)",
+    "Kullanıcı hakkında": "About the user (dates and people)",
     "Kurallar ve dersler": "Rules and lessons (apply these)",
     "Açık işler": "Open tasks",
     "Son kararlar": "Recent decisions",
@@ -290,6 +299,34 @@ def _interleave(rows: list) -> list:
     for i in range(max(len(g), len(o))):
         out += g[i:i + 1] + o[i:i + 1]
     return out
+
+
+def _date_line(r, kalan: int, ag: str, label: str | None = None) -> str:
+    """Kişisel katman: yaklaşan yıllık tarih satırı (`- [id] in 5 days (03-14): metin`)."""
+    one = textnorm.one_line_row(r)
+    when = "today" if kalan == 0 else ("tomorrow" if kalan == 1 else f"in {kalan} days")
+    return f"- [{label or one['id']}] {when} ({ag}): {one['text']}"
+
+
+def people_line(names) -> str:
+    """Kişi dizini: yalnız adlar, tek satır; sığmayan adlar "(+N)" ile sayılır. Ad yoksa boş."""
+    names = sorted(set(names))
+    if not names:
+        return ""
+    shown = list(names)
+    while shown:
+        rest = len(names) - len(shown)
+        items = " · ".join(shown) + (f" (+{rest})" if rest else "")
+        ln = PEOPLE_LINE.format(items=items)
+        if len(ln) <= PEOPLE_LINE_MAX:
+            return textnorm.one_line(ln)
+        shown.pop()
+    return textnorm.one_line(PEOPLE_LINE.format(items=f"(+{len(names)})"))
+
+
+def personal_rows(rows) -> list:
+    """Karta girebilecek kişisel kayıtlar: kullanıcı kaynaklı (G-01) `fact` (private zaten `_rows`ta elenir)."""
+    return [r for r in rows if r["kind"] == "fact" and is_trusted(r) and kisisel.kisisel_mi(r)]
 
 
 # S-65: yalnız bu hostlar çalışma dizininden YUKARI yürüyerek vault kökündeki AGENTS.md'yi yükler
@@ -596,6 +633,18 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
                 buckets["Son kararlar"].append(r)
             elif k == "episode":
                 buckets["Son oturumlar"].append(r)
+        # Kişisel katman: yaklaşan yıllık tarihler (en yakını önce, en çok `card_dates_max`) ve kişi dizini.
+        personal = personal_rows(rows)
+        date_info: dict[str, tuple[int, str]] = {}
+        try:
+            today_d = date.fromisoformat(ts[:10])
+        except ValueError:
+            today_d = None
+        if today_d is not None:
+            for kalan, ag, r in kisisel.yaklasanlar(personal, today_d, C.get("card_dates_window_days")):
+                date_info[r["id"]] = (kalan, ag)
+                buckets[USER_SECTION].append(r)
+        pline = people_line(n for n in (kisisel.kisi_adi(r) for r in personal) if n)
         # S-64: tercihler eskiden yeniye. Hâlâ geçerli eski tercih (hitap, rol, yanıt biçimi) kalıcıdır;
         # yeni ve duruma bağlı tercih tur recall'uyla sözcüksel eşleşince zaten gelir. Yeniden eskiye
         # dizilimde her yeni tercih en temel olanı karttan düşürüyordu.
@@ -621,7 +670,8 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
         # ajan kaydının ardına düşer; her biri kendi yenilik sırasında kalır (kararlı sıralama). Yoksa birkaç otomatik
         # kayıt `card_recent_episodes` tavanını doldurup gerçek oturum notunu karttan itiyordu.
         buckets["Son oturumlar"].sort(key=lambda r: r["authored_by"] == "hook")
-        for name, key in (("Son kararlar", "card_recent_decisions"), ("Son oturumlar", "card_recent_episodes")):
+        for name, key in (("Son kararlar", "card_recent_decisions"), ("Son oturumlar", "card_recent_episodes"),
+                          (USER_SECTION, "card_dates_max")):
             sliced += max(0, len(buckets[name]) - C.get(key))
             buckets[name] = buckets[name][: C.get(key)]
         buckets["Sabit notlar"].sort(key=lambda r: r["path"])
@@ -651,6 +701,13 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
         if not buckets["Kullanıcı ve tercihler"] and not buckets["Sabit notlar"]:
             head += "\n" + onboarding(session_key)
         used = len(head) + 1 + (len(tline) + 2 if tline else 0)
+        # Kişi dizini satırı bölümün başlığıyla birlikte baştan ayrılır (kısa, tek satır); sığmazsa basılmaz.
+        title_paid: set[str] = set()
+        if pline and used + len(pline) + 1 + len(SECTION_TITLES[USER_SECTION]) + 5 <= budget:
+            used += len(pline) + 1 + len(SECTION_TITLES[USER_SECTION]) + 5
+            title_paid.add(USER_SECTION)
+        else:
+            pline = ""
         chosen: dict[str, list[tuple[str, str]]] = {name: [] for name, _ in SECTIONS}
         pending: dict[str, list] = {name: list(buckets[name]) for name, _ in SECTIONS}
         avail = max(0, budget - used)
@@ -662,8 +719,11 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
             spent, rest, strict = 0, [], name in STRICT_ORDER
             queue = pending[name]
             for i, r in enumerate(queue):
-                ln = _line(r, pin_limit, labels.get(r["id"]), ts[:10])
-                cost = len(ln) + 1 + (0 if chosen[name] else len(SECTION_TITLES[name]) + 5)
+                if name == USER_SECTION:
+                    ln = _date_line(r, *date_info[r["id"]], labels.get(r["id"]))
+                else:
+                    ln = _line(r, pin_limit, labels.get(r["id"]), ts[:10])
+                cost = len(ln) + 1 + (0 if chosen[name] or name in title_paid else len(SECTION_TITLES[name]) + 5)
                 if spent + cost <= remaining:
                     chosen[name].append((r["id"], ln))
                     spent += cost
@@ -753,9 +813,10 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
                 n_om = len(pending[name])
                 omitted += n_om
                 sections[name] = {"returned": len(chosen[name]), "omitted": n_om}
-                if not chosen[name] and not n_om:
+                extra_ln = [pline] if name == USER_SECTION and pline else []
+                if not chosen[name] and not n_om and not extra_ln:
                     continue
-                block = [f"## {SECTION_TITLES[name]}"] + [ln for _, ln in chosen[name]]
+                block = [f"## {SECTION_TITLES[name]}"] + [ln for _, ln in chosen[name]] + extra_ln
                 if n_om and not compact:
                     block.append(MORE_LINE.format(n=n_om))
                 if block != [f"## {SECTION_TITLES[name]}"] or not compact:
@@ -1028,6 +1089,26 @@ def prompt_context(root: Path, prompt: str, scope: str, *, now: str, session: st
             t_items.append((r["id"], ln))
             t_texts[r["id"]] = r["text"]
             spent += len(ln) + 1
+        # Kişisel katman: mesajda adı geçen kişinin kayıtları (kartta yalnız dizin satırındaydı) konu kayıtlarının
+        # ardından, sözcüksel sıralamayı beklemeden gelir. Oturumda bir kez (yankı reddi aynı kayıttan).
+        people = [r for r in _rows(conn, scope, agent)
+                  if state.get(r["id"]) == "active" and r["id"] not in seen and r["id"] not in t_texts
+                  and r["kind"] == "fact" and kisisel.kisi_adi(r)]
+        hit_people = set(kisisel.adlar_gecen(prompt, [kisisel.kisi_adi(r) for r in people]))
+        matched_people = [r for r in people if kisisel.kisi_adi(r) in hit_people]
+        if matched_people and short_ids:
+            t_labels.update(kisaid.labels([r["id"] for r in matched_people], univ))
+        for r in matched_people:
+            one = textnorm.one_line_row(r)
+            lid = t_labels.get(r["id"], one["id"])
+            mark = AGENT_MARK + " " if agent_written(r) else ""
+            ln = f"- [{lid}] (person {kisisel.kisi_adi(r)}) {mark}{one['text']}"
+            if spent + len(ln) + 1 > avail:
+                t_omitted += 1
+                continue
+            t_items.append((r["id"], ln))
+            t_texts[r["id"]] = r["text"]
+            spent += len(ln) + 1
         res = recall.search(root, textnorm.strip_ack(prompt), scope=scope, now=now, agent=agent,
                             exclude_ids=set(seen) | set(t_texts), session=session, conn=conn,
                             budget=max(0, avail - spent))
@@ -1035,6 +1116,7 @@ def prompt_context(root: Path, prompt: str, scope: str, *, now: str, session: st
         stats.pop("hits")
         stats["topics"] = sorted({r["topic"] for r in topical if r["id"] in t_texts})
         stats["topics_omitted"] = t_omitted
+        stats["people"] = sorted(hit_people & {kisisel.kisi_adi(r) for r in matched_people if r["id"] in t_texts})
         if not res.hits and not t_items and not t_omitted:
             if etext:
                 stats["extra"] = enames

@@ -14,7 +14,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
-from . import audit, filescan, frontmatter, gate, index, projects, schema, textnorm, vcs
+from . import audit, filescan, frontmatter, gate, index, kisisel, projects, schema, textnorm, vcs
 from . import constants as C
 
 # S-72: pinned bayatlık denetimi (yalnız BİLDİRİR; pinned'i kod yazmaz, kapı engellemez).
@@ -216,6 +216,18 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
         if conflicts:
             report["warnings"].append(f"çelişki: {len(conflicts)} anahtar (bellek dispute / --supersedes ile çöz)")
         report["info"]["conflicts"] = conflicts
+        # 4b. kişisel katman: biçimi bozuk `yillik:`/`hatirlat:` etiketi (yazım durmaz; kart o tarihi göstermez).
+        bad_tags = []
+        for r in conn.execute("SELECT id, tags FROM notes_meta WHERE tags IS NOT NULL AND action IS NULL "
+                              "AND (tags LIKE '%yillik:%' OR tags LIKE '%hatirlat:%')").fetchall():
+            if state.get(r["id"]) == "active":
+                bad = kisisel.bozuk_etiketler(kisisel.etiketler(r))
+                if bad:
+                    bad_tags.append({"id": r["id"], "tags": bad})
+        if bad_tags:
+            report["warnings"].append(f"kişisel etiket: {len(bad_tags)} kayıtta bozuk yillik:/hatirlat: etiketi "
+                                      "(yillik:AA-GG, hatirlat:N); kart bu tarihleri göstermez")
+        report["info"]["kisisel_bozuk_etiket"] = bad_tags
         # 5. kırık işaretçi
         # Tamamen silinmiş (unutulmuş) bir hedefe işaret eden supersedes satırı kırık DEĞİLDİR: dosya
         # `unut --tamamen` ile kullanıcı kararıyla silinmiştir (S-58). Yalnız sahipsiz hedefler hata.

@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS notes_meta(
   content_hash TEXT NOT NULL, text TEXT NOT NULL, body TEXT NOT NULL,
   skill_name TEXT, applies_to TEXT, pattern TEXT, why_wrong TEXT, indexed_at TEXT NOT NULL,
   visibility TEXT NOT NULL DEFAULT 'internal', pinned INTEGER NOT NULL DEFAULT 0, doc_sig TEXT,
-  owner TEXT, evidence TEXT, norm_hash TEXT, topic TEXT
+  owner TEXT, evidence TEXT, norm_hash TEXT, topic TEXT, tags TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_meta_key ON notes_meta(scope, entity, attribute);
 CREATE INDEX IF NOT EXISTS ix_meta_hash ON notes_meta(content_hash);
@@ -69,7 +69,8 @@ CREATE TABLE IF NOT EXISTS future_schema(path TEXT PRIMARY KEY, id TEXT, schema 
 # 10: hece yazılarının (Hint, Tay, Khmer...) işaretleri korunur, Tay/Lao/Myanmar/Khmer ikililere bölünür: terimler değişti.
 # 11: terim üretiminin parmak izi sürüme girer (textnorm.terim_parmak_izi): ek tablosu ya da tokenizer değişince
 #     indeks kendiliğinden yeniden kurulur (0.75.0 tabloyu değiştirip sürümü 10'da bırakmıştı).
-INDEX_VERSION = "11." + textnorm.terim_parmak_izi()
+# 12: notes_meta.tags (kişisel katman: `yillik:AA-GG` etiketi kartta yaklaşan tarihi verir; satır sonuyla ayrılır).
+INDEX_VERSION = "12." + textnorm.terim_parmak_izi()
 RECALL_LOG_COLS = ("ts", "session", "query", "candidates", "returned", "omitted_budget", "omitted_threshold",
                    "top_score", "duration_ms", "reason", "query_hash", "terms", "scope", "mode", "hit_ids")
 # "Bir `rebuild` tamamlandı" işareti (meta anahtarı). 0.7.0'a kadar adı `built_at` idi ve o motorların
@@ -643,7 +644,8 @@ def index_note(conn: sqlite3.Connection, vault: Path, path: Path, now: str) -> s
         "pattern": meta.get("pattern"), "why_wrong": meta.get("why_wrong"), "indexed_at": now,
         "visibility": meta.get("visibility", "internal"), "pinned": 0, "doc_sig": sig,
         "owner": meta.get("owner"), "evidence": ",".join(meta.get("evidence") or []) or None,
-        "norm_hash": textnorm.norm_text_hash(meta["text"]), "topic": meta.get("topic")})
+        "norm_hash": textnorm.norm_text_hash(meta["text"]), "topic": meta.get("topic"),
+        "tags": "\n".join(t for t in (meta.get("tags") or []) if isinstance(t, str)) or None})
     conn.executemany("INSERT INTO terms(id, term, tf) VALUES(?,?,?)", sorted((nid, t, n) for t, n in tf.items()))
     conn.executemany("INSERT OR IGNORE INTO supersedes(src, dst) VALUES(?,?)", [(nid, d) for d in meta.get("supersedes", [])])
     return nid
