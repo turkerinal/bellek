@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.77.0 — 2026-12-12
 
 - **Light personal layer (S-127).** People, yearly dates and routines are ordinary `fact` records: a person has
   `entity=kisi-<name>`, a date has the tag `yillik:MM-DD` (optionally `hatirlat:N` to widen its window), a routine
