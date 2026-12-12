@@ -1192,7 +1192,7 @@ izini bulgu sayar. **Reddedilen seçenekler:** eski kasayı kendiliğinden taş�
 habersiz değiştirir); klasörü `mv` ile taşımak (seçici değil, doğrulanamaz, yarıda kalırsa iki yarım klasör); taşıma
 sırasında izlenen eski kayıtları ayıklamak; eski klasörü silmek; kabuk dosyalarını otomatik düzeltmek; git `pre-push`
 kancası (motor kancaları bilerek kapatır, `vcs.SAFE_CFG`). *Öldürücü:* `tests/test_kasa.py`, `tests/test_layout.py`,
-`tests/test_install_doc.py`.
+`tests/test_install_doc.py`. *Sonra:* kendiliğinden taşıma S-130, eski klasörün silinmesi S-131 ile değişti.
 
 **S-130: eski `~/bellek` kasası kurulum ve güncellemede sorusuz taşınır (2026-12-12, 0.80.0).** Proje sahibi
 kararı: S-129'daki "taşıma yalnız insan terminalinden, `TASI` yazılınca" kuralı kaldırıldı; yeni sürüme geçen herkes
@@ -1204,3 +1204,27 @@ zorlanmaz, eski klasöre dokunulmadan ertelenir ve çıktıda söylenir. `update
 çalışır (`kasa tasi --oto`); OpenChamber/ortak ayar tazelemesi ve `guncelleme uygula`'nın `doctor` adımı yeni kasada
 yapılır. `BELLEK_KASA_OTO=0` otomatiği kapatır. `kasa tasi` artık onay sormaz. *Öldürücü:* `tests/test_kasa.py`
 (`Otomatik`).
+
+**S-131: doğrulanan taşımadan sonra eski kasa klasörü silinir (2026-12-12, 0.81.0).** Proje sahibi kararı: yeni
+sürüme geçen herkes tek bir `~/bellek-vault` klasörüyle ilerlesin; geride kalanlar (indeks, oturum dosyaları, iç hata
+günlüğü, kilitler, eski motor kopyaları, önbellekler, geçici/yedek dosyalar) taşınmaz. S-129'daki "eski klasör silinmez"
+kuralının yerini alır. `kasa.eski_sil` yalnız `tasima.json` günlüğü `tamam` olan taşımanın eski klasörünü siler ve
+önce `silme_engelleri` ile şunları doğrular: gerçek klasör (bağlantı değil), ev dizini/kök ya da yeni kasayla iç içe
+değil; içinde yeni kasayı gösteren `.bellek-tasindi.json` var; yeni kasa sağlıklı; `denetle()` geçiyor; eski klasörde
+izlenen dosya değişmemiş, izlenmeyen dosya ve `refs/stash` yok; eski klasörün her dal/etiket/uzak izleme ref'inin nesnesi
+yeni kasada var ve commit ise yeni kasanın bir ref'inden ulaşılıyor; git'in yok saydığı dosyalar yalnız bilinen
+türetilmiş/geçici yerlerde (`.index/`, `.locks/`, `.bellek/`, `__pycache__`, `*.tmp`, `*.bak.*`, işletim sistemi
+artıkları) — kullanıcının kendi kalıbıyla gizlenen dosya silmeyi durdurur; Linux'ta çalışma dizini eski klasörde olan
+başka süreç yok (bu sürecin kendisi, onu başlatan zincir ve aynı komut hattındaki kardeşler sayılmaz; açık ajan
+oturumu ya da sunucu silmeyi erteler). Bir engel varsa hiçbir şeye dokunulmaz, neden söylenir, sonraki `update`/`setup`
+ya da `bellek kasa temizle` yeniden dener. Silme iki adımdır: günlüğe niyet yazılır, klasör aynı üst dizinde
+`.<ad>.siliniyor-<rastgele>` adına tek adımda çevrilir (olmazsa — Windows'ta kullanılan dosya — hiçbir şey değişmez),
+sonra kaldırılır; yarım kalan kaldırma, kopyanın taşındı işareti doğrulanarak sonraki denemede tamamlanır. Silmeyi
+kendi kodunu silmeyecek süreç yapar: `update` en sonda yeni kasanın motoruyla alt süreçte (`kasa temizle`) çalıştırır;
+0.79/0.80 `update`'leri yeni motoru en son `ortak --uygula` ile çağırdığı için o komut da, yalnız yeni kasada
+çalışırken, bekleyen eski klasörü siler (taşıma orada yapılmaz). `guncelleme uygula` yeni yeri işaret silinmişse
+günlükten bulur. Silindikten sonra `kasa geri` açık bir iletiyle durur. `BELLEK_KASA_ESKI_KALSIN=1` ya da
+`--eski-kalsin` eski klasörü bırakır; `BELLEK_KASA_OTO=0` taşımayı da silmeyi de kapatır. **Reddedilen seçenekler:**
+silmeyi bir sonraki güne ertelemek (kullanıcı tek klasör istedi; doğrulama zaten içerik eşitliğini arar); eski klasörü
+çöp kutusuna taşımak (platforma göre değişir, yer kaplamaya devam eder); `shutil.rmtree` ile yerinde silmek (yarıda
+kalırsa eski adın altında yarım kasa kalır). *Öldürücü:* `tests/test_kasa.py` (`EskiSilme`).

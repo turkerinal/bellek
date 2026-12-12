@@ -126,7 +126,7 @@ class KurulumUctanUca(unittest.TestCase):
         self.env = _clean_env(self.home, bindir=self.barebin)
         self.projects = self.home / "bellek-projects"
         self.src = self.projects / "bellek"
-        self.vault = self.home / "bellek"
+        self.vault = self.home / "bellek-vault"  # S-129: yeni kurulumların varsayılanı (eski ~/bellek kendiliğinden taşınır, S-130/S-131)
 
     def _run(self, cmd, *, cwd: Path, env: dict[str, str] | None = None,
              stdin: str | None = None, shell: bool = False) -> subprocess.CompletedProcess:

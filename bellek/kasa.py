@@ -6,14 +6,16 @@ kullanıcıya sorulmadan, insan onayı istemeden kendiliğinden `~/bellek-vault`
 Yalnız eski varsayılan yoldaki (`~/bellek`), taşınmamış ve kullanıcı tarafından geri alınmamış kasalar
 kendiliğinden taşınır; `BELLEK_KASA_OTO=0` otomatik geçişi kapatır.
 
-Taşıma SEÇİCİDİR ve HİÇBİR ŞEY SİLMEZ:
+Taşıma SEÇİCİDİR; eski klasör yalnız taşıma doğrulandıktan sonra silinir (S-131, `eski_sil`):
 - Git'in izlediği her şey (notlar, kurallar, günlükler, gömülü motor …) ve tüm dallar, etiketler, uzak izleme
   dalları ile depo yerel ayarı yeni klasöre geçer. Hafıza eklenerek tutulur (append-only); taşımada ayıklanmaz.
 - `TASINAN_DURUM` listesindeki türetilmiş durum dosyaları da taşınır: açık kurcalama kayıtları, gizlilik
   doğrulaması, gece/bakım durumu, ücretli LLM kararlarının önbelleği, vektör önbelleği, extra kurulum kaydı.
 - Geri kalan her şey ESKİ klasörde olduğu gibi kalır (yeniden üretilen indeks, eski oturum dosyaları, iç hata
   günlüğü, kilitler, eski motor kopyaları, önbellekler, git reflog/stash/ulaşılamayan nesneler, git kancaları).
-  Kuru koşu (`--kuru`) bu listeyi boyutlarıyla gösterir. Eski klasör kullanıcı karar verene kadar yedektir.
+  Kuru koşu (`--kuru`) bu listeyi boyutlarıyla gösterir. 0.81.0'dan beri taşıma bitip `denetle` geçince, eski
+  klasörde yeni kasada olmayan hiçbir veri kalmadığı doğrulanırsa eski klasör silinir; en küçük kuşkuda silme
+  ertelenir ve eski klasör olduğu gibi kalır. `BELLEK_KASA_ESKI_KALSIN=1` silmeyi kapatır.
 - Otomatik geçişte veri kaybı riski taşıyan bir engel varsa (commit edilmemiş değişiklik, git'in izlemediği dosya,
   git dışı kasa, korumalı kurcalama uyarısı, dolu hedef) taşıma sessizce zorlanmaz: eski klasöre dokunulmadan
   ertelenir (`durum="ertelendi"`).
@@ -854,7 +856,7 @@ def otomatik_ozet(res: dict) -> list[str]:
     if d == "tasindi":
         n = len(res.get("dosyalar") or [])
         out = [f"kasa: otomatik taşındı {res['eski']} → {res['yeni']} ({n} ayar dosyası yedeklenip çevrildi; "
-               "eski klasör yedek olarak duruyor; geri alma: `bellek kasa geri`)"]
+               "eski klasör doğrulanınca silinir)"]
         out += [f"kasa uyarısı: {u}" for u in res.get("uyarilar") or []]
         return out
     if d == "ertelendi":
@@ -864,6 +866,282 @@ def otomatik_ozet(res: dict) -> list[str]:
         return [f"kasa: UYARI — otomatik taşıma yarıda kaldı ({res.get('neden', '?')}); "
                 "`bellek kasa denetle` ya da `bellek kasa geri`"]
     return []
+
+
+# ---------------------------------------------------------------- eski klasörün silinmesi (S-131)
+
+ESKI_KALSIN_ENV = "BELLEK_KASA_ESKI_KALSIN"
+COP_ON = ".siliniyor-"
+# Eski klasörde silinmesi veri kaybı olmayan, git'in yok saydığı yerler: türetilmiş durum, kilitler, eski motor
+# kopyaları, önbellekler ve motorun geçici/yedek dosyaları. Kullanıcının kendi `.gitignore` kalıbıyla yok sayılan başka
+# bir şey varsa silme durur (o dosya hiçbir yere taşınmamıştır).
+SILINEBILIR_ONEK = (".index/", ".locks/", ".bellek/")
+
+
+def eski_kalsin() -> bool:
+    return os.environ.get(ESKI_KALSIN_ENV, "").strip() == "1" or otomatik_kapali()
+
+
+def _silinebilir(rel: str) -> bool:
+    ad = rel.rsplit("/", 1)[-1]
+    return (rel.startswith(SILINEBILIR_ONEK) or "/__pycache__/" in f"/{rel}" or ad.endswith((".pyc", ".tmp", ".swp", "~"))
+            or ".bak." in ad or ad in (".DS_Store", "Thumbs.db", "desktop.ini") or rel == TASINDI)
+
+
+def _ppid(pid: int) -> int | None:
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+        return int(stat.rsplit(")", 1)[1].split()[1])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _ust_surecler() -> set[int]:
+    """Bu süreç ve onu başlatan süreç zinciri (kabuk, ajan oturumu, `guncelleme uygula`): bunların çalışma dizininin
+    eski klasör olması silmeyi durdurmaz (Linux'ta silinmiş dizinde kalırlar; çıktı yeni yeri söyler)."""
+    out, pid = set(), os.getpid()
+    for _ in range(64):
+        if pid is None or pid <= 1 or pid in out:
+            break
+        out.add(pid)
+        pid = _ppid(pid)
+    return out
+
+
+def kullanan_surecler(klasor: Path) -> list[str]:
+    """Çalışma dizini klasörün içinde olan başka süreçler (yalnız Linux /proc; başka sistemde boş). Açık bir ajan
+    oturumu ya da servis eski klasördeyse silme ertelenir."""
+    proc = Path("/proc")
+    if not proc.is_dir():
+        return []
+    klasor = Path(klasor).resolve()
+    kendi = _ust_surecler()
+    out = []
+    try:
+        girdiler = list(proc.iterdir())
+    except OSError:
+        return []
+    for d in girdiler:
+        if not d.name.isdigit() or int(d.name) in kendi or _ppid(int(d.name)) in kendi:
+            continue  # kendisi, başlatanları ve aynı komut hattındaki kardeşleri (`./bellek update | tail`)
+        try:
+            cwd = Path(os.readlink(d / "cwd"))
+        except OSError:
+            continue
+        if cwd == klasor or klasor in cwd.parents:
+            try:
+                ad = (d / "comm").read_text(encoding="utf-8", errors="replace").strip()
+            except OSError:
+                ad = "?"
+            out.append(f"{ad} (pid {d.name})")
+    return out
+
+
+def _refler(root: Path) -> list[tuple[str, str]]:
+    out = _git_ok(root, "for-each-ref", "--format=%(refname) %(objectname) %(*objectname)",
+                  "refs/heads", "refs/tags", "refs/remotes", timeout=60)
+    pairs = []
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 2:
+            pairs.append((parts[0], parts[-1]))  # açıklamalı etiket: işaret ettiği nesne
+    return pairs
+
+
+def silme_engelleri(g: dict | None = None) -> dict:
+    """Son taşımanın eski klasörü silinebilir mi? {"eski", "yeni", "cop", "engeller", "silinecek"}.
+    Hiçbir şeye yazmaz. Engel yoksa eski klasördeki her şey ya yeni kasada vardır ya da silinmesi veri kaybı değildir."""
+    g = g if g is not None else _gunluk_oku()
+    r: dict = {"eski": None, "yeni": None, "cop": None, "engeller": [], "silinecek": []}
+    if not g or g.get("durum") != "tamam":
+        r["engeller"].append("tamamlanmış bir kasa taşıması yok")
+        return r
+    eski, yeni = Path(g["eski"]), Path(g["yeni"])
+    r["eski"], r["yeni"] = str(eski), str(yeni)
+    cop = g.get("eski_cop")
+    if isinstance(cop, str) and cop and Path(cop).exists():
+        tc = tasindi(Path(cop))
+        if Path(cop).is_symlink() or not tc or Path(tc["yeni"]).resolve() != yeni.resolve():
+            r["engeller"].append(f"yarım silme kopyası {cop} beklenen kopya değil; dokunulmaz")
+            return r
+        r["cop"] = cop  # yarıda kalmış silme: yeniden ad verilmiş kopya, sürdürülür
+    eng = r["engeller"]
+    if not eski.exists() and not eski.is_symlink():
+        return r
+    if eski.is_symlink() or not eski.is_dir():
+        eng.append(f"{eski} gerçek bir klasör değil (bağlantı ya da dosya); dokunulmaz")
+        return r
+    try:
+        eski_r, yeni_r, ev = eski.resolve(), yeni.resolve(), Path.home().resolve()
+    except OSError as e:
+        eng.append(f"yol çözülemedi: {e}")
+        return r
+    if eski_r in (ev, Path(eski_r.anchor)) or eski_r in ev.parents or eski_r == yeni_r \
+            or eski_r in yeni_r.parents or yeni_r in eski_r.parents:
+        eng.append(f"{eski} silinmesi güvenli bir klasör değil (ev dizini, kök ya da yeni kasayla iç içe)")
+        return r
+    t = tasindi(eski)
+    if not t or Path(t["yeni"]).resolve() != yeni_r:
+        eng.append(f"{eski} klasöründe {yeni} yerini gösteren taşındı işareti yok")
+        return r
+    if not is_vault(eski):
+        eng.append(f"{eski} bir bellek kasası değil (.bellek-vault yok)")
+        return r
+    if not is_vault(yeni) or tasindi(yeni):
+        eng.append(f"yeni kasa {yeni} sağlıklı değil (kasa değil ya da taşındı olarak işaretli)")
+        return r
+    d = denetle()
+    if not d["ok"]:
+        eng += [f"denetim: {x}" for x in d["sorunlar"]]
+        return r
+    if not vcs.available() or not vcs.is_repo(eski) or not vcs.is_repo(yeni):
+        eng.append("git yok ya da klasörlerden biri git deposu değil: içerik doğrulanamaz")
+        return r
+    try:
+        degisen, izlenmeyen = _status(eski)
+        if degisen:
+            eng.append(f"eski klasörde taşımadan sonra değişen {len(degisen)} izlenen dosya var ({', '.join(degisen[:3])})")
+        if izlenmeyen:
+            eng.append(f"eski klasörde git'in izlemediği {len(izlenmeyen)} dosya var, taşınmadılar "
+                       f"({', '.join(izlenmeyen[:3])}): önemliyse yeni kasaya al, değilse elle sil")
+        if _git(eski, "rev-parse", "-q", "--verify", "refs/stash", timeout=30).returncode == 0:
+            eng.append("eski klasörde git stash kaydı var (taşınmaz): `git stash list` ile bak")
+        for ref, sha in _refler(eski):
+            if _git(yeni, "cat-file", "-e", sha, timeout=30).returncode != 0:
+                eng.append(f"eski klasördeki {ref} yeni kasada yok")
+                continue
+            if _git(yeni, "cat-file", "-t", sha, timeout=30).stdout.strip() == "commit":
+                c = _git(yeni, "for-each-ref", "--count=1", "--contains", sha, "--format=%(refname)",
+                         "refs/heads", "refs/tags", "refs/remotes", timeout=60)
+                if c.returncode != 0 or not c.stdout.strip():
+                    eng.append(f"eski klasördeki {ref} commit'i yeni kasanın hiçbir dalında yok")
+        yoksayilan = [x for x in _ignored_files(eski) if not _silinebilir(x)]
+        if yoksayilan:
+            eng.append(f"eski klasörde .gitignore ile yok sayılan {len(yoksayilan)} dosya taşınmadı "
+                       f"({', '.join(yoksayilan[:3])}): önemliyse yeni kasaya al")
+    except KasaError as e:
+        eng.append(str(e))
+        return r
+    kullanan = kullanan_surecler(eski)
+    if kullanan:
+        eng.append("eski klasörde çalışan süreç var: " + ", ".join(kullanan[:4])
+                   + " — oturumu kapat ya da yeni klasörde yeniden aç")
+    if not eng:
+        r["silinecek"] = [e["yol"] for e in geride_kalanlar(eski, set(TASINAN_DURUM), [])]
+    return r
+
+
+def eski_sil(now: str) -> dict:
+    """Doğrulanmış taşımanın eski klasörünü siler (S-131). Sıra: engeller → günlüğe niyet → eski klasöre aynı üst
+    dizinde yeni ad (tek adım; olmazsa hiçbir şey değişmez) → yeniden adlandırılan kopyanın silinmesi → günlük.
+    Dönen `durum`: silindi | ertelendi | gerek_yok | yarida."""
+    g = _gunluk_oku()
+    if eski_kalsin():
+        return {"durum": "gerek_yok", "neden": f"{ESKI_KALSIN_ENV}=1 ya da BELLEK_KASA_OTO=0: eski klasör kalır"}
+    if not g or g.get("durum") != "tamam":
+        return {"durum": "gerek_yok", "neden": "tamamlanmış bir kasa taşıması yok"}
+    from . import _io
+    e = silme_engelleri(g)
+    eski = Path(g["eski"])
+    cop = Path(e["cop"]) if e.get("cop") else None
+    if e["engeller"] and not eski.exists() and not eski.is_symlink():
+        return {"durum": "ertelendi", "eski": str(eski), "yeni": g["yeni"], "engeller": e["engeller"],
+                "neden": "; ".join(e["engeller"])}
+    if cop is None and not eski.exists() and not eski.is_symlink():
+        return {"durum": "gerek_yok", "eski": str(eski), "neden": "eski klasör zaten yok"}
+    if eski.exists() or eski.is_symlink():
+        if e["engeller"]:
+            return {"durum": "ertelendi", "eski": str(eski), "yeni": g["yeni"], "engeller": e["engeller"],
+                    "neden": "; ".join(e["engeller"])}
+        # Kilit alınmaz: taşınmış klasörde motor komut çalıştırmaz, kancalar susar; açık kilit dosyası Windows'ta
+        # yeniden adlandırmayı da engellerdi.
+        if cop is not None:
+            _io.rmtree(cop, ignore_errors=True)  # önceki yarım silmenin kopyası (taşındı işareti doğrulandı)
+        cop = eski.parent / f".{eski.name}{COP_ON}{secrets.token_hex(4)}"
+        g["eski_cop"] = str(cop)
+        g["eski_silme"] = {"durum": "siliniyor", "ts": now, "silinecek": e["silinecek"]}
+        _gunluk_yaz(g)
+        try:
+            os.rename(eski, cop)
+        except OSError as ex:
+            g.pop("eski_cop", None)
+            g["eski_silme"] = {"durum": "ertelendi", "ts": now, "neden": str(ex)}
+            _gunluk_yaz(g)
+            return {"durum": "ertelendi", "eski": str(eski), "yeni": g["yeni"],
+                    "neden": f"eski klasör kullanımda, yeniden adlandırılamadı ({ex.__class__.__name__}); "
+                             "bir sonraki güncellemede ya da `bellek kasa temizle` ile yeniden denenir"}
+    tasindi_cop = tasindi(cop) if cop else None
+    if not cop or not tasindi_cop or Path(tasindi_cop["yeni"]).resolve() != Path(g["yeni"]).resolve():
+        return {"durum": "ertelendi", "eski": str(eski), "neden": f"silinecek kopya {cop} beklenen kopya değil"}
+    _io.rmtree(cop, ignore_errors=True)
+    if cop.exists():
+        g["eski_silme"] = {"durum": "yarida", "ts": now}
+        _gunluk_yaz(g)
+        return {"durum": "yarida", "eski": str(eski), "cop": str(cop),
+                "neden": f"{cop} tümüyle silinemedi; yeni kasa etkilenmez, bir sonraki güncellemede yeniden denenir"}
+    g.pop("eski_cop", None)
+    g["eski_silindi"] = now
+    g["eski_silme"] = {"durum": "silindi", "ts": now, "silinen": (g.get("eski_silme") or {}).get("silinecek") or []}
+    _gunluk_yaz(g)
+    return {"durum": "silindi", "eski": str(eski), "yeni": g["yeni"], "silinen": g["eski_silme"]["silinen"]}
+
+
+def temizlik_gerekli() -> bool:
+    """Silinmeyi bekleyen eski kasa klasörü (ya da yarım kalmış silme kopyası) var mı? Ağsız, ucuz denetim."""
+    if eski_kalsin():
+        return False
+    g = _gunluk_oku()
+    if not g or g.get("durum") != "tamam":
+        return False
+    cop = g.get("eski_cop")
+    return Path(g["eski"]).exists() or (isinstance(cop, str) and bool(cop) and Path(cop).exists())
+
+
+def eski_sil_calistir(yeni: Path, now: str) -> dict:
+    """`eski_sil`'i yeni kasanın motoruyla alt süreçte çalıştırır: çağıran süreç eski klasördeki motordan çalışıyor
+    olabilir, kendi kodunu silmesin. Yeni kasada motor yoksa (testler, motorsuz kasa) bu süreçte çalışır."""
+    yeni = Path(yeni)
+    motor = yeni / ".bellek" / "motor" / "bin" / "bellek"
+    if not motor.is_file():
+        try:
+            return eski_sil(now)
+        except Exception as e:  # noqa: BLE001 — silme ertelenir, hiçbir akışı bozmaz
+            return {"durum": "ertelendi", "neden": f"{type(e).__name__}: {e}"}
+    try:
+        r = subprocess.run([sys.executable, str(motor), "kasa", "temizle", "--json"], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=900, stdin=subprocess.DEVNULL, cwd=str(yeni))
+        d = json.loads(r.stdout)
+        return d if isinstance(d, dict) else {"durum": "ertelendi", "neden": "geçersiz yanıt"}
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        return {"durum": "ertelendi", "neden": f"çalıştırılamadı ({type(e).__name__}); elle: bellek kasa temizle"}
+
+
+def silme_ozet(res: dict) -> list[str]:
+    d = res.get("durum")
+    if d == "silindi":
+        return [f"kasa: eski klasör {res['eski']} doğrulandıktan sonra silindi (hafıza {res['yeni']} içinde; "
+                "geride kalan yalnız yeniden üretilen indeks, geçici dosyalar ve eski motor kopyalarıydı)"]
+    if d == "ertelendi":
+        return [f"kasa: eski klasör {res.get('eski', '')} silinmedi ({res.get('neden', '?')}); engel kalkınca "
+                "bir sonraki güncellemede ya da `bellek kasa temizle` ile silinir"]
+    if d == "yarida":
+        return [f"kasa: UYARI — eski klasörün silinmesi yarıda kaldı ({res.get('neden', '?')})"]
+    return []
+
+
+def yeni_yer(root: Path) -> Path | None:
+    """`root` taşındıysa yeni kasa yolu: işaret dosyasından, işaret (eski klasörle birlikte) silindiyse günlükten."""
+    t = tasindi(root)
+    if t:
+        return Path(t["yeni"])
+    g = _gunluk_oku()
+    if g and g.get("durum") == "tamam":
+        try:
+            if Path(g["eski"]).expanduser().resolve() == Path(root).expanduser().resolve():
+                return Path(g["yeni"])
+        except (OSError, KeyError, TypeError):
+            return None
+    return None
 
 
 # ---------------------------------------------------------------- denetim ve geri dönüş
@@ -907,9 +1185,14 @@ def denetle() -> dict:
         for k in g.get("dosyalar") or []:
             if _sha(Path(k["yol"])) != k.get("sha_yazilan"):
                 bilgi.append(f"{k['yol']} taşımadan sonra değişmiş (geri almada elle bakılır)")
-    if eski.exists() and g.get("durum") == "tamam":
-        bilgi.append(f"eski klasör {eski} yedek olarak duruyor; testlerden sonra yedekleyip kaldırmak senin kararın")
-    return {"ok": not sorun, "tasima": {k: g.get(k) for k in ("eski", "yeni", "ts", "durum", "surum", "otomatik")},
+    if g.get("durum") == "tamam":
+        if eski.exists():
+            bilgi.append(f"eski klasör {eski} henüz duruyor; doğrulanınca silinir (`bellek kasa temizle`, "
+                         "bir sonraki `bellek update`)")
+        elif g.get("eski_silindi"):
+            bilgi.append(f"eski klasör {eski} doğrulandıktan sonra silindi ({g['eski_silindi']})")
+    return {"ok": not sorun, "tasima": {k: g.get(k) for k in ("eski", "yeni", "ts", "durum", "surum", "otomatik",
+                                                              "eski_silindi")},
             "sorunlar": sorun, "bilgiler": bilgi}
 
 
@@ -930,6 +1213,9 @@ def geri(now: str) -> dict:
     if not g or g.get("durum") not in ("tamam", "yaziliyor"):
         raise KasaError("geri alınacak bir kasa taşıması yok")
     eski, yeni = Path(g["eski"]), Path(g["yeni"])
+    if g.get("eski_silindi") or g.get("eski_cop"):
+        raise KasaError(f"eski klasör {eski} taşıma doğrulandıktan sonra silindi; geri alınacak kopya yok. "
+                        f"Kasan {yeni}; ayar dosyalarının taşıma öncesi yedekleri {g.get('yedek_dizin')} içinde")
     if not is_vault(eski):
         raise KasaError(f"eski kasa {eski} yerinde değil; geri alınamaz")
     notlar: list[str] = []
@@ -1001,6 +1287,14 @@ def doktor(root: Path, report: dict) -> None:
         return
     for h in uzak_motor_hatalari(root):
         report["errors"].append(h)
+    g0 = _gunluk_oku() or {}
+    if g0.get("eski_silindi") and str(g0.get("yeni")) == str(root.resolve()):
+        report["info"]["eski_kasa"] = f"eski kasa klasörü {g0.get('eski')} doğrulanıp silindi ({g0['eski_silindi']})"
+    if temizlik_gerekli():
+        g = _gunluk_oku() or {}
+        if Path(g.get("yeni", "")).resolve() == root.resolve():
+            report["info"]["eski_kasa"] = (f"eski kasa klasörü {g.get('eski')} silinmeyi bekliyor; bir sonraki "
+                                           "`bellek update` ya da `bellek kasa temizle` doğrulayıp siler")
     if root.name == ESKI_KASA_ADI:
         report["info"]["kasa_adi"] = (f"kasa eski varsayılan adla duruyor ({ESKI_KASA_ADI}); `bellek update` ya da "
                                       f"`bellek kasa tasi` ile ~/{KASA_ADI}'ya taşınır (`--kuru` planı gösterir)")

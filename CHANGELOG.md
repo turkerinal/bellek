@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.81.0 — 2026-12-12
+
+- **The old vault folder is deleted after a verified move (S-131).** After the automatic (or `bellek kasa tasi`)
+  move to `~/bellek-vault`, the old `~/bellek` folder is deleted without a question, so everyone on the new version
+  ends up with one vault folder. What stayed behind (search index, old session files, internal error log, locks,
+  old engine copies, caches, temporary and backup files) is not carried over.
+  - The old folder is deleted only when `kasa denetle` passes, every branch and tag of the old folder is in the new
+    vault, the old folder has no uncommitted change, no file git does not track, no `git stash` and no file hidden by
+    your own ignore rules, and (on Linux) no other program has its working folder in it. Otherwise it is left as it
+    is, the output says why, and the next `bellek update`, `bellek setup` or `bellek kasa temizle` tries again.
+  - The folder is renamed in one step before it is removed; if that fails (for example a file in use on Windows)
+    nothing changes. A half-finished removal is finished on the next try.
+  - A vault moved by an earlier version whose old folder is still there is cleaned up on the first update to 0.81.0.
+    Vaults still at `~/bellek` on 0.79.0 or older move, and lose the old folder, on the first `bellek update` or
+    `bellek setup` that runs 0.81.0 code (the update that installs 0.81.0 is still driven by the old engine).
+  - `bellek kasa temizle` runs the check and the deletion by hand; `bellek kasa tasi --eski-kalsin` and
+    `BELLEK_KASA_ESKI_KALSIN=1` keep the old folder; `BELLEK_KASA_OTO=0` turns off the move and the deletion.
+    After the deletion `bellek kasa geri` says there is nothing to go back to; the setting backups stay in
+    `~/.config/bellek/tasima-yedek/`. `bellek guncelleme uygula` runs its `doctor` step in the new folder even when
+    the old one is already gone.
+
 ## 0.80.0 — 2026-12-12
 
 - **Automatic vault move (S-130).** An existing `~/bellek` vault now moves to `~/bellek-vault` by itself during

@@ -134,22 +134,29 @@ Developing the engine: edit in `~/bellek-projects/bellek/` → `python3 -m unitt
 ## Vault folder name
 
 New installs put the vault in `~/bellek-vault` (0.79.0). It used to be `~/bellek`, which is also the name of the
-engine's own repository, so the two were easy to mix up. An existing `~/bellek` vault keeps working as it is: the engine
-finds a vault by its `.bellek-vault` marker, not by its name. Moving it is optional and is done only from your own
-terminal:
+engine's own repository, so the two were easy to mix up. From 0.80.0 an existing `~/bellek` vault moves to `~/bellek-vault` by itself
+during `bellek setup` and `bellek update`, without a question, and from 0.81.0 the old folder is deleted once the move
+is verified. Nothing asks for a confirmation; `BELLEK_KASA_OTO=0` turns both off, `BELLEK_KASA_ESKI_KALSIN=1` keeps
+the old folder.
 
 ```bash
 cd ~/bellek && ./bellek kasa tasi --kuru   # show the plan only: what moves, what stays behind, which settings change
-./bellek kasa tasi                         # same plan, then type TASI to move to ~/bellek-vault
+./bellek kasa tasi                         # move now (--eski-kalsin keeps the old folder)
 cd ~/bellek-vault && ./bellek kasa denetle # check: config, timers, agent hooks, Telegram settings point to the new folder
-./bellek kasa geri                         # way back: restores the old folder and every changed setting from its backup
+./bellek kasa temizle                      # delete a verified move's old folder that is still there
 ```
 
 The move copies all memory that git tracks (every note, rule and log, all branches and tags) plus a short list of
 state worth keeping (open tamper findings, privacy checks of the backup repository, paid LLM decisions, the vector
-cache). Everything else (search index, old session files, internal error log, old engine copies, caches) stays in the
-old folder, and nothing is deleted: the old folder is your backup until you decide to archive or remove it. Shell
-files such as `~/.bashrc` are never edited; the plan lists any line that still names the old folder.
+cache). Everything else (search index, old session files, internal error log, old engine copies, caches) is not
+carried over and goes away with the old folder. The old folder is deleted only when all of these hold: `kasa denetle`
+passes; every branch and tag of the old folder is in the new vault; the old folder has no uncommitted change, no file
+git does not track, no `git stash` and no file your own ignore rules hide; and no other program (an open agent
+session, a server) is working in it. If any check fails, the old folder is left exactly as it is, the output says why,
+and the next `bellek update` (or `bellek kasa temizle`) tries again. The folder is first renamed in one step and then
+removed, so a failure never leaves half a vault under the old name. After the deletion `bellek kasa geri` has nothing
+to go back to; the backups of the setting files stay in `~/.config/bellek/tasima-yedek/`. Shell files such as
+`~/.bashrc` are never edited; the plan lists any line that still names the old folder.
 
 ## Development mode
 

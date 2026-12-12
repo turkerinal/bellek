@@ -392,9 +392,9 @@ def uygula(root: Path, run=None) -> dict:
     upd_ok = adim("update", [*launcher, "update", "--vault", str(root)], cwd=str(root), timeout=600)
     doc_root, doc_launcher, kasa_yeni = root, launcher, None
     if upd_ok:
-        t = kasa.tasindi(root)
+        t = kasa.yeni_yer(root)  # S-131: eski klasör (işaretiyle) silinmiş olabilir; günlük yeni yeri söyler
         if t:
-            doc_root = Path(t["yeni"])
+            doc_root = t
             kasa_yeni = str(doc_root)
             yeni_motor = doc_root / ".bellek" / "motor" / "bin" / "bellek"
             if yeni_motor.is_file():
