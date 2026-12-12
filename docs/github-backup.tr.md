@@ -49,14 +49,16 @@ Depo **private** olmalı; `.index`, oturum durumu, kilitler ve `serve-token` git
 ## Cihaz yedeği
 
 GitHub kasayı taşır, yalnız cihazda duranları taşımaz. `bellek cihaz-yedek` (S-132) bu parçaları kasanın
-`cihaz-yedek/` klasöründe [age](https://age-encryption.org) ile şifreli tutar (önce kur: `sudo pacman -S age`,
-`sudo apt install age`, `brew install age`).
+`cihaz-yedek/` klasöründe şifreli tutar. Ek bir şey kurulmaz: şifreleme (S-133) yalnız Python'un standart
+kitaplığını kullanır, aynı dosyalar Linux, Windows ve macOS'ta açılır. Açık anahtarlı şifrelemedir (X25519, RFC 7748
+test vektörleriyle sınanır), HKDF-SHA256, SHAKE256 akışı ve HMAC-SHA256 ile; gizli anahtar parolanla scrypt üzerinden
+kilitlenir.
 
 | Kasadaki dosya | Ne |
 | --- | --- |
 | `cihaz-yedek/alici.txt` | açık anahtar (gizli değil); yedek almak yalnız bunu ister |
-| `cihaz-yedek/anahtar.age` | gizli anahtar, senin parolanla kilitli (age, scrypt) |
-| `cihaz-yedek/<cihaz>/paket.age` | o cihazın şifreli paketi |
+| `cihaz-yedek/anahtar.json` | gizli anahtar, senin parolanla kilitli (scrypt) |
+| `cihaz-yedek/<cihaz>/paket.bcy` | o cihazın şifreli paketi |
 | `cihaz-yedek/<cihaz>/icerik.json` | şifresiz özet: öğe adları ve sayıları, değer yok |
 | `cihaz-yedek/<cihaz>/projeler.json` | proje klasörünün yalnız bilgi listesi: ad, yol, uzak, dal, son commit |
 | `cihaz-yedek/bagli-projeler.txt` | isteğe bağlı: gönderilmemiş işi pakete girecek ek proje adları (satır başına bir) |
