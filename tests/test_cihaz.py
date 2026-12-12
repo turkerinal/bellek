@@ -95,7 +95,7 @@ class Kimlik(CihazCase):
         self.assertEqual(k["id"], cihaz.eski_ozet())
 
     def test_gecersiz_ad_reddedilir(self):
-        for bad in ("", "-x", "a/b", "a" * 33, "c-0000abcd", "çok güzel"):
+        for bad in ("", "-x", "a/b", "a" * 33, "c-aaaaaaaa", "çok güzel"):
             with self.assertRaises(cihaz.CihazError, msg=bad):
                 cihaz.tanit(self.root, NOW, ad=bad)
         self.assertFalse(cihaz.kimlik_yolu().exists(), "geçersiz adla kimlik üretilmez")
@@ -111,8 +111,8 @@ class Kimlik(CihazCase):
 
     def test_ayni_ad_iki_cihazda_olmaz(self):
         cihaz.tanit(self.root, NOW, ad="cihaz-ornek-a")
-        other = {"id": "c-0000beef", "ad": "cihaz-ornek-b", "durum": "etkin"}
-        (self.root / "cihazlar" / "c-0000beef.json").write_text(json.dumps(other), encoding="utf-8", newline="")
+        other = {"id": "c-bbbbbbbb", "ad": "cihaz-ornek-b", "durum": "etkin"}
+        (self.root / "cihazlar" / "c-bbbbbbbb.json").write_text(json.dumps(other), encoding="utf-8", newline="")
         with self.assertRaises(cihaz.CihazError):
             cihaz.ad_degistir(self.root, LATER, "cihaz-ornek-b")
 
@@ -138,7 +138,7 @@ class EskiOzet(CihazCase):
         log = vcs._git(self.root, "log", "-1", "--format=%B").stdout
         self.assertIn(f"{vcs.DEVICE_TRAILER}: {cid}", log)
         self.assertIsNotNone(cihaz.son_gorulme(self.root, [cid]))
-        self.assertIsNone(cihaz.son_gorulme(self.root, ["c-deadbeef"]))
+        self.assertIsNone(cihaz.son_gorulme(self.root, ["c-dddddddd"]))
 
 
 class Misafir(CihazCase):
@@ -266,7 +266,7 @@ class Kayit(CihazCase):
     def test_adla_kimligi_uyusmayan_dosya_yok_sayilir(self):
         d = self.root / "cihazlar"
         d.mkdir()
-        (d / "c-0000beef.json").write_text(json.dumps({"id": "c-1111beef", "ad": "sahte"}), encoding="utf-8", newline="")
+        (d / "c-bbbbbbbb.json").write_text(json.dumps({"id": "c-11111111", "ad": "sahte"}), encoding="utf-8", newline="")
         self.assertEqual(cihaz.kayitlar(self.root), [])
 
 
@@ -345,26 +345,26 @@ class Komut(CihazCase):
 
     def test_cikar_onay_ister(self):
         self.run_cli("tanit", "--ad", "cihaz-ornek-a")
-        other = {"id": "c-0000beef", "ad": "cihaz-ornek-b", "durum": "etkin"}
-        (self.root / "cihazlar" / "c-0000beef.json").write_text(json.dumps(other), encoding="utf-8", newline="")
+        other = {"id": "c-bbbbbbbb", "ad": "cihaz-ornek-b", "durum": "etkin"}
+        (self.root / "cihazlar" / "c-bbbbbbbb.json").write_text(json.dumps(other), encoding="utf-8", newline="")
         rc, _, _, _ = self.run_cli("cikar", "cihaz-ornek-b", human=False)
         self.assertEqual(rc, 1)
-        self.assertEqual(cihaz.kayit_oku(self.root, "c-0000beef")["durum"], "etkin")
+        self.assertEqual(cihaz.kayit_oku(self.root, "c-bbbbbbbb")["durum"], "etkin")
         rc, out, err, _ = self.run_cli("cikar", "cihaz-ornek-b", human=True)
         self.assertEqual(rc, 0, err)
-        self.assertEqual(cihaz.kayit_oku(self.root, "c-0000beef")["durum"], "cikarildi")
+        self.assertEqual(cihaz.kayit_oku(self.root, "c-bbbbbbbb")["durum"], "cikarildi")
         self.assertIn("ÇIKARILDI", self.run_cli("liste")[1])
 
 
 class Gizlilik(unittest.TestCase):
     def test_kod_ve_testte_gercek_kimlik_yok(self):
-        """Kodda ve testlerde gerçek bir cihaz kimliği (c- + 8 onaltılık) bulunmaz: test kimlikleri `0000`/`1111`
-        önekli uydurmadır, desen örnekleri de `xxxxxxxx` biçimindedir."""
+        """Kodda ve testlerde gerçek bir cihaz kimliği (c- + 8 onaltılık) bulunmaz: test kimlikleri tek karakterin
+        tekrarıdır (`c-00000000`, `c-bbbbbbbb`), yayın gizlilik betiğinin yer tutucu kuralıyla aynı."""
         base = Path(__file__).resolve().parent.parent
         pat = re.compile(r"\bc-[0-9a-f]{8}\b")
         for p in [base / "bellek" / "cihaz.py", Path(__file__)]:
             for m in pat.findall(p.read_text(encoding="utf-8")):
-                self.assertTrue(m.startswith(("c-0000", "c-1111", "c-dead")), f"{p.name}: {m}")
+                self.assertEqual(len(set(m[2:])), 1, f"{p.name}: {m}")
 
 
 if __name__ == "__main__":
