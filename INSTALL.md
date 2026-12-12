@@ -139,8 +139,9 @@ What to know about it:
 - `~/bellek-vault` exists and is not a vault: `setup` stops. Do not overwrite anything; ask the user for another folder.
 - `~/bellek-vault` (or an older install's `~/bellek`) IS already a vault (the user's existing memory): `setup` does not
   reinstall it; it updates the engine and leaves the data alone. Tell the user "already installed, updated" and what
-  changed. Do not move an older `~/bellek` vault yourself: moving is optional and only the user runs it, from their own
-  terminal (`./bellek kasa tasi --kuru` shows the plan first; see README → "Vault folder name").
+  changed. An older `~/bellek` vault is moved to `~/bellek-vault` by `setup` itself, and its old folder is deleted once
+  the move is verified; neither asks a question, so do not ask the user to confirm it. If the output says the move or
+  the deletion was put off, show the user that line (see README → "Vault folder name").
 - `git pull --ff-only` fails (the clone has local changes): do not reset or delete anything; show the user the error.
 - Other locations: `"$BELLEK_SRC/bin/bellek" setup <vault-folder> --projects <projects-folder> --global`.
 

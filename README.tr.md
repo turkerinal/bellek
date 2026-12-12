@@ -134,21 +134,28 @@ Motoru geliştirmek: `~/bellek-projects/bellek/` içinde düzenle → `python3 -
 ## Kasa klasörünün adı
 
 Yeni kurulumlar kasayı `~/bellek-vault`'a koyar (0.79.0). Eskiden `~/bellek`'ti; bu ad motorun kendi deposunun da adı
-olduğu için ikisi kolayca karışıyordu. Var olan `~/bellek` kasası olduğu gibi çalışmayı sürdürür: motor kasayı adıyla
-değil `.bellek-vault` işaretiyle tanır. Taşımak isteğe bağlıdır ve yalnız kendi terminalinizden yapılır:
+olduğu için ikisi kolayca karışıyordu. 0.80.0'dan beri var olan `~/bellek` kasası `bellek setup`
+ve `bellek update` sırasında sorulmadan `~/bellek-vault`'a taşınır; 0.81.0'dan beri taşıma doğrulanınca eski klasör
+silinir. Hiçbir adım onay sormaz; `BELLEK_KASA_OTO=0` ikisini de kapatır, `BELLEK_KASA_ESKI_KALSIN=1` eski klasörü bırakır.
 
 ```bash
 cd ~/bellek && ./bellek kasa tasi --kuru   # yalnız plan: ne taşınır, ne geride kalır, hangi ayarlar değişir
-./bellek kasa tasi                         # aynı plan, sonra TASI yazınca ~/bellek-vault'a taşır
+./bellek kasa tasi                         # hemen taşı (--eski-kalsin eski klasörü bırakır)
 cd ~/bellek-vault && ./bellek kasa denetle # denetim: ayar, zamanlayıcı, ajan kancaları, Telegram ayarı yeni klasörü gösteriyor mu
-./bellek kasa geri                         # geri dönüş: eski klasörü ve değişen her ayarı yedeğinden geri koyar
+./bellek kasa temizle                      # doğrulanmış taşımadan kalan eski klasörü sil
 ```
 
 Taşıma git'in izlediği bütün hafızayı (her not, kural ve günlük, tüm dallar ve etiketler) ve saklamaya değer kısa bir
 durum listesini (açık kurcalama kayıtları, yedek deposunun gizlilik doğrulaması, ücretli LLM kararları, vektör
 önbelleği) kopyalar. Geri kalan her şey (arama indeksi, eski oturum dosyaları, iç hata günlüğü, eski motor kopyaları,
-önbellekler) eski klasörde kalır ve hiçbir şey silinmez: eski klasör, siz arşivlemeye ya da kaldırmaya karar verene
-kadar yedeğinizdir. `~/.bashrc` gibi kabuk dosyalarına dokunulmaz; plan eski klasörü hâlâ anan satırları listeler.
+önbellekler) taşınmaz ve eski klasörle birlikte gider. Eski klasör ancak şunların hepsi doğruysa silinir: `kasa denetle`
+geçer; eski klasörün her dalı ve etiketi yeni kasada vardır; eski klasörde commit edilmemiş değişiklik, git'in izlemediği
+dosya, `git stash` kaydı ya da kendi yok sayma kurallarınızın gizlediği dosya yoktur; başka bir program (açık ajan
+oturumu, sunucu) içinde çalışmıyordur. Biri tutmazsa eski klasör olduğu gibi kalır, çıktı nedenini söyler ve sonraki
+`bellek update` (ya da `bellek kasa temizle`) yeniden dener. Klasör önce tek adımda yeniden adlandırılır, sonra silinir;
+yarıda kalan silme eski adın altında yarım bir kasa bırakmaz. Silindikten sonra `bellek kasa geri`'nin döneceği bir
+kopya kalmaz; ayar dosyalarının yedekleri `~/.config/bellek/tasima-yedek/` içinde durur. `~/.bashrc` gibi kabuk
+dosyalarına dokunulmaz; plan eski klasörü hâlâ anan satırları listeler.
 
 ## Geliştirme modu
 

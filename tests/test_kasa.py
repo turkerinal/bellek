@@ -254,18 +254,195 @@ class Move(Base):
         self.assertTrue(any("taşındı" in e for e in rep["errors"]))
 
     def test_cli_moves_without_prompt(self):
-        """S-130: `kasa tasi` onay sormaz (TASI yok); `--kuru` yalnız planı gösterir."""
+        """S-130: `kasa tasi` onay sormaz (TASI yok); `--kuru` yalnız planı gösterir. S-131: taşıma doğrulanınca
+        eski klasör silinir; `--eski-kalsin` bırakır."""
         env = {**os.environ}
         r = subprocess.run([sys.executable, str(REPO / "bin/bellek"), "kasa", "tasi", "--kuru"], capture_output=True,
                            text=True, cwd=str(self.old), env=env, timeout=120)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("Eski klasörde olduğu gibi kalacaklar", r.stdout)
         self.assertFalse(self.new.exists())
-        r = subprocess.run([sys.executable, str(REPO / "bin/bellek"), "kasa", "tasi"], capture_output=True,
-                           text=True, cwd=str(self.old), env=env, timeout=300, stdin=subprocess.DEVNULL)
+        r = subprocess.run([sys.executable, str(REPO / "bin/bellek"), "kasa", "tasi", "--eski-kalsin"],
+                           capture_output=True, text=True, cwd=str(self.old), env=env, timeout=300,
+                           stdin=subprocess.DEVNULL)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(vault.is_vault(self.new))
         self.assertEqual(kasa.tasindi(self.old)["yeni"], str(self.new.resolve()))
+        r = subprocess.run([sys.executable, str(REPO / "bin/bellek"), "kasa", "temizle"], capture_output=True,
+                           text=True, cwd=str(self.new), env=env, timeout=300, stdin=subprocess.DEVNULL)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("silindi", r.stdout)
+        self.assertFalse(self.old.exists())
+        self.assertTrue((self.new / self.rec.path).is_file())
+
+    def test_cli_move_deletes_old_folder(self):
+        r = subprocess.run([sys.executable, str(REPO / "bin/bellek"), "kasa", "tasi"], capture_output=True,
+                           text=True, cwd=str(self.old), env={**os.environ}, timeout=300, stdin=subprocess.DEVNULL)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("doğrulandıktan sonra silindi", r.stdout)
+        self.assertFalse(self.old.exists())
+        self.assertTrue((self.new / self.rec.path).is_file())
+
+
+class EskiSilme(Base):
+    """S-131: taşıma doğrulanınca eski klasör silinir; yeni kasada olmayan bir şey varsa silme ertelenir."""
+
+    def tasi(self):
+        kasa.uygula(self.old, None, NOW2)
+        return self.new.resolve()
+
+    def assert_kaldi(self, r, parca):
+        self.assertEqual(r["durum"], "ertelendi", r)
+        self.assertIn(parca, r["neden"])
+        self.assertTrue(vault.is_vault(self.old), "eski klasöre dokunulmaz")
+        self.assertTrue((self.old / self.rec.path).is_file())
+
+    def test_deletes_old_after_verified_move(self):
+        self.state()
+        self.pointers()
+        new = self.tasi()
+        self.assertTrue(kasa.temizlik_gerekli())
+        r = kasa.eski_sil(NOW2)
+        self.assertEqual(r["durum"], "silindi", r)
+        self.assertFalse(self.old.exists())
+        self.assertEqual(list(self.home.glob(".bellek.siliniyor-*")), [], "geçici kopya kalmaz")
+        self.assertIn(".index/sessions", r["silinen"])
+        self.assertTrue((new / self.rec.path).is_file())
+        self.assertTrue((new / ".index/llm_verdicts.json").is_file())
+        d = kasa.denetle()
+        self.assertTrue(d["ok"], d)
+        self.assertTrue(any("silindi" in b for b in d["bilgiler"]))
+        self.assertFalse(kasa.temizlik_gerekli())
+        self.assertEqual(kasa.yeni_yer(self.old), new)
+        self.assertEqual(kasa.eski_sil(NOW2)["durum"], "gerek_yok")
+        with self.assertRaises(kasa.KasaError) as cm:
+            kasa.geri(NOW2)
+        self.assertIn("silindi", str(cm.exception))
+
+    def test_untracked_or_changed_file_in_old_defers(self):
+        self.tasi()
+        self.put("notes/elle.md", "taşınmadı\n")
+        self.assert_kaldi(kasa.eski_sil(NOW2), "izlemediği")
+        (self.old / "notes/elle.md").unlink()
+        (self.old / "AGENTS.md").write_text("eskide değişti\n", encoding="utf-8", newline="")
+        self.assert_kaldi(kasa.eski_sil(NOW2), "değişen")
+        git(self.old, "checkout", "--", "AGENTS.md")
+        self.assertEqual(kasa.eski_sil(NOW2)["durum"], "silindi")
+
+    def test_commit_only_in_old_defers(self):
+        self.tasi()
+        self.put("notes/eskide.md", "yalnız eskide\n")
+        git(self.old, "add", "notes/eskide.md")
+        git(self.old, "commit", "-qm", "eskide commit")
+        self.assert_kaldi(kasa.eski_sil(NOW2), "yeni kasa")
+
+    def test_stash_and_user_ignored_files_defer(self):
+        self.tasi()
+        (self.old / "AGENTS.md").write_text("saklı\n", encoding="utf-8", newline="")
+        git(self.old, "stash", "-q")
+        self.assert_kaldi(kasa.eski_sil(NOW2), "stash")
+        git(self.old, "stash", "drop", "-q")
+        (self.old / ".git/info").mkdir(exist_ok=True)
+        (self.old / ".git/info/exclude").write_text("ozel/\n", encoding="utf-8", newline="")
+        self.put("ozel/anahtar.txt", "kullanıcının yok saydığı dosya\n")
+        self.assert_kaldi(kasa.eski_sil(NOW2), "yok sayılan")
+        shutil.rmtree(self.old / "ozel")
+        self.put("notes/x.md.bak.1", "motor yedeği\n")
+        self.put(".index/hatalar.json", "[]\n")
+        self.assertEqual(kasa.eski_sil(NOW2)["durum"], "silindi")
+
+    def test_failed_check_or_opt_out_keeps_old(self):
+        ptr = self.pointers()
+        self.tasi()
+        ptr["unit"].write_text(f"ExecStart={self.old}/bellek night\n", encoding="utf-8", newline="")
+        self.assert_kaldi(kasa.eski_sil(NOW2), "denetim")
+        ptr["unit"].write_text("ExecStart=x\n", encoding="utf-8", newline="")
+        with mock.patch.dict(os.environ, {"BELLEK_KASA_ESKI_KALSIN": "1"}):
+            self.assertEqual(kasa.eski_sil(NOW2)["durum"], "gerek_yok")
+            self.assertFalse(kasa.temizlik_gerekli())
+        self.assertTrue(self.old.is_dir())
+
+    def test_process_in_old_folder_defers(self):
+        self.tasi()
+        with mock.patch.object(kasa, "kullanan_surecler", return_value=["opencode (pid 42)"]):
+            self.assert_kaldi(kasa.eski_sil(NOW2), "opencode")
+        if not Path("/proc/self/cwd").exists():
+            self.skipTest("/proc yok")
+        # Kardeş süreçler (aynı komut hattı) sayılmaz; bağımsız bir süreç (torun) sayılır.
+        p = subprocess.Popen(["sh", "-c", "sleep 60; true"], cwd=str(self.old), start_new_session=True)
+        try:
+            for _ in range(50):
+                bulunan = kasa.kullanan_surecler(self.old)
+                if bulunan:
+                    break
+                import time
+                time.sleep(0.1)
+            self.assertTrue(any("sleep" in x for x in bulunan), bulunan)
+            self.assertFalse(any(f"pid {p.pid}" in x for x in bulunan), "doğrudan çocuk kardeş sayılır")
+        finally:
+            import signal
+            os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
+        self.assertEqual(kasa.kullanan_surecler(self.new), [], "bu sürecin kendisi sayılmaz")
+
+    def test_rename_failure_changes_nothing_and_half_delete_resumes(self):
+        self.tasi()
+        with mock.patch.object(kasa.os, "rename", side_effect=PermissionError("kullanımda")):
+            self.assert_kaldi(kasa.eski_sil(NOW2), "yeniden adlandırılamadı")
+        self.assertNotIn("eski_cop", kasa._gunluk_oku())
+        from bellek import _io
+        with mock.patch.object(_io, "rmtree"):
+            r = kasa.eski_sil(NOW2)
+        self.assertEqual(r["durum"], "yarida", r)
+        self.assertFalse(self.old.exists())
+        cop = Path(r["cop"])
+        self.assertTrue(cop.is_dir())
+        self.assertTrue(kasa.temizlik_gerekli())
+        r = kasa.eski_sil(NOW2)
+        self.assertEqual(r["durum"], "silindi", r)
+        self.assertFalse(cop.exists())
+
+    def test_update_and_setup_helper_cleans_pending_old_folder(self):
+        from bellek import cli
+        new = self.tasi()
+        rep = {"errors": [], "warnings": [], "info": {}}
+        kasa.doktor(new, rep)
+        self.assertIn("eski_kasa", rep["info"])
+        baska = vault.init_vault(self.tmp / "baska").resolve()
+        self.assertIsNone(cli._kasa_eski_temizle(baska), "başka kasanın güncellemesi dokunmaz")
+        self.assertTrue(self.old.is_dir())
+        r = cli._kasa_eski_temizle(new)
+        self.assertEqual(r["durum"], "silindi", r)
+        self.assertFalse(self.old.exists())
+        self.assertIsNone(cli._kasa_eski_temizle(new))
+
+    def test_setup_on_old_folder_moves_and_deletes(self):
+        r = subprocess.run([sys.executable, str(REPO / "bin/bellek"), "setup", "--projects", str(self.proj),
+                            "--no-vektor", "--no-gece", "--no-openchamber"], capture_output=True, text=True,
+                           cwd=str(self.tmp), env={**os.environ}, timeout=600, stdin=subprocess.DEVNULL)
+        self.assertEqual(r.returncode, 0, r.stdout[-800:] + r.stderr[-800:])
+        self.assertIn("otomatik taşındı", r.stdout)
+        self.assertIn("doğrulandıktan sonra silindi", r.stdout)
+        self.assertFalse(self.old.exists())
+        self.assertTrue((self.new / self.rec.path).is_file())
+
+    def test_shared_step_of_older_updates_cleans_pending_old(self):
+        """0.79/0.80 `update`'inin yeni motorla son çalıştırdığı `ortak --uygula` bekleyen eski klasörü siler."""
+        new = self.tasi()
+        env = {**os.environ, "BELLEK_ORTAK": ""}
+        r = subprocess.run([sys.executable, str(REPO / "bin/bellek"), "ortak", "--uygula", "--json", "--vault",
+                            str(self.old)], capture_output=True, text=True, cwd=str(self.tmp), env=env, timeout=300)
+        self.assertTrue(self.old.is_dir(), "eski kasa adına çağrıldığında silmez")
+        r = subprocess.run([sys.executable, str(REPO / "bin/bellek"), "ortak", "--uygula", "--json", "--vault",
+                            str(new)], capture_output=True, text=True, cwd=str(self.tmp), env=env, timeout=300)
+        self.assertEqual(json.loads(r.stdout)["kasa_eski"]["durum"], "silindi", r.stdout + r.stderr)
+        self.assertFalse(self.old.exists())
+
+    def test_update_finds_new_place_after_old_is_gone(self):
+        new = self.tasi()
+        kasa.eski_sil(NOW2)
+        self.assertEqual(kasa.yeni_yer(self.old), new)
+        self.assertIsNone(kasa.yeni_yer(new))
 
 
 class Otomatik(Base):
