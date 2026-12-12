@@ -27,9 +27,11 @@ KISI_ONEK = "kisi-"
 KISISEL_ENTITY = ("rutin", "tarih")
 YILLIK_RE = re.compile(r"^yillik:(\d{2})-(\d{2})\Z")
 HATIRLAT_RE = re.compile(r"^hatirlat:(\d{1,3})\Z")
-# Cihaza iş (P4): `cihaz:<ad>`; ad küçük harf, rakam ve tire (cihaz adı ya da `c-xxxxxxxx` kimliği). Etiket ≤40 karakter.
+# Cihaza iş (P4): `cihaz:<ad>`; ad, P1'in cihaz adı ve kimlik kuralıyla aynı karakterleri taşır (harf, rakam, nokta,
+# alt çizgi, tire; en çok 32), karşılaştırma büyük/küçük harf duyarsızdır (etikette küçük harf). P1'in adı (AD_RE),
+# misafir etiketi (MISAFIR_RE), `c-xxxxxxxx` kimliği ve eski özet kimliği bu kalıba girer. Etiket ≤40 karakter.
 CIHAZ_ONEK = "cihaz:"
-CIHAZ_AD_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,32}[a-z0-9])?\Z")
+CIHAZ_AD_RE = re.compile(r"^[0-9a-z_-][0-9a-z._-]{0,31}\Z")
 # Etiket öneki bu ikisinden biriyse kural etiketidir; biçimi bozuksa doctor uyarır. (`cihaz:` biçimini `task add
 # --cihaz` yazımda denetler; elle yazılmış bozuk `cihaz:` etiketi hiçbir cihazla eşleşmez.)
 KURAL_ONEKLERI = ("yillik:", "hatirlat:")
@@ -172,7 +174,7 @@ def cihaz_etiketi(ad: str) -> str:
     """`cihaz:<ad>` etiketi; ad küçültülür, biçimi geçersizse ValueError."""
     ad = (ad or "").strip().lower()
     if not CIHAZ_AD_RE.match(ad):
-        raise ValueError(f"geçersiz cihaz adı: {ad!r} (küçük harf, rakam ve tire; en çok 34 karakter)")
+        raise ValueError(f"geçersiz cihaz adı: {ad!r} (harf, rakam, nokta, alt çizgi ve tire; en çok 32 karakter)")
     return CIHAZ_ONEK + ad
 
 
