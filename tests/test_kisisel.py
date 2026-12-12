@@ -191,3 +191,110 @@ class Doktor(VaultCase):
         rep = doctor.check(self.root, NOW)
         self.assertFalse(any(w.startswith("kişisel etiket") for w in rep["warnings"]))
 
+
+# --- 0.77.0 gizlilik düzeltmeleri -------------------------------------------------------------------------
+# Numaralar kamuya açık örneklerdir: Visa test kartı, IBAN standart örneği, sağlama toplamı tutan uydurma kimlik.
+KART = "4111 1111 1111 1111"
+IBAN = "GB82 WEST 1234 5698 7654 32"
+TCKN = "10000000146"
+
+
+class Tarayici(VaultCase):
+    def test_desenler_tam_duzeyde_yakalar(self):
+        from bellek import secretscan
+        self.assertEqual(secretscan.scan(f"kart {KART}"), ["card_number"])
+        self.assertEqual(secretscan.scan(f"hesap {IBAN}"), ["iban"])
+        self.assertEqual(secretscan.scan(f"kimlik {TCKN}"), ["tc_kimlik"])
+
+    def test_saglama_tutmayan_ve_benzer_sayilar_yakalanmaz(self):
+        from bellek import secretscan
+        for s in ("4111 1111 1111 1112", "GB83 WEST 1234 5698 7654 32", "10000000147",
+                  "1700000000123", "05321234567", "0000 0000 0000 0000", "sürüm 2026.11.12"):
+            self.assertEqual(secretscan.scan(s), [], s)
+
+    def test_kesin_duzey_kaynak_kodda_alarm_vermez(self):
+        from bellek import secretscan
+        self.assertEqual(secretscan.scan(f"{KART} {IBAN} {TCKN}", level="kesin"), [])
+
+    def test_kayit_yazimi_reddedilir_deger_basilmaz(self):
+        (r,) = self.w(kisi(f"Ornek'in hesabı {IBAN}.", attribute="hesap"))
+        self.assertEqual(r.status, "rejected", r)
+        self.assertIn("iban", r.reason)
+        self.assertNotIn("WEST", r.reason)
+        self.assertEqual(self.notes(), [])
+
+    def test_maskeleme(self):
+        from bellek import secretscan
+        out = secretscan.redact(f"kart {KART} bitti")
+        self.assertNotIn("1111", out)
+        self.assertIn("[GIZLI]", out)
+
+
+class GeceDislamasi(VaultCase):
+    """Gece LLM turları kişisel ve `private` kayıt metnini sağlayıcıya göndermez."""
+
+    def ciftler(self):
+        self.w(draft("Sunucu yedeği her gece saat ikide restic ile alınır ve doğrulanır."))
+        self.w(draft("Sunucu yedeği her gece restic ile alınır.", source={"type": "tool", "ref": "b1"}),
+               now="2026-11-12T13:00:00Z")
+        self.w(draft("Ornek pazar günleri saat onda yüzmeye gider ve dönüşte kahve içer.", entity="kisi-ornek",
+                     attribute="rutin-a"))
+        self.w(draft("Ornek pazar günleri yüzmeye gider.", entity="kisi-ornek", attribute="rutin-b",
+                     source={"type": "tool", "ref": "b2"}), now="2026-11-12T13:00:00Z")
+        self.w(draft("Gizli proje kodu her gece saat ikide derlenir ve imzalanır.", extra={"visibility": "private"}))
+        self.w(draft("Gizli proje kodu her gece derlenir.", extra={"visibility": "private"},
+                     source={"type": "tool", "ref": "b3"}), now="2026-11-12T13:00:00Z")
+
+    def test_benzerlik_adaylari(self):
+        from bellek import similar
+        self.ciftler()
+        conn = index.connect(self.root)
+        try:
+            hepsi = similar.pairs(conn, 0.3)
+            gece = similar.pairs(conn, 0.3, gece_disi=True)
+        finally:
+            conn.close()
+        metin = lambda ps: " ".join(p[k]["text"] for p in ps for k in ("older", "newer"))
+        self.assertIn("yüzmeye", metin(hepsi))
+        self.assertIn("Gizli proje", metin(hepsi))
+        self.assertNotIn("yüzmeye", metin(gece))
+        self.assertNotIn("Gizli proje", metin(gece))
+        self.assertIn("restic", metin(gece), "kişisel olmayan çift aday kalmalı")
+
+    def test_run_llm_istemi(self):
+        import json
+        from bellek import llm, night
+        self.ciftler()
+        bodies = []
+
+        def fetch(path, body):
+            bodies.append(json.dumps(body, ensure_ascii=False))
+            return {"choices": [{"message": {"content": json.dumps({"etiket": "farkli", "guven": 0.9})}}]}
+
+        night.run_llm(self.root, "2026-11-12T14:00:00Z", cfg=llm.Config(fetch=fetch))
+        sent = "\n".join(bodies)
+        self.assertIn("restic", sent, "kişisel olmayan çift yine sorulmalı")
+        self.assertNotIn("yüzmeye", sent)
+        self.assertNotIn("Gizli proje", sent)
+
+    def test_doktor_bakimi_kiyas_kayitlari(self):
+        from bellek import doktorbakim
+        self.w(draft("Yedek sunucusu restic deposu haftalık budanır ve doğrulanır.", entity="sunucu"))
+        self.w(draft("Yedek sunucusu restic deposu artık günlük budanır ve doğrulanır.", entity="sunucu",
+                     source={"type": "tool", "ref": "c1"}),
+               draft("Ornek yedek sunucusu restic deposu budanır diye sordu ve doğrulanır dedi.", entity="kisi-ornek",
+                     attribute="soru", source={"type": "tool", "ref": "c2"}),
+               draft("Gizli yedek sunucusu restic deposu budanır ve doğrulanır.", extra={"visibility": "private"},
+                     source={"type": "tool", "ref": "c3"}),
+               now="2026-11-12T13:00:00Z")
+        conn = index.connect(self.root)
+        try:
+            state = index.validity(conn)
+            rec = conn.execute("SELECT * FROM notes_meta WHERE text LIKE '%haftalık%'").fetchone()
+            newer = [r["text"] for r in doktorbakim._newer(conn, rec, state)]
+            recent = [r["text"] for r in doktorbakim._recent(conn, "Yedek sunucusu", "", "2026-01-01")]
+        finally:
+            conn.close()
+        for got in (newer, recent):
+            self.assertTrue(any("günlük" in t for t in got), got)
+            self.assertFalse(any("Ornek" in t or "Gizli" in t for t in got), got)

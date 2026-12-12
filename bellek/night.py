@@ -346,7 +346,8 @@ def run_llm(root: Path, now: str, *, cfg=None, dry_run: bool = False, max_pairs:
     index.catch_up(root, now)
     conn = index.connect(root)
     try:
-        cands = similar.pairs(conn, C.get("llm_candidate_jaccard"))
+        # 0.77.0: kişisel ve `private` kayıtların metni sağlayıcıya gitmez (kişisel katman gizlilik kuralı).
+        cands = similar.pairs(conn, C.get("llm_candidate_jaccard"), gece_disi=True)
     finally:
         conn.close()
     cands.sort(key=lambda p: (-p["jaccard"], p["older"]["id"]))
