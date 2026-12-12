@@ -182,8 +182,30 @@ def zamani_geldi(now: str) -> bool:
     return _age_s(now, st.get("son_kontrol")) >= aralik
 
 
+def rol_kaydet(root: Path) -> bool:
+    """Bu cihazın uydu olup olmadığını kullanıcı önbelleğine yazar (yalnız değişince): `bildirim` kasayı bilmeden
+    çağrılır, uyduda güncelleme önerisini bu bayrakla susturur. Döner: uydu mu. Arıza bayrağı değiştirmez."""
+    try:
+        from . import tekil
+        uydu = tekil.uydu_mu(root)
+    except Exception:  # noqa: BLE001 — rol okunamadı: bayrak olduğu gibi kalır
+        return bool(durum_oku().get("uydu"))
+    st = durum_oku()
+    if bool(st.get("uydu")) != uydu:
+        if uydu:
+            st["uydu"] = True
+        else:
+            st.pop("uydu", None)
+        try:
+            durum_yaz(st)
+        except OSError:
+            pass
+    return uydu
+
+
 def spawn_kontrol(root: Path, now: str, popen=None) -> dict:
     """Kancadan ayrık, sessiz `bellek guncelleme kontrol` başlatır; ASLA beklemez. Zamanı gelmediyse/kapalıysa atlar."""
+    rol_kaydet(root)
     if not ayar()["kontrol"]:
         return {"tetiklendi": False, "neden": "kapalı"}
     st = durum_oku()
@@ -223,6 +245,10 @@ def bildirim(now: str, kurulu: str | None = None, gosterilen: str | None = None)
     güncelleyene dek her yeni sohbette bir kez gelir. Metin yalnız doğrulanmış sürüm sayılarından kurulur."""
     yeni_s = yeni_surum(kurulu)
     if not yeni_s or gosterilen == yeni_s:
+        return ""
+    if durum_oku().get("uydu"):
+        # Çok cihazlı kasa (P3): uyduda motoru yönetici günceller, yeni motor senkronla gelir; ajan burada
+        # güncellemeyi önermez (`guncelleme uygula` uyduda zaten atlanır).
         return ""
     st = durum_oku()
     st["bildirilen"] = {"surum": yeni_s, "ts": now}  # yalnız bilgi (`bellek guncelleme durum`); susturmaz
@@ -268,6 +294,13 @@ def uygula(root: Path, run=None) -> dict:
     (yerel değişiklikli ya da ayrışmış klon = dur). Etiket imzasızsa sonuç `imza: "imzasız"` taşır;
     `BELLEK_GUNCELLEME_IMZA_ZORUNLU=1` imzasız etiketi de reddeder."""
     import sys
+    from . import tekil
+    tk = tekil.karar(root, "update")
+    if not tk["izin"]:
+        # Çok cihazlı kasa (P3): uyduda kaynak klon ilerletilmez, motor yenilenmez; yeni motor senkronla gelir.
+        return {"tamam": False, "rol": tk["rol"], "adimlar": [{"adim": "rol", "kod": 1,
+                                                               "cikti": tk["neden"] + "; yeni motor senkronla gelir",
+                                                               "uyari": True}]}
     run = run or subprocess.run
     adimlar: list[dict] = []
     son: dict = {"cikti": ""}
@@ -366,4 +399,4 @@ def durum(now: str) -> dict:
     yeni, cur = surum_tuple(st.get("en_yeni") or ""), surum_tuple(__version__)
     return {"kontrol": a["kontrol"], "depo": a["depo"], "kurulu": __version__, "en_yeni": st.get("en_yeni"),
             "yeni_var": bool(yeni and cur and yeni > cur), "son_kontrol": st.get("son_kontrol"),
-            "hata": st.get("hata") or "", "bildirilen": st.get("bildirilen")}
+            "hata": st.get("hata") or "", "bildirilen": st.get("bildirilen"), "uydu": bool(st.get("uydu"))}
