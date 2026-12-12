@@ -1137,3 +1137,21 @@ göndermez; tarayıcı `tam` düzeyde sağlama toplamıyla T.C. kimlik, IBAN (mo
 yazılmamasını söyler. **Reddedilen:** ayrı `person` türü ve doğum tarihi alanı (şema göçü, kazancı az); kişi
 kayıtlarını karta tam basmak (bütçe); yaş hesaplamak (yıl tutulmaz). *Öldürücü:* `tests/test_kisisel.py` (Etiket,
 KartBolumu, TurBasi, Indeks, TestVerisi, Doktor, Tarayici, GeceDislamasi).
+
+**S-128: çok cihazlı bellek: cihaz kimliği, tek yönetici, cihaz dalları (2026-12-12, sürümsüz dal).** Proje sahibi
+tasarım taslağında cihaz dallarını (B) seçti ve beş öneriyi onayladı. Kararlar: (1) her cihaz rastgele kalıcı bir
+kimlik (`c-` + 8 onaltılık) ve ad taşır; kimlik `~/.config/bellek/cihaz.json`dadır, kasaya girmez; kasada yalnız o
+cihazın yazdığı `cihazlar/<id>.json` kaydı durur; makine adı yazılmaz, eski damga özeti eşleme için saklanır.
+`BELLEK_CIHAZ` etiketi misafir cihazdır (yönetici olamaz, özel kayıt varsayılan kapalı). (2) Tek yönetici,
+`policy.json` `cihazlar.yonetici`; ajan kendini yönetici yapamaz: `yonetici-ol`, `mod`, `cikar` ve `ozel ac`
+etkileşimli terminal ve onay penceresi ister. Yönetici yokken devri kullanıcı elle yapar, doctor 2 gün sonra uyarır.
+(3) Varsayılan `cihazlar.mod=tek-dal` ve yönetici seçilmemiş: her cihaz bugünkü gibi her işi yapar; şema değişmez.
+(4) Dallı modda uydu yalnız `cihaz/<id>` dalına gönderir, ana dalı ve öbür cihaz dallarını birleştirir; yönetici
+dalları bugünkü denetimden geçirip ana dala birleştirir; yöneticiye ait yollar cihaz dalından alınmaz. (5) Gece LLM'i,
+bakım, yinelenme taraması ve motor güncellemesi yönetici seçilince yalnız yöneticide çalışır. (6) `cihaz:<ad>`
+etiketiyle cihaza iş; özel kayıt kapalı cihazda private ve kişisel kayıt aramaya, karta ve bağlama girmez; bu bir
+gösterme kuralıdır, güvenlik sınırı değildir (tek depoda dal düzeyinde gizlilik yok). **Reddedilen:** kendiliğinden
+yönetici seçimi (git'te ortak karar yok, iki yönetici riski); yalnız gelen kutusu akışı (yönetici yokken bellek
+donar); `cihazlar/**`u varsayılan korumaya eklemek (her eski kasada doctor hatası; güvenlik kararları zaten korumalı
+`policy.json`da). *Öldürücü:* `tests/test_cihaz.py`, `tests/test_senkron_dalli.py`, `tests/test_yonetici_isleri.py`,
+`tests/test_cihaz_kart.py`, `tests/test_ozel_bayrak.py`.

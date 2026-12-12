@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased
+
+- **Multiple devices with one lead (S-128).** Every device gets a random, stable identity and a name, and one
+  device can be chosen as the lead. Nothing changes until you choose one: the default mode is `tek-dal` (today's
+  single-branch sync) and every device keeps doing every job.
+  - `bellek cihaz tanit --ad <name>` creates the identity (`~/.config/bellek/cihaz.json`, never in the vault) and
+    the device's own record `cihazlar/<id>.json` in the vault; `bellek cihaz liste` shows names, roles, engine
+    versions and when each device was last seen; `bellek cihaz ad <name>` renames. The `Bellek-Cihaz:` commit
+    trailer carries the new identity; without an identity file it is unchanged, and old trailers map to the new
+    identity. `BELLEK_CIHAZ=<label>` (for example `duet-web`) marks a guest device for short-lived web sessions.
+  - `bellek cihaz yonetici-ol` makes this device the lead, `bellek cihaz mod dalli` switches to device branches,
+    `bellek cihaz cikar <name>` retires a device and `bellek cihaz ozel ac` allows private records on a device;
+    all four need your approval in your own terminal, and the choice is stored in `policy.json` under `cihazlar`.
+    `bellek cihaz ozel kapat` needs no approval.
+  - Device branches (`cihazlar.mod: dalli`): other devices push only to their own `cihaz/<id>` branch and merge
+    the main branch and the other device branches, so they see each other's notes while the lead is away. The lead
+    checks each device branch like today's sync, merges it into the main branch, rebuilds `current/` and pushes.
+    Files only the lead commits (`policy.json`, `AGENTS.md`, `skills/`, `pinned/`, `current/`, the engine) are
+    not taken from device branches; they are reported instead. `bellek sync --zamanlayici kur` adds a 10-minute
+    timer on the lead.
+  - Once a lead is chosen, the nightly LLM review, daytime upkeep, the duplicate scan and engine updates run only
+    on the lead; another device skips them and says why. `bellek doctor` warns when the lead has not been seen for
+    2 days, when two devices claim the lead and when an old engine wrote to the main branch.
+  - `bellek task add --cihaz <name>` leaves a task for one device (`cihaz:<name>` tag); the card shows it first
+    on that device, marked "for this device", and `task list --cihaz <name>` filters by device.
+  - A device with private records turned off (guests by default) keeps `private` and personal records out of
+    search, the card, turn context and task lists. The publication privacy scan also flags real device identities.
+
 ## 0.77.0 — 2026-12-12
 
 - **Light personal layer (S-127).** People, yearly dates and routines are ordinary `fact` records: a person has
