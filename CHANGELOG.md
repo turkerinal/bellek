@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- **Light personal layer (S-127).** People, yearly dates and routines are ordinary `fact` records: a person has
+  `entity=kisi-<name>`, a date has the tag `yillik:MM-DD` (optionally `hatirlat:N` to widen its window), a routine
+  has `entity=rutin`. No new kind or field.
+  - The card has an "About the user (dates and people)" section: at most `card_dates_max` (3) dates within
+    `card_dates_window_days` (14), nearest first, and a one-line people index. Only user-authored records appear,
+    never `private` ones. Its share (0.04) comes from pinned notes, which were already capped by `PIN_SHARE_MAX`.
+  - When a person's name comes up in a message, that person's records arrive at the start of the turn.
+  - Tags are stored in the index (index version 12, rebuilt on the next connect).
+  - `bellek doctor` warns about malformed `yillik:`/`hatirlat:` tags.
+- **Privacy: personal and private records never reach the nightly LLM.** Duplicate candidates and the doctor
+  upkeep's stale-source and comparison records now skip personal (`kisi-*`, `rutin`, dated) and `private` records.
+- **Secret scanner: national ID, IBAN and card numbers.** At the `tam` level (record writes, hand-written
+  surfaces) the scanner catches Turkish national ID numbers (checksum), IBANs (mod 97) and card numbers (Luhn); a
+  record that contains one is rejected without printing the value. The `kesin` level used for source code is
+  unchanged.
+
 ## 0.76.0 — 2026-12-12
 
 - **The index rebuilds itself when term generation changes.** 0.75.0 changed the stemmer but left

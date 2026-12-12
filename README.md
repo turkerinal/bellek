@@ -190,6 +190,20 @@ bellek backup && bellek canary <archive>
 Record kinds: `fact`, `preference`, `procedure` (+`skill`), `decision`, `episode`,
 `lesson` (`--pattern`, `--why-wrong`: anti-memory), `task` (`open|done`, `--due`).
 
+Personal layer (no new fields): people, yearly dates and routines are ordinary `fact` records. A person
+is written with `--entity kisi-<name>`, a date with `--tag yillik:MM-DD` (optionally `--tag hatirlat:N` days), a
+routine with `--entity rutin`. The card's "About the user" section shows at most 3 dates within 14 days and the
+people's names; when a name comes up in a message, that person's records arrive at the start of the turn. Records
+not authored by the user and `--private` records stay off the card; personal and `private` records are never sent
+to the nightly LLM runs. Other people's health, address, money and private-life details are not recorded; national
+ID, IBAN and card numbers are rejected by the scanner. `bellek doctor` reports malformed `yillik:`/`hatirlat:` tags.
+
+```bash
+bellek write --kind fact --text "Örnek's birthday is 14 March." --entity kisi-ornek --attribute dogum-gunu \
+  --tag tarih --tag yillik:03-14 --tag hatirlat:7 --source-type user --ref conv:2026-12-12 \
+  --quote "Örnek's birthday is 14 March" --authored-by user
+```
+
 Migration from an existing Markdown companion vault — the source stays read-only, provenance is preserved:
 
 ```bash
