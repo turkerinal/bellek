@@ -23,8 +23,8 @@ Nothing needs to be cloned first: the agent reads [INSTALL.md](INSTALL.md), tell
 
 ```bash
 git clone https://github.com/turkerinal/bellek.git ~/bellek-projects/bellek                  # source; not into the vault
-~/bellek-projects/bellek/bin/bellek setup "$HOME/bellek" --projects "$HOME/bellek-projects" --global
-cd ~/bellek && claude                                                                        # or: opencode — works in any project too
+~/bellek-projects/bellek/bin/bellek setup "$HOME/bellek-vault" --projects "$HOME/bellek-projects" --global
+cd ~/bellek-vault && claude                                                                        # or: opencode — works in any project too
 ```
 
 Bare `bellek setup` in a terminal (or `--sihirbaz`) opens the setup wizard: it first asks your language (Türkçe,
@@ -35,9 +35,10 @@ given); they pass the language with `--dil tr|en|<language name>`, and `--sorusu
 
 `setup` turns three things ON by default (no flags needed; all fail open): local CPU vector search (~451 MB / 0.44 GB on disk; opt-out `--no-vektor`), keyless nightly LLM review using your existing OpenCode or Claude Code login (capped at 20 CLI calls/night; turn off with `bellek gece kaldir`, opt-out `--no-gece`), and the recommended OpenChamber/OpenCode settings when they are installed (the three conflicting tools off, keep-warm and compaction per [docs/cache.md](docs/cache.md); backups taken; also re-checked after updates and at session start, so a later install is picked up; your own later changes are kept; inspect/undo via `./bellek openchamber`, opt-out `--no-openchamber` or `BELLEK_OPENCHAMBER=0`). The global bridge is also ON by default (opt-out `--no-global`): it bridges only the agent CLIs found on this machine (with `.bak` backups; undo with `bellek install --host <host> --global --uninstall`). Legacy `--vektor` and `--gece` flags remain accepted as no-ops.
 
-If no target is given, `setup` installs the vault at `~/bellek` (if a vault already exists there, it uses it), sets up the project
+If no target is given, `setup` installs the vault at `~/bellek-vault` (it reuses the vault you are in, the one in
+`~/.config/bellek/config.json`, or an older install's `~/bellek`), sets up the project
 working folder next to it as `~/bellek-projects/`, and writes both to `~/.config/bellek/config.json`.
-If `~/bellek` is non-empty and not a vault, it stops. Another location: `bellek setup <folder> [--projects <folder>]`;
+If `~/bellek-vault` is non-empty and not a vault, it stops. Another location: `bellek setup <folder> [--projects <folder>]`;
 if you don't want a project folder, `--no-projects`. Agents do code/project work that has no given target in the
 `bellek projects dir` folder; code is not put inside the vault (indexing, git, backups and secret
 scanning cover the vault).
@@ -95,8 +96,8 @@ be in the training data appeared in the model's answer — the injection really 
 
 ### Antigravity CLI (`agy`)
 
-`bellek setup` writes `.agents/hooks.json` into the vault, so `cd ~/bellek && agy` needs no extra step. For projects outside
-the vault: `~/bellek/bellek install --host agy --global --vault ~/bellek` (`--uninstall` removes it). Hook details: [docs/hosts.md](docs/hosts.md).
+`bellek setup` writes `.agents/hooks.json` into the vault, so `cd ~/bellek-vault && agy` needs no extra step. For projects outside
+the vault: `~/bellek-vault/bellek install --host agy --global --vault ~/bellek-vault` (`--uninstall` removes it). Hook details: [docs/hosts.md](docs/hosts.md).
 
 ### Using with OpenChamber
 
@@ -120,7 +121,7 @@ Optional: lets the agent run a fixed list of maintenance commands without a pass
 ## Default layout
 
 ```
-~/bellek/                      vault — second brain (Claude Code / OpenCode open here)
+~/bellek-vault/                vault — second brain (Claude Code / OpenCode open here)
 ├── notes/ pinned/ current/ …  memory
 └── .bellek/motor/             running engine (protected; the hooks call it)
 ~/bellek-projects/             default project working folder (outside the vault)
@@ -129,6 +130,26 @@ Optional: lets the agent run a fixed list of maintenance commands without a pass
 
 Developing the engine: edit in `~/bellek-projects/bellek/` → `python3 -m unittest discover -s tests -t .`
 → `./bellek update` in the vault root (the source is read from `.bellek/motor/SOURCE`; rolls back if the smoke test fails).
+
+## Vault folder name
+
+New installs put the vault in `~/bellek-vault` (0.79.0). It used to be `~/bellek`, which is also the name of the
+engine's own repository, so the two were easy to mix up. An existing `~/bellek` vault keeps working as it is: the engine
+finds a vault by its `.bellek-vault` marker, not by its name. Moving it is optional and is done only from your own
+terminal:
+
+```bash
+cd ~/bellek && ./bellek kasa tasi --kuru   # show the plan only: what moves, what stays behind, which settings change
+./bellek kasa tasi                         # same plan, then type TASI to move to ~/bellek-vault
+cd ~/bellek-vault && ./bellek kasa denetle # check: config, timers, agent hooks, Telegram settings point to the new folder
+./bellek kasa geri                         # way back: restores the old folder and every changed setting from its backup
+```
+
+The move copies all memory that git tracks (every note, rule and log, all branches and tags) plus a short list of
+state worth keeping (open tamper findings, privacy checks of the backup repository, paid LLM decisions, the vector
+cache). Everything else (search index, old session files, internal error log, old engine copies, caches) stays in the
+old folder, and nothing is deleted: the old folder is your backup until you decide to archive or remove it. Shell
+files such as `~/.bashrc` are never edited; the plan lists any line that still names the old folder.
 
 ## Development mode
 

@@ -275,7 +275,8 @@ doğrulandı: fırlatılan hata aracı durdurur). Önleme artık Claude, Codex v
 Eklenti tarafı fail-open'dır (süreç başlatılamazsa geçer); karar üretilemezse Python tarafı D7 gereği fail-closed kalır.
 Canlı yanlış pozitif düzeltmesi: değişkenli `cd`'den sonra göreli yollar vault'a bağlanmaz, atanan değişkenler izlenir.
 
-**S-47. Varsayılan düzen: vault `~/bellek`, projeler yanında `~/bellek-projects` (0.7.4).** Kullanıcı kararı
+**S-47. Varsayılan düzen: vault `~/bellek`, projeler yanında `~/bellek-projects` (0.7.4; 0.79.0'da yeni kurulumların
+vault adı `~/bellek-vault` oldu, bkz. S-129).** Kullanıcı kararı
 (2026-11-14): "bellek klasörü ikinci beyin motoru bellek-projeler de varsayılan proje çalışma klasörü olsun, hiçbir
 değişiklik talep etmeyen insanlarda bu şekilde kurulsun". Kod vault'ta tutulmaz: `projects/` motorun proje kimlik
 defteridir ve korumalıdır; vault'taki görünür `.md` dosyaları belge olarak indekslenir; vault git'i, yedeği ve gizli
@@ -1155,3 +1156,40 @@ yönetici seçimi (git'te ortak karar yok, iki yönetici riski); yalnız gelen k
 donar); `cihazlar/**`u varsayılan korumaya eklemek (her eski kasada doctor hatası; güvenlik kararları zaten korumalı
 `policy.json`da). *Öldürücü:* `tests/test_cihaz.py`, `tests/test_senkron_dalli.py`, `tests/test_yonetici_isleri.py`,
 `tests/test_cihaz_kart.py`, `tests/test_ozel_bayrak.py`.
+
+**S-129: kasa klasörü `~/bellek-vault`; eski `~/bellek`'ten seçici, geri alınabilir taşıma (2026-12-12, 0.79.0).**
+Proje sahibi kararı: kişisel kasanın klasör adı (`~/bellek`) motorun kendi deposunun adıyla aynıydı; GitHub'daki kasa
+deposu zaten `bellek-vault` adını taşıyordu. Ad karışıklığı tek başına sızıntı değildir (motor kasayı adla değil
+`.bellek-vault` işaretiyle tanır, gönderim kapıları uzak deponun gizli olduğunu doğrular), ama yanlış klasörde yanlış
+uzağa bağlanma riskini büyütür. Kararlar: (1) **Varsayılan ad**: hedefsiz `setup` sırasıyla içinde bulunulan kasayı,
+`config.json`'daki kasayı, eski kurulumun `~/bellek` kasasını kullanır; hiçbiri yoksa `~/bellek-vault` kurar. INSTALL
+bloğu eski `~/bellek` kasasını görürse onu hedef verir: mevcut kurulum hiçbir durumda ikinci bir kasa açmaz. (2)
+**Taşıma isteğe bağlı ve yalnız insan terminalinden** (`bellek kasa tasi`): önce plan basılır, `TASI` yazılmadan bir
+şey yazılmaz; ajan yalnız `--kuru` planı görür. Taşıma git ile yapılır (`clone --no-local` + tüm dal/etiket/uzak
+izleme dalları + depo yerel ayarı) ve kaynakla birebir doğrulanır (HEAD, `ls-files -s`, ref listesi, temiz çalışma
+ağacı, `fsck`). (3) **Seçici, silmeyen taşıma**: git'in izlediği her şey geçer (hafıza eklenerek tutulur; taşımada
+ayıklamak hafızayı sessizce kaybettirir ve silme GitHub'a/öteki cihazlara yayılır). İzlenmeyenlerden yalnız
+`kasa.TASINAN_DURUM` geçer: açık kurcalama kayıtları (`git-taban.json`), gizlilik doğrulaması, gece/bakım durumu,
+ücretli LLM karar önbellekleri, vektör önbelleği (SQLite yedekleme API'siyle), extra kurulum kaydı. Arama indeksi,
+eski oturumlar, iç hata günlüğü, kilitler, eski motor kopyaları, önbellekler, reflog/stash/ulaşılamayan nesneler ve
+git kancaları ESKİ klasörde kalır; hiçbir şey silinmez, eski klasör kullanıcı karar verene kadar yedektir. İzlenmeyen
+başka dosya ya da commit edilmemiş değişiklik varsa taşıma durur (izlenmeyen için `--izlenmeyen-kalsin` açık seçimdir).
+(4) **Ayar dosyaları**: `config.json` (`vault` yeni, `vault_eski` eski yol), `~/.config/bellek/*`, systemd/launchd
+zamanlayıcıları, global ajan kancaları, Telegram yönlendirici ve güvenlik ayarı önce yedeklenir sonra yeni yola
+çevrilir; her yazım `~/.config/bellek/tasima.json` günlüğüne yedeğiyle girer. Kabuk dosyaları ve ajanların kendi
+ayarları (`~/.claude.json`, OpenCode/OpenChamber) değiştirilmez, eski yolu anan satırları listelenir. Windows Görev
+Zamanlayıcısı için yeniden kurma komutu söylenir. (5) **Taşınmış klasör**: `.bellek-tasindi.json` işareti; motor
+orada komut çalıştırmaz (yeni yeri söyler), bağlam/kayıt kancaları susar, PreToolUse kapısı çalışmayı sürdürür;
+`setup` oraya kurmaz. İndeks kayıtlardaki eski kasa içi mutlak yolu yeni kasaya çevirir (kayıt yeniden yazılmaz).
+(6) **Denetim ve geri dönüş**: `bellek kasa denetle` yapılandırmayı, işaretleri ve kalan eski yol izlerini doğrular;
+`bellek kasa geri` yeni kasadaki commit'leri eskiye ileri sarar (yalnız ata ilişkisi varsa), sonradan değişmemiş ayar
+dosyalarını yedeğinden geri koyar, değişmişleri elle bakılmak üzere listeler; hiçbir klasörü silmez. (7) **Koruma
+açıkları kapandı**: kasanın bir uzağı motorun kendi deposunu (`turkerinal/bellek`, `turkerinal/bellek-extra`,
+yapılandırılmış motor kaynağı) gösteriyorsa `doctor` ağsız HATA verir, `senkron` fetch'ten önce durur, otomatik senkron
+kapanır; ajanın kasa izi taşıyan (kökte `.bellek-vault`, ya da `policy.json` + `notes/<yıl>/`) bir depoyu herkese açık
+ya da görünürlüğü bilinmeyen uzağa göndermesi `pushgate`te reddedilir; `scripts/yayin_gizlilik.py` motor yayınında kasa
+izini bulgu sayar. **Reddedilen seçenekler:** eski kasayı kendiliğinden taşımak (kullanıcının çalışan kurulumunu
+habersiz değiştirir); klasörü `mv` ile taşımak (seçici değil, doğrulanamaz, yarıda kalırsa iki yarım klasör); taşıma
+sırasında izlenen eski kayıtları ayıklamak; eski klasörü silmek; kabuk dosyalarını otomatik düzeltmek; git `pre-push`
+kancası (motor kancaları bilerek kapatır, `vcs.SAFE_CFG`). *Öldürücü:* `tests/test_kasa.py`, `tests/test_layout.py`,
+`tests/test_install_doc.py`.

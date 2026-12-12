@@ -4,9 +4,9 @@
 
 ## Antigravity CLI (`agy`)
 
-`bellek setup` writes `.agents/hooks.json` into the vault: `cd ~/bellek && agy` needs no extra step. If you also want
+`bellek setup` writes `.agents/hooks.json` into the vault: `cd ~/bellek-vault && agy` needs no extra step. If you also want
 bellek in projects outside the vault, use the personal bridge (agy's personal hook file `~/.gemini/config/hooks.json`; only the `bellek` entry is added,
-other hooks are not touched): `~/bellek/bellek install --host agy --global --vault ~/bellek`; to remove: the same command with `--uninstall`.
+other hooks are not touched): `~/bellek-vault/bellek install --host agy --global --vault ~/bellek-vault`; to remove: the same command with `--uninstall`.
 Hook events (verified live on agy 1.5.14, S-90): `SessionStart` card (persistent `systemMessage`), `PreInvocation`
 (once per turn) relevant records + user message quote capture (`lastUserInput`), `PreToolUse` write gate
 (`write_file`/`edit_file`/`write_to_file`/`replace_file_content`/… + `run_command` shell gate + MCP), `PostToolUse` edit trace,

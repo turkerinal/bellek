@@ -24,10 +24,12 @@ def utcnow() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-# Varsayılan düzen (0.7.4): hedef verilmezse vault `~/bellek`, proje çalışma klasörü onun yanındaki
-# `bellek-projects/`. Kod vault'un içine konmaz: vault yalnız hafızadır (indeks, git, yedek, gizli bilgi taraması
-# vault'u kapsar; içindeki bir kod deposu bunların hepsini kirletir).
-DEFAULT_VAULT_NAME = "bellek"
+# Varsayılan düzen (0.79.0, S-129): hedef verilmezse vault `~/bellek-vault` (eski kurulumların `~/bellek`'i
+# tanınır ve çalışmayı sürdürür), proje çalışma klasörü onun yanındaki `bellek-projects/`. Ad, motorun kaynak
+# deposu (`bellek`) ile kişisel kasanın karışmaması içindir. Kod vault'un içine konmaz: vault yalnız hafızadır
+# (indeks, git, yedek, gizli bilgi taraması vault'u kapsar; içindeki bir kod deposu bunların hepsini kirletir).
+DEFAULT_VAULT_NAME = "bellek-vault"
+LEGACY_VAULT_NAME = "bellek"
 PROJECTS_DIR_NAME = projects.PROJECTS_DIR_NAME
 _config_file = projects._config_file
 _read_config = projects._read_config
@@ -43,7 +45,7 @@ def _config_vault() -> Path | None:
     return Path(v).expanduser()
 
 
-def find_vault(arg: str | None) -> Path:
+def _find_vault_raw(arg: str | None) -> Path:
     if arg:
         return Path(arg).expanduser().resolve()
     if os.environ.get("BELLEK_VAULT"):
@@ -56,6 +58,16 @@ def find_vault(arg: str | None) -> Path:
     if cv:
         return cv.resolve()
     raise SystemExit("bellek: vault bulunamadı (--vault, BELLEK_VAULT, ~/.config/bellek/config.json ya da vault içinde çalıştır)")
+
+
+def find_vault(arg: str | None) -> Path:
+    """Kasa yolu. Taşınmış (eski) kasa klasöründe komut çalışmaz: yeni yeri söyleyip durur (S-129)."""
+    root = _find_vault_raw(arg)
+    from . import kasa
+    t = kasa.tasindi(root)
+    if t:
+        raise SystemExit(kasa.tasindi_iletisi(root, t))
+    return root
 
 
 def _out(args, obj, text: str | None = None) -> None:
@@ -1705,12 +1717,31 @@ def _skill_denetle(args, root: Path) -> int:
 
 
 def _setup_target(path: str | None) -> Path:
-    """`setup` hedefi: verilen yol; verilmezse içinde bulunulan vault; o da değilse `~/bellek`."""
+    """`setup` hedefi: verilen yol; verilmezse içinde bulunulan vault; o da değilse yapılandırmadaki vault; o da
+    değilse eski varsayılan `~/bellek` (vault ise: mevcut kurulum bozulmaz); hiçbiri değilse `~/bellek-vault`.
+    Taşınmış (eski) kasa hedef olmaz: yeni yeri söyleyip durur (S-129)."""
+    from . import kasa
+
+    def _tasinmis(p: Path) -> Path:
+        t = kasa.tasindi(p)
+        if t:
+            raise SystemExit(kasa.tasindi_iletisi(p, t))
+        return p
+
     if path:
-        return Path(path).expanduser().resolve()
+        return _tasinmis(Path(path).expanduser().resolve())
     here = Path.cwd().resolve()
     if vault.is_vault(here):
-        return here
+        return _tasinmis(here)
+    try:
+        cv = _config_vault()
+    except ValueError:
+        cv = None
+    if cv and vault.is_vault(cv) and not kasa.tasindi(cv):
+        return cv.resolve()
+    legacy = (Path.home() / LEGACY_VAULT_NAME).resolve()
+    if vault.is_vault(legacy) and not kasa.tasindi(legacy):
+        return legacy
     root = (Path.home() / DEFAULT_VAULT_NAME).resolve()
     if root.exists() and not vault.is_vault(root) and (not root.is_dir() or any(root.iterdir())):
         raise SystemExit(f"bellek: varsayılan vault yeri {root} dolu ve vault değil; hedefi açıkça ver: "
@@ -2946,7 +2977,7 @@ def cmd_github(args) -> int:
         if not args.slug:
             print("bellek github baglan: kullanım `bellek github baglan <sahip>/depo [hedef]`", file=sys.stderr)
             return 2
-        hedef = Path(args.hedef or (Path.home() / "bellek")).expanduser()
+        hedef = Path(args.hedef or (Path.home() / DEFAULT_VAULT_NAME)).expanduser()
         try:
             res = github.clone(args.slug, hedef)
         except github.GithubError as e:
@@ -3695,6 +3726,80 @@ def cmd_cihaz(args) -> int:
     return 2
 
 
+def _kasa_kaynak(args) -> Path:
+    """`kasa tasi` kaynağı: --vault, BELLEK_VAULT, içinde bulunulan kasa ya da yapılandırma (taşınmış olsa da)."""
+    return _find_vault_raw(getattr(args, "vault", None))
+
+
+def cmd_kasa(args) -> int:
+    """`bellek kasa tasi [HEDEF] [--kuru] | denetle | geri` (S-129): eski adlı kasayı ~/bellek-vault'a taşıma.
+    Taşıma ve geri alma yalnız kullanıcının kendi terminalinde, yazılı onayla çalışır; ajan yalnız planı görür."""
+    from . import kasa
+    now = utcnow()
+    if args.op == "denetle":
+        d = kasa.denetle()
+        _out(args, d, kasa.denetim_metni(d))
+        return 0 if d["ok"] else 1
+    if args.op == "geri":
+        g = kasa._gunluk_oku()
+        if not g or g.get("durum") not in ("tamam", "yaziliyor"):
+            print("bellek kasa geri: geri alınacak bir kasa taşıması yok", file=sys.stderr)
+            return 1
+        if not _interactive_human():
+            print(f"bellek kasa geri: yalnız kullanıcının kendi terminalinde çalışır (son taşıma: {g['eski']} → "
+                  f"{g['yeni']}). Ajan bunu çalıştırmaz.", file=sys.stderr)
+            return 3
+        print(f"Son taşıma geri alınacak: kasa yeniden {g['eski']} olacak; {g['yeni']} silinmez, taşındı diye "
+              "işaretlenir. Ayar dosyaları yedeklerinden geri konur.")
+        if input("Onaylamak için GERI yaz: ").strip() != "GERI":
+            print("vazgeçildi; hiçbir şey değişmedi")
+            return 1
+        try:
+            r = kasa.geri(now)
+        except kasa.KasaError as e:
+            print(f"bellek kasa geri: {e}", file=sys.stderr)
+            return 1
+        lines = [f"geri alındı: kasa {r['kasa']}"] + [f"  geri konan: {x['yol']}" for x in r["geri_konan"]] \
+            + [f"  ELLE BAK: {x}" for x in r["elle"]] + [f"  {n}" for n in r["notlar"]]
+        _out(args, r, "\n".join(lines))
+        return 0
+    # tasi
+    try:
+        src = _kasa_kaynak(args)
+    except SystemExit as e:
+        print(e, file=sys.stderr)
+        return 1
+    p = kasa.plan(src, Path(args.hedef) if args.hedef else None, izlenmeyen_kalsin=args.izlenmeyen_kalsin)
+    if args.kuru or getattr(args, "json", False) and not _interactive_human():
+        _out(args, p, kasa.plan_metni(p))
+        return 1 if p["engeller"] else 0
+    print(kasa.plan_metni(p))
+    if p["engeller"]:
+        return 1
+    if not _interactive_human():
+        print("\nbellek kasa tasi: taşıma yalnız kullanıcının kendi terminalinde, yazılı onayla yapılır. "
+              "Ajan yalnız planı gösterir (`--kuru`).", file=sys.stderr)
+        return 3
+    if input("\nTaşımak için TASI yaz: ").strip() != "TASI":
+        print("vazgeçildi; hiçbir şey değişmedi")
+        return 1
+    try:
+        r = kasa.uygula(src, Path(args.hedef) if args.hedef else None, now,
+                        izlenmeyen_kalsin=args.izlenmeyen_kalsin)
+    except kasa.KasaError as e:
+        print(f"bellek kasa tasi: {e}", file=sys.stderr)
+        return 1
+    lines = [f"taşındı: {r['eski']} → {r['yeni']}", "yeni yola çevrilen ayar dosyaları (yedekli):"]
+    lines += [f"  - {k['yol']} ({k['ne']})" for k in r["dosyalar"]] or ["  (yok)"]
+    lines += [f"  {n}" for n in r["notlar"]]
+    lines += [f"uyarı: {u}" for u in r["uyarilar"]]
+    lines += ["", f"Eski klasör {r['eski']} yedek olarak duruyor (hiçbir şey silinmedi).",
+              f"Şimdi: cd {r['yeni']} && ./bellek kasa denetle · açık ajan oturumlarını yeni klasörde yeniden aç.",
+              "Geri almak için: ./bellek kasa geri"]
+    _out(args, r, "\n".join(lines))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="bellek", description="Markdown-kanonik, deterministik ajan hafızası",
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -3979,6 +4084,13 @@ def build_parser() -> argparse.ArgumentParser:
           "yeni sürüm bildirimi: durum | kontrol | ac | kapat [--depo URL] | uygula (onaydan sonra pull + update + doctor)")
     s.add_argument("op", nargs="?", default="durum", choices=("durum", "kontrol", "ac", "kapat", "uygula"))
     s.add_argument("--depo", help="kontrol edilecek genel depo adresi (https://...)")
+    s = p("kasa", cmd_kasa, "kasa klasörü: tasi [HEDEF] (eski ~/bellek → ~/bellek-vault; önce plan, sonra yazılı "
+                             "onay) | denetle | geri")
+    s.add_argument("op", choices=("tasi", "denetle", "geri"))
+    s.add_argument("hedef", nargs="?", help="tasi: yeni kasa yeri (varsayılan ~/bellek-vault)")
+    s.add_argument("--kuru", action="store_true", help="tasi: yalnız planı göster (hiçbir şeye yazmaz)")
+    s.add_argument("--izlenmeyen-kalsin", action="store_true",
+                   help="tasi: git'in izlemediği dosyalar eski klasörde kalsın (yoksa taşıma durur)")
     s = p("senkron", cmd_senkron, "otomatik senkron: durum | otomatik --ac (insan onayı) | --kapat")
     s.add_argument("op", choices=("durum", "otomatik"))
     s.add_argument("--ac", action="store_true", help="otomatik senkronu AÇ (insan onayı: TTY ya da --bekle)")
@@ -3988,7 +4100,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = p("github", cmd_github, "GitHub yedeği: kur (private depo + otomatik senkron) | baglan | durum")
     s.add_argument("op", nargs="?", default="durum", choices=("kur", "baglan", "durum"))
     s.add_argument("slug", nargs="?", help="baglan: sahip/depo")
-    s.add_argument("hedef", nargs="?", help="baglan: klon hedefi (varsayılan ~/bellek)")
+    s.add_argument("hedef", nargs="?", help="baglan: klon hedefi (varsayılan ~/bellek-vault)")
     s.add_argument("--depo", help="kur: depo adı (varsayılan bellek-vault)")
     s.add_argument("--sahip", help="kur: GitHub kullanıcı/organizasyon (varsayılan: giriş yapan)")
     s.add_argument("--remote", help="kur: uzak ad (varsayılan origin)")

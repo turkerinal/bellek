@@ -1,5 +1,5 @@
-"""Varsayılan düzen (0.7.4): hedef verilmezse vault `~/bellek`, proje çalışma klasörü yanındaki
-`bellek-projects/`; yapılandırma yalnız kendi vault'u için yazılır."""
+"""Varsayılan düzen (0.79.0, S-129): hedef verilmezse vault `~/bellek-vault` (eski kurulumun `~/bellek`'i
+tanınır), proje çalışma klasörü yanındaki `bellek-projects/`; yapılandırma yalnız kendi vault'u için yazılır."""
 
 import json
 import os
@@ -55,8 +55,9 @@ class Layout(unittest.TestCase):
     def test_default_setup_creates_vault_and_projects(self):
         r = self.run_b("setup", "--host", "claude", "--no-git")
         self.assertEqual(r.returncode, 0, r.stderr[-800:])
-        v, proj = self.home / "bellek", self.home / "bellek-projects"
+        v, proj = self.home / "bellek-vault", self.home / "bellek-projects"
         self.assertTrue(vault.is_vault(v))
+        self.assertFalse((self.home / "bellek").exists())
         self.assertTrue(proj.is_dir())
         self.assertEqual(self.cfg(), {"vault": str(v.resolve()), "projects": str(proj.resolve())})
         d = self.run_b("projects", "dir", cwd=self.tmp)  # vault dışından: yapılandırmadan bulunur
@@ -64,18 +65,45 @@ class Layout(unittest.TestCase):
         self.assertIn("projects dir", (v / "AGENTS.md").read_text(encoding="utf-8"))
 
     def test_default_refuses_nonempty_non_vault(self):
-        (self.home / "bellek").mkdir()
-        (self.home / "bellek" / "README.md").write_text("klon\n", encoding="utf-8", newline="")
+        (self.home / "bellek-vault").mkdir()
+        (self.home / "bellek-vault" / "README.md").write_text("klon\n", encoding="utf-8", newline="")
         r = self.run_b("setup", "--host", "claude", "--no-git")
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("dolu ve vault değil", r.stderr)
-        self.assertFalse(vault.is_vault(self.home / "bellek"))
+        self.assertFalse(vault.is_vault(self.home / "bellek-vault"))
+
+    def test_engine_clone_named_bellek_is_left_alone(self):
+        """Motorun kaynak klonu ~/bellek'te olsa da (S-129) yeni kasa ~/bellek-vault'a kurulur; klona dokunulmaz."""
+        (self.home / "bellek").mkdir()
+        (self.home / "bellek" / "README.md").write_text("motor klonu\n", encoding="utf-8", newline="")
+        r = self.run_b("setup", "--host", "claude", "--no-git")
+        self.assertEqual(r.returncode, 0, r.stderr[-800:])
+        self.assertTrue(vault.is_vault(self.home / "bellek-vault"))
+        self.assertEqual(sorted(x.name for x in (self.home / "bellek").iterdir()), ["README.md"])
+
+    def test_legacy_vault_at_bellek_keeps_working(self):
+        """Eski kurulum: ~/bellek zaten kasa ise setup onu kullanır, ~/bellek-vault açmaz (mevcut kurulum bozulmaz)."""
+        old = vault.init_vault(self.home / "bellek")
+        r = self.run_b("setup", "--host", "claude", "--no-git")
+        self.assertEqual(r.returncode, 0, r.stderr[-800:])
+        self.assertFalse((self.home / "bellek-vault").exists())
+        self.assertEqual(self.cfg()["vault"], str(old.resolve()))
+
+    def test_config_vault_is_reused(self):
+        v = vault.init_vault(self.tmp / "ozel-yer")
+        (self.home / ".config/bellek").mkdir(parents=True)
+        (self.home / ".config/bellek/config.json").write_text(json.dumps({"vault": str(v)}), encoding="utf-8",
+                                                              newline="")
+        r = self.run_b("setup", "--host", "claude", "--no-git", "--no-projects")
+        self.assertEqual(r.returncode, 0, r.stderr[-800:])
+        self.assertFalse((self.home / "bellek-vault").exists())
 
     def test_setup_inside_vault_uses_it(self):
         v = vault.init_vault(self.tmp / "hafiza")
         r = self.run_b("setup", "--host", "claude", "--no-git", cwd=v)
         self.assertEqual(r.returncode, 0, r.stderr[-800:])
         self.assertFalse((self.home / "bellek").exists())
+        self.assertFalse((self.home / "bellek-vault").exists())
         self.assertTrue((self.tmp / "bellek-projects").is_dir())
 
     def test_config_of_other_vault_is_kept(self):

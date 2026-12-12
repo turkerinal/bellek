@@ -9,7 +9,7 @@ Three steps:
 gh auth login                                # (1) GitHub identity — or GITHUB_TOKEN in the environment
 ./bellek github kur                          # (2) private repository + first push + automatic sync
 ./bellek github baglan <sahip>/bellek-vault  # (3) the other device: clone
-cd ~/bellek && ./bellek setup                #     and install; the approval came with the repository, automatic sync is on
+cd ~/bellek-vault && ./bellek setup          #     and install; the approval came with the repository, automatic sync is on
 ```
 
 What `bellek github kur` does: if the repository doesn't exist it creates it as **private**, **verifies** with GitHub that it is private

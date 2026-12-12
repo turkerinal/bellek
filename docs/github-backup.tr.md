@@ -9,7 +9,7 @@ Vault **private** bir GitHub deposunda yedeklenir ve cihazlar kendiliğinden eş
 gh auth login                                # (1) GitHub kimliği — ya da ortamda GITHUB_TOKEN
 ./bellek github kur                          # (2) private depo + ilk gönderim + otomatik senkron
 ./bellek github baglan <sahip>/bellek-vault  # (3) öteki cihaz: klonla
-cd ~/bellek && ./bellek setup                #     ve kur; onay depoyla geldi, otomatik senkron açık
+cd ~/bellek-vault && ./bellek setup          #     ve kur; onay depoyla geldi, otomatik senkron açık
 ```
 
 `bellek github kur` ne yapar: depo yoksa **private** kurar, private olduğunu GitHub'dan **doğrular**

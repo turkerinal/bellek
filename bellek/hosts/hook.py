@@ -359,6 +359,13 @@ def _kanca_sessiz() -> bool:
     return os.environ.get("BELLEK_KANCA") == "0"
 
 
+def _tasinmis(root: Path) -> bool:
+    """Taşınmış (eski) kasa klasörü (S-129): bağlam/kayıt/tur sonu kancaları susar, eski klasöre yazılmaz.
+    PreToolUse kapısı yine çalışır (güvenlik kapısı hiçbir durumda kapanmaz)."""
+    from .. import kasa
+    return kasa.tasindi(root) is not None
+
+
 def handle(host: str, root: Path, payload: dict, event: str | None, now: str) -> str:
     """Aynı oturumun kanca olayları sırayla işlenir (session.locked); farklı oturumlar beklemez.
     PreToolUse kilit, oturum durumu ve indeks gerektirmez: kapı kararı onlardan bağımsızdır (bozuk durum
@@ -372,7 +379,7 @@ def handle(host: str, root: Path, payload: dict, event: str | None, now: str) ->
     if host == "agy":
         payload = _agy_in(_clean(payload))
         event = event or payload.get("hookEventName")
-        if _kanca_sessiz() and event != "PreToolUse":
+        if (_kanca_sessiz() or _tasinmis(root)) and event != "PreToolUse":
             return ""
         early = _agy_early(root, payload, event)
         if early is not None:
@@ -381,7 +388,7 @@ def handle(host: str, root: Path, payload: dict, event: str | None, now: str) ->
     ev = event or payload.get("hook_event_name")
     if ev == "PreToolUse":
         return _pre_tool(host, root, _clean(payload), now)
-    if _kanca_sessiz():
+    if _kanca_sessiz() or _tasinmis(root):
         return ""
     from .. import constants as C
     from ..locking import LockTimeout

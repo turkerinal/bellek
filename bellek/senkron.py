@@ -294,6 +294,10 @@ def run(root: Path, now: str, *, kontrol: bool = False, push: bool = False, remo
     if not branch:
         raise SyncError("HEAD dal üzerinde değil (ayrık HEAD); önce bir dala geç")
     url = remote_url(root, rem)
+    from . import kasa
+    if kasa.motor_deposu_mu(url):  # S-129: kasa motorun herkese açık deposuyla eşitlenmez (fetch dahil)
+        raise SyncError(f"uzak '{rem}' bellek motorunun kendi deposunu gösteriyor; kasa oraya bağlanmaz. Kişisel kasa "
+                        f"için private bir depo kullan: `git remote set-url {rem} <private depo adresi>`")
     res: dict = {"ok": False, "remote": rem, "branch": branch, "url": mask_url(url), "kontrol": kontrol,
                  "uyari": PRIVATE_WARNING, "push": False}
     added = vcs.ensure_attributes(root)
@@ -972,6 +976,10 @@ def gizlilik_karari(root: Path, url: str | None, now: str) -> dict:
       geçmediyse izin verilir; aksi hâlde gönderim atlanır."""
     from . import github
     st = load_state(root)
+    from . import kasa
+    if kasa.motor_deposu_mu(url):  # S-129: motorun kendi deposu herkese açıktır; ağa sorulmadan reddedilir
+        return {"ok": False, "nasil": "motor_deposu", "slug": github.remote_slug(url), "private": False,
+                "public": True, "motor_deposu": True}
     if not is_network_url(url):
         return {"ok": True, "nasil": "yerel", "slug": None, "private": None}
     gh_slug = github.remote_slug(url)
@@ -1073,6 +1081,10 @@ def _run_auto(root: Path, now: str, remote: str | None = None) -> dict:
                         "(insan onayı gerekir)")
     rem = resolve_remote(root, remote or ayar["uzak"])
     gz = gizlilik_karari(root, remote_url(root, rem), now)
+    if gz.get("motor_deposu"):
+        kapat(root, now, "uzak, motorun kendi deposu")
+        record(root, now, hata="uzak, bellek motorunun kendi deposu")
+        raise SyncError("otomatik senkron kapatıldı: uzak, bellek motorunun kendi (herkese açık) deposunu gösteriyor")
     push = gz["ok"]
     from .locking import LockBusy
     try:

@@ -75,12 +75,12 @@ _INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
 # `bellek <alt-komut>` çağrı öneki (kod bloğu ya da ters tırnak içinde).
 _CMD_PREFIX_RE = re.compile(
     r"^(?:python3?\s+(?:\S*[/\\])?bin/bellek|"
-    r"(?:\./|bin/|~/bellek/|[^\s'\"]*[/\\])?bellek)"
+    r"(?:\./|bin/|~/bellek(?:-vault)?/|[^\s'\"]*[/\\])?bellek)"
     r"(?=\s|$)"
 )
 # Düz metinde (ters tırnak dışında) açık başlatıcı önekli ya da `bellek <komut>` çağrısı.
 _EXPLICIT_LAUNCH_RE = re.compile(
-    r"(?:^|(?<=[\s(\[\"'`]))(?:\./|bin/|~/bellek/)bellek\s+([a-z][a-z0-9-]*)([^\n`.;,)]*)"
+    r"(?:^|(?<=[\s(\[\"'`]))(?:\./|bin/|~/bellek(?:-vault)?/)bellek\s+([a-z][a-z0-9-]*)([^\n`.;,)]*)"
 )
 _BARE_BELLEK_CMD_RE = re.compile(
     r"(?:^|(?<=[\s(\[\"'`]))bellek\s+([a-z][a-z0-9-]*)([^\n`.;,)]*)"
@@ -1242,7 +1242,7 @@ def _extract_decision_refs(blob: str, spec: dict, roots: list[Path],
     plain = "".join(masked_inline)
 
     # 3. Ters tırnak dışındaki açık `bellek <komut>` kullanımları:
-    #    - `./bellek <cmd>`, `bin/bellek <cmd>`, `~/bellek/bellek <cmd>` her zaman komut sayılır.
+    #    - `./bellek <cmd>`, `bin/bellek <cmd>`, `~/bellek/bellek <cmd>`, `~/bellek-vault/bellek <cmd>` her zaman komut sayılır.
     #    - Yalın `bellek <word>`: bilinen alt komutsa, tireliyse (`calisma-alani`) veya hemen ardından
     #      `--bayrak` geliyorsa komut sayılır; Türkçe/İngilizce düz metin ("bellek projesi", "bellek için") atlanır.
     consumed_spans: list[tuple[int, int]] = []

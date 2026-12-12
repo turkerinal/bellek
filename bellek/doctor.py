@@ -473,6 +473,8 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
     _agy(root, report)
     _skill_sapma(root, now, report)
     _senkron(root, now, report)
+    from . import kasa
+    kasa.doktor(root, report)  # S-129: motor deposuna bağlı uzak, taşınmış kasa, eski yol izleri
     _cihazlar(root, now, report)
     report["ok"] = not report["errors"]
     return report

@@ -25,7 +25,7 @@ class KurError(RuntimeError):
     """Kurulum reddedildi: ileti kullanıcıya olduğu gibi gösterilir (sır içermez)."""
 
 
-def ikinci_cihaz(sahip: str, depo: str, hedef: str = "~/bellek") -> str:
+def ikinci_cihaz(sahip: str, depo: str, hedef: str = "~/bellek-vault") -> str:
     return (f"uzak depo dolu ve bu vault'la ortak geçmişi yok. Var olan depoya yabancı geçmiş itilmez.\n"
             f"Bu cihazı önce KLONLA:\n"
             f"  ./bellek github baglan {sahip}/{depo} {hedef}\n"

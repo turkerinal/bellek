@@ -36,7 +36,11 @@ class InstallDocTest(unittest.TestCase):
 
     def test_blok_hedefi_acikca_verir_ve_idempotenttir(self):
         b = _kurulum_blogu()
-        self.assertIn('setup "$HOME/bellek" --projects "$HOME/bellek-projects" --global', b)
+        self.assertIn('setup "$BELLEK_KASA" --projects "$HOME/bellek-projects" --global', b)
+        # S-129: yeni kurulum ~/bellek-vault; eski kurulumun ~/bellek kasası yeniden kullanılır, ikinci kasa açılmaz.
+        self.assertIn('BELLEK_KASA="$HOME/bellek-vault"', b)
+        self.assertIn('[ -f "$HOME/bellek/.bellek-vault" ]', b)
+        self.assertIn('.bellek-tasindi.json', b)
         self.assertNotIn("--vektor", b)
         self.assertNotIn("--gece", b)
         self.assertIn("pull --ff-only", b)
