@@ -43,6 +43,11 @@ def last_run(root: Path, since: str | None = None) -> str | None:
 
 
 def maybe_run(root: Path, now: str) -> dict | None:
+    # Çok cihazlı kasa (P3): yinelenme taraması tekil iştir, uyduda oturum başında çalışmaz (doctor ve
+    # `bellek night` nedenini söyler). Yönetici seçilmemişse bugünkü gibi.
+    from . import tekil
+    if not tekil.karar(root, "night", now)["izin"]:
+        return None
     # Aralıktan eski bir tur kararı değiştirmez ("çalıştır"): yalnız pencereye düşen günlerin günlüğü okunur.
     # Önceden her SessionStart bütün günlüğü baştan okuyordu (20 MB'ta ~150 ms, büyüdükçe doğrusal).
     lr = last_run(root, since=_fmt(_ts(now) - timedelta(seconds=C.get("night_min_interval_seconds"))))
