@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.78.0 — 2026-12-12
 
 - **Multiple devices with one lead (S-128).** Every device gets a random, stable identity and a name, and one
   device can be chosen as the lead. Nothing changes until you choose one: the default mode is `tek-dal` (today's
