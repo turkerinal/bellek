@@ -215,6 +215,12 @@ bellek import-vault /yol/eski-vault
 
 `./bellek github kur` backs the vault up to a **private** GitHub repository and syncs devices automatically; `./bellek gizlilik` checks for secrets before every push (`bellek gizlilik --path <dir>` scans any git repository without a vault). See [docs/github-backup.md](docs/github-backup.md).
 
+Several devices can share one vault with a single lead device (S-128): `bellek cihaz tanit --ad <name>` names
+each device, `bellek cihaz yonetici-ol` (your approval in your own terminal) makes the always-on one the lead, and
+from then on the nightly LLM review, upkeep and engine updates run only there. `bellek cihaz mod dalli` moves
+the other devices to their own `cihaz/<id>` branches, which the lead merges. Until you choose a lead, nothing
+changes. `bellek task add --cihaz <name>` leaves a task for one device.
+
 ## Architecture
 
 Notes are immutable Markdown files; the SQLite index is disposable and rebuilt from them. Layout, modules and ranking: [docs/architecture.md](docs/architecture.md). Decisions: [docs/DECISIONS.md](docs/DECISIONS.md).
