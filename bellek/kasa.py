@@ -1031,6 +1031,26 @@ def silme_engelleri(g: dict | None = None) -> dict:
     return r
 
 
+def _erteleme_kaydet(g: dict, now: str, neden: str) -> None:
+    """Ertelenen silmenin nedenini günlüğe yazar (0.81.1): silmeyi eski motordan çalışan bir `update` başlattıysa
+    alt sürecin çıktısı görünmez; `kasa denetle` ve `doctor` nedeni buradan gösterir. Yazılamazsa sessiz geçer."""
+    try:
+        once = g.get("eski_silme") if isinstance(g.get("eski_silme"), dict) else {}
+        g["eski_silme"] = {"durum": "ertelendi", "ts": now, "neden": neden,
+                           **({"silinecek": once["silinecek"]} if once.get("silinecek") else {})}
+        _gunluk_yaz(g)
+    except OSError:
+        pass
+
+
+def erteleme_nedeni(g: dict | None) -> str:
+    """Son ertelenen silmenin nedeni ve zamanı (günlükte yoksa boş)."""
+    s = (g or {}).get("eski_silme")
+    if isinstance(s, dict) and s.get("durum") == "ertelendi" and s.get("neden"):
+        return f"son deneme ({s.get('ts', '?')}): {s['neden']}"
+    return ""
+
+
 def eski_sil(now: str) -> dict:
     """Doğrulanmış taşımanın eski klasörünü siler (S-131). Sıra: engeller → günlüğe niyet → eski klasöre aynı üst
     dizinde yeni ad (tek adım; olmazsa hiçbir şey değişmez) → yeniden adlandırılan kopyanın silinmesi → günlük.
@@ -1045,12 +1065,14 @@ def eski_sil(now: str) -> dict:
     eski = Path(g["eski"])
     cop = Path(e["cop"]) if e.get("cop") else None
     if e["engeller"] and not eski.exists() and not eski.is_symlink():
+        _erteleme_kaydet(g, now, "; ".join(e["engeller"]))
         return {"durum": "ertelendi", "eski": str(eski), "yeni": g["yeni"], "engeller": e["engeller"],
                 "neden": "; ".join(e["engeller"])}
     if cop is None and not eski.exists() and not eski.is_symlink():
         return {"durum": "gerek_yok", "eski": str(eski), "neden": "eski klasör zaten yok"}
     if eski.exists() or eski.is_symlink():
         if e["engeller"]:
+            _erteleme_kaydet(g, now, "; ".join(e["engeller"]))
             return {"durum": "ertelendi", "eski": str(eski), "yeni": g["yeni"], "engeller": e["engeller"],
                     "neden": "; ".join(e["engeller"])}
         # Kilit alınmaz: taşınmış klasörde motor komut çalıştırmaz, kancalar susar; açık kilit dosyası Windows'ta
@@ -1187,8 +1209,9 @@ def denetle() -> dict:
                 bilgi.append(f"{k['yol']} taşımadan sonra değişmiş (geri almada elle bakılır)")
     if g.get("durum") == "tamam":
         if eski.exists():
+            neden = erteleme_nedeni(g)
             bilgi.append(f"eski klasör {eski} henüz duruyor; doğrulanınca silinir (`bellek kasa temizle`, "
-                         "bir sonraki `bellek update`)")
+                         "bir sonraki `bellek update`)" + (f" — silinmedi, {neden}" if neden else ""))
         elif g.get("eski_silindi"):
             bilgi.append(f"eski klasör {eski} doğrulandıktan sonra silindi ({g['eski_silindi']})")
     return {"ok": not sorun, "tasima": {k: g.get(k) for k in ("eski", "yeni", "ts", "durum", "surum", "otomatik",
@@ -1293,8 +1316,10 @@ def doktor(root: Path, report: dict) -> None:
     if temizlik_gerekli():
         g = _gunluk_oku() or {}
         if Path(g.get("yeni", "")).resolve() == root.resolve():
+            neden = erteleme_nedeni(g)
             report["info"]["eski_kasa"] = (f"eski kasa klasörü {g.get('eski')} silinmeyi bekliyor; bir sonraki "
-                                           "`bellek update` ya da `bellek kasa temizle` doğrulayıp siler")
+                                           "`bellek update` ya da `bellek kasa temizle` doğrulayıp siler"
+                                           + (f" — silinmedi, {neden}" if neden else ""))
     if root.name == ESKI_KASA_ADI:
         report["info"]["kasa_adi"] = (f"kasa eski varsayılan adla duruyor ({ESKI_KASA_ADI}); `bellek update` ya da "
                                       f"`bellek kasa tasi` ile ~/{KASA_ADI}'ya taşınır (`--kuru` planı gösterir)")

@@ -14,7 +14,7 @@ class EvEsleme(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="bellek-ev-"))
         (self.tmp / "proj").mkdir()
         (self.tmp / "proj" / "x.md").write_text("Kök neden: önbellek bayattı.\n", encoding="utf-8", newline="")
-        self.src = {"type": "file", "ref": "/home/baska-kullanici-zz/proj/x.md", "quote": "önbellek bayattı"}
+        self.src = {"type": "file", "ref": "/home/baska/proj/x.md", "quote": "önbellek bayattı"}
         p = mock.patch.object(Path, "home", return_value=self.tmp)
         p.start()
         self.addCleanup(p.stop)
@@ -39,7 +39,7 @@ class EvEsleme(unittest.TestCase):
         self.assertEqual(index.source_status(self.tmp, src, remap=True), "missing")
 
     def test_eslenen_dosya_yoksa_ozgun_yol_kalir(self):
-        p = Path("/home/baska-kullanici-zz/yok/y.md")
+        p = Path("/home/baska/yok/y.md")
         self.assertEqual(index.resolve_file_ref(self.tmp, str(p), remap=True), p)
 
     def test_windows_ve_mac_onekleri(self):
