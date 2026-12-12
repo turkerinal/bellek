@@ -1,4 +1,5 @@
-"""Gece zamanlayıcısı Windows ve macOS için (Linux'ta systemd --user: `gece.py`).
+"""Gece zamanlayıcısı Windows ve macOS için (Linux'ta systemd --user: `gece.py`); dallı modda yöneticinin 10 dakikalık
+senkron zamanlayıcısı üç platformda (dosyanın sonu).
 
 - Windows: Görev Zamanlayıcısı'na XML ile kullanıcı görevi (`schtasks /Create /XML`). XML seçildi, çünkü `/TR` 261
   karakterle sınırlı ve kaçırılan çalışmayı sonra yapma (`StartWhenAvailable`, systemd `Persistent=true` karşılığı)
@@ -186,3 +187,194 @@ def uninstall_mac() -> list[str]:
         p.unlink()
         return [str(p)]
     return []
+
+
+# --- yönetici birleştirme zamanlayıcısı (S-128, dallı mod) ------------------------------------------------------------
+# Dallı modda uyduların yazısı ana dala yönetici birleştirince girer. Yöneticide oturum açık olmasa da birleşme
+# gecikmesin diye her `SYNC_ARALIK_DK` dakikada bir `sync --otomatik --zamanli` çalışır. `--zamanli` çalıştığı
+# cihaz yönetici değilse ya da mod tek dal ise hiçbir şey yapmadan çıkar: yanlış cihazda kalan görev zararsızdır.
+# Gönderim kuralları değişmez: onay `policy.json`da, her gönderimden önce private doğrulaması.
+SYNC_TASK_NAME = "bellek-senkron"
+SYNC_LABEL = "com.bellek.senkron"
+SYNC_SERVICE = "bellek-senkron.service"
+SYNC_TIMER = "bellek-senkron.timer"
+SYNC_ARALIK_DK = 10
+
+
+def _platform() -> str:
+    from . import gece
+    return gece._PLATFORM
+
+
+def sync_args(vault: Path) -> list[str]:
+    vault = Path(vault).resolve()
+    return [str(motor_path(vault)), "sync", "--otomatik", "--zamanli", "--vault", str(vault)]
+
+
+def sync_task_xml(vault: Path) -> bytes:
+    vault = Path(vault).resolve()
+    if any('"' in a for a in sync_args(vault)):
+        from .gece import GeceError
+        raise GeceError('yol çift tırnak (") içeremez')
+    m, *rest = sync_args(vault)
+    args = f'"{m}" ' + " ".join(f'"{a}"' if a == str(vault) else a for a in rest)
+    x = escape
+    text = f"""<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>bellek yönetici senkronu (cihaz dallarını birleştirir)</Description></RegistrationInfo>
+  <Triggers>
+    <TimeTrigger>
+      <StartBoundary>2026-01-01T00:00:00</StartBoundary>
+      <Enabled>true</Enabled>
+      <Repetition><Interval>PT{SYNC_ARALIK_DK}M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>
+    </TimeTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <ExecutionTimeLimit>PT30M</ExecutionTimeLimit>
+    <Enabled>true</Enabled>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>{x(win_python())}</Command>
+      <Arguments>{x(args)}</Arguments>
+      <WorkingDirectory>{x(str(vault))}</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>
+"""
+    return text.replace("\n", "\r\n").encode("utf-16")
+
+
+def sync_plist_path() -> Path:
+    return Path.home() / "Library" / "LaunchAgents" / f"{SYNC_LABEL}.plist"
+
+
+def sync_plist_bytes(vault: Path) -> bytes:
+    vault = Path(vault).resolve()
+    log = str(Path.home() / "Library" / "Logs" / "bellek-senkron.log")
+    return plistlib.dumps({
+        "Label": SYNC_LABEL,
+        "ProgramArguments": [sys.executable, *sync_args(vault)],
+        "StartInterval": SYNC_ARALIK_DK * 60,
+        "WorkingDirectory": str(vault),
+        "ProcessType": "Background",
+        "StandardOutPath": log,
+        "StandardErrorPath": log,
+    })
+
+
+def sync_unit_dir() -> Path:
+    from . import gece
+    return gece.systemd_user_dir()
+
+
+def sync_service_text(vault: Path) -> str:
+    from .gece import _systemd_unit_arg
+    vault = Path(vault).resolve()
+    m, *rest = sync_args(vault)
+    cmd = " ".join(_systemd_unit_arg(a) for a in [sys.executable, m, *rest])
+    return ("[Unit]\nDescription=bellek yonetici senkronu (cihaz dallarini birlestirir)\n\n"
+            "[Service]\nType=oneshot\nTimeoutStartSec=1800\n"
+            f"WorkingDirectory={_systemd_unit_arg(str(vault))}\nExecStart={cmd}\n")
+
+
+def sync_timer_text() -> str:
+    return ("[Unit]\nDescription=bellek yonetici senkronu zamanlayicisi\n\n"
+            f"[Timer]\nOnBootSec=2min\nOnUnitActiveSec={SYNC_ARALIK_DK}min\n\n"
+            "[Install]\nWantedBy=timers.target\n")
+
+
+def install_sync(vault: Path) -> dict:
+    """Yönetici birleştirme zamanlayıcısını kurar. Dönüş: {"zamanlayici": systemd|schtasks|launchd|yok, "uyarilar"}."""
+    from . import gece
+    vault = Path(vault).resolve()
+    warnings: list[str] = []
+    plat = _platform()
+    kind = "yok"
+    if plat == "win32":
+        data = sync_task_xml(vault)
+        cfg = gece.config_dir()
+        gece.bakim.mkdir_private(cfg)
+        fd, tmp = tempfile.mkstemp(prefix="bellek-senkron-", suffix=".xml", dir=str(cfg))
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+            if _run([schtasks_exe(), "/Create", "/TN", SYNC_TASK_NAME, "/XML", tmp, "/F"]) == 0:
+                kind = "schtasks"
+        finally:
+            Path(tmp).unlink(missing_ok=True)
+        if kind == "yok":
+            warnings.append("Windows Görev Zamanlayıcısı'na senkron görevi kaydedilemedi")
+    elif plat == "darwin":
+        p = sync_plist_path()
+        domain = f"gui/{_uid()}"
+        _run([LAUNCHCTL, "bootout", f"{domain}/{SYNC_LABEL}"])
+        (Path.home() / "Library" / "Logs").mkdir(parents=True, exist_ok=True)
+        gece._write_private(p, sync_plist_bytes(vault).decode("utf-8"))
+        if _run([LAUNCHCTL, "bootstrap", domain, str(p)]) == 0:
+            kind = "launchd"
+        else:
+            p.unlink(missing_ok=True)
+            warnings.append("launchd LaunchAgent yüklenemedi")
+    else:
+        ctl = gece.systemd_available()
+        if ctl:
+            d = sync_unit_dir()
+            gece._write_private(d / SYNC_SERVICE, sync_service_text(vault))
+            gece._write_private(d / SYNC_TIMER, sync_timer_text())
+            if _run([ctl, "--user", "daemon-reload"]) == 0 and \
+                    _run([ctl, "--user", "enable", "--now", SYNC_TIMER]) == 0:
+                kind = "systemd"
+            else:
+                uninstall_sync()
+                warnings.append("systemd --user zamanlayıcısı etkinleştirilemedi")
+        else:
+            warnings.append("systemd --user yok; yönetici senkronu yalnız oturum kancalarıyla çalışır")
+    return {"zamanlayici": kind, "aralik_dk": SYNC_ARALIK_DK, "uyarilar": warnings}
+
+
+def uninstall_sync() -> list[str]:
+    """Kurulu yönetici senkron zamanlayıcısını kaldırır; kaldırılanları döndürür."""
+    from . import gece
+    plat = _platform()
+    removed: list[str] = []
+    if plat == "win32":
+        if _run([schtasks_exe(), "/Delete", "/TN", SYNC_TASK_NAME, "/F"]) == 0:
+            removed.append(f"schtasks:{SYNC_TASK_NAME}")
+    elif plat == "darwin":
+        _run([LAUNCHCTL, "bootout", f"gui/{_uid()}/{SYNC_LABEL}"])
+        p = sync_plist_path()
+        if p.exists():
+            p.unlink()
+            removed.append(str(p))
+    else:
+        d = sync_unit_dir()
+        units = [d / SYNC_TIMER, d / SYNC_SERVICE]
+        import shutil
+        ctl = shutil.which("systemctl") if plat.startswith("linux") else None
+        if ctl and any(u.exists() for u in units):
+            _run([ctl, "--user", "disable", "--now", SYNC_TIMER])
+        for u in units:
+            if u.exists():
+                u.unlink()
+                removed.append(str(u))
+        if ctl and removed:
+            _run([ctl, "--user", "daemon-reload"])
+    return removed
+
+
+def sync_installed() -> bool:
+    """Bu makinede yönetici senkron zamanlayıcısının dosyası var mı (Windows'ta bilinemez: False)?"""
+    plat = _platform()
+    if plat == "darwin":
+        return sync_plist_path().exists()
+    if plat == "win32":
+        return False
+    return (sync_unit_dir() / SYNC_TIMER).exists()
