@@ -1123,7 +1123,7 @@ eforu seçer. **Reddedilen:** kart bütçesini büyütmek (kanca tavanı); kulla
 konu atamak; varyantı sessizce yok saymak; turu systemd ile öldürmeye güvenmek (yarım yazım riski; zarif bitiş
 kodda). *Öldürücü:* `tests/test_s126.py` (Butce, Sure, Kilit, KartOncelik, Oneri, Varyant).
 
-**S-127: hafif kişisel katman; kişisel ve private kayıt gece LLM'ine gitmez (2026-12-12, sürümsüz dal).** Proje
+**S-127: hafif kişisel katman; kişisel ve private kayıt gece LLM'ine gitmez (2026-12-12, 0.77.0).** Proje
 sahibi kapsam için "Hafif katman"ı seçti, ardından "Kişisel katmana başla" dedi. Kararlar: (1) yeni kayıt türü ya da
 alan yok; kişi `entity=kisi-<ad>`, yıllık tarih `yillik:AA-GG` (+ isteğe bağlı `hatirlat:N`) etiketi, rutin
 `entity=rutin` olan `fact` kaydıdır; anahtarlı yazımda en yeni kazanır (S-45). (2) Etiketler indekse girer
