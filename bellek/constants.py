@@ -147,6 +147,10 @@ CONSTANTS: dict[str, dict] = {
     # kullanıcıya hâlâ geçerli mi diye sorabilir (canlıda 25 günlük ve aslında yapılmış işler kartı dolduruyordu).
     "card_stale_task_days": {"value": 14, "class": "VARSAYILAN", "ref": "test:test_kart_s2.BayatIs"},
     "card_recent_decisions": {"value": 5, "class": "VARSAYILAN", "ref": "PROVISIONAL"},
+    # Kişisel katman (0.77.0): kartın "Kullanıcı hakkında" bölümü önümüzdeki bu kadar gün içindeki yıllık tarihleri
+    # (`yillik:AA-GG`) en yakını önce gösterir; kaydın `hatirlat:N` etiketi pencereyi o kayıt için değiştirir.
+    "card_dates_window_days": {"value": 14, "class": "VARSAYILAN", "ref": "test:test_kisisel.KartBolumu"},
+    "card_dates_max": {"value": 3, "class": "VARSAYILAN", "ref": "test:test_kisisel.KartBolumu"},
     # S-65: karar/oturum satırının karttaki tavanı (kimlik korunur, kesme ` […]` ile görünür; tam metin
     # `bellek show <id>`'de). Tercih ve ders satırları tavanlanmaz: ajan kuralı bütün görmeli.
     "card_line_max_chars": {"value": 260, "class": "VARSAYILAN", "ref": "test:test_recall_inject.CardOrderAndCap"},
