@@ -1122,3 +1122,18 @@ doktor 50 eylem); zaman aşımı 120 sn. (4) Tur `gece_azami_sure_saat` (10) saa
 eforu seçer. **Reddedilen:** kart bütçesini büyütmek (kanca tavanı); kullanıcı kaydını kendiliğinden bölmek ya da
 konu atamak; varyantı sessizce yok saymak; turu systemd ile öldürmeye güvenmek (yarım yazım riski; zarif bitiş
 kodda). *Öldürücü:* `tests/test_s126.py` (Butce, Sure, Kilit, KartOncelik, Oneri, Varyant).
+
+**S-127: hafif kişisel katman; kişisel ve private kayıt gece LLM'ine gitmez (2026-12-12, sürümsüz dal).** Proje
+sahibi kapsam için "Hafif katman"ı seçti, ardından "Kişisel katmana başla" dedi. Kararlar: (1) yeni kayıt türü ya da
+alan yok; kişi `entity=kisi-<ad>`, yıllık tarih `yillik:AA-GG` (+ isteğe bağlı `hatirlat:N`) etiketi, rutin
+`entity=rutin` olan `fact` kaydıdır; anahtarlı yazımda en yeni kazanır (S-45). (2) Etiketler indekse girer
+(`notes_meta.tags`, indeks sürümü 12). (3) Kartta "Kullanıcı hakkında" bölümü (pay 0,04, sabit notlardan; 0,22×8.400
+yine PIN_SHARE_MAX üstünde): `card_dates_window_days` (14) içindeki en çok `card_dates_max` (3) tarih, en yakını önce,
+ve tek satırlık kişi dizini; yalnız kullanıcı kaynaklı (G-01) kayıtlar, private hiç. (4) Ad mesajda tam sözcük
+olarak geçince (en az 3 harf) o kişinin kayıtları tur başında gelir. (5) Gizlilik: gece LLM turları (yinelenme
+adayları, doktor bakımının bayat kaynak ve kıyas kayıtları) kişisel ve `private` kayıt metnini sağlayıcıya
+göndermez; tarayıcı `tam` düzeyde sağlama toplamıyla T.C. kimlik, IBAN (mod 97) ve kart (Luhn) numarası yakalar,
+`kesin` düzey (kaynak kod) değişmez; kişi dizini satırı başkalarının sağlık, adres, para ve özel hayat bilgisinin
+yazılmamasını söyler. **Reddedilen:** ayrı `person` türü ve doğum tarihi alanı (şema göçü, kazancı az); kişi
+kayıtlarını karta tam basmak (bütçe); yaş hesaplamak (yıl tutulmaz). *Öldürücü:* `tests/test_kisisel.py` (Etiket,
+KartBolumu, TurBasi, Indeks, TestVerisi, Doktor, Tarayici, GeceDislamasi).

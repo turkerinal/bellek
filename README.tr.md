@@ -190,6 +190,20 @@ bellek backup && bellek canary <arşiv>
 Kayıt türleri: `fact`, `preference`, `procedure` (+`skill`), `decision`, `episode`,
 `lesson` (`--pattern`, `--why-wrong`: anti-hafıza), `task` (`open|done`, `--due`).
 
+Kişisel katman (yeni alan yok): kişi, yıllık tarih ve rutin kayıtları sıradan `fact` kaydıdır.
+Kişi `--entity kisi-<ad>` ile, tarih `--tag yillik:AA-GG` ile (isteğe bağlı `--tag hatirlat:N` gün),
+rutin `--entity rutin` ile yazılır. Kart "About the user" bölümünde 14 gün içindeki en çok 3 tarihi ve kişi
+adlarını gösterir; bir ad mesajda geçince o kişinin kayıtları tur başında gelir. Kullanıcı kaynaklı olmayan ve
+`--private` kayıtlar karta girmez; kişisel ve `private` kayıtlar gece LLM turlarına hiç gönderilmez.
+Başkalarının sağlık, adres, para ve özel hayat bilgisi yazılmaz; kimlik, IBAN ve kart numarası tarayıcıda
+reddedilir. Bozuk `yillik:`/`hatirlat:` etiketini `bellek doctor` söyler.
+
+```bash
+bellek write --kind fact --text "Örnek'in doğum günü 14 Mart." --entity kisi-ornek --attribute dogum-gunu \
+  --tag tarih --tag yillik:03-14 --tag hatirlat:7 --source-type user --ref conv:2026-12-12 \
+  --quote "Örnek'in doğum günü 14 Mart" --authored-by user
+```
+
 Mevcut bir Markdown yardımcı vault'undan geçiş — kaynak salt-okunur kalır, köken korunur:
 
 ```bash
