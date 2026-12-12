@@ -9,6 +9,7 @@ Kurallar:
 - E-posta adresleri: örnek alan adları (example.com …) ve GitHub noreply dışında her adres bulgudur.
 - Gerçek cihaz kimliği (çok cihaz, P4): `c-` + 8 küçük onaltılık karakter. Kod ve testler uydurma ad kullanır
   (`cihaz-ornek-a`); tek karakterin tekrarı (`c-00000000`) yer tutucu sayılır.
+- Kasa izi: ağaçta kökte `.bellek-vault` ya da `policy.json` + `notes/<yıl>/` varsa kişisel kasa karışmıştır (S-129).
 - Yasak sözcük listesi: KİŞİSEL terimler (ad, hesap, sağlayıcı, hitap …) depoya YAZILMAZ; satır başına bir düzenli
   ifade olarak `~/.config/bellek/yayin-yasak.txt` (ya da `BELLEK_YAYIN_YASAK`) dosyasından okunur, büyük/küçük harf
   duyarsız. Liste yoksa betik çıkış 2 ile durur (`--yasaksiz` yalnız yerleşik kuralları çalıştırır).
@@ -120,9 +121,26 @@ def satir_tara(satir: str, yasaklar: list[re.Pattern]) -> list[str]:
     return bulgular
 
 
+_NOT_YOLU_RE = re.compile(r"^notes/\d{4}/")
+
+
+def kasa_izi(yollar: list[str]) -> str | None:
+    """Ağaç kişisel bir bellek kasası gibi mi görünüyor? (S-129: motor deposuna kasa dosyası karışmasın.)"""
+    s = set(yollar)
+    if ".bellek-vault" in s:
+        return "kasa izi: kökte .bellek-vault (kişisel kasa işareti)"
+    if "policy.json" in s and any(_NOT_YOLU_RE.match(y) for y in s):
+        return "kasa izi: kökte policy.json ve notes/<yıl>/ (kişisel kasa düzeni)"
+    return None
+
+
 def tara(depo: Path, ref: str, yasaklar: list[re.Pattern]) -> list[tuple[str, int, str]]:
     sonuc = []
-    for yol in dosyalar(depo, ref):
+    yollar = dosyalar(depo, ref)
+    iz = kasa_izi(yollar)
+    if iz:
+        sonuc.append((".bellek-vault" if ".bellek-vault" in yollar else "policy.json", 0, iz))
+    for yol in yollar:
         for adkural in satir_tara(yol, yasaklar):
             sonuc.append((yol, 0, adkural))
         txt = icerik(depo, ref, yol)

@@ -23,8 +23,8 @@ https://raw.githubusercontent.com/turkerinal/bellek/main/INSTALL.md dosyasını 
 
 ```bash
 git clone https://github.com/turkerinal/bellek.git ~/bellek-projects/bellek                  # kaynak; vault'a değil
-~/bellek-projects/bellek/bin/bellek setup "$HOME/bellek" --projects "$HOME/bellek-projects" --global
-cd ~/bellek && claude                                                                        # ya da: opencode — her projede çalışır
+~/bellek-projects/bellek/bin/bellek setup "$HOME/bellek-vault" --projects "$HOME/bellek-projects" --global
+cd ~/bellek-vault && claude                                                                        # ya da: opencode — her projede çalışır
 ```
 
 Terminalde bayraksız `bellek setup` (ya da `--sihirbaz`) kurulum sihirbazını açar: önce dili sorar (Türkçe, English
@@ -35,9 +35,10 @@ dili `--dil tr|en|<dil adı>` ile verirler, sihirbazı tamamen kapatmak için `-
 
 `setup` üç özelliği bayrak gerekmeden varsayılan olarak açar (hepsi hata anında fail-open çalışır): yerel CPU vektör araması (diskte ~451 MB / 0,44 GB; kapatmak: `--no-vektor`), giriş yapılmış OpenCode veya Claude Code oturumunuzla anahtarsız gece LLM denetimi (gece başına en çok 20 CLI çağrısı; kaldırmak: `bellek gece kaldir`, kurulumda atlamak: `--no-gece`) ve OpenChamber/OpenCode kuruluysa önerilen ayarları kurma (çakışan üç araç kapalı, sıcak tutma ve sıkıştırma [docs/cache.tr.md](docs/cache.tr.md)'deki gibi; yedekli; güncellemeden sonra ve oturum başında yeniden bakılır, sonradan kurulan da yakalanır; sizin sonraki değişikliğiniz korunur; görmek/geri almak: `./bellek openchamber`, atlamak: `--no-openchamber` ya da `BELLEK_OPENCHAMBER=0`). Global köprü de varsayılan açıktır (atlamak: `--no-global`): yalnız bu makinede kurulu ajan CLI'leri için `.bak` yedeğiyle köprü ekler (geri alma: `bellek install --host <host> --global --uninstall`). Eski `--vektor` ve `--gece` bayrakları uyumluluk için kabul edilir.
 
-Hedef verilmezse `setup` vault'u `~/bellek`'e (içinde bir vault varsa orayı kullanır), proje çalışma
+Hedef verilmezse `setup` vault'u `~/bellek-vault`'a kurar (içinde bulunduğunuz vault'u, `~/.config/bellek/config.json`'daki
+vault'u ya da eski kurulumun `~/bellek` vault'unu yeniden kullanır), proje çalışma
 klasörünü yanına `~/bellek-projects/` olarak kurar ve ikisini `~/.config/bellek/config.json`'a yazar.
-`~/bellek` dolu ve vault değilse durur. Başka yer: `bellek setup <klasör> [--projects <klasör>]`;
+`~/bellek-vault` dolu ve vault değilse durur. Başka yer: `bellek setup <klasör> [--projects <klasör>]`;
 proje klasörü istemezseniz `--no-projects`. Ajanlar hedef verilmeyen kod/proje işini
 `bellek projects dir` klasöründe yapar; kod vault'un içine konmaz (indeks, git, yedek ve gizli bilgi
 taraması vault'u kapsar).
@@ -95,8 +96,8 @@ olamayacak bir kelime modelin cevabında göründü — enjeksiyon gerçekten si
 
 ### Antigravity CLI (`agy`)
 
-`bellek setup` vault'a `.agents/hooks.json` yazar, `cd ~/bellek && agy` ek adım istemez. Vault dışı projeler için:
-`~/bellek/bellek install --host agy --global --vault ~/bellek` (`--uninstall` kaldırır). Kanca ayrıntıları: [docs/hosts.tr.md](docs/hosts.tr.md).
+`bellek setup` vault'a `.agents/hooks.json` yazar, `cd ~/bellek-vault && agy` ek adım istemez. Vault dışı projeler için:
+`~/bellek-vault/bellek install --host agy --global --vault ~/bellek-vault` (`--uninstall` kaldırır). Kanca ayrıntıları: [docs/hosts.tr.md](docs/hosts.tr.md).
 
 ### OpenChamber ile kullanım
 
@@ -120,7 +121,7 @@ Vault klasörünü proje olarak açmak yeter; `.opencode/plugins/bellek.js` ekle
 ## Varsayılan düzen
 
 ```
-~/bellek/                      vault — ikinci beyin (Claude Code / OpenCode burada açılır)
+~/bellek-vault/                vault — ikinci beyin (Claude Code / OpenCode burada açılır)
 ├── notes/ pinned/ current/ …  hafıza
 └── .bellek/motor/             çalışan motor (korumalı; kancalar bunu çağırır)
 ~/bellek-projects/             varsayılan proje çalışma klasörü (vault dışında)
@@ -129,6 +130,25 @@ Vault klasörünü proje olarak açmak yeter; `.opencode/plugins/bellek.js` ekle
 
 Motoru geliştirmek: `~/bellek-projects/bellek/` içinde düzenle → `python3 -m unittest discover -s tests -t .`
 → vault kökünde `./bellek update` (kaynak `.bellek/motor/SOURCE`'tan okunur; duman testi başarısızsa geri alır).
+
+## Kasa klasörünün adı
+
+Yeni kurulumlar kasayı `~/bellek-vault`'a koyar (0.79.0). Eskiden `~/bellek`'ti; bu ad motorun kendi deposunun da adı
+olduğu için ikisi kolayca karışıyordu. Var olan `~/bellek` kasası olduğu gibi çalışmayı sürdürür: motor kasayı adıyla
+değil `.bellek-vault` işaretiyle tanır. Taşımak isteğe bağlıdır ve yalnız kendi terminalinizden yapılır:
+
+```bash
+cd ~/bellek && ./bellek kasa tasi --kuru   # yalnız plan: ne taşınır, ne geride kalır, hangi ayarlar değişir
+./bellek kasa tasi                         # aynı plan, sonra TASI yazınca ~/bellek-vault'a taşır
+cd ~/bellek-vault && ./bellek kasa denetle # denetim: ayar, zamanlayıcı, ajan kancaları, Telegram ayarı yeni klasörü gösteriyor mu
+./bellek kasa geri                         # geri dönüş: eski klasörü ve değişen her ayarı yedeğinden geri koyar
+```
+
+Taşıma git'in izlediği bütün hafızayı (her not, kural ve günlük, tüm dallar ve etiketler) ve saklamaya değer kısa bir
+durum listesini (açık kurcalama kayıtları, yedek deposunun gizlilik doğrulaması, ücretli LLM kararları, vektör
+önbelleği) kopyalar. Geri kalan her şey (arama indeksi, eski oturum dosyaları, iç hata günlüğü, eski motor kopyaları,
+önbellekler) eski klasörde kalır ve hiçbir şey silinmez: eski klasör, siz arşivlemeye ya da kaldırmaya karar verene
+kadar yedeğinizdir. `~/.bashrc` gibi kabuk dosyalarına dokunulmaz; plan eski klasörü hâlâ anan satırları listeler.
 
 ## Geliştirme modu
 

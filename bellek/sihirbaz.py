@@ -321,6 +321,6 @@ def gerekli(args, interaktif: bool) -> bool:
 
 if __name__ == "__main__":  # elle deneme: python -m bellek.sihirbaz
     try:
-        print(calistir(Path.home() / "bellek", Path.home() / "bellek-projects"))
+        print(calistir(Path.home() / "bellek-vault", Path.home() / "bellek-projects"))
     except Iptal as e:
         print(iptal_metni(e), file=sys.stderr)

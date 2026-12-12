@@ -4,9 +4,9 @@
 
 ## Antigravity CLI (`agy`)
 
-`bellek setup` vault'a `.agents/hooks.json` yazar: `cd ~/bellek && agy` ek adım istemez. Vault dışı projelerde de
+`bellek setup` vault'a `.agents/hooks.json` yazar: `cd ~/bellek-vault && agy` ek adım istemez. Vault dışı projelerde de
 bellek isteniyorsa kişisel köprü (agy'nin kişisel kanca dosyası `~/.gemini/config/hooks.json`, yalnız `bellek` girdisi eklenir,
-başka kancalara dokunulmaz): `~/bellek/bellek install --host agy --global --vault ~/bellek`; kaldırmak: aynı komut `--uninstall`.
+başka kancalara dokunulmaz): `~/bellek-vault/bellek install --host agy --global --vault ~/bellek-vault`; kaldırmak: aynı komut `--uninstall`.
 Kanca olayları (agy 1.5.14'te canlı doğrulandı, S-90): `SessionStart` kartı (kalıcı `systemMessage`), `PreInvocation`
 (tur başına bir kez) ilgili kayıtlar + kullanıcı mesajı alıntı yakalama (`lastUserInput`), `PreToolUse` yazma kapısı
 (`write_file`/`edit_file`/`write_to_file`/`replace_file_content`/… + `run_command` kabuk kapısı + MCP), `PostToolUse` düzenleme izi,

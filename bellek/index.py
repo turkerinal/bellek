@@ -310,6 +310,37 @@ def _remap_home(p: Path) -> Path:
     return cand if cand != p and cand.exists() else p
 
 
+_ESKI_KASA_CACHE: dict = {}
+
+
+def _eski_kasa() -> Path | None:
+    """Yapılandırmadaki taşıma öncesi kasa yolu (`vault_eski`, S-129); dosya değişmedikçe önbellekten."""
+    from .projects import _config_file, _read_config
+    f = _config_file()
+    try:
+        key = (str(f), f.stat().st_mtime_ns)
+    except OSError:
+        return None
+    if _ESKI_KASA_CACHE.get("key") != key:
+        v = _read_config().get("vault_eski")
+        _ESKI_KASA_CACHE.update(key=key, val=Path(v).expanduser() if isinstance(v, str) and v else None)
+    return _ESKI_KASA_CACHE.get("val")
+
+
+def _remap_eski_kasa(vault: Path, p: Path) -> Path:
+    """Kasa taşındıysa (S-129) kayıtlardaki eski kasa içi mutlak yol yeni kasaya çevrilir. Eski klasör yedek olarak
+    durduğu için yol orada da bulunur; yine de güncel olan yeni kasadır. Kayıt YENİDEN YAZILMAZ."""
+    ek = _eski_kasa()
+    if ek is None:
+        return p
+    try:
+        rel = p.relative_to(ek)
+    except ValueError:
+        return p
+    cand = Path(vault) / rel
+    return cand if cand.exists() else p
+
+
 def resolve_file_ref(vault: Path, ref: str, *, remap: bool = False) -> Path:
     ref = ref[5:] if ref.startswith("file:") else ref
     m = _LINE_SUFFIX.match(ref)
@@ -318,6 +349,10 @@ def resolve_file_ref(vault: Path, ref: str, *, remap: bool = False) -> Path:
     p = Path(ref).expanduser()
     if not p.is_absolute():
         p = Path(vault) / p
+    if remap:
+        q = _remap_eski_kasa(vault, p)
+        if q is not p:
+            return q
     if remap and not p.exists():
         q = _remap_home(Path(ref))
         return q if q.exists() else p

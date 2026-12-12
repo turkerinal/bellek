@@ -154,6 +154,14 @@ def check(script: str | None, cwd: str, vault: Path | None) -> str | None:
         vis = visibility(url)
         if vis in ("local", "private"):
             continue
+        from . import kasa
+        iz = kasa.kasa_izi(top)
+        if iz:  # S-129: kişisel kasa izi taşıyan depo herkese açık/bilinmeyen uzağa hiç gönderilmez
+            where = {"public": "a PUBLIC GitHub repository", "unknown": "a remote whose visibility is unknown"}[vis]
+            return (f"bellek push gate: blocked. Repository '{gizlilik.root_label(top)}' looks like a personal bellek "
+                    f"vault ({iz}) and `git push` goes to {where}. Personal memory never goes to a public remote. "
+                    f"Do not push. Tell the user; a vault is backed up only to a private repository "
+                    f"(`bellek github kur`).")
         rep = gizlilik.push_check(top, remote=name)
         secrets = rep.get("secrets") or []
         if not secrets:

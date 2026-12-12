@@ -31,7 +31,7 @@ Needs no API key, no account and no root.
 Tell the user plainly what will happen by default before running anything:
 
 - bellek is a **local** memory engine: records live on the user's computer as plain Markdown files.
-- **Folders:** creates the **vault** (`~/bellek`, the memory) and the **projects folder** (`~/bellek-projects`), clones
+- **Folders:** creates the **vault** (`~/bellek-vault`, the memory) and the **projects folder** (`~/bellek-projects`), clones
   the source into `~/bellek-projects/bellek`, and writes the two folder paths to `~/.config/bellek/config.json`.
 - **Local vector search — CPU (default ON; opt-out `--no-vektor`):** installs CPU-only vector search in a private venv
   (`fastembed` + `onnxruntime`, ~232 MB on disk) and downloads the local `embeddinggemma-300m` q4 ONNX model (~219 MB on
@@ -63,7 +63,7 @@ Tell the user plainly what will happen by default before running anything:
   Claude Code login, it sends a single `"ping"` prompt with no user data; nightly reviews thereafter send record texts
   to the user's own OpenCode or Claude Code provider.)
 - **Opt-out & custom paths:** tell the user they can say **no** to vector search, nightly LLM review, OpenChamber tool
-  adjustment, or the global bridge (or ask for different folder paths, e.g. if `~/bellek` already exists). Do not ask
+  adjustment, or the global bridge (or ask for different folder paths, e.g. if `~/bellek-vault` already exists). Do not ask
   anything else yet; proceed once they agree.
 
 ## 1. Prerequisites
@@ -101,18 +101,22 @@ the first run and fast-forwards an existing clone:
 BELLEK_REPO="https://github.com/turkerinal/bellek.git"
 BELLEK_DIL="en"
 BELLEK_SRC="$HOME/bellek-projects/bellek"
+BELLEK_KASA="$HOME/bellek-vault"
+# Older installs keep their vault at ~/bellek: reuse it, never create a second vault next to it.
+if [ -f "$HOME/bellek/.bellek-vault" ] && [ ! -f "$HOME/bellek/.bellek-tasindi.json" ]; then BELLEK_KASA="$HOME/bellek"; fi
 if [ -d "$BELLEK_SRC/.git" ]; then git -C "$BELLEK_SRC" pull --ff-only; else git clone "$BELLEK_REPO" "$BELLEK_SRC"; fi
-cd "$HOME" && "$BELLEK_SRC/bin/bellek" setup "$HOME/bellek" --projects "$HOME/bellek-projects" --global --dil "$BELLEK_DIL"
+cd "$HOME" && "$BELLEK_SRC/bin/bellek" setup "$BELLEK_KASA" --projects "$HOME/bellek-projects" --global --dil "$BELLEK_DIL"
 ```
 
 What to know about it:
 
-- **Always pass the target (`~/bellek`) explicitly**, as above. Without a target, `setup` reuses the vault the current
+- **Always pass the target (`~/bellek-vault`, or `~/bellek` when an older install already has its vault there)
+  explicitly**, as above. Without a target, `setup` reuses the vault the current
   directory belongs to (or the one `~/.config/bellek/config.json` points to) and updates *its* engine and paths: you
   could modify an existing vault while thinking it is a fresh install. That is also why the block runs from `$HOME`.
 - `setup` asks nothing here: it runs without a terminal and with flags, so its interactive first-run wizard (language →
   operating system → install with defaults on one key) only opens when a human runs bare `bellek setup` in a terminal.
-  If an agent ever sees the wizard prompt, pass `--sorusuz`. The vault becomes `~/bellek`, the projects folder `~/bellek-projects`; both paths go to
+  If an agent ever sees the wizard prompt, pass `--sorusuz`. The vault becomes `~/bellek-vault`, the projects folder `~/bellek-projects`; both paths go to
   `~/.config/bellek/config.json`. The vault becomes a git repository (every write is a local commit; **never a push**).
 - **CPU vector search is ON by default** (opt-out `--no-vektor`; `--vektor` stays accepted as a no-op). GPU is **not**
   proposed at install because its measured speedup is small for its resource cost (query 16→13 ms, CPU time 72→11 ms,
@@ -132,16 +136,18 @@ What to know about it:
   `agentKnowledgeToolEnabled` (via local API if running, otherwise directly in `settings.json` with a backup), prints one
   line with changed keys, path/backup and `./bellek openchamber` inspect/undo hint, and fails open on error. When
   OpenChamber is not installed, does nothing and prints nothing.
-- `~/bellek` exists and is not a vault: `setup` stops. Do not overwrite anything; ask the user for another folder.
-- `~/bellek` IS already a vault (the user's existing memory): `setup` does not reinstall it; it updates the engine and
-  leaves the data alone. Tell the user "already installed, updated" and what changed.
+- `~/bellek-vault` exists and is not a vault: `setup` stops. Do not overwrite anything; ask the user for another folder.
+- `~/bellek-vault` (or an older install's `~/bellek`) IS already a vault (the user's existing memory): `setup` does not
+  reinstall it; it updates the engine and leaves the data alone. Tell the user "already installed, updated" and what
+  changed. Do not move an older `~/bellek` vault yourself: moving is optional and only the user runs it, from their own
+  terminal (`./bellek kasa tasi --kuru` shows the plan first; see README → "Vault folder name").
 - `git pull --ff-only` fails (the clone has local changes): do not reset or delete anything; show the user the error.
 - Other locations: `"$BELLEK_SRC/bin/bellek" setup <vault-folder> --projects <projects-folder> --global`.
 
 ## 3. Verify
 
 ```bash
-cd ~/bellek
+cd "$BELLEK_KASA"        # ~/bellek-vault (an older install: ~/bellek)
 ./bellek --version
 ./bellek doctor          # must start with "TAMAM" (= OK)
 ./bellek recall "deneme" # must not error (no results on an empty memory is normal)
@@ -151,17 +157,17 @@ If `doctor` is not `TAMAM`, show its output to the user and investigate. Never r
 
 ## 4. Tell the user how to use it
 
-- Memory works automatically in the vault (`~/bellek`) and — for every agent CLI bridged by `--global` — in any project
+- Memory works automatically in the vault (`~/bellek-vault`) and — for every agent CLI bridged by `--global` — in any project
   folder too (Codex also needs a one-time trust approval via `/hooks`).
 - If `--global` was skipped or another agent CLI is installed later, bridge it anytime with
-  `~/bellek/bellek install --host <host> --global --vault ~/bellek` (and undo with `--uninstall`). For `agy`,
+  `~/bellek-vault/bellek install --host <host> --global --vault ~/bellek-vault` (and undo with `--uninstall`). For `agy`,
   `--host agy --global` adds only a `bellek` entry to `~/.gemini/config/hooks.json`.
 - Short IDs (`[@xxxx]`) are **ON by default** on the session card and hook recall context (`./bellek show @xxxx`
   resolves them; turn off with `./bellek prefs --short-ids off`).
 - OpenChamber: opening the vault folder as a project is enough; if OpenChamber was installed, `setup` already turned off
   its three conflicting tool settings (with a backup; inspect or undo with `./bellek openchamber`). Details in README →
   "Using with OpenChamber".
-- Hermes: the plugin is ready under `~/bellek/.hermes/plugins/bellek`; to enable it, ask the user and link it into
+- Hermes: the plugin is ready under `~/bellek-vault/.hermes/plugins/bellek`; to enable it, ask the user and link it into
   `~/.hermes/plugins/` (it touches a global setting, so never do it on your own).
 - Code/project work happens under `~/bellek-projects/`, not inside the vault (`./bellek projects dir`).
 - **Language:** the user can use bellek in any language. Agents reply in the user's language and write records in it;
@@ -213,7 +219,7 @@ the new-version notice:
 
 ## 7. Later
 
-- Update: `cd ~/bellek-projects/bellek && git pull && cd ~/bellek && ./bellek update` (check first:
+- Update: `cd ~/bellek-projects/bellek && git pull && cd ~/bellek-vault && ./bellek update` (check first:
   `./bellek update --check`).
 - Uninstall: `./bellek install --uninstall --host <host>` (and `--global` for bridged hosts) removes hooks;
   `./bellek vektor kaldir` removes vector search; `./bellek gece kaldir` removes nightly LLM review. The vault folder is

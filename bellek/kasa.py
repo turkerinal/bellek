@@ -1,0 +1,894 @@
+"""Kasa (vault) klasörünün adı ve taşınması (S-129).
+
+Yeni kurulumların varsayılan kasa yeri `~/bellek-vault`'tur (0.79.0). Eski kurulumlar `~/bellek` adıyla çalışmayı
+sürdürür: motor kasayı adıyla değil `.bellek-vault` işaretiyle tanır. Eski adlı kasayı yeni yere taşımak
+isteğe bağlıdır ve yalnız kullanıcının kendi terminalinden yapılır (`bellek kasa tasi`).
+
+Taşıma SEÇİCİDİR ve HİÇBİR ŞEY SİLMEZ:
+- Git'in izlediği her şey (notlar, kurallar, günlükler, gömülü motor …) ve tüm dallar, etiketler, uzak izleme
+  dalları ile depo yerel ayarı yeni klasöre geçer. Hafıza eklenerek tutulur (append-only); taşımada ayıklanmaz.
+- `TASINAN_DURUM` listesindeki türetilmiş durum dosyaları da taşınır: açık kurcalama kayıtları, gizlilik
+  doğrulaması, gece/bakım durumu, ücretli LLM kararlarının önbelleği, vektör önbelleği, extra kurulum kaydı.
+- Geri kalan her şey ESKİ klasörde olduğu gibi kalır (yeniden üretilen indeks, eski oturum dosyaları, iç hata
+  günlüğü, kilitler, eski motor kopyaları, önbellekler, git reflog/stash/ulaşılamayan nesneler, git kancaları).
+  Kuru koşu (`--kuru`) bu listeyi boyutlarıyla gösterir. Eski klasör kullanıcı karar verene kadar yedektir.
+
+Taşımadan sonra eski klasörde `.bellek-tasindi.json` işareti durur: motor orada komut çalıştırmaz, yeni yeri
+söyler; ajan kancaları orada susar (PreToolUse kapısı açık kalır). Kasayı gösteren ayar dosyaları (config.json,
+gece/senkron zamanlayıcıları, global ajan kancaları, Telegram/güvenlik ayarı) yedeklenip yeni yola çevrilir;
+her yazılan dosya günlüğe (`~/.config/bellek/tasima.json`) yedeğiyle birlikte kaydedilir. `bellek kasa geri`
+bu yedekleri geri koyar; `bellek kasa denetle` her şeyin yeni yolu gösterdiğini doğrular.
+
+Aynı modülde iki koruma da var: kasanın uzak deposu bellek motorunun kendi (herkese açık) deposu olamaz
+(`motor_deposu_mu`), kasa izi taşıyan bir depo herkese açık uzağa gönderilmez (`kasa_izi`)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import secrets
+import shutil
+import sqlite3
+import subprocess
+import sys
+from pathlib import Path
+
+from . import vcs
+from .vault import is_vault
+
+KASA_ADI = "bellek-vault"
+ESKI_KASA_ADI = "bellek"
+TASINDI = ".bellek-tasindi.json"
+GUNLUK = "tasima.json"
+YEDEK_DIZIN = "tasima-yedek"
+
+# Taşınan türetilmiş durum (git izlemez). Her biri ya güvenlik kaydı ya da yeniden üretmesi pahalı/ücretli.
+TASINAN_DURUM = (
+    ".index/git-taban.json",       # motor dışı commit denetiminin tabanı + AÇIK kurcalama kayıtları (güvenlik)
+    ".index/senkron-durum.json",   # uzak deponun gizli olduğunun son doğrulaması, son başarılı senkron
+    ".index/dikkat.json",          # durum satırındaki açık uyarılar
+    ".index/gece-durum.json",      # son gece turunun sonucu
+    ".index/bakim-durum.json",     # son bakım turunun sonucu
+    ".index/gece-zincir.json",     # LLM halkalarının sağlık geçmişi
+    ".index/ders-baseline.json",   # kullanıcının kaydettiği ders denetimi temel çizgisi
+    ".index/llm_verdicts.json",    # gece LLM kararları (ücretli; yeniden sorulmasın)
+    ".index/kart_kararlari.json",  # kart LLM kararları (ücretli)
+    ".index/doktor_bakim.json",    # doktor bakım LLM kararları (ücretli)
+    ".index/vektor.db",            # vektör önbelleği (yeniden hesaplaması uzun)
+    ".bellek/extra/kurulu.json",   # kurulu extra paketlerin kaydı
+    ".bellek/extra/katalog.json",
+    ".bellek/extra/gosterilen.json",
+)
+SQLITE = (".index/vektor.db",)
+
+# Geride kalanların kısa açıklaması (kuru koşu çıktısı ve plan belgesi bununla aynıdır).
+GERIDE_ACIKLAMA = {
+    ".index/index.db": "arama indeksi (yeni yerde baştan kurulur)",
+    ".index/sessions": "eski ajan oturumlarının geçici durumu",
+    ".index/hatalar.json": "eski iç hata günlüğü",
+    ".index/vektor-sunucu.log": "vektör sunucusu günlüğü",
+    ".index/sistem.json": "donanım taraması önbelleği (kendiliğinden yenilenir)",
+    ".locks": "kilit dosyaları",
+    ".bellek/kaynak": "eski düzenin motor kaynak kopyası",
+    ".bellek/motor.prev": "bir önceki motor sürümü (geri alma kopyası)",
+    ".bellek/motor.bad": "başarısız güncellemeden kalan motor kopyası",
+    ".bellek/motor.new": "yarım kalmış güncelleme kopyası",
+    ".bellek/serve-token": "yerel sunucu anahtarı (yeni yerde yeniden üretilir)",
+    ".bellek/live.json": "canlı durum özeti (türetilmiş)",
+    ".bellek/extra/depo": "extra paket deposunun önbellek kopyası (gerekirse yeniden indirilir)",
+}
+GIT_GERIDE = ("git reflog geçmişi", "git stash kayıtları", "ulaşılamayan git nesneleri",
+              "git kancaları (.git/hooks)", ".git/info/exclude")
+
+
+class KasaError(RuntimeError):
+    pass
+
+
+# ---------------------------------------------------------------- yardımcılar
+
+
+def config_dir() -> Path:
+    from .projects import _config_file
+    return _config_file().parent
+
+
+def gunluk_yolu() -> Path:
+    return config_dir() / GUNLUK
+
+
+def _xdg_config() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+
+
+def _git(root: Path, *args: str, timeout: float = 600) -> subprocess.CompletedProcess:
+    return vcs._git(Path(root), *args, timeout=timeout)
+
+
+def _git_ok(root: Path, *args: str, timeout: float = 600) -> str:
+    r = _git(root, *args, timeout=timeout)
+    if r.returncode != 0:
+        raise KasaError(f"git {' '.join(args[:2])} başarısız: {(r.stderr or r.stdout).strip()[:300]}")
+    return r.stdout
+
+
+def _sha(p: Path) -> str | None:
+    try:
+        return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def _boyut(p: Path) -> int:
+    try:
+        if p.is_symlink() or p.is_file():
+            return p.lstat().st_size
+        return sum(f.lstat().st_size for f in p.rglob("*") if f.is_file() and not f.is_symlink())
+    except OSError:
+        return 0
+
+
+def insan_boyut(n: int) -> str:
+    for birim in ("B", "KB", "MB", "GB"):
+        if n < 1024 or birim == "GB":
+            return f"{n:.0f} {birim}" if birim == "B" else f"{n:.1f} {birim}"
+        n /= 1024
+    return f"{n:.1f} GB"
+
+
+def tasindi(root: Path) -> dict | None:
+    """Bu klasör başka yere taşınmış bir kasa mı? İşaret dosyası `{"yeni": <yol>, ...}`; yoksa/bozuksa None."""
+    try:
+        d = json.loads((Path(root) / TASINDI).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return d if isinstance(d, dict) and isinstance(d.get("yeni"), str) and d["yeni"] else None
+
+
+def tasindi_iletisi(root: Path, d: dict) -> str:
+    return (f"bellek: bu kasa taşındı → {d['yeni']}. Eski klasör ({root}) yalnız yedek olarak duruyor; orada "
+            f"çalışma. Yeni klasörde aç ya da `bellek kasa denetle`.")
+
+
+# ---------------------------------------------------------------- koruma: motor deposu, kasa izi
+
+
+def motor_depolari() -> set[str]:
+    """bellek motorunun ve eklerinin herkese açık depoları (`sahip/depo`, küçük harf)."""
+    from . import extra, github, guncelleme, hatarapor
+    s = {hatarapor.DEPO.lower()}
+    urls = [guncelleme.VARSAYILAN_DEPO, extra.VARSAYILAN_DEPO]
+    try:
+        urls.append(guncelleme.ayar()["depo"])
+    except Exception:  # noqa: BLE001 — ayar okunamadı: yerleşik liste yeter
+        pass
+    for u in urls:
+        sl = github.remote_slug(u)
+        if sl:
+            s.add(sl.lower())
+    return s
+
+
+def motor_deposu_mu(url: str | None) -> bool:
+    from . import github
+    sl = github.remote_slug(url)
+    return bool(sl) and sl.lower() in motor_depolari()
+
+
+def uzaklar(root: Path) -> dict[str, list[str]]:
+    """{uzak adı: [fetch/push adresleri]} (ağa çıkmaz)."""
+    r = _git(root, "remote", "-v", timeout=30)
+    out: dict[str, list[str]] = {}
+    if r.returncode != 0:
+        return out
+    for line in r.stdout.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[1] not in out.get(parts[0], []):
+            out.setdefault(parts[0], []).append(parts[1])
+    return out
+
+
+def uzak_motor_hatalari(root: Path) -> list[str]:
+    """Kasanın bir uzağı motorun kendi deposunu gösteriyorsa HATA iletileri (çevrimdışı denetim)."""
+    if not vcs.is_repo(root):
+        return []
+    hatalar = []
+    for ad, urls in uzaklar(root).items():
+        if any(motor_deposu_mu(u) for u in urls):
+            hatalar.append(f"kasanın uzağı '{ad}' bellek motorunun kendi (herkese açık) deposunu gösteriyor — "
+                           "notlar oraya gönderilmez, senkron durduruldu. Kişisel kasa için private bir depo kullan: "
+                           f"`git remote set-url {ad} <private depo adresi>`")
+    return hatalar
+
+
+_YIL = re.compile(r"^\d{4}$")
+
+
+def kasa_izi(top: Path, ref: str = "HEAD") -> str | None:
+    """Bu depo bir bellek kasası gibi görünüyor mu? (`ref` ağacında kökte `.bellek-vault`, ya da kökte
+    `policy.json` ile `notes/<yıl>/`.) Gerekçe metni ya da None. Okunamazsa None (karar çağırana kalır)."""
+    r = _git(top, "ls-tree", "--name-only", ref, timeout=30)
+    if r.returncode != 0:
+        return None
+    adlar = set(r.stdout.splitlines())
+    if ".bellek-vault" in adlar:
+        return "kökte .bellek-vault işareti var"
+    if "policy.json" in adlar and "notes" in adlar:
+        n = _git(top, "ls-tree", "--name-only", f"{ref}:notes", timeout=30)
+        if n.returncode == 0 and any(_YIL.match(x) for x in n.stdout.splitlines()):
+            return "kökte policy.json ve notes/<yıl>/ var"
+    return None
+
+
+# ---------------------------------------------------------------- eski yolun geçtiği metinler
+
+
+def _bicim_ciftleri(eski: Path, yeni: Path) -> list[tuple[str, str]]:
+    """Eski kasa yolunun metinlerde görülebilecek biçimleri ve yeni karşılıkları."""
+    es, ys = str(eski), str(yeni)
+    out = [(es, ys)]
+    je, jy = json.dumps(es)[1:-1], json.dumps(ys)[1:-1]
+    if je != es:
+        out.append((je, jy))
+    if os.sep != "/":
+        out.append((es.replace(os.sep, "/"), ys.replace(os.sep, "/")))
+    h = str(Path.home())
+    if es.startswith(h + os.sep):
+        rel_e = es[len(h) + 1:].replace(os.sep, "/")
+        rel_y = ys[len(h) + 1:].replace(os.sep, "/") if ys.startswith(h + os.sep) else None
+        for on in ("~/", "$HOME/", "${HOME}/", "%h/"):
+            out.append((on + rel_e, (on + rel_y) if rel_y else ys))
+    return out
+
+
+def _desen(bicim: str) -> re.Pattern:
+    # Önünde yol/sözcük karakteri, ardında ad devamı (`bellek-projects`, `bellek.json`) olmamalı.
+    return re.compile(r"(?<![\w.~/$%{-])" + re.escape(bicim) + r"(?![\w.-])")
+
+
+def yol_degistir(metin: str, eski: Path, yeni: Path) -> tuple[str, int]:
+    toplam = 0
+    for b_e, b_y in _bicim_ciftleri(eski, yeni):
+        metin, n = _desen(b_e).subn(lambda _m, y=b_y: y, metin)
+        toplam += n
+    return metin, toplam
+
+
+def eski_satirlar(metin: str, eski: Path) -> list[tuple[int, str]]:
+    desenler = [_desen(b) for b, _ in _bicim_ciftleri(eski, eski)]
+    return [(n, s.strip()[:200]) for n, s in enumerate(metin.splitlines(), 1) if any(d.search(s) for d in desenler)]
+
+
+def isaretci_adaylari() -> list[tuple[Path, str, str]]:
+    """Kasa yolunu tutabilen kullanıcı dosyaları: (yol, tür, açıklama). tür "yaz" → taşımada yedeklenip yeni yola
+    çevrilir; "bildir" → dokunulmaz, eski yol geçiyorsa satırları gösterilir (kabuk ayarı, ajanların kendi ayarı)."""
+    from . import gece
+    h, c = Path.home(), _xdg_config()
+    out: list[tuple[Path, str, str]] = []
+    cd = config_dir()
+    try:
+        for f in sorted(cd.iterdir()) if cd.is_dir() else []:
+            if f.is_file() and f.suffix in (".json", ".env", ".toml") and f.name not in (GUNLUK, "config.json"):
+                out.append((f, "yaz", "bellek ayarı"))
+    except OSError:
+        pass
+    sd = gece.systemd_user_dir()
+    try:
+        birimler = sorted(sd.glob("bellek*")) + [sd / "hata-bildir@.service"] + sorted(sd.glob("telegram-yonlendirici*"))
+    except OSError:
+        birimler = []
+    out += [(f, "yaz", "systemd zamanlayıcısı") for f in birimler if f.is_file()]
+    la = h / "Library" / "LaunchAgents"
+    try:
+        out += [(f, "yaz", "macOS zamanlayıcısı") for f in sorted(la.glob("com.bellek*.plist")) if f.is_file()]
+    except OSError:
+        pass
+    for f, ne in ((h / ".claude" / "settings.json", "Claude Code global kancası"),
+                  (h / ".codex" / "hooks.json", "Codex global kancası"),
+                  (h / ".codex" / "config.toml", "Codex ayarı"),
+                  (c / "opencode" / "plugins" / "bellek.js", "OpenCode global eklentisi"),
+                  (h / ".gemini" / "config" / "hooks.json", "agy global kancası"),
+                  (Path(os.environ.get("YONLENDIRICI_AYAR_DIZINI") or c / "telegram-yonlendirici") / "ayar.json",
+                   "Telegram yönlendirici ayarı"),
+                  (c / "guvenlik" / "ayar.json", "güvenlik ayarı")):
+        if f.is_file():
+            out.append((f, "yaz", ne))
+    for f, ne in ((h / ".bashrc", "kabuk ayarı"), (h / ".zshrc", "kabuk ayarı"), (h / ".profile", "kabuk ayarı"),
+                  (h / ".bash_profile", "kabuk ayarı"), (h / ".zprofile", "kabuk ayarı"),
+                  (c / "fish" / "config.fish", "kabuk ayarı"),
+                  (h / ".claude.json", "Claude Code ayarı (MCP, proje geçmişi)"),
+                  (c / "opencode" / "opencode.json", "OpenCode ayarı"), (c / "opencode" / "opencode.jsonc", "OpenCode ayarı"),
+                  (h / ".gemini" / "config" / "mcp_config.json", "agy MCP ayarı"),
+                  (h / ".gemini" / "settings.json", "Gemini ayarı")):
+        if f.is_file():
+            out.append((f, "bildir", ne))
+    oc = c / "openchamber"
+    try:
+        out += [(f, "bildir", "OpenChamber ayarı") for f in sorted(oc.glob("*.json")) if f.is_file()]
+    except OSError:
+        pass
+    seen, uniq = set(), []
+    for f, t, ne in out:
+        if f not in seen:
+            seen.add(f)
+            uniq.append((f, t, ne))
+    return uniq
+
+
+def _oku(p: Path) -> str | None:
+    try:
+        return p.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def isaretci_tara(eski: Path) -> list[dict]:
+    """Eski kasa yolunu içeren aday dosyalar (config.json ayrıca ele alınır)."""
+    out = []
+    for f, tur, ne in isaretci_adaylari():
+        txt = _oku(f)
+        if txt is None:
+            continue
+        satirlar = eski_satirlar(txt, eski)
+        if satirlar:
+            out.append({"yol": str(f), "tur": tur, "ne": ne, "satirlar": satirlar if tur == "bildir" else [],
+                        "adet": len(satirlar)})
+    return out
+
+
+# ---------------------------------------------------------------- plan (kuru koşu)
+
+
+def _ignored_files(root: Path) -> list[str]:
+    r = _git(root, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", timeout=120)
+    return [x for x in r.stdout.split("\0") if x] if r.returncode == 0 else []
+
+
+def _grup(rel: str) -> str:
+    parts = rel.split("/")
+    if parts[0] == ".bellek" and len(parts) >= 3 and parts[1] == "extra":
+        return "/".join(parts[:3])
+    if parts[0] in (".index", ".bellek") and len(parts) >= 2:
+        anah = "/".join(parts[:2])
+        return re.sub(r"(index\.db)-(wal|shm)$", r"\1", anah)
+    if "__pycache__" in parts:
+        return "__pycache__"
+    return parts[0] if len(parts) > 1 else rel
+
+
+def geride_kalanlar(root: Path, tasinan: set[str], izlenmeyen: list[str]) -> list[dict]:
+    """Eski klasörde kalacakların gruplu listesi: {"yol", "adet", "boyut", "ne"}."""
+    gruplar: dict[str, dict] = {}
+    for rel in _ignored_files(root):
+        if rel in tasinan or rel == TASINDI:
+            continue
+        g = _grup(rel)
+        e = gruplar.setdefault(g, {"yol": g, "adet": 0, "boyut": 0, "ne": GERIDE_ACIKLAMA.get(g, "")})
+        e["adet"] += 1
+        e["boyut"] += _boyut(root / rel)
+    for rel in izlenmeyen:
+        g = rel.rstrip("/")
+        gruplar[g] = {"yol": g, "adet": 1, "boyut": _boyut(root / g), "ne": "git'in izlemediği dosya (taşınmaz)",
+                      "izlenmeyen": True}
+    for e in gruplar.values():
+        if not e["ne"]:
+            e["ne"] = "önbellek/geçici dosya" if e["yol"] in ("__pycache__",) or e["yol"].endswith((".tmp",)) \
+                else "türetilmiş ya da geçici dosya"
+    return sorted(gruplar.values(), key=lambda e: e["yol"])
+
+
+def _status(root: Path) -> tuple[list[str], list[str]]:
+    """(değişen izlenen yollar, izlenmeyen yollar)."""
+    out = _git_ok(root, "status", "--porcelain=v1", "-z", "--untracked-files=normal", timeout=120)
+    degisen, izlenmeyen = [], []
+    for e in [x for x in out.split("\0") if x]:
+        if len(e) < 4:
+            continue
+        (izlenmeyen if e[:2] == "??" else degisen).append(e[3:])
+    return degisen, [x for x in izlenmeyen if x != TASINDI]
+
+
+def plan(kaynak: Path, hedef: Path | None = None, *, izlenmeyen_kalsin: bool = False) -> dict:
+    """Taşıma planı. `engeller` boş değilse uygulanmaz. Hiçbir şeye yazmaz."""
+    kaynak = Path(kaynak).expanduser().resolve()
+    hedef = Path(hedef).expanduser() if hedef else Path.home() / KASA_ADI
+    hedef = hedef.parent.resolve() / hedef.name
+    p: dict = {"kaynak": str(kaynak), "hedef": str(hedef), "engeller": [], "uyarilar": [], "tasinan_durum": [],
+               "geride": [], "git_geride": list(GIT_GERIDE), "isaretciler": [], "izlenmeyen": []}
+    eng = p["engeller"]
+    if not is_vault(kaynak):
+        eng.append(f"{kaynak} bir bellek kasası değil (.bellek-vault yok)")
+        return p
+    t = tasindi(kaynak)
+    if t:
+        eng.append(f"bu kasa zaten taşınmış → {t['yeni']}")
+        return p
+    if hedef == kaynak or kaynak in hedef.parents or hedef in kaynak.parents:
+        eng.append("hedef kaynağın içinde ya da kaynak hedefin içinde olamaz")
+    if hedef.is_symlink() or (hedef.exists() and (not hedef.is_dir() or any(hedef.iterdir()))):
+        eng.append(f"hedef {hedef} zaten var ve boş değil (üzerine yazılmaz)")
+    if not hedef.parent.is_dir():
+        eng.append(f"hedefin üst klasörü yok: {hedef.parent}")
+    if not vcs.available():
+        eng.append("git kurulu değil")
+        return p
+    if not vcs.is_repo(kaynak):
+        eng.append("kasa bir git deposu değil: taşıma git ile doğrulanır (`bellek git init` sonra yeniden dene)")
+        return p
+    if _git(kaynak, "symbolic-ref", "-q", "HEAD", timeout=30).returncode != 0:
+        eng.append("HEAD bir dalda değil (ayrık HEAD); önce dala geç")
+    if _git(kaynak, "rev-parse", "-q", "--verify", "HEAD", timeout=30).returncode != 0:
+        eng.append("kasada henüz commit yok (`bellek commit`)")
+        return p
+    try:
+        degisen, izlenmeyen = _status(kaynak)
+    except KasaError as e:
+        eng.append(str(e))
+        return p
+    if degisen:
+        eng.append(f"commit edilmemiş {len(degisen)} değişiklik var ({', '.join(degisen[:3])}…): önce `bellek commit`")
+    p["izlenmeyen"] = izlenmeyen
+    if izlenmeyen and not izlenmeyen_kalsin:
+        eng.append(f"git'in izlemediği {len(izlenmeyen)} dosya var ({', '.join(izlenmeyen[:3])}): bunlar taşınmaz. "
+                   "Önemliyse önce commit et; eski klasörde kalabilirlerse `--izlenmeyen-kalsin` ver")
+    try:
+        susp = vcs.guarded(kaynak)
+    except (OSError, subprocess.SubprocessError, RuntimeError) as e:
+        susp = [("?", str(e))]
+    if susp:
+        eng.append("korumalı yapılandırmada açıklanmamış değişiklik var (`bellek doctor`): "
+                   + ", ".join(x for x, _ in susp[:3]))
+    p["tasinan_durum"] = [{"yol": rel, "boyut": _boyut(kaynak / rel)} for rel in TASINAN_DURUM
+                          if (kaynak / rel).is_file()]
+    p["geride"] = geride_kalanlar(kaynak, {d["yol"] for d in p["tasinan_durum"]}, izlenmeyen)
+    p["isaretciler"] = isaretci_tara(kaynak)
+    from .projects import _read_config
+    cv = _read_config().get("vault")
+    p["config_kasa"] = cv if isinstance(cv, str) else None
+    if p["config_kasa"] and Path(p["config_kasa"]).expanduser().resolve() != kaynak:
+        p["uyarilar"].append(f"config.json başka bir kasayı gösteriyor ({p['config_kasa']}); ona dokunulmaz")
+    if sys.platform == "win32":
+        p["uyarilar"].append("Windows Görev Zamanlayıcısı görevleri yeni yola çevrilmez: taşımadan sonra "
+                             "`bellek gece kur` ve `bellek senkron otomatik --ac` ile yeniden kur")
+    for i in p["isaretciler"]:
+        if i["tur"] == "bildir":
+            p["uyarilar"].append(f"{i['yol']} eski yolu içeriyor ({i['ne']}); dokunulmaz, taşımadan sonra elle düzelt")
+    return p
+
+
+def plan_metni(p: dict) -> str:
+    L = [f"Kasa taşıma planı: {p['kaynak']} → {p['hedef']}", ""]
+    L.append("Yeni klasöre geçecekler:")
+    L.append("  - git'in izlediği her şey (notlar, kurallar, günlükler, gömülü motor), tüm dallar, etiketler, "
+             "uzaklar ve depo ayarı")
+    for d in p["tasinan_durum"]:
+        L.append(f"  - {d['yol']} ({insan_boyut(d['boyut'])})")
+    L += ["", "Eski klasörde olduğu gibi kalacaklar (silinmez):"]
+    for e in p["geride"]:
+        L.append(f"  - {e['yol']} — {e['ne']} ({e['adet']} dosya, {insan_boyut(e['boyut'])})")
+    for g in p["git_geride"]:
+        L.append(f"  - {g}")
+    L += ["", "Yeni yola çevrilecek ayar dosyaları (önce yedeklenir):"]
+    if p.get("config_kasa"):
+        L.append("  - ~/.config/bellek/config.json (kasa yolu)")
+    for i in p["isaretciler"]:
+        if i["tur"] == "yaz":
+            L.append(f"  - {i['yol']} — {i['ne']} ({i['adet']} yer)")
+    bildir = [i for i in p["isaretciler"] if i["tur"] == "bildir"]
+    if bildir:
+        L += ["", "Eski yolu içeren ama DOKUNULMAYACAK dosyalar (elle düzelt):"]
+        for i in bildir:
+            L.append(f"  - {i['yol']} — {i['ne']}")
+            for n, s in i["satirlar"][:5]:
+                L.append(f"      {n}: {s}")
+    if p["uyarilar"]:
+        L += ["", "Uyarılar:"] + [f"  - {u}" for u in p["uyarilar"] if "dokunulmaz, taşımadan" not in u]
+    if p["engeller"]:
+        L += ["", "TAŞIMA YAPILAMAZ:"] + [f"  - {e}" for e in p["engeller"]]
+    else:
+        L += ["", "Taşımadan önce açık ajan oturumlarını kapat. Taşıma geri alınabilir: `bellek kasa geri`."]
+    return "\n".join(L)
+
+
+# ---------------------------------------------------------------- uygulama
+
+
+def _yerel_ayar(root: Path) -> list[tuple[str, str]]:
+    out = _git_ok(root, "config", "--local", "--list", "-z", timeout=30)
+    pairs = []
+    for e in [x for x in out.split("\0") if x]:
+        k, _, v = e.partition("\n")
+        pairs.append((k, v))
+    return pairs
+
+
+_ATLANAN_AYAR = ("core.repositoryformatversion", "core.bare", "core.logallrefupdates", "core.worktree")
+
+
+def _git_kopyala(kaynak: Path, gecici: Path, eski: Path, yeni: Path) -> None:
+    gecici_uzak = "bellek-tasima-kaynak"
+    _git_ok(gecici.parent, "clone", "-q", "--no-local", "--no-checkout", "--origin", gecici_uzak,
+            str(kaynak), str(gecici))
+    for k, v in _yerel_ayar(kaynak):
+        if k in _ATLANAN_AYAR or k.startswith(f"remote.{gecici_uzak}."):
+            continue
+        v2, _ = yol_degistir(v, eski, yeni)
+        _git_ok(gecici, "config", "--add", k, v2, timeout=30)
+    _git_ok(gecici, "fetch", "-q", "--no-tags", "--update-head-ok", gecici_uzak,
+            "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*", "+refs/remotes/*:refs/remotes/*")
+    _git_ok(gecici, "remote", "remove", gecici_uzak, timeout=30)
+    _git_ok(gecici, "reset", "-q", "--hard", "HEAD")
+    if (kaynak / ".git" / "info" / "exclude").is_file():
+        pass  # bilerek taşınmaz (GIT_GERIDE); yalnız izlenmeyen dosyaları etkiler
+
+
+def _sqlite_kopyala(src: Path, dst: Path) -> None:
+    s = sqlite3.connect(src.as_uri() + "?mode=ro", uri=True)
+    try:
+        d = sqlite3.connect(str(dst))
+        try:
+            s.backup(d)
+            ok = d.execute("PRAGMA integrity_check").fetchone()[0]
+        finally:
+            d.close()
+    finally:
+        s.close()
+    if ok != "ok":
+        raise KasaError(f"{src.name} kopyası bozuk çıktı: {ok}")
+
+
+def _durum_kopyala(kaynak: Path, gecici: Path, tasinan: list[str]) -> list[dict]:
+    out = []
+    for rel in tasinan:
+        src, dst = kaynak / rel, gecici / rel
+        dst.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if rel in SQLITE:
+            _sqlite_kopyala(src, dst)
+            out.append({"yol": rel, "sqlite": True})
+            continue
+        shutil.copy2(src, dst)
+        if _sha(src) != _sha(dst):
+            raise KasaError(f"{rel} kopyası kaynakla aynı değil")
+        out.append({"yol": rel, "sha": _sha(dst)})
+    return out
+
+
+def _dogrula(kaynak: Path, gecici: Path) -> None:
+    for args in (("rev-parse", "HEAD"), ("ls-files", "-s"), ("for-each-ref", "--format=%(refname) %(objectname)",
+                                                             "refs/heads", "refs/tags", "refs/remotes")):
+        a, b = _git_ok(kaynak, *args), _git_ok(gecici, *args)
+        if a != b:
+            raise KasaError(f"doğrulama başarısız: `git {' '.join(args[:2])}` kaynakla yeni kopyada farklı")
+    deg, izl = _status(gecici)
+    if deg or izl:
+        raise KasaError(f"doğrulama başarısız: yeni kopyanın çalışma ağacı temiz değil ({(deg + izl)[:3]})")
+    if _git(gecici, "fsck", "--no-progress", "--connectivity-only", timeout=600).returncode != 0:
+        raise KasaError("doğrulama başarısız: yeni kopyada git fsck hata verdi")
+    if not is_vault(gecici):
+        raise KasaError("doğrulama başarısız: yeni kopyada .bellek-vault yok")
+
+
+def _yaz_atomik(p: Path, metin: str) -> None:
+    tmp = p.with_name(f".{p.name}.tasima-{secrets.token_hex(4)}")
+    tmp.write_text(metin, encoding="utf-8", newline="")
+    try:
+        shutil.copymode(p, tmp)
+    except OSError:
+        pass
+    os.replace(tmp, p)
+
+
+def _yedekle(p: Path, yedek_dir: Path, n: int) -> Path:
+    yedek_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        os.chmod(yedek_dir, 0o700)
+    except OSError:
+        pass
+    b = yedek_dir / f"{n:02d}-{p.name}"
+    shutil.copy2(p, b)
+    try:
+        os.chmod(b, 0o600)
+    except OSError:
+        pass
+    return b
+
+
+def _config_cevir(eski: Path, yeni: Path, yedek_dir: Path, kayit: list) -> None:
+    from .projects import _config_file, _read_config
+    f = _config_file()
+    cfg = _read_config()
+    cv = cfg.get("vault")
+    if isinstance(cv, str) and cv and Path(cv).expanduser().resolve() != eski:
+        return  # başka kasayı gösteriyor: kullanıcının seçimi
+    yedek = str(_yedekle(f, yedek_dir, len(kayit))) if f.is_file() else None
+    cfg["vault"] = str(yeni)
+    cfg["vault_eski"] = str(eski)
+    pr = cfg.get("projects")
+    if isinstance(pr, str) and pr:
+        cfg["projects"], _ = yol_degistir(pr, eski, yeni)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    metin = json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"
+    if f.is_file():
+        _yaz_atomik(f, metin)
+    else:
+        f.write_text(metin, encoding="utf-8", newline="")
+    kayit.append({"yol": str(f), "yedek": yedek, "sha_yazilan": _sha(f), "ne": "bellek ayarı (config.json)"})
+
+
+def _isaretci_cevir(eski: Path, yeni: Path, yedek_dir: Path, kayit: list) -> None:
+    for f, tur, ne in isaretci_adaylari():
+        if tur != "yaz":
+            continue
+        txt = _oku(f)
+        if txt is None:
+            continue
+        yeni_txt, n = yol_degistir(txt, eski, yeni)
+        if not n:
+            continue
+        b = _yedekle(f, yedek_dir, len(kayit))
+        _yaz_atomik(f, yeni_txt)
+        kayit.append({"yol": str(f), "yedek": str(b), "sha_yazilan": _sha(f), "ne": ne, "adet": n})
+
+
+def _servisleri_tazele(kayit: list) -> list[str]:
+    """Değişen systemd birimleri için `daemon-reload`; Telegram ayarı değiştiyse yönlendiriciyi yeniden başlat."""
+    from . import gece
+    notlar = []
+    sd = str(gece.systemd_user_dir())
+    systemctl = shutil.which("systemctl")
+    birim = any(k["yol"].startswith(sd) for k in kayit)
+    tele = any(k["ne"] == "Telegram yönlendirici ayarı" for k in kayit)
+    if not systemctl or not (birim or tele):
+        if any(k["ne"] == "macOS zamanlayıcısı" for k in kayit):
+            notlar.append("macOS zamanlayıcıları yeni yola çevrildi; yeniden yüklemek için `bellek gece kur` çalıştır")
+        return notlar
+    if birim:
+        r = subprocess.run([systemctl, "--user", "daemon-reload"], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=30)
+        notlar.append("systemd birimleri yeniden yüklendi" if r.returncode == 0 else
+                      "systemd yeniden yüklenemedi: `systemctl --user daemon-reload` çalıştır")
+    if tele:
+        r = subprocess.run([systemctl, "--user", "try-restart", "telegram-yonlendirici.service"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+        notlar.append("Telegram yönlendirici yeniden başlatıldı" if r.returncode == 0 else
+                      "Telegram yönlendiriciyi yeniden başlat: `systemctl --user restart telegram-yonlendirici`")
+    return notlar
+
+
+def _gunluk_oku() -> dict | None:
+    try:
+        d = json.loads(gunluk_yolu().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return d if isinstance(d, dict) else None
+
+
+def _gunluk_yaz(d: dict) -> None:
+    f = gunluk_yolu()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_name(f".{f.name}.{secrets.token_hex(4)}")
+    tmp.write_text(json.dumps(d, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="")
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp, f)
+
+
+def _kilitler(root: Path):
+    from contextlib import ExitStack
+    from .locking import WaitLock, WriteLock
+    st = ExitStack()
+    try:
+        st.enter_context(WriteLock(root / ".locks" / "write.lock"))
+        for ad in ("git.lock", "senkron-calisma.lock", "gece-llm.lock"):
+            st.enter_context(WaitLock(root / ".locks" / ad, timeout=30.0))
+    except BaseException:
+        st.close()
+        raise
+    return st
+
+
+def _damga(now: str) -> str:
+    return re.sub(r"[^0-9A-Za-z]", "", now)
+
+
+def uygula(kaynak: Path, hedef: Path | None, now: str, *, izlenmeyen_kalsin: bool = False) -> dict:
+    """Taşımayı yapar (yalnız insan terminalinden çağrılır; çağıran denetler). Hiçbir şey silinmez."""
+    from . import __version__
+    kaynak = Path(kaynak).expanduser().resolve()
+    with _kilitler(kaynak):
+        p = plan(kaynak, hedef, izlenmeyen_kalsin=izlenmeyen_kalsin)  # kilit altında yeniden: arada değişmiş olabilir
+        if p["engeller"]:
+            raise KasaError("taşıma yapılamaz: " + "; ".join(p["engeller"]))
+        eski, yeni = Path(p["kaynak"]), Path(p["hedef"])
+        gecici = yeni.parent / f".{yeni.name}.tasiniyor-{secrets.token_hex(4)}"
+        try:
+            _git_kopyala(eski, gecici, eski, yeni)
+            if not is_vault(gecici) and is_vault(eski):
+                shutil.copy2(eski / ".bellek-vault", gecici / ".bellek-vault")
+            kopyalar = _durum_kopyala(eski, gecici, [d["yol"] for d in p["tasinan_durum"]])
+            _dogrula(eski, gecici)
+            if yeni.is_dir():
+                yeni.rmdir()  # plan boş olduğunu doğruladı
+            os.rename(gecici, yeni)
+        except BaseException:
+            from . import _io
+            if gecici.exists():
+                _io.rmtree(gecici, ignore_errors=True)  # yalnız bu çağrının kendi yarım kopyası
+            raise
+        (eski / TASINDI).write_text(json.dumps({"yeni": str(yeni), "ts": now, "surum": __version__},
+                                               ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="")
+        yedek_dir = config_dir() / YEDEK_DIZIN / _damga(now)
+        onceki = _gunluk_oku()
+        gunluk = {"eski": str(eski), "yeni": str(yeni), "ts": now, "surum": __version__, "durum": "yaziliyor",
+                  "dosyalar": [], "tasinan_durum": kopyalar, "geride": [e["yol"] for e in p["geride"]],
+                  "yedek_dizin": str(yedek_dir)}
+        if onceki:
+            gunluk["onceki"] = [{k: onceki.get(k) for k in ("eski", "yeni", "ts", "durum")}] + list(onceki.get("onceki") or [])[:4]
+        _gunluk_yaz(gunluk)
+        try:
+            _config_cevir(eski, yeni, yedek_dir, gunluk["dosyalar"])
+            _isaretci_cevir(eski, yeni, yedek_dir, gunluk["dosyalar"])
+        finally:
+            _gunluk_yaz(gunluk)
+    notlar = _servisleri_tazele(gunluk["dosyalar"])
+    try:
+        from . import index
+        index.rebuild(yeni, now)
+        notlar.append("arama indeksi yeni klasörde kuruldu")
+    except Exception as e:  # noqa: BLE001 — indeks türetilmiştir; ilk komutta yeniden kurulur
+        notlar.append(f"arama indeksi kurulamadı ({type(e).__name__}); ilk komutta yeniden kurulur")
+    gunluk["durum"] = "tamam"
+    gunluk["notlar"] = notlar
+    _gunluk_yaz(gunluk)
+    return {"eski": str(eski), "yeni": str(yeni), "dosyalar": gunluk["dosyalar"], "notlar": notlar,
+            "uyarilar": p["uyarilar"], "geride": p["geride"], "tasinan_durum": kopyalar}
+
+
+# ---------------------------------------------------------------- denetim ve geri dönüş
+
+
+def denetle() -> dict:
+    """Son taşımanın sağlığı: yeni kasa, eski işaret, ayar dosyaları ve kalan eski yol izleri."""
+    g = _gunluk_oku()
+    if not g:
+        return {"ok": True, "tasima": None, "sorunlar": [], "bilgiler": ["kayıtlı bir kasa taşıması yok"]}
+    eski, yeni = Path(g["eski"]), Path(g["yeni"])
+    sorun, bilgi = [], []
+    if g.get("durum") == "geri_alindi":
+        hedef_kasa, bos = eski, yeni
+        bilgi.append(f"son taşıma geri alındı ({g.get('geri_ts')}); kasa yine {eski}")
+    else:
+        hedef_kasa, bos = yeni, eski
+        if g.get("durum") != "tamam":
+            sorun.append("taşıma yarıda kalmış görünüyor (günlük 'tamam' değil): `bellek kasa geri` ile geri al")
+    if not is_vault(hedef_kasa):
+        sorun.append(f"{hedef_kasa} bir kasa değil")
+    elif tasindi(hedef_kasa):
+        sorun.append(f"{hedef_kasa} taşınmış olarak işaretli")
+    t = tasindi(bos)
+    if bos.exists() and (not t or Path(t["yeni"]) != hedef_kasa):
+        sorun.append(f"{bos} klasöründe taşındı işareti yok ya da başka yeri gösteriyor")
+    from .projects import _read_config
+    cv = _read_config().get("vault")
+    if not isinstance(cv, str) or Path(cv).expanduser().resolve() != hedef_kasa:
+        sorun.append(f"config.json kasa olarak {cv!r} gösteriyor, beklenen {hedef_kasa}")
+    if g.get("durum") != "geri_alindi":
+        for i in isaretci_tara(eski):
+            (sorun if i["tur"] == "yaz" else bilgi).append(
+                f"{i['yol']} hâlâ eski yolu içeriyor ({i['ne']}, {i['adet']} yer)"
+                + ("" if i["tur"] == "yaz" else " — elle düzelt"))
+        if vcs.is_repo(eski) and vcs.is_repo(yeni):
+            a = _git(eski, "rev-parse", "HEAD", timeout=30).stdout.strip()
+            b = _git(yeni, "rev-parse", "HEAD", timeout=30).stdout.strip()
+            if a != b:
+                bilgi.append("yeni kasada taşımadan sonra commit var (olağan); eski klasör o ana kadarki kopyadır")
+        for k in g.get("dosyalar") or []:
+            if _sha(Path(k["yol"])) != k.get("sha_yazilan"):
+                bilgi.append(f"{k['yol']} taşımadan sonra değişmiş (geri almada elle bakılır)")
+    if eski.exists() and g.get("durum") == "tamam":
+        bilgi.append(f"eski klasör {eski} yedek olarak duruyor; testlerden sonra yedekleyip kaldırmak senin kararın")
+    return {"ok": not sorun, "tasima": {k: g.get(k) for k in ("eski", "yeni", "ts", "durum", "surum")},
+            "sorunlar": sorun, "bilgiler": bilgi}
+
+
+def denetim_metni(d: dict) -> str:
+    L = []
+    t = d.get("tasima")
+    if t:
+        L.append(f"Kasa taşıması: {t['eski']} → {t['yeni']} ({t['ts']}, durum: {t['durum']})")
+    L += [f"SORUN: {s}" for s in d["sorunlar"]] + [f"bilgi: {b}" for b in d["bilgiler"]]
+    L.append("TAMAM" if d["ok"] else "SORUNLU")
+    return "\n".join(L)
+
+
+def geri(now: str) -> dict:
+    """Son taşımayı geri alır: yeni kasadaki commit'ler eskiye ileri sarılır, ayar dosyaları yedeklerinden geri konur,
+    eski klasörün işareti kaldırılır ve yeni klasör taşındı olarak işaretlenir. Hiçbir klasör silinmez."""
+    g = _gunluk_oku()
+    if not g or g.get("durum") not in ("tamam", "yaziliyor"):
+        raise KasaError("geri alınacak bir kasa taşıması yok")
+    eski, yeni = Path(g["eski"]), Path(g["yeni"])
+    if not is_vault(eski):
+        raise KasaError(f"eski kasa {eski} yerinde değil; geri alınamaz")
+    notlar: list[str] = []
+    with _kilitler(eski):
+        if is_vault(yeni) and vcs.is_repo(yeni) and vcs.is_repo(eski):
+            dal = _git_ok(eski, "symbolic-ref", "--short", "HEAD", timeout=30).strip()
+            ydal = _git(yeni, "symbolic-ref", "--short", "HEAD", timeout=30).stdout.strip()
+            deg, _ = _status(yeni)
+            if deg:
+                raise KasaError(f"yeni kasada commit edilmemiş değişiklik var: önce `bellek commit` ({deg[:3]})")
+            a = _git_ok(eski, "rev-parse", "HEAD", timeout=30).strip()
+            with _kilitler(yeni):
+                b = _git_ok(yeni, "rev-parse", "HEAD", timeout=30).strip()
+                if a != b:
+                    _git_ok(eski, "fetch", "-q", "--no-tags", str(yeni), f"+refs/heads/{ydal}:refs/bellek-geri/{ydal}")
+                    if _git(eski, "merge-base", "--is-ancestor", a, b, timeout=60).returncode != 0:
+                        raise KasaError("eski kasa yeni kasanın atası değil (geçmiş yeniden yazılmış); "
+                                        "geri alma durdu, hiçbir şey değişmedi")
+                    _git_ok(eski, "merge", "-q", "--ff-only", b)
+                    _git(eski, "update-ref", "-d", f"refs/bellek-geri/{ydal}", timeout=30)
+                    notlar.append(f"yeni kasadaki commit'ler eski kasaya alındı ({dal})")
+                (yeni / TASINDI).write_text(json.dumps({"yeni": str(eski), "ts": now, "geri_alindi": True},
+                                                       ensure_ascii=False, indent=2) + "\n",
+                                            encoding="utf-8", newline="")
+        geri_konan, elle = [], []
+        for k in reversed(g.get("dosyalar") or []):
+            f = Path(k["yol"])
+            if not k.get("yedek"):
+                elle.append(f"{f}: taşımadan önce yoktu; elle bak")
+                continue
+            if _sha(f) != k.get("sha_yazilan"):
+                elle.append(f"{f}: taşımadan sonra değişmiş, yedek {k['yedek']} ile elle karşılaştır")
+                continue
+            _yaz_atomik(f, Path(k["yedek"]).read_text(encoding="utf-8"))
+            geri_konan.append({"yol": str(f), "ne": k.get("ne")})
+        try:
+            (eski / TASINDI).unlink()
+        except FileNotFoundError:
+            pass
+    notlar += _servisleri_tazele([{"yol": x["yol"], "ne": x["ne"]} for x in geri_konan])
+    try:
+        from . import index
+        index.rebuild(eski, now)
+    except Exception:  # noqa: BLE001
+        notlar.append("arama indeksi ilk komutta yeniden kurulur")
+    g["durum"] = "geri_alindi"
+    g["geri_ts"] = now
+    _gunluk_yaz(g)
+    return {"kasa": str(eski), "geri_konan": geri_konan, "elle": elle, "notlar": notlar,
+            "yeni_klasor": str(yeni) if yeni.exists() else None}
+
+
+# ---------------------------------------------------------------- doctor ve indeks yardımcıları
+
+
+def eski_kasa(cfg: dict | None = None) -> Path | None:
+    if cfg is None:
+        from .projects import _read_config
+        cfg = _read_config()
+    v = cfg.get("vault_eski")
+    return Path(v).expanduser() if isinstance(v, str) and v else None
+
+
+def doktor(root: Path, report: dict) -> None:
+    root = Path(root)
+    t = tasindi(root)
+    if t:
+        report["errors"].append(f"bu kasa taşındı → {t['yeni']}; eski klasörde çalışma")
+        return
+    for h in uzak_motor_hatalari(root):
+        report["errors"].append(h)
+    if root.name == ESKI_KASA_ADI:
+        report["info"]["kasa_adi"] = (f"kasa eski varsayılan adla duruyor ({ESKI_KASA_ADI}); istersen "
+                                      f"`bellek kasa tasi --kuru` ile ~/{KASA_ADI}'ya taşıma planını gör")
+    ek = eski_kasa()
+    if ek and ek.resolve() != root.resolve():
+        kalan = [i for i in isaretci_tara(ek) if i["tur"] == "yaz"]
+        if kalan:
+            report["warnings"].append("eski kasa yolu şu ayar dosyalarında kaldı: "
+                                      + ", ".join(i["yol"] for i in kalan[:4]) + " — `bellek kasa denetle`")

@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.79.0 — 2026-12-12
+
+- **Vault folder `~/bellek-vault` for new installs (S-129).** The vault folder used to be `~/bellek`, the same name
+  as the engine's own repository. New installs now use `~/bellek-vault`. Existing installs are not changed: a vault
+  at `~/bellek` keeps working, `setup` keeps using it, and the INSTALL block reuses it instead of creating a second
+  vault. `github baglan` clones into `~/bellek-vault` by default.
+- **Optional, selective move: `bellek kasa tasi`.** `bellek kasa tasi --kuru` prints the plan only: what moves, what
+  stays behind and which setting files will point to the new folder. Without `--kuru` the same plan is printed and
+  the move runs only after you type `TASI` in your own terminal; agents only see the plan.
+  - Moves: everything git tracks (all memory, every branch and tag, remotes and repository settings), checked
+    against the old folder (HEAD, file list, refs, clean tree, `git fsck`), plus a short list of state worth
+    keeping: open tamper findings, the backup repository's privacy check, night/maintenance status, paid LLM
+    decisions, the vector cache, the extra package record.
+  - Stays behind, untouched: search index (rebuilt in the new folder), old session files, internal error log, locks,
+    old engine copies, caches, git reflog/stash/unreachable objects and git hooks. Nothing is deleted; the old folder
+    is your backup until you archive or remove it.
+  - Rewritten to the new folder, each backed up first: `config.json`, other `~/.config/bellek` files, systemd or
+    launchd timers, global agent hooks (Claude Code, Codex, OpenCode, agy), Telegram router and security settings.
+    Shell files and the agents' own settings are never edited; the plan lists lines that still name the old folder.
+  - The old folder gets a `.bellek-tasindi.json` marker: commands there stop and name the new folder, context hooks
+    stay quiet, the PreToolUse gate keeps working. Record paths that point into the old folder resolve to the new one.
+  - `bellek kasa denetle` checks the result; `bellek kasa geri` undoes it (brings commits made in the new folder back,
+    restores unchanged setting files from backup, deletes nothing).
+- **Protection.** A vault remote that points to the engine's own public repository (`turkerinal/bellek`,
+  `turkerinal/bellek-extra`) is now an offline `doctor` error; sync stops before fetching and automatic sync turns
+  off. The agent push gate refuses to push a repository that looks like a vault to a public or unknown remote, and
+  the release privacy scan reports vault files in the engine tree.
+
 ## 0.78.0 — 2026-12-12
 
 - **Multiple devices with one lead (S-128).** Every device gets a random, stable identity and a name, and one
