@@ -15,7 +15,6 @@ import contextvars
 import hashlib
 import json
 import os
-import platform
 import re
 import shutil
 import subprocess
@@ -240,14 +239,16 @@ _DEVICE: str | None = None
 
 
 def device_id() -> str:
+    """Commit damgasındaki cihaz kimliği (`cihaz.kimlik`): `BELLEK_CIHAZ` misafir etiketi > yerel kimlik
+    (`~/.config/bellek/cihaz.json`, `c-xxxxxxxx`) > eski damga (makine adının sha256 öneki). Kimlik dosyası
+    yoksa damga 0.77 ile birebir aynıdır. Süreç içinde önbelleklenir; `cihaz tanit` önbelleği boşaltır."""
     global _DEVICE
     if _DEVICE is None:
-        label = os.environ.get("BELLEK_CIHAZ", "").strip()[:32]
-        if label:
-            _DEVICE = re.sub(r"[^0-9A-Za-z._-]", "-", label) or "cihaz"
-        else:
-            node = platform.node() or "bilinmeyen"
-            _DEVICE = "cihaz-" + hashlib.sha256(node.encode("utf-8")).hexdigest()[:10]
+        from . import cihaz
+        try:
+            _DEVICE = cihaz.kimlik()["id"]
+        except Exception:  # noqa: BLE001 — damga commit'i düşürmesin (D8): eski kurala dön
+            _DEVICE = cihaz.misafir_etiketi() or cihaz.eski_ozet()
     return _DEVICE
 
 
