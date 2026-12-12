@@ -19,6 +19,62 @@ from __future__ import annotations
 
 import re
 
+class _Checked:
+    """Sağlama toplamı doğrulanan sayı deseni (kimlik/IBAN/kart): regex adayı bulur, `ok` doğrular. `re.Pattern`
+    gibi `search` ve `sub` sunar (gizlilik, hatarapor ve maskeleme aynı arayüzü kullanır)."""
+
+    def __init__(self, rx: "re.Pattern[str]", ok):
+        self.rx, self.ok = rx, ok
+
+    def finditer(self, text: str):
+        return (m for m in self.rx.finditer(text) if self.ok(m.group(0)))
+
+    def search(self, text: str):
+        return next(self.finditer(text), None)
+
+    def sub(self, repl, text: str):
+        def one(m):
+            if not self.ok(m.group(0)):
+                return m.group(0)
+            return repl(m) if callable(repl) else repl
+        return self.rx.sub(one, text)
+
+
+def _digits(s: str) -> str:
+    return "".join(c for c in s if c.isdigit())
+
+
+def _tckn_ok(s: str) -> bool:
+    """T.C. kimlik numarası: 11 hane, ilki 0 değil, 10. ve 11. hane sağlama kuralı."""
+    d = [int(c) for c in s]
+    if len(d) != 11 or d[0] == 0:
+        return False
+    return (sum(d[0:9:2]) * 7 - sum(d[1:8:2])) % 10 == d[9] and sum(d[:10]) % 10 == d[10]
+
+
+def _iban_ok(s: str) -> bool:
+    """IBAN: 15-34 karakter, mod 97 = 1 (ISO 13616)."""
+    c = s.replace(" ", "")
+    if not 15 <= len(c) <= 34:
+        return False
+    rot = c[4:] + c[:4]
+    return int("".join(str(int(ch, 36)) for ch in rot)) % 97 == 1
+
+
+def _card_ok(s: str) -> bool:
+    """Ödeme kartı: 15-19 hane, Luhn geçerli, tek haneden oluşmaz."""
+    d = _digits(s)
+    if not 15 <= len(d) <= 19 or len(set(d)) == 1:
+        return False
+    tot = 0
+    for i, ch in enumerate(reversed(d)):
+        n = int(ch)
+        if i % 2:
+            n = n * 2 - 9 if n > 4 else n * 2
+        tot += n
+    return tot % 10 == 0
+
+
 PATTERNS = (
     ("private_key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
     ("aws_access_key", re.compile(r"\b(AKIA|ASIA)[0-9A-Z]{16}\b")),
@@ -59,6 +115,14 @@ PATTERNS = (
     # scheme://kullanıcı:parola@host — parola kısmı `$`, `<`, `{`, `*`, `%` ile başlıyorsa
     # yer tutucudur (${TOKEN}, <parola>, ***) ve geçer.
     ("url_credentials", re.compile(r"(?i)\b[a-z][a-z0-9+.-]{1,15}://[^\s/:@\"'<>]+:(?![$<{*%])[^\s/@\"'<>]+@[^\s/@\"'<>]+")),
+    # Kişisel katman (0.77.0): kimlik, banka ve kart numaraları hafızaya girmez. Sezgisel (yalnız `tam` düzey: kayıt
+    # yazımı, elle yazılan yüzey): sağlama toplamı tutan rastgele sayı kaynak kodda yanlış alarm olurdu. Kart deseni
+    # 2-6 ile başlar; 1 ile başlayan milisaniye zaman damgaları (13 hane) adayı bile olmaz.
+    ("tc_kimlik", _Checked(re.compile(r"(?<![\d.,])[1-9]\d{10}(?![\d])"), _tckn_ok)),
+    ("iban", _Checked(re.compile(r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?(?![A-Za-z0-9])"),
+                      _iban_ok)),
+    ("card_number", _Checked(re.compile(r"(?<![\d.,])[2-6]\d{3}(?:[ -]?\d{4}){2}[ -]?\d{3,4}(?:[ -]?\d{3})?(?![\d])"),
+                             _card_ok)),
 )
 
 PRECISE = ("private_key", "aws_access_key", "github_token", "anthropic_key", "openai_key", "slack_token",

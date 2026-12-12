@@ -35,7 +35,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
-from . import audit, gate, index, inject, kartbakim, llm, textnorm, vault, views
+from . import audit, gate, index, inject, kartbakim, kisisel, llm, textnorm, vault, views
 from . import constants as C
 
 MAX_TEXT = 500
@@ -222,9 +222,12 @@ def _excerpt(text: str, rec_text: str, limit: int = EXCERPT_CHARS) -> str:
 
 def _newer(conn, rec, state: dict, n: int = 12) -> list[dict]:
     want = textnorm.term_set(rec["text"])
-    rows = conn.execute("SELECT id, kind, created, text FROM notes_meta WHERE kind != 'doc' AND action IS NULL "
-                        "AND scope=? AND created > ? AND id != ?", (rec["scope"], rec["created"], rec["id"])).fetchall()
-    scored = [(len(want & textnorm.term_set(r["text"])), r) for r in rows if state.get(r["id"]) == "active"]
+    rows = conn.execute("SELECT id, kind, created, text, entity, visibility, tags FROM notes_meta WHERE kind != 'doc' "
+                        "AND action IS NULL AND scope=? AND created > ? AND id != ?",
+                        (rec["scope"], rec["created"], rec["id"])).fetchall()
+    # 0.77.0: LLM istemine giren kıyas kayıtları kişisel ve `private` kayıtları taşımaz.
+    scored = [(len(want & textnorm.term_set(r["text"])), r) for r in rows
+              if state.get(r["id"]) == "active" and not kisisel.gece_disi(r)]
     scored = [x for x in scored if x[0] >= 3]
     scored.sort(key=lambda x: (-x[0], x[1]["id"]))
     return [dict(r) for _, r in scored[:n]]
@@ -413,7 +416,8 @@ def _files_for(root: Path, rec, p: Path, fstat: str) -> list[tuple[str, str]]:
 def fix_sources(root: Path, now: str, cfg: llm.Config, summary: dict, cap: int) -> int:
     conn = index.connect(root)
     try:
-        rows = stale_rows(conn)
+        # 0.77.0: kaynağı değişen kayıt metni LLM'e gider; kişisel ve `private` kayıt bakıma girmez (doctor uyarır).
+        rows = [r for r in stale_rows(conn) if not kisisel.gece_disi(r)]
         state = index.validity(conn)
         work = []
         for r in rows:
@@ -544,11 +548,12 @@ def _recent(conn, title: str, old: str, since: str, n: int = 12) -> list[dict]:
     head = textnorm.term_set(main) or textnorm.term_set(title)
     need = 1 if len(head) <= 1 else 2
     state = index.validity(conn)
-    rows = conn.execute("SELECT id, kind, created, text FROM notes_meta WHERE kind IN ('episode','decision','fact') "
-                        "AND action IS NULL AND created >= ?", (since,)).fetchall()
+    rows = conn.execute("SELECT id, kind, created, text, entity, visibility, tags FROM notes_meta "
+                        "WHERE kind IN ('episode','decision','fact') AND action IS NULL AND created >= ?",
+                        (since,)).fetchall()
     scored = []
     for r in rows:
-        if state.get(r["id"]) != "active":
+        if state.get(r["id"]) != "active" or kisisel.gece_disi(r):
             continue
         t = textnorm.term_set(r["text"])
         s = len(head & t)

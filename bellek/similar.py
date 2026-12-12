@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from . import index, textnorm
+from . import index, kisisel, textnorm
 from . import constants as C
 
 SKIP_KINDS = ("episode", "task")  # iş ve oturum kayıtları doğası gereği birbirine benzer
@@ -20,13 +20,14 @@ def jaccard(a: set[str], b: set[str]) -> float:
     return len(a & b) / len(a | b) if a and b else 0.0
 
 
-def active_rows(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    """Karşılaştırmaya girebilecek aktif kayıtlar (karar kayıtları, episode ve task hariç)."""
+def active_rows(conn: sqlite3.Connection, *, gece_disi: bool = False) -> list[sqlite3.Row]:
+    """Karşılaştırmaya girebilecek aktif kayıtlar (karar kayıtları, episode ve task hariç).
+    `gece_disi`: metni LLM sağlayıcısına gidecek koşu için kişisel ve `private` kayıtlar elenir (0.77.0)."""
     state = index.validity(conn)
     return [r for r in conn.execute(
-        "SELECT id, kind, scope, agent, entity, attribute, text, created, content_hash FROM notes_meta "
+        "SELECT id, kind, scope, agent, entity, attribute, text, created, content_hash, visibility, tags FROM notes_meta "
         "WHERE action IS NULL AND kind NOT IN ('episode','task') ORDER BY created, id")
-        if state.get(r["id"]) == "active"]
+        if state.get(r["id"]) == "active" and not (gece_disi and kisisel.gece_disi(r))]
 
 
 def nearest(conn: sqlite3.Connection, *, kind: str, scope: str, agent: str | None, text: str,
@@ -50,13 +51,13 @@ def nearest(conn: sqlite3.Connection, *, kind: str, scope: str, agent: str | Non
     return out[:limit]
 
 
-def pairs(conn: sqlite3.Connection, lo: float, hi: float | None = None) -> list[dict]:
+def pairs(conn: sqlite3.Connection, lo: float, hi: float | None = None, *, gece_disi: bool = False) -> list[dict]:
     """Aynı scope+kind+agent içinde lo ≤ Jaccard (< hi) olan aktif çiftler; her kayıt en çok bir çiftte.
 
     Daha yeni olan kalır (created, sonra id), eskisi öneriye girer.
     """
     groups: dict[tuple, list] = {}
-    for r in active_rows(conn):
+    for r in active_rows(conn, gece_disi=gece_disi):
         groups.setdefault((r["scope"], r["kind"], r["agent"] or ""), []).append(r)
     out, used = [], set()
     for g in groups.values():
