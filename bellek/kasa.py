@@ -1,8 +1,10 @@
-"""Kasa (vault) klasörünün adı ve taşınması (S-129).
+"""Kasa (vault) klasörünün adı ve taşınması (S-129, S-130).
 
-Yeni kurulumların varsayılan kasa yeri `~/bellek-vault`'tur (0.79.0). Eski kurulumlar `~/bellek` adıyla çalışmayı
-sürdürür: motor kasayı adıyla değil `.bellek-vault` işaretiyle tanır. Eski adlı kasayı yeni yere taşımak
-isteğe bağlıdır ve yalnız kullanıcının kendi terminalinden yapılır (`bellek kasa tasi`).
+Yeni kurulumların varsayılan kasa yeri `~/bellek-vault`'tur (0.79.0). Eski `~/bellek` kasaları 0.80.0'dan
+itibaren kurulum (`bellek setup`) ve güncelleme (`bellek update`, `bellek guncelleme uygula`) akışında
+kullanıcıya sorulmadan, insan onayı istemeden kendiliğinden `~/bellek-vault`'a taşınır (`otomatik_tasi`).
+Yalnız eski varsayılan yoldaki (`~/bellek`), taşınmamış ve kullanıcı tarafından geri alınmamış kasalar
+kendiliğinden taşınır; `BELLEK_KASA_OTO=0` otomatik geçişi kapatır.
 
 Taşıma SEÇİCİDİR ve HİÇBİR ŞEY SİLMEZ:
 - Git'in izlediği her şey (notlar, kurallar, günlükler, gömülü motor …) ve tüm dallar, etiketler, uzak izleme
@@ -12,12 +14,16 @@ Taşıma SEÇİCİDİR ve HİÇBİR ŞEY SİLMEZ:
 - Geri kalan her şey ESKİ klasörde olduğu gibi kalır (yeniden üretilen indeks, eski oturum dosyaları, iç hata
   günlüğü, kilitler, eski motor kopyaları, önbellekler, git reflog/stash/ulaşılamayan nesneler, git kancaları).
   Kuru koşu (`--kuru`) bu listeyi boyutlarıyla gösterir. Eski klasör kullanıcı karar verene kadar yedektir.
+- Otomatik geçişte veri kaybı riski taşıyan bir engel varsa (commit edilmemiş değişiklik, git'in izlemediği dosya,
+  git dışı kasa, korumalı kurcalama uyarısı, dolu hedef) taşıma sessizce zorlanmaz: eski klasöre dokunulmadan
+  ertelenir (`durum="ertelendi"`).
 
 Taşımadan sonra eski klasörde `.bellek-tasindi.json` işareti durur: motor orada komut çalıştırmaz, yeni yeri
 söyler; ajan kancaları orada susar (PreToolUse kapısı açık kalır). Kasayı gösteren ayar dosyaları (config.json,
 gece/senkron zamanlayıcıları, global ajan kancaları, Telegram/güvenlik ayarı) yedeklenip yeni yola çevrilir;
 her yazılan dosya günlüğe (`~/.config/bellek/tasima.json`) yedeğiyle birlikte kaydedilir. `bellek kasa geri`
-bu yedekleri geri koyar; `bellek kasa denetle` her şeyin yeni yolu gösterdiğini doğrular.
+bu yedekleri geri koyar (ve bir sonraki güncellemede yeniden kendiliğinden taşınmasını engeller);
+`bellek kasa denetle` her şeyin yeni yolu gösterdiğini doğrular.
 
 Aynı modülde iki koruma da var: kasanın uzak deposu bellek motorunun kendi (herkese açık) deposu olamaz
 (`motor_deposu_mu`), kasa izi taşıyan bir depo herkese açık uzağa gönderilmez (`kasa_izi`)."""
@@ -136,6 +142,32 @@ def insan_boyut(n: int) -> str:
             return f"{n:.0f} {birim}" if birim == "B" else f"{n:.1f} {birim}"
         n /= 1024
     return f"{n:.1f} GB"
+
+
+def eski_varsayilan_yol() -> Path:
+    return (Path.home() / ESKI_KASA_ADI).resolve()
+
+
+def yeni_varsayilan_yol() -> Path:
+    return (Path.home() / KASA_ADI).resolve()
+
+
+def otomatik_kapali() -> bool:
+    return os.environ.get("BELLEK_KASA_OTO", "").strip() == "0"
+
+
+def geri_alinmis_mi(kaynak: Path) -> bool:
+    """Bu klasörün önceki taşınması `bellek kasa geri` ile geri alındı mı? Öyleyse otomatik geçiş yinelenmez."""
+    g = _gunluk_oku()
+    if not g or g.get("durum") != "geri_alindi":
+        return False
+    eski = g.get("eski")
+    if not isinstance(eski, str) or not eski:
+        return False
+    try:
+        return Path(eski).expanduser().resolve() == Path(kaynak).expanduser().resolve()
+    except OSError:
+        return False
 
 
 def tasindi(root: Path) -> dict | None:
@@ -289,9 +321,12 @@ def isaretci_adaylari() -> list[tuple[Path, str, str]]:
                   (h / ".codex" / "hooks.json", "Codex global kancası"),
                   (h / ".codex" / "config.toml", "Codex ayarı"),
                   (c / "opencode" / "plugins" / "bellek.js", "OpenCode global eklentisi"),
+                  (c / "opencode" / "agents" / "asistan.md", "Telegram asistanı tanımı"),
                   (h / ".gemini" / "config" / "hooks.json", "agy global kancası"),
                   (Path(os.environ.get("YONLENDIRICI_AYAR_DIZINI") or c / "telegram-yonlendirici") / "ayar.json",
                    "Telegram yönlendirici ayarı"),
+                  (Path(os.environ.get("BELLEK_SERVIS_AYAR") or c / "bellek-servis") / "ayar.json",
+                   "bellek servisi ayarı"),
                   (c / "guvenlik" / "ayar.json", "güvenlik ayarı")):
         if f.is_file():
             out.append((f, "yaz", ne))
@@ -511,14 +546,19 @@ def _git_kopyala(kaynak: Path, gecici: Path, eski: Path, yeni: Path) -> None:
     gecici_uzak = "bellek-tasima-kaynak"
     _git_ok(gecici.parent, "clone", "-q", "--no-local", "--no-checkout", "--origin", gecici_uzak,
             str(kaynak), str(gecici))
-    for k, v in _yerel_ayar(kaynak):
-        if k in _ATLANAN_AYAR or k.startswith(f"remote.{gecici_uzak}."):
-            continue
-        v2, _ = yol_degistir(v, eski, yeni)
-        _git_ok(gecici, "config", "--add", k, v2, timeout=30)
     _git_ok(gecici, "fetch", "-q", "--no-tags", "--update-head-ok", gecici_uzak,
             "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*", "+refs/remotes/*:refs/remotes/*")
     _git_ok(gecici, "remote", "remove", gecici_uzak, timeout=30)
+    ayarlar = [(k, v) for k, v in _yerel_ayar(kaynak)
+               if k not in _ATLANAN_AYAR and not k.startswith(f"remote.{gecici_uzak}.")
+               and not (k.startswith("branch.") and k.endswith(".remote") and v == gecici_uzak)]
+    temizlenen: set[str] = set()
+    for k, v in ayarlar:
+        if k not in temizlenen:
+            _git(gecici, "config", "--unset-all", k, timeout=30)
+            temizlenen.add(k)
+        v2, _ = yol_degistir(v, eski, yeni)
+        _git_ok(gecici, "config", "--add", k, v2, timeout=30)
     _git_ok(gecici, "reset", "-q", "--hard", "HEAD")
     if (kaynak / ".git" / "info" / "exclude").is_file():
         pass  # bilerek taşınmaz (GIT_GERIDE); yalnız izlenmeyen dosyaları etkiler
@@ -695,8 +735,9 @@ def _damga(now: str) -> str:
     return re.sub(r"[^0-9A-Za-z]", "", now)
 
 
-def uygula(kaynak: Path, hedef: Path | None, now: str, *, izlenmeyen_kalsin: bool = False) -> dict:
-    """Taşımayı yapar (yalnız insan terminalinden çağrılır; çağıran denetler). Hiçbir şey silinmez."""
+def uygula(kaynak: Path, hedef: Path | None, now: str, *, izlenmeyen_kalsin: bool = False,
+           otomatik: bool = False) -> dict:
+    """Seçici, doğrulanmış ve geri alınabilir taşımayı yapar. Hiçbir şey silinmez."""
     from . import __version__
     kaynak = Path(kaynak).expanduser().resolve()
     with _kilitler(kaynak):
@@ -719,13 +760,16 @@ def uygula(kaynak: Path, hedef: Path | None, now: str, *, izlenmeyen_kalsin: boo
             if gecici.exists():
                 _io.rmtree(gecici, ignore_errors=True)  # yalnız bu çağrının kendi yarım kopyası
             raise
-        (eski / TASINDI).write_text(json.dumps({"yeni": str(yeni), "ts": now, "surum": __version__},
-                                               ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="")
+        isaret = {"yeni": str(yeni), "ts": now, "surum": __version__}
+        if otomatik:
+            isaret["otomatik"] = True
+        (eski / TASINDI).write_text(json.dumps(isaret, ensure_ascii=False, indent=2) + "\n",
+                                    encoding="utf-8", newline="")
         yedek_dir = config_dir() / YEDEK_DIZIN / _damga(now)
         onceki = _gunluk_oku()
         gunluk = {"eski": str(eski), "yeni": str(yeni), "ts": now, "surum": __version__, "durum": "yaziliyor",
-                  "dosyalar": [], "tasinan_durum": kopyalar, "geride": [e["yol"] for e in p["geride"]],
-                  "yedek_dizin": str(yedek_dir)}
+                  "otomatik": bool(otomatik), "dosyalar": [], "tasinan_durum": kopyalar,
+                  "geride": [e["yol"] for e in p["geride"]], "yedek_dizin": str(yedek_dir)}
         if onceki:
             gunluk["onceki"] = [{k: onceki.get(k) for k in ("eski", "yeni", "ts", "durum")}] + list(onceki.get("onceki") or [])[:4]
         _gunluk_yaz(gunluk)
@@ -745,7 +789,81 @@ def uygula(kaynak: Path, hedef: Path | None, now: str, *, izlenmeyen_kalsin: boo
     gunluk["notlar"] = notlar
     _gunluk_yaz(gunluk)
     return {"eski": str(eski), "yeni": str(yeni), "dosyalar": gunluk["dosyalar"], "notlar": notlar,
-            "uyarilar": p["uyarilar"], "geride": p["geride"], "tasinan_durum": kopyalar}
+            "uyarilar": p["uyarilar"], "geride": p["geride"], "tasinan_durum": kopyalar,
+            "otomatik": bool(otomatik)}
+
+
+def otomatik_aday(kaynak: Path) -> tuple[bool, str]:
+    """Bu kasa güncelleme/kurulumda kendiliğinden `~/bellek-vault`'a taşınmaya aday mı?
+    Yalnız eski varsayılan yoldaki (`~/bellek`), taşınmamış, geri alınmamış ve `config.json` ile
+    çelişmeyen kasalar adaydır."""
+    if otomatik_kapali():
+        return False, "BELLEK_KASA_OTO=0 ile kapalı"
+    kaynak = Path(kaynak).expanduser().resolve()
+    if kaynak != eski_varsayilan_yol():
+        return False, f"eski varsayılan ~/{ESKI_KASA_ADI} klasörü değil"
+    if not is_vault(kaynak):
+        return False, "bir bellek kasası değil"
+    if tasindi(kaynak):
+        return False, "zaten taşınmış"
+    if geri_alinmis_mi(kaynak):
+        return False, "önceki taşıma kullanıcı tarafından geri alınmış"
+    from .projects import _read_config
+    cv = _read_config().get("vault")
+    if isinstance(cv, str) and cv:
+        try:
+            if Path(cv).expanduser().resolve() != kaynak:
+                return False, f"config.json başka bir kasayı gösteriyor ({cv})"
+        except OSError:
+            pass
+    return True, ""
+
+
+def otomatik_tasi(kaynak: Path, now: str, *, hedef: Path | None = None) -> dict:
+    """Mevcut `~/bellek` kasasını kullanıcıya sormadan, güvenli biçimde `~/bellek-vault`'a taşır.
+
+    - Aday değilse dokunmaz (`durum="gerek_yok"`).
+    - Güvenlik engeli varsa (commit edilmemiş değişiklik, izlenmeyen dosya, git yok, korumalı kurcalama
+      uyarısı, dolu hedef) veri kaybı riskine girmez, eski klasöre dokunmadan erteler (`durum="ertelendi"`).
+    - İşaret konduktan sonra yarıda kesilirse (`durum="yarida"`) açıkça bildirir (`bellek kasa geri`)."""
+    kaynak = Path(kaynak).expanduser().resolve()
+    aday, neden = otomatik_aday(kaynak)
+    if not aday:
+        return {"durum": "gerek_yok", "kaynak": str(kaynak), "neden": neden}
+    p = plan(kaynak, hedef, izlenmeyen_kalsin=False)
+    if p["engeller"]:
+        return {"durum": "ertelendi", "kaynak": str(kaynak), "hedef": p["hedef"],
+                "engeller": p["engeller"], "neden": "; ".join(p["engeller"])}
+    from .locking import LockBusy, LockTimeout
+    try:
+        r = uygula(kaynak, hedef, now, izlenmeyen_kalsin=False, otomatik=True)
+    except (KasaError, LockBusy, LockTimeout, OSError) as e:
+        t = tasindi(kaynak)
+        if t:
+            return {"durum": "yarida", "kaynak": str(kaynak), "yeni": t["yeni"], "neden": str(e)}
+        return {"durum": "ertelendi", "kaynak": str(kaynak), "hedef": p["hedef"],
+                "engeller": [str(e)], "neden": str(e)}
+    return {"durum": "tasindi", "eski": r["eski"], "yeni": r["yeni"], "dosyalar": r["dosyalar"],
+            "notlar": r["notlar"], "uyarilar": r["uyarilar"], "geride": r["geride"],
+            "tasinan_durum": r["tasinan_durum"]}
+
+
+def otomatik_ozet(res: dict) -> list[str]:
+    """`otomatik_tasi` sonucunu kullanıcıya okunur satırlar hâlinde özetler (`gerek_yok` → boş)."""
+    d = res.get("durum")
+    if d == "tasindi":
+        n = len(res.get("dosyalar") or [])
+        out = [f"kasa: otomatik taşındı {res['eski']} → {res['yeni']} ({n} ayar dosyası yedeklenip çevrildi; "
+               "eski klasör yedek olarak duruyor; geri alma: `bellek kasa geri`)"]
+        out += [f"kasa uyarısı: {u}" for u in res.get("uyarilar") or []]
+        return out
+    if d == "ertelendi":
+        return [f"kasa: otomatik taşıma ertelendi ({res.get('neden', '?')}) — eski klasöre dokunulmadı; "
+                "hazır olunca: `bellek kasa tasi`"]
+    if d == "yarida":
+        return [f"kasa: UYARI — otomatik taşıma yarıda kaldı ({res.get('neden', '?')}); "
+                "`bellek kasa denetle` ya da `bellek kasa geri`"]
+    return []
 
 
 # ---------------------------------------------------------------- denetim ve geri dönüş
@@ -791,7 +909,7 @@ def denetle() -> dict:
                 bilgi.append(f"{k['yol']} taşımadan sonra değişmiş (geri almada elle bakılır)")
     if eski.exists() and g.get("durum") == "tamam":
         bilgi.append(f"eski klasör {eski} yedek olarak duruyor; testlerden sonra yedekleyip kaldırmak senin kararın")
-    return {"ok": not sorun, "tasima": {k: g.get(k) for k in ("eski", "yeni", "ts", "durum", "surum")},
+    return {"ok": not sorun, "tasima": {k: g.get(k) for k in ("eski", "yeni", "ts", "durum", "surum", "otomatik")},
             "sorunlar": sorun, "bilgiler": bilgi}
 
 
@@ -884,8 +1002,8 @@ def doktor(root: Path, report: dict) -> None:
     for h in uzak_motor_hatalari(root):
         report["errors"].append(h)
     if root.name == ESKI_KASA_ADI:
-        report["info"]["kasa_adi"] = (f"kasa eski varsayılan adla duruyor ({ESKI_KASA_ADI}); istersen "
-                                      f"`bellek kasa tasi --kuru` ile ~/{KASA_ADI}'ya taşıma planını gör")
+        report["info"]["kasa_adi"] = (f"kasa eski varsayılan adla duruyor ({ESKI_KASA_ADI}); `bellek update` ya da "
+                                      f"`bellek kasa tasi` ile ~/{KASA_ADI}'ya taşınır (`--kuru` planı gösterir)")
     ek = eski_kasa()
     if ek and ek.resolve() != root.resolve():
         kalan = [i for i in isaretci_tara(ek) if i["tur"] == "yaz"]

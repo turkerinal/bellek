@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.80.0 — 2026-12-12
+
+- **Automatic vault move (S-130).** An existing `~/bellek` vault now moves to `~/bellek-vault` by itself during
+  `bellek setup`, `bellek update` and `bellek guncelleme uygula`, without a question. Only the old default folder
+  moves, and only when it was not moved before, the move was not undone with `bellek kasa geri`, and `config.json`
+  does not point to another vault. When the move could lose data (uncommitted changes, files git does not track, a
+  vault that is not a git repository, an unexplained change in protected settings, a target folder that is not
+  empty) it is put off and the old folder is left untouched. `BELLEK_KASA_OTO=0` turns the automatic move off.
+- `bellek kasa tasi` no longer asks you to type `TASI`; `--kuru` still prints only the plan, and `--oto` runs the
+  automatic move (does nothing unless the folder qualifies). `setup ~/bellek-vault` with an empty target and an
+  unmoved `~/bellek` vault updates and moves the old vault instead of opening a second, empty one.
+- `bellek gece kur --timeout SECONDS` sets the time limit for a single LLM call (`BELLEK_LLM_TIMEOUT`).
+- The nightly and upkeep verification prompts limit any search to the vault and the projects folder.
+
 ## 0.79.0 — 2026-12-12
 
 - **Vault folder `~/bellek-vault` for new installs (S-129).** The vault folder used to be `~/bellek`, the same name

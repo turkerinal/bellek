@@ -253,17 +253,50 @@ class Move(Base):
         kasa.doktor(self.old, rep)
         self.assertTrue(any("taşındı" in e for e in rep["errors"]))
 
-    def test_cli_needs_human_terminal(self):
+    def test_cli_moves_without_prompt(self):
+        """S-130: `kasa tasi` onay sormaz (TASI yok); `--kuru` yalnız planı gösterir."""
         env = {**os.environ}
-        r = subprocess.run([sys.executable, str(REPO / "bin/bellek"), "kasa", "tasi"], capture_output=True,
-                           text=True, cwd=str(self.old), env=env, timeout=120, stdin=subprocess.DEVNULL)
-        self.assertEqual(r.returncode, 3, r.stderr)
-        self.assertIn("Eski klasörde olduğu gibi kalacaklar", r.stdout)
-        self.assertFalse(self.new.exists())
         r = subprocess.run([sys.executable, str(REPO / "bin/bellek"), "kasa", "tasi", "--kuru"], capture_output=True,
                            text=True, cwd=str(self.old), env=env, timeout=120)
         self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Eski klasörde olduğu gibi kalacaklar", r.stdout)
         self.assertFalse(self.new.exists())
+        r = subprocess.run([sys.executable, str(REPO / "bin/bellek"), "kasa", "tasi"], capture_output=True,
+                           text=True, cwd=str(self.old), env=env, timeout=300, stdin=subprocess.DEVNULL)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(vault.is_vault(self.new))
+        self.assertEqual(kasa.tasindi(self.old)["yeni"], str(self.new.resolve()))
+
+
+class Otomatik(Base):
+    """S-130: eski varsayılan `~/bellek` kasası kurulum/güncellemede sorusuz taşınır; riskte ertelenir."""
+
+    def test_candidate_rules(self):
+        self.assertEqual(kasa.otomatik_aday(self.old), (True, ""))
+        with mock.patch.dict(os.environ, {"BELLEK_KASA_OTO": "0"}):
+            self.assertFalse(kasa.otomatik_aday(self.old)[0])
+        baska = vault.init_vault(self.tmp / "baska").resolve()
+        self.assertFalse(kasa.otomatik_aday(baska)[0], "yalnız eski varsayılan yol")
+        self._cfg({"vault": str(baska)})
+        self.assertIn("config.json", kasa.otomatik_aday(self.old)[1])
+
+    def test_auto_move_defers_when_risky_and_moves_when_clean(self):
+        (self.old / "AGENTS.md").write_text("değişti\n", encoding="utf-8", newline="")
+        r = kasa.otomatik_tasi(self.old, NOW2)
+        self.assertEqual(r["durum"], "ertelendi")
+        self.assertFalse(self.new.exists())
+        self.assertIsNone(kasa.tasindi(self.old))
+        git(self.old, "checkout", "--", "AGENTS.md")
+        r = kasa.otomatik_tasi(self.old, NOW2)
+        self.assertEqual(r["durum"], "tasindi", r)
+        self.assertTrue(kasa.tasindi(self.old)["otomatik"])
+        self.assertEqual(kasa.otomatik_tasi(self.old, NOW2)["durum"], "gerek_yok")
+
+    def test_rolled_back_move_is_not_repeated(self):
+        kasa.uygula(self.old, None, NOW2)
+        kasa.geri(NOW2)
+        self.assertIn("geri alınmış", kasa.otomatik_aday(self.old)[1])
+
 
     def test_index_maps_old_vault_paths(self):
         from bellek import index
