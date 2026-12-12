@@ -2615,6 +2615,15 @@ def cmd_sync(args) -> int:
     from . import senkron
     root = find_vault(args.vault)
     human = _interactive_human()
+    if getattr(args, "zamanlayici", None):
+        return _sync_zamanlayici(args, root, human)
+    if getattr(args, "zamanli", False):
+        # Yönetici zamanlayıcısı (S-128): yalnız dallı modda ve yalnız yönetici cihazda çalışır; başka yerde sessiz.
+        from . import vcs as _vcs
+        cd = _vcs.cihaz_durumu(root)
+        if cd["mod"] != _vcs.MOD_DALLI or cd["rol"] != _vcs.ROL_YONETICI:
+            return 0
+        args.otomatik = True
     if getattr(args, "otomatik", False):
         gecikme = max(0, min(int(getattr(args, "gecikme", 0) or 0), 600))
         if gecikme:
@@ -2652,6 +2661,14 @@ def cmd_sync(args) -> int:
         return 0
     lines = [f"senkron: {res['remote']}/{res['branch']} · "
              + ("birleştirildi" if res.get("merge") else "getirilecek yeni commit yok")]
+    if res.get("mod") == "dalli":
+        lines.append(f"cihaz dalları: rol {res.get('rol')} · gönderim hedefi {res.get('gonderim_hedefi')}"
+                     + (f" · birleşen: {', '.join(res['birlesen_dallar'])}" if res.get("birlesen_dallar") else ""))
+        if res.get("rol_degisti"):
+            lines.append(res["rol_degisti"])
+        if res.get("tutulan_yollar"):
+            lines.append("cihaz dallarından gelen yöneticiye ait değişiklik alınmadı: "
+                         + "; ".join(f"{e['dal']}: {e['yol']}" for e in res["tutulan_yollar"][:5]))
     if res.get("bulgu_sayisi"):
         lines.append(f"gelen commit'lerde şüpheli {res['bulgu_sayisi']} kayıt: "
                      + "; ".join(f"{e['path']} ({e['reason']})" for e in res["bulgular"][:5])
@@ -2671,6 +2688,32 @@ def cmd_sync(args) -> int:
     lines.append(f"UYARI: {res['uyari']}")
     _out(args, res, "\n".join(lines))
     return 0 if res.get("ok") else 1
+
+
+def _sync_zamanlayici(args, root, human: bool) -> int:
+    """`bellek sync --zamanlayici kur|kaldir|durum`: yöneticinin 10 dakikalık birleştirme zamanlayıcısı (S-128).
+    Kurmak bu makinede kalıcı bir görev açar: yalnız kullanıcının etkileşimli terminalinden."""
+    from . import vcs as _vcs, zamanlayici
+    op = args.zamanlayici
+    if op == "kaldir":
+        _out(args, {"kaldirilan": zamanlayici.uninstall_sync()})
+        return 0
+    cd = _vcs.cihaz_durumu(root)
+    if op == "durum":
+        _out(args, {"kurulu": zamanlayici.sync_installed(), "mod": cd["mod"], "rol": cd["rol"],
+                    "aralik_dk": zamanlayici.SYNC_ARALIK_DK})
+        return 0
+    if not human:
+        print("bellek sync --zamanlayici kur: yalnız kullanıcının etkileşimli terminalinden kurulur", file=sys.stderr)
+        return 1
+    if cd["mod"] != _vcs.MOD_DALLI or cd["rol"] != _vcs.ROL_YONETICI:
+        print("bellek sync --zamanlayici kur: yalnız dallı modda ve yönetici cihazda kurulur "
+              f"(mod {cd['mod']}, rol {cd['rol']})", file=sys.stderr)
+        return 1
+    res = zamanlayici.install_sync(root)
+    _out(args, res, f"yönetici senkronu: {res['zamanlayici']} (her {res['aralik_dk']} dakikada)"
+                    + "".join(f"\nUYARI: {w}" for w in res["uyarilar"]))
+    return 0 if res["zamanlayici"] != "yok" else 1
 
 
 def cmd_status(args) -> int:
@@ -3701,6 +3744,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="kanca için: onaylıysa (policy.json) TTY olmadan gönderir; private doğrulanır")
     s.add_argument("--gecikme", type=int, default=0, metavar="SN",
                    help="yalnız --otomatik ile: önce SN saniye bekle (kuyruk ucu; kanca aralığı dolunca son commit'ler de gitsin)")
+    s.add_argument("--zamanli", action="store_true",
+                   help="yönetici zamanlayıcısı için: yalnız dallı modda yönetici cihazda --otomatik çalışır, başka yerde sessiz çıkar")
+    s.add_argument("--zamanlayici", choices=("kur", "kaldir", "durum"),
+                   help="yöneticinin 10 dakikalık birleştirme zamanlayıcısı (kur: yalnız terminalden, dallı mod + yönetici)")
     s = p("guncelleme", cmd_guncelleme,
           "yeni sürüm bildirimi: durum | kontrol | ac | kapat [--depo URL] | uygula (onaydan sonra pull + update + doctor)")
     s.add_argument("op", nargs="?", default="durum", choices=("durum", "kontrol", "ac", "kapat", "uygula"))
