@@ -1240,6 +1240,20 @@ def cmd_night(args) -> int:
             return 2
     root = find_vault(args.vault)
     now = utcnow()
+    # Çok cihazlı kasa (P3): tekil işler yalnız yönetici cihazda. Uydu turu atlar, nedenini söyler ve (LLM turunda)
+    # gece/bakım durumuna yazar; zamanlayıcı hata saymaz. Yönetici seçilmemişse bugünkü gibi. Yazmayan
+    # `night --dry-run` her cihazda çalışır.
+    if getattr(args, "llm", False) or not args.dry_run:
+        from . import tekil
+        bakim = bool(getattr(args, "bakim", False))
+        tk = tekil.karar(root, "bakim" if bakim else "gece" if getattr(args, "llm", False) else "night", now)
+        if not tk["izin"]:
+            if getattr(args, "llm", False) and not args.dry_run:
+                from . import gece
+                gece.record_skip(root, now, bakim=bakim, reason=tk["neden"])
+            print(f"bellek night: atlandı — {tk['neden']}", file=sys.stderr)
+            _out(args, {"atlandi": True, "rol": tk["rol"], "neden": tk["neden"]})
+            return 0
     if getattr(args, "llm", False):
         if args.dry_run:
             return _night_llm(args, root, now)
@@ -1330,6 +1344,8 @@ def cmd_gece(args) -> int:
     if args.op == "durum":
         d = gece.status(root)
         lines = [f"gece LLM denetimi: {'AÇIK' if d['enabled'] else 'kapalı'}"]
+        if (d.get("tekil") or {}).get("rol") == "uydu":
+            lines.append(f"  {d['tekil']['neden']}")
         if d["enabled"]:
             if d.get("zincir"):
                 lines.append("  yedek zinciri (sırayla denenir): "
@@ -1915,6 +1931,15 @@ def cmd_update(args) -> int:
     from .hosts import install
     from . import vcs
     root = find_vault(args.vault)
+    if not args.check:
+        # Çok cihazlı kasa (P3): motoru yalnız yönetici günceller; uydu yeni motoru senkronla alır (.bellek/motor
+        # kasada izlenir). `--check` salt okunurdur, her cihazda çalışır. Yönetici seçilmemişse bugünkü gibi.
+        from . import tekil
+        tk = tekil.karar(root, "update", utcnow())
+        if not tk["izin"]:
+            res = {"status": "uydu", "rol": tk["rol"], "neden": tk["neden"]}
+            _out(args, res, f"bellek update: atlandı — {tk['neden']}; yeni motor senkronla gelir")
+            return 1
     pre = [] if args.check else _guard_pre(root)
     res = install.update(root, Path(args.source).expanduser() if args.source else None, check_only=args.check)
     if res["status"] == "updated":

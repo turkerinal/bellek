@@ -9,9 +9,10 @@ dokunmaz ve kararı insana bırakır (çelişki, yetim not).
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import subprocess
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from . import audit, filescan, frontmatter, gate, index, kisisel, projects, schema, textnorm, vcs
@@ -472,6 +473,7 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
     _agy(root, report)
     _skill_sapma(root, now, report)
     _senkron(root, now, report)
+    _cihazlar(root, now, report)
     report["ok"] = not report["errors"]
     return report
 
@@ -650,6 +652,175 @@ def _senkron(root: Path, now: str, report: dict) -> None:
     for w in sy.get("uyarilar") or []:
         # Kritik senkron hatası (yedek saatlerce geride) UYARI değil HATA: sessiz bozulma yok.
         (report["errors"] if kr and w.startswith("otomatik senkron art arda") else report["warnings"]).append(w)
+
+
+# ---------------------------------------------------------------- çok cihazlı kasa (P3)
+# Yönetici bu kadar gün görülmezse her cihazda doctor uyarır (devir kullanıcının elindedir, kendiliğinden olmaz).
+YONETICI_SESSIZ_GUN = 2
+_TRAILER_RE = re.compile(r"^" + re.escape(vcs.DEVICE_TRAILER) + r":[ \t]*(\S+)[ \t]*$", re.M)
+_ANA_DALLAR = ("refs/remotes/origin/master", "refs/remotes/origin/main", "refs/heads/master", "refs/heads/main")
+
+
+def _git_out(root: Path, *args: str) -> str | None:
+    try:
+        r = vcs._git(root, *args)
+    except (OSError, subprocess.SubprocessError, RuntimeError):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def _ana_dal(root: Path) -> str | None:
+    """Paylaşılan ana dalın en güncel bilinen ucu: önce uzaktaki (son çekime göre), yoksa yereldeki."""
+    for ref in _ANA_DALLAR:
+        if _git_out(root, "rev-parse", "-q", "--verify", f"{ref}^{{commit}}"):
+            return ref
+    return None
+
+
+def _cihaz_dallari(root: Path) -> list[tuple[str, str]]:
+    """(ref, cihaz kimliği) çiftleri: yereldeki ve uzaklardaki `cihaz/<id>` dalları."""
+    out = _git_out(root, "for-each-ref", "--format=%(refname)", "refs/heads/cihaz/", "refs/remotes/") or ""
+    res = []
+    for ref in out.split():
+        _, sep, cid = ref.partition("/cihaz/")
+        if sep and cid and "/" not in cid and (ref.startswith("refs/heads/cihaz/") or ref.count("/") == 4):
+            res.append((ref, cid))
+    return res
+
+
+def _politika_yoneticisi(text: str | None) -> str | None:
+    if not text:
+        return None
+    try:
+        pol = json.loads(text)
+    except ValueError:
+        return None
+    c = pol.get("cihazlar") if isinstance(pol, dict) else None
+    v = c.get("yonetici") if isinstance(c, dict) else None
+    return v.strip() if isinstance(v, str) and v.strip() else None
+
+
+def _damga(govde: str) -> str | None:
+    m = _TRAILER_RE.findall(govde or "")
+    return m[-1] if m else None
+
+
+def _son_gorulme(root: Path, cid: str) -> int | None:
+    """Bu cihazın damgasını taşıyan en yeni commit'in zamanı (bütün yerel ve uzak dallarda; ağa çıkmaz)."""
+    out = _git_out(root, "log", "--all", "-n", "50", "-F", f"--grep={vcs.DEVICE_TRAILER}: {cid}",
+                   "--format=%ct%x00%B%x1e")
+    best = None
+    for kayit in (out or "").split("\x1e"):
+        ts, _, govde = kayit.strip().partition("\x00")
+        if ts.isdigit() and _damga(govde) == cid:
+            best = max(best or 0, int(ts))
+    return best
+
+
+def _cihazlar(root: Path, now: str, report: dict) -> None:
+    """Çok cihazlı kasa uyarıları (salt okunur, ağa çıkmaz; dallar son çekime göre):
+    - yönetici YONETICI_SESSIZ_GUN gündür görülmedi (yalnız uydu cihazda; devri kullanıcı yapar),
+    - iki yönetici iddiası (politika çakışması ya da bir cihazın kendini yönetici yazdığı dal),
+    - dallı modda eski motor ana dala bir cihaz dalından geçmeden yazdı."""
+    from . import tekil
+    yid = tekil.yonetici_id(root)
+    info: dict = {"mod": tekil.mod(root), "yonetici": yid}
+    report["info"]["cihazlar"] = info
+    if not vcs.is_repo(root):
+        return
+    _iki_yonetici(root, report, yid)
+    if yid is None:
+        return
+    info["rol"] = tekil.karar(root, now=now)["rol"]
+    if info["rol"] == "uydu":
+        _yonetici_sessiz(root, now, report, yid)
+    if info["mod"] == "dalli":
+        _eski_motor(root, report, yid)
+
+
+def _yonetici_sessiz(root: Path, now: str, report: dict, yid: str) -> None:
+    from . import tekil
+    try:
+        simdi = datetime.strptime(now, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return
+    son = _son_gorulme(root, yid)
+    report["info"]["cihazlar"]["yonetici_son"] = son
+    ad = tekil.cihaz_adi(root, yid)
+    oneri = ("tekil işler (gece denetimi, kart ve doktor bakımı, motor güncellemesi) bekliyor; yönetici kalıcı "
+             "olarak kapalıysa bu cihazı yönetici yapmak için `bellek cihaz yonetici-ol` (insan onayıyla)")
+    if son is None:
+        # Hiç commit'i görülmedi: seçimin yapıldığı (politikanın son değiştiği) andan sayılır.
+        ilk = (_git_out(root, "log", "-1", "--format=%ct", "--", "policy.json") or "").strip()
+        if not ilk.isdigit():
+            return
+        gun = int((simdi - int(ilk)) // 86400)
+        if gun >= YONETICI_SESSIZ_GUN:
+            report["warnings"].append(f"yönetici cihazdan ({ad}) hiç commit görülmedi, seçim {gun} gün önce: {oneri}")
+        return
+    gun = int((simdi - son) // 86400)
+    if gun >= YONETICI_SESSIZ_GUN:
+        tarih = datetime.fromtimestamp(son, tz=timezone.utc).strftime("%Y-%m-%d")
+        report["warnings"].append(f"yönetici cihaz ({ad}) {gun} gündür görülmedi (son commit {tarih}, son çekime "
+                                  f"göre): {oneri}")
+
+
+def _iki_yonetici(root: Path, report: dict, yid: str | None) -> None:
+    from . import tekil
+    if (_git_out(root, "ls-files", "-u", "--", "policy.json") or "").strip():
+        report["errors"].append("policy.json çakışmada (iki cihaz aynı anda yönetici olmaya çalışmış olabilir): "
+                                "birleştirme yarım; hangi cihazın yönetici olacağına sen karar ver, o cihazda "
+                                "`bellek cihaz yonetici-ol` (insan onayıyla)")
+        return
+    ana = _ana_dal(root)
+    ana_y = _politika_yoneticisi(_git_out(root, "show", f"{ana}:policy.json")) if ana else None
+    iddia: dict[str, str] = {}  # kimlik -> nerede
+    if ana_y:
+        iddia[ana_y] = "ana dal"
+    ben = tekil.kendi_id()
+    if ben and yid == ben and ana_y and ana_y != ben:
+        iddia.setdefault(ben, "bu cihazın politikası")
+    for ref, cid in _cihaz_dallari(root):
+        v = _politika_yoneticisi(_git_out(root, "show", f"{ref}:policy.json"))
+        if v and v == cid and v != ana_y:  # cihaz kendini yönetici yazmış ama ana dal başkasını söylüyor
+            iddia.setdefault(v, f"cihaz/{cid} dalı")
+    if len(iddia) > 1:
+        kim = ", ".join(f"{tekil.cihaz_adi(root, k)} ({v})" for k, v in sorted(iddia.items()))
+        report["warnings"].append(f"iki yönetici iddiası: {kim}. Tekil işler yalnız bu cihazın politikasındaki "
+                                  "yöneticide çalışır; hangisinin yönetici olacağına sen karar ver, o cihazda "
+                                  "`bellek cihaz yonetici-ol` (insan onayıyla)")
+        report["info"]["cihazlar"]["iddialar"] = iddia
+
+
+def _eski_motor(root: Path, report: dict, yid: str) -> None:
+    """Dallı modda ana dala yalnız yönetici yazar; bir cihaz dalından geçmeden, yönetici dışından gelen commit eski
+    (dalları bilmeyen) bir motorun izidir. Bakılan aralık dallı moda geçişten (politikadaki `mod` satırının son
+    değişimi) bu yana."""
+    from . import tekil
+    ana = _ana_dal(root)
+    if not ana:
+        return
+    gecis = (_git_out(root, "log", "-1", "--format=%ct", "-G", '"mod"', ana, "--", "policy.json") or "").strip()
+    if not gecis.isdigit():
+        return
+    haric = [f"^{ref}" for ref, _ in _cihaz_dallari(root)]
+    since = datetime.fromtimestamp(int(gecis), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    out = _git_out(root, "log", "-n", "200", f"--since={since}", "--format=%x1e%H%x00%B", ana, *haric, "--")
+    yazanlar: dict[str, int] = {}
+    for kayit in (out or "").split("\x1e"):
+        sha, sep, govde = kayit.strip().partition("\x00")
+        if not sep:
+            continue
+        d = _damga(govde) or "damgasız"
+        if d != yid:
+            yazanlar[d] = yazanlar.get(d, 0) + 1
+    if yazanlar:
+        n = sum(yazanlar.values())
+        kim = ", ".join(f"{tekil.cihaz_adi(root, k)} ({v})" for k, v in sorted(yazanlar.items()))
+        report["warnings"].append(f"eski motor ana dala yazdı: {n} commit bir cihaz dalından geçmeden ana dala girdi "
+                                  f"({kim}). Notlar ekleme olduğu için zararsızdır; o cihaz ilk senkronda yeni motoru "
+                                  "alır; almadıysa o cihazda `bellek sync` çalıştır")
+        report["info"]["cihazlar"]["eski_motor"] = yazanlar
 
 
 def _perms(root: Path, now: str, report: dict, fix_safe: bool) -> None:

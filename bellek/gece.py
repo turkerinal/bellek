@@ -349,6 +349,11 @@ def _service_path(cli: str, *more: str) -> str:
 
 
 def _install_scheduler(root: Path, ep: Path, clean_saat: str, warnings: list[str]) -> str:
+    # Çok cihazlı kasa (P3): uyduda zamanlayıcı kurulur ama turlar, bu cihaz yönetici olana dek atlanır.
+    from . import tekil
+    tk = tekil.karar(root, "gece")
+    if not tk["izin"]:
+        warnings.append(tk["neden"] + "; zamanlanmış turlar bu cihaz yönetici olana dek atlanır")
     if _PLATFORM in ("win32", "darwin") and os.environ.get("BELLEK_GECE_ZAMANLAYICI") == "0":
         warnings.append("BELLEK_GECE_ZAMANLAYICI=0: işletim sistemi zamanlayıcısı kurulmadı; elle çalıştırın")
         return "yok"
@@ -764,7 +769,7 @@ def status(root: Path | None = None) -> dict:
     last = load_last_run(vroot)
     if cfg is None:
         return {"enabled": False, "backend": None, "cli": None, "base_host": None, "model": None, "scheduler": "yok",
-                "saat": None, "next_run": None, "last_run": last, "config": str(config_path())}
+                "saat": None, "next_run": None, "last_run": last, "config": str(config_path()), "tekil": _tekil(vroot)}
     backend = cfg.get("backend") or ("cli" if cfg.get("cli") else "endpoint")
     return {
         "enabled": True,
@@ -785,7 +790,16 @@ def status(root: Path | None = None) -> dict:
         "bakim_saat": bakim_timer_saat(),
         "bakim_next_run": bakim_next_run(),
         "bakim_last_run": load_last_bakim(vroot),
+        "tekil": _tekil(vroot),
     }
+
+
+def _tekil(vroot: Path | None) -> dict:
+    """P3: bu cihaz tekil işleri çalıştırır mı (yönetici seçilmemişse rol "")."""
+    if vroot is None:
+        return {"izin": True, "rol": "", "yonetici": None, "neden": ""}
+    from . import tekil
+    return tekil.karar(vroot, "gece")
 
 
 def uninstall(root: Path | None = None, now: str = "") -> dict:
