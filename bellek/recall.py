@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import constants as C
-from . import index, schema, textnorm, vektor
+from . import index, kisisel, schema, textnorm, vektor
 
 
 @dataclass
@@ -266,6 +266,11 @@ def search(root: Path, query: str, *, scope: str, now: str, agent: str | None = 
     if mode not in ("strict", "explicit"):
         raise ValueError(f"bilinmeyen mod: {mode}")
     t0 = time.perf_counter()
+    # P4: özel kayıt kapalı cihazda (ozel_kayit: hayir; misafirde varsayılan) private ve kişisel kayıt aramaya girmez,
+    # `--private` istense de. Tek-dal modunda bağlam boştur, davranış değişmez.
+    ozel_kapali = kisisel.cihaz_baglami(root).ozel_kapali
+    if ozel_kapali:
+        include_private = False
     limit = C.get("recall_limit") if limit is None else limit
     budget = C.get("recall_budget_chars") if budget is None else budget
     own = conn is None
@@ -273,14 +278,15 @@ def search(root: Path, query: str, *, scope: str, now: str, agent: str | None = 
         conn = index.connect(root)
     try:
         lx = _lexical(conn, query, scope=scope, now=now, agent=agent, isolate=isolate, kinds=kinds, as_of=as_of,
-                      exclude_ids=exclude_ids, explain=explain, mode=mode, include_private=include_private)
+                      exclude_ids=exclude_ids, explain=explain, mode=mode, include_private=include_private,
+                      ozel_kapali=ozel_kapali)
         order = list(lx.passed)
         cand = list(lx.cand_ids)
         use_vec = vector is not False and not as_of and (vector is True or vektor.enabled(root))
         if use_vec:
             order, cand = _merge_vector(root, conn, query, lx, order, cand, scope=scope, agent=agent, isolate=isolate,
                                         kinds=kinds, exclude_ids=exclude_ids, explain=explain, mode=mode,
-                                        include_private=include_private)
+                                        include_private=include_private, ozel_kapali=ozel_kapali)
         hits, used, omitted_budget = _pack(order, limit, budget)
         omitted_threshold = len(cand) - len(order)
         reason = "ok" if hits else ("budget" if omitted_budget else lx.reason)
@@ -291,13 +297,15 @@ def search(root: Path, query: str, *, scope: str, now: str, agent: str | None = 
             conn.close()
 
 
-def _eligible_sql(scope: str, *, agent, isolate, kinds, include_private) -> tuple[str, list]:
-    """Sözcüksel aramayla AYNI görünürlük süzgeçleri (kapsam/applies_to, gizlilik, tür, ajan)."""
+def _eligible_sql(scope: str, *, agent, isolate, kinds, include_private, ozel_kapali: bool = False) -> tuple[str, list]:
+    """Sözcüksel aramayla AYNI görünürlük süzgeçleri (kapsam/applies_to, gizlilik, tür, ajan, cihaz özel bayrağı)."""
     scopes = visible_scopes(scope)
     sql = (f"AND (m.scope IN ({','.join('?' * len(scopes))}) OR (m.kind='lesson' AND (',' || m.applies_to || ',') LIKE ?)) ")
     args: list = [*scopes, f"%,{scope},%"]
     if not include_private:
         sql += "AND m.visibility != 'private' "
+    if ozel_kapali:
+        sql += kisisel.ozel_disi_sql("m")
     if kinds:
         sql += f"AND m.kind IN ({','.join('?' * len(kinds))}) "
         args += list(kinds)
@@ -311,9 +319,10 @@ def _eligible_sql(scope: str, *, agent, isolate, kinds, include_private) -> tupl
 
 
 def _merge_vector(root, conn, query, lx: _Lex, order: list[Hit], cand: list[str], *, scope, agent, isolate, kinds,
-                  exclude_ids, explain, mode, include_private) -> tuple[list[Hit], list[str]]:
+                  exclude_ids, explain, mode, include_private, ozel_kapali=False) -> tuple[list[Hit], list[str]]:
     state = index.validity(conn)
-    fsql, fargs = _eligible_sql(scope, agent=agent, isolate=isolate, kinds=kinds, include_private=include_private)
+    fsql, fargs = _eligible_sql(scope, agent=agent, isolate=isolate, kinds=kinds, include_private=include_private,
+                                ozel_kapali=ozel_kapali)
     ids = [r["id"] for r in conn.execute(f"SELECT m.id FROM notes_meta m WHERE m.action IS NULL AND m.kind != 'doc' {fsql}"
                                          "ORDER BY m.id", fargs)
            if state.get(r["id"]) == "active" and r["id"] not in exclude_ids]
@@ -382,7 +391,7 @@ def _pack(order: list[Hit], limit: int, budget: int) -> tuple[list[Hit], int, in
 
 
 def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, as_of, exclude_ids, explain, mode,
-             include_private) -> _Lex:
+             include_private, ozel_kapali=False) -> _Lex:
     qterms = list(dict.fromkeys(textnorm.terms(query)))
     if not qterms:
         return _Lex([], [], [], 0, "no_terms")
@@ -396,7 +405,8 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
         part)}
     idf_max = math.log((n_docs + 1) / 2) + 1
     r_idf = {t: (math.log((n_docs + 1) / (df.get(t, 0) + 1)) + 1) / idf_max for t in qterms}
-    fsql, fargs = _eligible_sql(scope, agent=agent, isolate=isolate, kinds=kinds, include_private=include_private)
+    fsql, fargs = _eligible_sql(scope, agent=agent, isolate=isolate, kinds=kinds, include_private=include_private,
+                                ozel_kapali=ozel_kapali)
     # Dev sorguda (on binlerce benzersiz terim) tek IN listesi SQLite değişken sınırını aşar ("too many SQL
     # variables"; varsayılan 32766, eski sürümlerde 999): terimler parçalara bölünür, ortak terim sayısı toplanır.
     # Bir terim bir notta en çok bir satırdır, dolayısıyla parça toplamları tek sorgunun COUNT'una eşittir.

@@ -114,10 +114,13 @@ class Card:
         return len(self.items)
 
 
-def _rows(conn, scope: str, agent: str | None):
+def _rows(conn, scope: str, agent: str | None, ozel_kapali: bool = False):
+    """Kartın aday kayıtları. P4: `ozel_kapali` (özel kayıt kapalı cihaz) kişisel katmanı da düşürür; private zaten yok."""
     scopes = recall.visible_scopes(scope)
     q = (f"SELECT * FROM notes_meta WHERE action IS NULL AND visibility != 'private' AND (scope IN ({','.join('?' * len(scopes))}) "
          f"OR (kind='lesson' AND (',' || applies_to || ',') LIKE ?))")
+    if ozel_kapali:
+        q += " " + kisisel.ozel_disi_sql()
     args: list = [*scopes, f"%,{scope},%"]
     if agent:
         q += " AND (agent IS NULL OR agent = ?)"
@@ -254,7 +257,13 @@ def _gun_farki(ts: str | None, today: str) -> int | None:
         return None
 
 
-def _line(r, pin_limit: int = 700, label: str | None = None, today: str | None = None) -> str:
+# P4: cihaza bırakılan iş (`cihaz:<ad>` etiketi) çok cihazlı modda işaretlenir; bu cihazın işi bölümün başına gelir.
+FOR_THIS_DEVICE = "(for this device)"
+FOR_DEVICE = "(for device {ad}; leave it to that device)"
+
+
+def _line(r, pin_limit: int = 700, label: str | None = None, today: str | None = None,
+          hedef: str | None = None) -> str:
     # Derinlemesine savunma: diske elle bırakılmış ya da eski sürümün yazdığı kayıt satır sonu
     # taşısa bile her alan tek satır basılır; kart yapısı (## bölüm, - [id] öğe) yalnız bizden gelir.
     r = textnorm.one_line_row(r)
@@ -279,7 +288,12 @@ def _line(r, pin_limit: int = 700, label: str | None = None, today: str | None =
             yas = _gun_farki(r["valid_from"] or r["created"], today)
             if yas is not None and yas >= C.get("card_stale_task_days"):
                 due += f" · open {yas}d, still current?"
-        return f"- [{lid}] {r['text']}{due}"
+        mark = ""
+        if hedef == "bu":
+            mark = FOR_THIS_DEVICE + " "
+        elif hedef == "baska":
+            mark = FOR_DEVICE.format(ad=", ".join(kisisel.cihazlar(kisisel.etiketler(r)))) + " "
+        return f"- [{lid}] {mark}{r['text']}{due}"
     st = "" if r["source_status"] == "fresh" else f" (source: {r['source_status']})"
     prefix = f"- [{lid}] "
     if r["kind"] in ("decision", "episode"):
@@ -597,12 +611,13 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
     sync_err = _sync_error_line(root, ts)
     attn_cand = _attention_line(root, ts, include_sync=False)
     sys_cand = _system_note_line(root, ts)
+    baglam = kisisel.cihaz_baglami(root)
     own = conn is None
     if own:
         conn = index.connect(root)
     try:
         state = index.validity(conn)
-        rows = [r for r in _rows(conn, scope, agent) if state.get(r["id"]) == "active"]
+        rows = [r for r in _rows(conn, scope, agent, baglam.ozel_kapali) if state.get(r["id"]) == "active"]
         topics: dict[str, int] = {}
         core = []
         for r in rows:
@@ -659,7 +674,10 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
             # kayıtları — her biri kendi yenilik sırasıyla — dönüşümlü dizilir: ikisi de bölümün payını paylaşır.
             for name in ("Kullanıcı ve tercihler", "Kurallar ve dersler"):
                 buckets[name] = _interleave(buckets[name])
-        buckets["Açık işler"].sort(key=lambda r: ((r["due"] or "9999")[:10], r["id"]))
+        # P4: çok cihazlı modda bu cihaza bırakılan iş önce, başka cihazınki en sonda (tek-dal: hedef hep None).
+        hedefler = {r["id"]: baglam.hedef(r) for r in buckets["Açık işler"]}
+        _sira = {"bu": 0, None: 1, "baska": 2}
+        buckets["Açık işler"].sort(key=lambda r: (_sira[hedefler[r["id"]]], (r["due"] or "9999")[:10], r["id"]))
         # S-74: tavan dışı kalan karar/oturumlar kart metnine girmez ama sayılır (candidates = returned + omitted).
         sliced = 0
         for name in HISTORY_SECTIONS:
@@ -722,7 +740,7 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
                 if name == USER_SECTION:
                     ln = _date_line(r, *date_info[r["id"]], labels.get(r["id"]))
                 else:
-                    ln = _line(r, pin_limit, labels.get(r["id"]), ts[:10])
+                    ln = _line(r, pin_limit, labels.get(r["id"]), ts[:10], hedefler.get(r["id"]))
                 cost = len(ln) + 1 + (0 if chosen[name] or name in title_paid else len(SECTION_TITLES[name]) + 5)
                 if spent + cost <= remaining:
                     chosen[name].append((r["id"], ln))
@@ -1072,7 +1090,8 @@ def prompt_context(root: Path, prompt: str, scope: str, *, now: str, session: st
         # S-98: mesajda adı geçen konunun kuralları sözcüksel sıralamayı beklemeden, ÖNCE ve tam gelir
         # (kartta yalnız dizin satırındaydılar). Oturumda bir kez: yankı reddi ve tekrar önleme aynı kayıttan.
         state = index.validity(conn)
-        topical = [r for r in _rows(conn, scope, agent)
+        ozel_kapali = kisisel.cihaz_baglami(root).ozel_kapali
+        topical = [r for r in _rows(conn, scope, agent, ozel_kapali)
                    if state.get(r["id"]) == "active" and r["id"] not in seen and _topical(r, scope)]
         hit_topics = mentioned_topics(prompt, [r["topic"] for r in topical])
         matched_topical = [r for r in topical if r["topic"] in hit_topics]
@@ -1091,7 +1110,7 @@ def prompt_context(root: Path, prompt: str, scope: str, *, now: str, session: st
             spent += len(ln) + 1
         # Kişisel katman: mesajda adı geçen kişinin kayıtları (kartta yalnız dizin satırındaydı) konu kayıtlarının
         # ardından, sözcüksel sıralamayı beklemeden gelir. Oturumda bir kez (yankı reddi aynı kayıttan).
-        people = [r for r in _rows(conn, scope, agent)
+        people = [r for r in _rows(conn, scope, agent, ozel_kapali)
                   if state.get(r["id"]) == "active" and r["id"] not in seen and r["id"] not in t_texts
                   and r["kind"] == "fact" and kisisel.kisi_adi(r)]
         hit_people = set(kisisel.adlar_gecen(prompt, [kisisel.kisi_adi(r) for r in people]))
