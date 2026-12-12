@@ -7,6 +7,8 @@ yayın yapılmaz. Vault'u tarayan `bellek gizlilik`ten ayrıdır: bu betik motor
 Kurallar:
 - Ev dizini yolları (`/home/<ad>/`, `/Users/<ad>/`): yer tutucu adlar dışında her ad bulgudur.
 - E-posta adresleri: örnek alan adları (example.com …) ve GitHub noreply dışında her adres bulgudur.
+- Gerçek cihaz kimliği (çok cihaz, P4): `c-` + 8 küçük onaltılık karakter. Kod ve testler uydurma ad kullanır
+  (`cihaz-ornek-a`); tek karakterin tekrarı (`c-00000000`) yer tutucu sayılır.
 - Yasak sözcük listesi: KİŞİSEL terimler (ad, hesap, sağlayıcı, hitap …) depoya YAZILMAZ; satır başına bir düzenli
   ifade olarak `~/.config/bellek/yayin-yasak.txt` (ya da `BELLEK_YAYIN_YASAK`) dosyasından okunur, büyük/küçük harf
   duyarsız. Liste yoksa betik çıkış 2 ile durur (`--yasaksiz` yalnız yerleşik kuralları çalıştırır).
@@ -31,6 +33,8 @@ WIN_EV_RE = re.compile(r"(?i)(?<![\w.])[A-Za-z]:[\\/]Users[\\/]([A-Za-z0-9._<>-]
 ROOT_EV_RE = re.compile(r"(?<![\w.])/root/[A-Za-z0-9._-]+")
 EPOSTA_RE = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)")
 ETIKET_RE = re.compile(r"^v\d{1,4}\.\d{1,4}\.\d{1,4}$")
+# Cihaz kimliği `bellek cihaz tanit` biçimi (c- + 8 onaltılık); önünde/arkasında sözcük ya da tire karakteri olmamalı.
+CIHAZ_ID_RE = re.compile(r"(?<![\w-])c-([0-9a-f]{8})(?![\w-])")
 # Kesin biçimli sır desenleri (`bellek.secretscan.PRECISE` ile uyumlu; betik bağımsız çalışır).
 SIR_DESENLERI = (
     ("private_key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
@@ -96,6 +100,9 @@ def satir_tara(satir: str, yasaklar: list[re.Pattern]) -> list[str]:
             bulgular.append(f"ev dizini yolu ({m.group(0)})")
     if ROOT_EV_RE.search(satir):
         bulgular.append("root ev dizini yolu")
+    for m in CIHAZ_ID_RE.finditer(satir):
+        if len(set(m.group(1))) > 1:
+            bulgular.append("cihaz kimliği")
     for m in EPOSTA_RE.finditer(satir):
         alan = m.group(1).lower()
         yerel = m.group(0).split("@", 1)[0].lower()

@@ -693,8 +693,24 @@ def cmd_extra(args) -> int:
         return e.code
 
 
+def _task_cihaz_tag(args) -> tuple[str | None, int | None]:
+    """P4: `--cihaz <ad>` → `cihaz:<ad>` etiketi; geçersiz ad çıkış 2."""
+    from . import kisisel
+    if not getattr(args, "cihaz", None):
+        return None, None
+    try:
+        return kisisel.cihaz_etiketi(args.cihaz), None
+    except ValueError as e:
+        print(f"bellek: --cihaz: {e}", file=sys.stderr)
+        return None, 2
+
+
 def cmd_task(args) -> int:
+    from . import kisisel  # P4; ortak içe aktarma satırına dokunulmaz (paketler aynı satırı düzenlemesin)
     root = find_vault(args.vault)
+    cihaz_tag, rc = _task_cihaz_tag(args)
+    if rc is not None:
+        return rc
     if args.op == "add":
         extra = {"state": args.state or "open"}
         for k in ("due", "owner"):
@@ -702,6 +718,8 @@ def cmd_task(args) -> int:
                 extra[k] = getattr(args, k)
         if args.strict:
             extra["contract"] = "strict"
+        if cihaz_tag:
+            extra["tags"] = [cihaz_tag]
         dr = vault.Draft(kind="task", text=args.text, scope=_scope(args, root),
                          source={"type": "tool", "ref": f"bellek-cli:task:{utcnow()}"}, extra=extra)
         return _do_write(root, [dr], args)
@@ -723,6 +741,11 @@ def cmd_task(args) -> int:
             print(f"bellek: --state {'|'.join(schema.TASK_STATES)}", file=sys.stderr)
             return 2
         extra = {k: meta[k] for k in ("due", "owner", "contract") if meta.get(k)}
+        # P4: cihaza bırakılan iş durum değişince de o cihazda kalır; `--cihaz` hedefi değiştirir.
+        old_tags = [t for t in (meta.get("tags") or []) if isinstance(t, str)]
+        cihaz_tags = [cihaz_tag] if cihaz_tag else [t for t in old_tags if t.startswith(kisisel.CIHAZ_ONEK)]
+        if cihaz_tags:
+            extra["tags"] = cihaz_tags
         if args.owner:
             extra["owner"] = args.owner
         if args.due:
@@ -734,16 +757,33 @@ def cmd_task(args) -> int:
                          source={"type": "tool", "ref": f"bellek-cli:task-{state}:{args.id}"},
                          supersedes=[args.id], agent=meta.get("agent"), extra=extra)
         return _do_write(root, [dr], args)
+    # P4: özel kayıt kapalı cihazda (çok cihazlı mod) private ve kişisel iş listelenmez; `--cihaz` hedefe göre süzer.
+    ozel_sql = kisisel.ozel_disi_sql() if kisisel.cihaz_baglami(root).ozel_kapali else ""
+    want = cihaz_tag[len(kisisel.CIHAZ_ONEK):] if cihaz_tag else None
     conn = index.connect(root)
     try:
         st = index.validity(conn)
-        rows = [r for r in conn.execute("SELECT id, text, due, task_state, scope, owner FROM notes_meta WHERE kind='task' ORDER BY due, id")
-                if st.get(r["id"]) == "active" and (args.all or r["task_state"] not in schema.TASK_CLOSED)]
+        rows = [r for r in conn.execute("SELECT id, text, due, task_state, scope, owner, visibility, entity, tags "
+                                        f"FROM notes_meta WHERE kind='task' {ozel_sql}ORDER BY due, id")
+                if st.get(r["id"]) == "active" and (args.all or r["task_state"] not in schema.TASK_CLOSED)
+                and (want is None or want in kisisel.cihazlar(kisisel.etiketler(r)))]
     finally:
         conn.close()
-    _out(args, [dict(r) for r in rows], "\n".join(
+
+    def _cihaz_of(r) -> list[str]:
+        return kisisel.cihazlar(kisisel.etiketler(r))
+
+    out_rows = []
+    for r in rows:
+        d = {k: r[k] for k in ("id", "text", "due", "task_state", "scope", "owner")}
+        if _cihaz_of(r):
+            d["cihaz"] = _cihaz_of(r)
+        out_rows.append(d)
+    _out(args, out_rows, "\n".join(
         f"[{r['task_state']}] {r['id']} {r['text']}" + (f" · vade {r['due']}" if r["due"] else "")
-        + (f" · {r['owner']}" if r["owner"] else "") for r in map(textnorm.one_line_row, rows)) or "(açık iş yok)")
+        + (f" · {r['owner']}" if r["owner"] else "")
+        + (f" · cihaz {', '.join(r['cihaz'])}" if r.get("cihaz") else "")
+        for r in map(textnorm.one_line_row, out_rows)) or "(açık iş yok)")
     return 0
 
 
@@ -3732,6 +3772,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--owner")
     s.add_argument("--evidence", action="append")
     s.add_argument("--strict", action="store_true", help="kanıtsız kapatılamaz (completion contract)")
+    s.add_argument("--cihaz", help="işi bir cihaza bırak (cihaz:<ad> etiketi); list: yalnız o cihazın işleri")
     s.add_argument("--scope")
     s.add_argument("--all", action="store_true")
 

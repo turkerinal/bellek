@@ -8,7 +8,12 @@ Kayıtlar bugünkü `fact` kaydıdır; anlamı yalnız iki kuraldan gelir:
 Eski motorlar bu kayıtları sıradan `fact` olarak okur (şema 1). Kart yalnız kullanıcı kaynaklı (`user`/`import`)
 ve `private` olmayan kayıtları gösterir; gece LLM'i kişisel ve `private` kayıtları hiç görmez (`gece_disi`).
 
-Bu modül YAPMAZ: dosya okumaz/yazmaz, indekse bakmaz, saat okumaz (bugün çağırandan gelir).
+Çok cihaz (P4): `cihaz:<ad>` etiketi bir işi bir cihaza bırakır (şemasız kural, `yillik:` gibi). Cihaz bağlamı
+(kimlik, mod, özel kayıt izni) yalnız `cihaz_baglami` üzerinden ve `bellek.cihaz` modülünden (P1) tembel içe aktarmayla
+gelir; modül yoksa ya da mod `tek-dal` ise bağlam boştur ve her şey bugünkü gibi çalışır.
+
+Bu modül YAPMAZ: dosya okumaz/yazmaz, indekse bakmaz, saat okumaz (bugün çağırandan gelir). Tek istisna
+`cihaz_baglami`dır: okumayı `bellek.cihaz` yapar, bu modül yalnız sonucu yorumlar.
 """
 
 from __future__ import annotations
@@ -22,8 +27,14 @@ KISI_ONEK = "kisi-"
 KISISEL_ENTITY = ("rutin", "tarih")
 YILLIK_RE = re.compile(r"^yillik:(\d{2})-(\d{2})\Z")
 HATIRLAT_RE = re.compile(r"^hatirlat:(\d{1,3})\Z")
-# Etiket öneki bu ikisinden biriyse kural etiketidir; biçimi bozuksa doctor uyarır.
+# Cihaza iş (P4): `cihaz:<ad>`; ad küçük harf, rakam ve tire (cihaz adı ya da `c-xxxxxxxx` kimliği). Etiket ≤40 karakter.
+CIHAZ_ONEK = "cihaz:"
+CIHAZ_AD_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,32}[a-z0-9])?\Z")
+# Etiket öneki bu ikisinden biriyse kural etiketidir; biçimi bozuksa doctor uyarır. (`cihaz:` biçimini `task add
+# --cihaz` yazımda denetler; elle yazılmış bozuk `cihaz:` etiketi hiçbir cihazla eşleşmez.)
 KURAL_ONEKLERI = ("yillik:", "hatirlat:")
+# Bugünkü tek cihaz davranışı; P1'in `mod(root)` değeri buysa çok cihaz kuralları devreye girmez.
+TEK_DAL = "tek-dal"
 # Kişi adı mesajda bu uzunluktan kısaysa eşleşme aranmaz ("al", "su" gibi kısa adlar her mesajda geçer).
 AD_MIN = 3
 
@@ -153,3 +164,104 @@ def adlar_gecen(prompt: str, adlar) -> list[str]:
         if re.search(rx, folded):
             out.append(ad)
     return out
+
+
+# --- Çok cihaz (P4) ---------------------------------------------------------------------------------------------
+
+def cihaz_etiketi(ad: str) -> str:
+    """`cihaz:<ad>` etiketi; ad küçültülür, biçimi geçersizse ValueError."""
+    ad = (ad or "").strip().lower()
+    if not CIHAZ_AD_RE.match(ad):
+        raise ValueError(f"geçersiz cihaz adı: {ad!r} (küçük harf, rakam ve tire; en çok 34 karakter)")
+    return CIHAZ_ONEK + ad
+
+
+def cihazlar(tags) -> list[str]:
+    """Kaydın geçerli `cihaz:<ad>` etiketlerindeki adlar (sıralı, tekil)."""
+    out = set()
+    for t in tags:
+        if t.startswith(CIHAZ_ONEK):
+            ad = t[len(CIHAZ_ONEK):].lower()
+            if CIHAZ_AD_RE.match(ad):
+                out.add(ad)
+    return sorted(out)
+
+
+class CihazBaglami:
+    """Bu cihazın çok cihazlı bağlamı. `dalli` False iken (tek-dal ya da P1 yok) çok cihaz kuralları kapalıdır."""
+
+    __slots__ = ("dalli", "adlar", "ozel_kapali")
+
+    def __init__(self, dalli: bool = False, adlar=(), ozel_kapali: bool = False):
+        self.dalli = dalli
+        self.adlar = frozenset(a.lower() for a in adlar if a)
+        self.ozel_kapali = ozel_kapali
+
+    def hedef(self, row) -> str | None:
+        """İş satırının hedefi: "bu" (bu cihaza), "baska" (başka cihaza) ya da None (etiketsiz ya da mod kapalı)."""
+        if not self.dalli:
+            return None
+        ads = cihazlar(etiketler(row))
+        if not ads:
+            return None
+        return "bu" if self.adlar & set(ads) else "baska"
+
+
+BOS_BAGLAM = CihazBaglami()
+
+
+def _alan(v, ad):
+    if isinstance(v, dict):
+        return v.get(ad)
+    return getattr(v, ad, None)
+
+
+def cihaz_baglami(root) -> CihazBaglami:
+    """P1 arayüzünden (`bellek.cihaz`: kimlik(), mod(root), ozel_izinli(root)) bağlamı kurar.
+
+    - Modül yoksa ya da `mod(root)` hata verirse: boş bağlam (bugünkü davranış; fail-open, çünkü mod bilinmiyor).
+    - Mod `tek-dal` ise: boş bağlam.
+    - Mod çok cihazlıysa: `ozel_izinli` hata verirse özel kayıtlar KAPALI sayılır (gizlilikte fail-closed);
+      kimlik okunamazsa cihaz adı boş kalır (bu cihaza iş eşleşmez)."""
+    try:
+        from . import cihaz  # type: ignore[attr-defined]  # P1 (cihaz.py) birleşene dek yok
+    except ImportError:
+        return BOS_BAGLAM
+    try:
+        mod = cihaz.mod(root)
+    except Exception:  # noqa: BLE001 — mod okunamazsa bugünkü davranış
+        return BOS_BAGLAM
+    if not mod or mod == TEK_DAL:
+        return BOS_BAGLAM
+    try:
+        ozel_kapali = not cihaz.ozel_izinli(root)
+    except Exception:  # noqa: BLE001 — gizlilikte kuşkuda gösterme
+        ozel_kapali = True
+    try:
+        k = cihaz.kimlik()
+        adlar = [str(x) for x in (_alan(k, "ad"), _alan(k, "id")) if x]
+    except Exception:  # noqa: BLE001
+        adlar = []
+    return CihazBaglami(True, adlar, ozel_kapali)
+
+
+# Özel kayıt kapalı cihazda (ozel_kayit: hayir) indeks sorgularından düşen kayıtlar: private görünürlük ve
+# kişisel katman (kişi, rutin, tarih varlıkları ve `yillik:` etiketi). `kisisel_mi` ile aynı kural, SQL biçiminde;
+# `yillik:` öneki biçimine bakmadan düşer (bozuk etiketli kayıt da gösterilmez).
+def ozel_disi_sql(alias: str = "") -> str:
+    a = f"{alias}." if alias else ""
+    return (f"AND {a}visibility != 'private' "
+            f"AND NOT (COALESCE({a}entity, '') LIKE '{KISI_ONEK}%' "
+            f"OR COALESCE({a}entity, '') IN ({', '.join(repr(e) for e in KISISEL_ENTITY)}) "
+            f"OR (char(10) || COALESCE({a}tags, '') || char(10)) LIKE '%' || char(10) || 'yillik:%') ")
+
+
+def ozel_kayit_mi(row) -> bool:
+    """Özel kayıt kapalı cihazda gösterilmeyecek kayıt (`ozel_disi_sql` ile aynı kural, satır biçiminde)."""
+    try:
+        vis = row["visibility"]
+    except (KeyError, IndexError):
+        vis = None
+    e = _entity(row)
+    return (vis == "private" or e.startswith(KISI_ONEK) or e in KISISEL_ENTITY
+            or any(t.startswith("yillik:") for t in etiketler(row)))
