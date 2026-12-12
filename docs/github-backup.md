@@ -45,3 +45,40 @@ non-zero and it doesn't print the value, only `yol:satır (desen)`. A secret tha
 stays in the clone and the remote copy: it must be cleaned before pushing (`filter-repo` in the terminal).
 The repository must be **private**; `.index`, session state, locks and `serve-token` stay out of git.
 `bellek backup` produces an unencrypted tar.gz — **don't upload** this archive to the cloud or a repository.
+
+## Device backup
+
+GitHub carries the vault, but not what lives only on a device. `bellek cihaz-yedek` (S-132) keeps those parts in
+the vault's `cihaz-yedek/` folder, encrypted with [age](https://age-encryption.org) (install it first:
+`sudo pacman -S age`, `sudo apt install age`, `brew install age`).
+
+| File in the vault | What it is |
+| --- | --- |
+| `cihaz-yedek/alici.txt` | public key (not a secret); taking a backup needs only this |
+| `cihaz-yedek/anahtar.age` | secret key, locked with your passphrase (age, scrypt) |
+| `cihaz-yedek/<device>/paket.age` | that device's encrypted package |
+| `cihaz-yedek/<device>/icerik.json` | plain summary: item names and counts, no values |
+| `cihaz-yedek/<device>/projeler.json` | info-only list of the projects folder: name, path, remote, branch, last commit |
+| `cihaz-yedek/bagli-projeler.txt` | optional: extra project names (one per line) whose unpushed work goes into the package |
+
+In the package: `~/.config/bellek` (device identity, LLM key, nightly settings), Telegram router settings, token,
+pairing and queue, `~/.config/bellek-servis`, the OpenCode MCP sign-in file, the MCP sections of `~/.claude.json`,
+`opencode.json` and agy's `mcp_config.json`, skills you added by hand (the engine's own skills come with `setup`),
+the Telegram/voice/error-notice service units, and, for projects tied to the vault, only what their remote lacks
+(unpushed commits as a git bundle, uncommitted changes, small untracked files). Left out: vector and voice
+environments, speech models, wayland-mcp's environment (rebuilt; their source is listed), files over 2 MB.
+
+```
+./bellek cihaz-yedek anahtar        # once, in your own terminal: choose the passphrase, write it on paper
+./bellek cihaz-yedek dene           # asks the passphrase, opens the package, writes nothing
+./bellek cihaz-yedek durum          # what is set up, last backup
+./bellek cihaz-yedek al --kuru      # what would go into the package
+```
+
+`bellek sync` (manual and automatic) refreshes the package without a passphrase, at most every 30 minutes and only
+when something changed (`BELLEK_CIHAZ_YEDEK=0` turns it off). On a new device, after cloning the vault and running
+`setup`: `./bellek cihaz-yedek geri --kuru`, then `./bellek cihaz-yedek geri` (add `--anahtari-sakla` to keep the
+secret key on that device). A different existing file is not overwritten without `--ustune`; services are restored
+but not enabled. Without the passphrase the package cannot be opened, by anyone: keep a copy of it off the device.
+A guest device (a `BELLEK_CIHAZ` label, or one the vault registry marks as a guest, such as a web session) takes
+no backup and refuses `anahtar`, `dene` and `geri`, so the secret key never reaches it.

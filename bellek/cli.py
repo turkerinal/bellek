@@ -2820,6 +2820,7 @@ def cmd_sync(args) -> int:
                 senkron.save_state(root, st)
             except OSError:
                 pass
+        _cihaz_yedek_oto(root)
         try:
             senkron.kilit_al(root, utcnow())
             res = senkron.run_auto(root, utcnow(), remote=args.remote)
@@ -2834,6 +2835,8 @@ def cmd_sync(args) -> int:
             print(f"bellek sync --otomatik: {res.get('push_hata') or res.get('push_engellendi') or 'başarısız'}",
                   file=sys.stderr)
         return 0 if res.get("ok") else 1
+    if not args.kontrol:
+        _cihaz_yedek_oto(root)
     try:
         res = senkron.run(root, utcnow(), kontrol=args.kontrol, push=human and not args.no_push,
                           remote=args.remote)
@@ -3689,6 +3692,134 @@ def _cihaz_satir(d: dict) -> str:
     return "\n".join(lines)
 
 
+
+def _cihaz_yedek_oto(root: Path) -> None:
+    """Senkron öncesi cihaz yedeği tazelemesi (S-132): kurulmamışsa sessiz; hata senkronu durdurmaz."""
+    from . import cihazyedek
+    try:
+        now = utcnow()
+        pre = _guard_pre(root)
+        res = cihazyedek.otomatik(root, now)
+        if res.get("yazilan"):
+            _engine_commit(root, now, f"bellek: cihaz yedeği tazelendi ({res.get('cihaz')})", pre,
+                           (cihazyedek.DIZIN + "/",))
+    except Exception as e:  # noqa: BLE001 - yedek senkronu düşürmez
+        print(f"bellek: cihaz yedeği alınamadı ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr)
+
+
+def _cy_satir(d: dict) -> str:
+    lines = [f"age: {'kurulu' if d['age'] else 'YOK (sudo pacman -S age)'} · açık anahtar: "
+             f"{'var' if d['alici'] else 'yok'} · parolalı anahtar: {'var' if d['anahtar'] else 'yok'}"
+             f" · anahtar bu cihazda: {'evet' if d['anahtar_cihazda'] else 'hayır'}",
+             f"bu cihaz: {d['cihaz']}" + (" (misafir: yedek tutulmaz)" if d["misafir"] else "")
+             + f" · son yedek: {d.get('son_yedek') or 'yok'}"
+             + (f" · {d['dosya_sayisi']} dosya" if d.get("dosya_sayisi") is not None else "")]
+    if d.get("bagli_projeler"):
+        lines.append(f"kasaya bağlı projeler: {', '.join(d['bagli_projeler'])}")
+    lines.append(f"kasadaki cihaz paketleri: {', '.join(d['cihaz_paketleri']) or 'yok'}")
+    if not d["alici"]:
+        lines.append("kurmak için kendi terminalinde: bellek cihaz-yedek anahtar")
+    return "\n".join(lines)
+
+
+def cmd_cihaz_yedek(args) -> int:
+    """`bellek cihaz-yedek durum|anahtar|al|dene|geri` (S-132): cihaz parçalarının kasada şifreli yedeği."""
+    from . import cihazyedek as cy
+    root = find_vault(args.vault)
+    now = utcnow()
+    op = args.op
+    try:
+        if op == "durum":
+            d = cy.durum(root)
+            _out(args, d, _cy_satir(d))
+            return 0
+        if op in ("anahtar", "dene", "geri"):
+            cy.misafir_engeli(root, {"anahtar": "anahtar oluşturma", "dene": "paket açma", "geri": "geri yükleme"}[op])
+        if op == "anahtar":
+            if not _interactive_human():
+                print("bellek cihaz-yedek anahtar: parolayı yalnız sen belirlersin; bu komutu kendi terminalinde "
+                      "çalıştır (ajan oturumu çalıştıramaz)", file=sys.stderr)
+                return 2
+            print("Yedeği açacak parolayı belirle. age parolayı iki kez soracak; boş bırakırsan güçlü bir parola "
+                  "üretip gösterir. Parolayı kâğıda yaz: o olmadan yeni bir cihaz yedeği açamaz.")
+            pre = _guard_pre(root)
+            res = cy.anahtar_olustur(root, sakla=args.anahtari_sakla, yenile=args.yenile)
+            _engine_commit(root, now, "bellek: cihaz yedeği anahtarı", pre, (cy.DIZIN + "/",))
+            print(f"anahtar hazır: {cy.ALICI} ve {cy.ANAHTAR} kasada"
+                  + (f" · gizli anahtar bu cihazda da saklandı ({res['saklandi']})" if res["saklandi"] else ""))
+            pre = _guard_pre(root)
+            r = cy.al(root, now, zorla=True)
+            if r.get("yazilan"):
+                _engine_commit(root, now, f"bellek: cihaz yedeği ({r['cihaz']})", pre, (cy.DIZIN + "/",))
+            print(r.get("atlandi") or f"ilk yedek alındı: {r['icerik']['dosya_sayisi']} dosya, "
+                  f"{r['projeler']} proje bilgisi")
+            print("Parolayı şimdi bir kez sına: bellek cihaz-yedek dene")
+            return 0
+        if op == "al":
+            pre = _guard_pre(root)
+            r = cy.al(root, now, kuru=args.kuru, zorla=args.zorla)
+            if r.get("yazilan"):
+                _engine_commit(root, now, f"bellek: cihaz yedeği ({r['cihaz']})", pre, (cy.DIZIN + "/",))
+            if r.get("atlandi"):
+                _out(args, r, f"cihaz yedeği atlandı: {r['atlandi']}")
+                return 0
+            ic = r["icerik"]
+            msg = [("kuru koşu: " if args.kuru else "") + (
+                       "paket yeniden şifrelendi" if r["degisti"] and not args.kuru else
+                       "paket değişecek" if r["degisti"] else "değişiklik yok, paket aynı"),
+                   f"{ic['dosya_sayisi']} dosya · {ic['boyut'] // 1024} KB · MCP: "
+                   f"{', '.join(f'{h} {len(v)}' for h, v in ic['mcp'].items()) or 'yok'} · skill: {len(ic['skill'])}"
+                   f" · bağlı proje: {', '.join(ic['bagli_projeler']) or 'yok'} · bilgi listesinde {r['projeler']} proje"]
+            if args.kuru:
+                msg += [f"  {o['etiket']}: {o['yol']} ({o['dosya']} dosya)" for o in ic["ogeler"]]
+                msg += [f"  atlandı: {a['yol']} ({a['neden']})" for a in ic["atlanan"][:20]]
+            _out(args, r, "\n".join(msg))
+            return 0
+        if op in ("dene", "geri"):
+            kimlik, kaynak = cy.kimlik_bul(root, args.kimlik)
+            alici = cy.alici_oku(root)
+            if alici and cy._kimlik_alici(kimlik) != alici:
+                print(f"UYARI: bu gizli anahtar kasadaki açık anahtarla ({cy.ALICI}) eşleşmiyor", file=sys.stderr)
+            if op == "dene":
+                cids = [args.cihaz] if args.cihaz else cy.cihazlar(root)
+                out = {}
+                for c in cids:
+                    out[c] = len(cy.paket_ac(root, c, kimlik))
+                _out(args, {"kaynak": kaynak, "paketler": out},
+                     f"parola ve anahtar doğru ({kaynak}) · " +
+                     (", ".join(f"{c}: {n} parça açıldı" for c, n in out.items()) or "kasada paket yok") +
+                     "\nHiçbir dosya yazılmadı.")
+                return 0
+            res = cy.geri(root, kimlik, cid=args.cihaz, kuru=args.kuru, ustune=args.ustune)
+            if args.anahtari_sakla and not args.kuru:
+                res["saklandi"] = cy._goster(cy.kimlik_sakla(kimlik))
+            lines = [("KURU KOŞU, hiçbir şey yazılmadı · " if args.kuru else "") +
+                     f"cihaz {res['cihaz']}: {len(res['konan'])} dosya " + ("konacak" if args.kuru else "kondu")
+                     + f", {res['ayni']} zaten aynı, {len(res['atlanan'])} farklı olduğu için atlandı"]
+            lines += [f"  {x}" for x in res["diger"]]
+            if res["atlanan"]:
+                lines.append("atlananlar (üstüne yazmak için --ustune; eskisi .bak.cihaz-yedek-* olarak kalır):")
+                lines += [f"  {x}" for x in res["atlanan"][:30]]
+            if res["birimler"] and not args.kuru:
+                lines.append("servis birimleri geri kondu, etkinleştirilmedi: systemctl --user daemon-reload; "
+                             "systemctl --user enable --now " + " ".join(b for b in res["birimler"]
+                                                                       if not b.endswith("@.service")))
+            if res.get("saklandi"):
+                lines.append(f"gizli anahtar bu cihazda saklandı: {res['saklandi']}")
+            if not args.kuru:
+                lines.append("sonra: bellek cihaz durum; bellek doctor")
+            _out(args, res, "\n".join(lines))
+            return 0
+    except cy.MisafirCihaz as e:
+        print(f"bellek cihaz-yedek: {e}", file=sys.stderr)
+        return 2
+    except cy.YedekHata as e:
+        print(f"bellek cihaz-yedek: {e}", file=sys.stderr)
+        return 1
+    print(f"bellek cihaz-yedek: bilinmeyen işlem {op}", file=sys.stderr)
+    return 2
+
+
 def cmd_cihaz(args) -> int:
     """`bellek cihaz durum|tanit|liste|ad|cikar|yonetici-ol|mod|ozel` (çok cihazlı bellek, P1)."""
     from . import cihaz
@@ -4282,6 +4413,16 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--golge", action="store_true", help="gölge kipteki sınıfların would_block sayıları ve örnekleri")
     s.add_argument("--gun", type=int, default=7, help="--golge: son kaç gün (varsayılan 7)")
     s.add_argument("--axis", default="policy", choices=gate.AXES)
+    s = p("cihaz-yedek", cmd_cihaz_yedek, "cihaz parçalarının kasada şifreli yedeği (age): durum | anahtar | al | dene | geri")
+    s.add_argument("op", nargs="?", default="durum", choices=("durum", "anahtar", "al", "dene", "geri"))
+    s.add_argument("--kuru", action="store_true", help="al/geri: yalnız ne olacağını göster")
+    s.add_argument("--zorla", action="store_true", help="al: içerik değişmese de yeniden şifrele")
+    s.add_argument("--yenile", action="store_true", help="anahtar: var olan anahtarı yenisiyle değiştir")
+    s.add_argument("--anahtari-sakla", action="store_true",
+                   help="anahtar/geri: gizli anahtarı bu cihazda da tut (~/.config/bellek, 0600; parola bir daha sorulmaz)")
+    s.add_argument("--kimlik", help="dene/geri: gizli anahtar dosyası (verilmezse cihazdaki, yoksa kasadaki parolalı)")
+    s.add_argument("--cihaz", help="dene/geri: hangi cihazın paketi (varsayılan bu cihaz ya da tek paket)")
+    s.add_argument("--ustune", action="store_true", help="geri: farklı olan var olan dosyanın üstüne yaz (eskisi yedeklenir)")
     s = p("cihaz", cmd_cihaz, "çok cihazlı bellek: durum | tanit | liste | ad | cikar | yonetici-ol | mod | ozel")
     s.add_argument("op", nargs="?", default="durum",
                    choices=("durum", "tanit", "liste", "ad", "cikar", "yonetici-ol", "mod", "ozel"))

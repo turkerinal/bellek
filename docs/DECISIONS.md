@@ -1234,3 +1234,21 @@ kalırsa eski adın altında yarım kasa kalır). *Öldürücü:* `tests/test_ka
 türetilmiş veri sayılmaz, satır kaybolmasın diye silinebilir listesine alınmadı; ertelenen silmenin nedeni ve zamanı
 `tasima.json` içinde `eski_silme` alanına yazılır, `kasa denetle` ve `doctor` onu gösterir. *Öldürücü:*
 `tests/test_kasa.py` (`test_deferral_reason_is_recorded_and_shown`, `test_log_lines_of_a_session_left_in_old_go_to_new`).
+
+**S-132: cihaz parçaları kasada `age` ile şifreli yedeklenir (2026-12-12, 0.82.0).** Proje sahibi kararı: laptop
+kurtarma sınaması yalnız GitHub'la 52 öğeden 25'ini getirdi; cihaz kimliği, `~/.config/bellek`, Telegram
+belirteci/ayarı/eşleşmesi/kuyruğu, MCP girişleri ve kayıtları, elle eklenen skill'ler ve proje klasöründe
+gönderilmemiş iş yalnız yerel yedekteydi. Bunlar kasada (`cihaz-yedek/`, ayrı depo değil: otomatik senkron ve gizlilik
+doğrulaması zaten orada) şifreli durur; proje klasörü büyük olduğu için yalnız kasaya bağlı projelerin uzağında
+olmayanlar pakete girer, öbürleri yalnız bilgi listesidir. Sırlar gizli depoda bile düz yazı durmaz: kasayı misafir
+oturumlar ve her ajan okur. Şifreleme açık anahtarlıdır (`age`, X25519): yedek almak yalnız açık anahtarı ister, bu
+yüzden senkron parola sormadan paketi tazeler; gizli anahtar kullanıcının parolasıyla (`age -p`, scrypt) kilitli
+olarak kasada durur, parola yalnız `age`'in kendi isteminde, kullanıcının terminalinde yazılır (`anahtar` komutu
+ajan ortamında çalışmaz). Değişmeyen içerik yeniden şifrelenmez: düz içeriğin özeti yalnız cihazda
+(`~/.local/state/bellek/cihaz-yedek.json`) durur, kasaya özet yazılmaz. Geri yükleme farklı olan var olan dosyanın
+üstüne `--ustune` olmadan yazmaz, servis etkinleştirmez, eksik bağlı projeyi kayıtlı uzaktan klonlar. Motor stdlib
+kalır; `age` dış programdır, yoksa komut kurulum satırını söyler, senkron sessiz geçer. **Reddedilen seçenekler:**
+şifresiz gizli depo (kasayı okuyan her oturum ve depoya erişen her uygulama sırları görür); yalnız parolayla
+simetrik şifreleme (her otomatik yedek parola isterdi); gizli anahtarı yalnız parola yöneticisinde ya da kâğıtta
+tutmak (kullanıcı tek parolayla geri kurulumu seçti; kâğıt kopyası önerilir); bütün proje klasörünü yedeklemek (çok
+büyük, kod zaten uzak depolarda). *Öldürücü:* `tests/test_cihazyedek.py`.

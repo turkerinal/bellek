@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.82.0 — 2026-12-12
+
+- **Device backup, encrypted inside the vault (S-132).** A recovery test showed that GitHub alone brought back 25
+  of 52 items: the device identity, `~/.config/bellek` (LLM key, nightly settings), the Telegram token, settings,
+  pairing and queue, MCP sign-ins and entries, hand-added skills and unpushed work in the projects folder were only in
+  a local backup. `bellek cihaz-yedek` keeps them in the vault's `cihaz-yedek/` folder, encrypted with `age`.
+  - `bellek cihaz-yedek anahtar` (in your own terminal) makes a key pair. The public half goes to
+    `cihaz-yedek/alici.txt`; the secret half goes to `cihaz-yedek/anahtar.age`, locked with a passphrase you type
+    into `age`'s own prompt. The engine never sees or stores the passphrase.
+  - Taking a backup needs only the public half, so `bellek sync` (manual and automatic) refreshes it by itself, at
+    most every 30 minutes and only when the content changed. `BELLEK_CIHAZ_YEDEK=0` turns this off.
+  - Projects tied to the vault (the engine's source clone, a project a service unit points at, names listed in
+    `cihaz-yedek/bagli-projeler.txt`) contribute only what their remote does not have: unpushed commits, uncommitted
+    changes and small untracked files. Every other project is listed by name, path, remote (credentials removed),
+    branch and last commit only; its contents are not copied.
+  - Rebuildable things (vector and voice environments, speech models, wayland-mcp's environment) are left out; the
+    list records where they come from.
+  - `bellek cihaz-yedek dene` checks the passphrase and opens the package without writing anything;
+    `bellek cihaz-yedek geri` restores on a new device, never overwrites a different existing file unless
+    `--ustune` (the old copy is kept as `.bak.cihaz-yedek-*`), merges MCP entries, clones missing tied projects and
+    does not enable services. `--anahtari-sakla` keeps the secret key on that device so the passphrase is not asked
+    again. Guest devices (a `BELLEK_CIHAZ` label, or a device the vault registry marks as a guest) keep no
+    device backup and refuse `anahtar`, `dene` and `geri`, so the secret key never reaches them.
+  - Needs the `age` program (`sudo pacman -S age`, `sudo apt install age`, `brew install age`).
+
 ## 0.81.1 — 2026-12-12
 
 - **A session left open in the moved folder no longer blocks the deletion.** Log and counter lines that an agent
