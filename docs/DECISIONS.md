@@ -1266,4 +1266,23 @@ yaklaşık yarım saniyede şifrelenir. **Reddedilen seçenekler:** `openssl` (G
 değildir, sürüme göre `cms`/`enc` seçenekleri ve doğrulamalı kip değişir, macOS'ta LibreSSL'dir); `gpg` (Git for
 Windows'ta da var ama anahtarlık ve pinentry cihaza durum ve etkileşim ekler); saf Python AES/ChaCha20 (64 MB için
 dakikalar sürer); yalnız parolalı simetrik şifreleme (her yedek ya parola ya da cihazda gizli anahtar isterdi).
-*Öldürücü:* `tests/test_sifre.py`, `tests/test_cihazyedek.py`.
+*Öldürücü:* `tests/test_sifre.py`, `tests/test_cihazyedek.py`. *S-134 ile şifreleme kaldırıldı.*
+
+**S-134: cihaz parçaları kasada düz durur; parola ve şifreleme yok (2026-12-12, 0.84.0).** Proje sahibi kararı:
+parola gereksiz bir özellik oldu; ayrı yedek istenmiyor, tek uzak depo gizli `bellek-vault` olacak ve hangi cihaza
+klonlanırsa oradan devam edilecek; belirteçler ve ayarlar da kasaya konacak (risk iki kez anlatıldı: kasayı okuyan
+her oturum, web misafiri dahil, düz belirteci görür). `sifre.py`, `anahtar` ve `dene` kaldırıldı; parçalar
+`cihaz-yedek/<cihaz>/dosyalar/` altında düz, kipler `kipler.json`da. Yalnız baytı değişen dosya yazılır, kaybolan
+silinir; geri yükleme ve her `al` kasadaki kopyayı 0600'e çeker (git kip tutmaz). Sır taraması yalnız `.bellek-vault`
+işaretli depoda ve yalnız `vcs.SIR_SERBEST` önekinde atlanır (commit kapısı, gelen commit incelemesi, push öncesi
+tarama); kasanın geri kalanı ve başka depolar eskisi gibi taranır; aynı içerik kasanın başka yerinde de varsa
+taranır. Kasa yalnız private doğrulanmış uzağa gider (S-75 aynen). Kendi kimliği olan cihaz başka cihazın
+kimliğini `--ustune` ile de almaz. Aynı sürümde bağlı proje tespiti daraltıldı: 0.83.0 256 KB altındaki her dosyada
+proje yolu arıyordu, Telegram günlüğü ve Claude'un proje başı MCP kayıtları 20 projeyi bağlı gösterdi ve laptopta 296
+MB'lık paket çıktı (235 MB'ı uzağı olmayan tek projenin bundle'ı). Artık yalnız kaynak klonu, servis birimleri
+(`.service/.timer/.path/.socket`) ve `bagli-projeler.txt`; payı 16 MB'ı aşan bağlı proje yalnız listede kalır.
+Ayrı komut da yok (kullanıcı: gereksiz): `bellek sync` tanıtılmış cihazda toplar (`otomatik`, 30 dakika), `bellek
+setup` yeni klonda geri kurar (`kurulumda_geri`). Setup yalnız tanıtılmamış cihazda ve kasada tek cihaz varsa
+kendiliğinden kurar; öbür durumlar `setup --cihazdan <id>` ister. Kurulu cihazda kendiliğinden kurmaz: kullanıcının
+sildiği parça kasadan geri gelmesin. **Reddedilen seçenekler:** ayrı gizli yedek deposu (kullanıcı tek depo istedi);
+parçaları her cihazda elle kurmak (kullanıcı klonla gelmesini seçti); `bellek cihaz-yedek` komutu (kullanıcı istemedi). *Öldürücü:* `tests/test_cihazyedek.py`.

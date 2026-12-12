@@ -1846,6 +1846,8 @@ def cmd_setup(args) -> int:
     elif getattr(args, "dil", None):
         args.dil, args.dil_adi = _dil_coz(args.dil)
     was_existing_vault = vault.is_vault(root)
+    from . import cihaz as _cihaz
+    _tanitildi = bool(_cihaz.kimlik().get("tanitildi"))  # kasadaki cihaz parçaları kurulmadan önce
     hosts = tuple(args.host) if args.host else install.HOSTS
     from . import vcs
     pre = _guard_pre(root)
@@ -1864,6 +1866,8 @@ def cmd_setup(args) -> int:
     print(git_line)
     if not args.no_projects:
         print(f"  projeler: {_setup_projects(root, args.projects)} (varsayılan proje çalışma klasörü)")
+    if not getattr(args, "no_cihaz_parcalari", False):
+        _cihaz_parcalari_geri(root, _tanitildi, getattr(args, "cihazdan", None))
     from .hosts import skills_builtin
     print(f"  motor: {install.EMBED_DIR}/ · hostlar: {', '.join(hosts)} · skill: {', '.join(skills_builtin.SKILLS)}")
     print("  Bu klasörde `claude`, `opencode`, `pi` ya da `omp` açmak yeterli. Codex için /hooks ile güven onayı ver.")
@@ -3355,6 +3359,9 @@ def cmd_gizlilik(args) -> int:
         lines.append("Push ETME: sır git geçmişinden silinmeden klonda ve uzak kopyada kalır.")
     else:
         lines.append("sır taraması: bulgu yok")
+    if (rep.get("sir_serbest") or {}).get("nesne"):
+        lines.append(f"cihaz-yedek/: {rep['sir_serbest']['nesne']} nesne bilerek taranmadı (cihaz parçaları kasada "
+                     "düz durur, S-134; kasa yalnız gizli depoya gider)")
     if priv is not None:
         rep["kisisel_not"] = f"atlandı: private depo {priv['slug']} (doğrulama {str(priv['ts'])[:10]})"
         lines.append(f"kişisel bilgi taraması (ev yolu, e-posta) ATLANDI — private depo {priv['slug']} "
@@ -3707,157 +3714,25 @@ def _cihaz_yedek_oto(root: Path) -> None:
         print(f"bellek: cihaz yedeği alınamadı ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr)
 
 
-def _cy_satir(d: dict) -> str:
-    lines = [f"açık anahtar: {'var' if d['alici'] else 'yok'} · parolalı anahtar: {'var' if d['anahtar'] else 'yok'}"
-             f" · anahtar bu cihazda: {'evet' if d['anahtar_cihazda'] else 'hayır'}",
-             f"bu cihaz: {d['cihaz']}" + (" (misafir: yedek tutulmaz)" if d["misafir"] else "")
-             + f" · son yedek: {d.get('son_yedek') or 'yok'}"
-             + (f" · {d['dosya_sayisi']} dosya" if d.get("dosya_sayisi") is not None else "")]
-    if d.get("bagli_projeler"):
-        lines.append(f"kasaya bağlı projeler: {', '.join(d['bagli_projeler'])}")
-    lines.append(f"kasadaki cihaz paketleri: {', '.join(d['cihaz_paketleri']) or 'yok'}")
-    if not d["alici"]:
-        lines.append("kurmak için kendi terminalinde: bellek cihaz-yedek anahtar")
-    return "\n".join(lines)
-
-
-_CY_PAROLA_EN_AZ = 12
-_CY_ALFABE = "abcdefghjkmnpqrstuvwxyz23456789"
-
-
-def _cy_parola_uret() -> str:
-    import secrets
-    return "-".join("".join(secrets.choice(_CY_ALFABE) for _ in range(5)) for _ in range(5))
-
-
-def _cy_parola_yeni() -> str:
-    """Yeni parola, kullanıcının terminalinde (yazılan görünmez). Boş: güçlü bir parola üretilir, gösterilir ve
-    kâğıda yazıldığı bir kez geri yazdırılarak doğrulanır."""
-    import getpass
-    for _ in range(3):
-        a = getpass.getpass("Yeni parola (boş bırakırsan ben üretirim): ")
-        if not a:
-            a = _cy_parola_uret()
-            print(f"\nÜretilen parola:  {a}\nBunu şimdi kâğıda yaz. Yazınca aynısını aşağıya gir.\n")
-            b = getpass.getpass("Kâğıttaki parolayı gir: ")
-            if b.strip() == a:
-                return a
-            print("Eşleşmedi, yeniden deneyelim.")
-            continue
-        if len(a) < _CY_PAROLA_EN_AZ:
-            print(f"En az {_CY_PAROLA_EN_AZ} karakter olmalı.")
-            continue
-        if getpass.getpass("Parolayı yeniden gir: ") == a:
-            return a
-        print("Parolalar eşleşmedi, yeniden deneyelim.")
-    raise SystemExit("bellek cihaz-yedek anahtar: parola belirlenemedi, hiçbir şey yazılmadı")
-
-
-def _cy_parola_sor() -> str:
-    import getpass
-    return getpass.getpass("Cihaz yedeği parolası: ")
-
-
-def cmd_cihaz_yedek(args) -> int:
-    """`bellek cihaz-yedek durum|anahtar|al|dene|geri` (S-132): cihaz parçalarının kasada şifreli yedeği."""
+def _cihaz_parcalari_geri(root: Path, tanitildi: bool, secim: str | None) -> None:
+    """Setup adımı (S-134): yeni klonda kasadaki cihaz parçalarını yerine koyar. Hata setup'ı durdurmaz."""
     from . import cihazyedek as cy
-    root = find_vault(args.vault)
-    now = utcnow()
-    op = args.op
     try:
-        if op == "durum":
-            d = cy.durum(root)
-            _out(args, d, _cy_satir(d))
-            return 0
-        if op in ("anahtar", "dene", "geri"):
-            cy.misafir_engeli(root, {"anahtar": "anahtar oluşturma", "dene": "paket açma", "geri": "geri yükleme"}[op])
-        if op == "anahtar":
-            if not _interactive_human():
-                print("bellek cihaz-yedek anahtar: parolayı yalnız sen belirlersin; bu komutu kendi terminalinde "
-                      "çalıştır (ajan oturumu çalıştıramaz)", file=sys.stderr)
-                return 2
-            if (root / cy.ANAHTAR).exists() and not args.yenile:
-                raise cy.YedekHata("kasada zaten bir anahtar var; yenilemek için --yenile")
-            print("Yedeği açacak parolayı belirle. Parola iki kez sorulur ve yazarken görünmez; boş bırakırsan "
-                  "güçlü bir parola üretip gösteririm. Parolayı kâğıda yaz: o olmadan yeni bir cihaz yedeği açamaz.")
-            parola = _cy_parola_yeni()
-            pre = _guard_pre(root)
-            res = cy.anahtar_olustur(root, parola, sakla=args.anahtari_sakla, yenile=args.yenile)
-            del parola
-            _engine_commit(root, now, "bellek: cihaz yedeği anahtarı", pre, (cy.DIZIN + "/",))
-            print(f"anahtar hazır: {cy.ALICI} ve {cy.ANAHTAR} kasada"
-                  + (f" · gizli anahtar bu cihazda da saklandı ({res['saklandi']})" if res["saklandi"] else ""))
-            pre = _guard_pre(root)
-            r = cy.al(root, now, zorla=True)
-            if r.get("yazilan"):
-                _engine_commit(root, now, f"bellek: cihaz yedeği ({r['cihaz']})", pre, (cy.DIZIN + "/",))
-            print(r.get("atlandi") or f"ilk yedek alındı: {r['icerik']['dosya_sayisi']} dosya, "
-                  f"{r['projeler']} proje bilgisi")
-            print("Parolayı şimdi bir kez sına: bellek cihaz-yedek dene")
-            return 0
-        if op == "al":
-            pre = _guard_pre(root)
-            r = cy.al(root, now, kuru=args.kuru, zorla=args.zorla)
-            if r.get("yazilan"):
-                _engine_commit(root, now, f"bellek: cihaz yedeği ({r['cihaz']})", pre, (cy.DIZIN + "/",))
-            if r.get("atlandi"):
-                _out(args, r, f"cihaz yedeği atlandı: {r['atlandi']}")
-                return 0
-            ic = r["icerik"]
-            msg = [("kuru koşu: " if args.kuru else "") + (
-                       "paket yeniden şifrelendi" if r["degisti"] and not args.kuru else
-                       "paket değişecek" if r["degisti"] else "değişiklik yok, paket aynı"),
-                   f"{ic['dosya_sayisi']} dosya · {ic['boyut'] // 1024} KB · MCP: "
-                   f"{', '.join(f'{h} {len(v)}' for h, v in ic['mcp'].items()) or 'yok'} · skill: {len(ic['skill'])}"
-                   f" · bağlı proje: {', '.join(ic['bagli_projeler']) or 'yok'} · bilgi listesinde {r['projeler']} proje"]
-            if args.kuru:
-                msg += [f"  {o['etiket']}: {o['yol']} ({o['dosya']} dosya)" for o in ic["ogeler"]]
-                msg += [f"  atlandı: {a['yol']} ({a['neden']})" for a in ic["atlanan"][:20]]
-            _out(args, r, "\n".join(msg))
-            return 0
-        if op in ("dene", "geri"):
-            kimlik, kaynak = cy.kimlik_bul(root, args.kimlik, parola=_cy_parola_sor)
-            alici = cy.alici_oku(root)
-            if alici and cy._kimlik_alici(kimlik) != alici:
-                print(f"UYARI: bu gizli anahtar kasadaki açık anahtarla ({cy.ALICI}) eşleşmiyor", file=sys.stderr)
-            if op == "dene":
-                cids = [args.cihaz] if args.cihaz else cy.cihazlar(root)
-                out = {}
-                for c in cids:
-                    out[c] = len(cy.paket_ac(root, c, kimlik))
-                _out(args, {"kaynak": kaynak, "paketler": out},
-                     f"parola ve anahtar doğru ({kaynak}) · " +
-                     (", ".join(f"{c}: {n} parça açıldı" for c, n in out.items()) or "kasada paket yok") +
-                     "\nHiçbir dosya yazılmadı.")
-                return 0
-            res = cy.geri(root, kimlik, cid=args.cihaz, kuru=args.kuru, ustune=args.ustune)
-            if args.anahtari_sakla and not args.kuru:
-                res["saklandi"] = cy._goster(cy.kimlik_sakla(kimlik))
-            lines = [("KURU KOŞU, hiçbir şey yazılmadı · " if args.kuru else "") +
-                     f"cihaz {res['cihaz']}: {len(res['konan'])} dosya " + ("konacak" if args.kuru else "kondu")
-                     + f", {res['ayni']} zaten aynı, {len(res['atlanan'])} farklı olduğu için atlandı"]
-            lines += [f"  {x}" for x in res["diger"]]
-            if res["atlanan"]:
-                lines.append("atlananlar (üstüne yazmak için --ustune; eskisi .bak.cihaz-yedek-* olarak kalır):")
-                lines += [f"  {x}" for x in res["atlanan"][:30]]
-            if res["birimler"] and not args.kuru:
-                lines.append("servis birimleri geri kondu, etkinleştirilmedi: systemctl --user daemon-reload; "
-                             "systemctl --user enable --now " + " ".join(b for b in res["birimler"]
-                                                                       if not b.endswith("@.service")))
-            if res.get("saklandi"):
-                lines.append(f"gizli anahtar bu cihazda saklandı: {res['saklandi']}")
-            if not args.kuru:
-                lines.append("sonra: bellek cihaz durum; bellek doctor")
-            _out(args, res, "\n".join(lines))
-            return 0
-    except cy.MisafirCihaz as e:
-        print(f"bellek cihaz-yedek: {e}", file=sys.stderr)
-        return 2
-    except cy.YedekHata as e:
-        print(f"bellek cihaz-yedek: {e}", file=sys.stderr)
-        return 1
-    print(f"bellek cihaz-yedek: bilinmeyen işlem {op}", file=sys.stderr)
-    return 2
+        res = cy.kurulumda_geri(root, tanitildi, secim)
+    except (cy.YedekHata, OSError, ValueError) as e:
+        print(f"  cihaz parçaları: kurulamadı ({str(e)[:160]})")
+        return
+    if res.get("atlandi"):
+        if not res.get("sessiz"):
+            print(f"  cihaz parçaları: {res['atlandi']}")
+        return
+    print(f"  cihaz parçaları ({res['cihaz']}): {len(res['konan'])} dosya kondu, {res['ayni']} zaten aynı"
+          + (f", {len(res['atlanan'])} farklı olduğu için dokunulmadı" if res["atlanan"] else ""))
+    for x in res["diger"]:
+        print(f"    {x}")
+    if res["birimler"]:
+        print("    servis birimleri geri kondu, etkinleştirilmedi: systemctl --user daemon-reload; "
+              "systemctl --user enable --now " + " ".join(b for b in res["birimler"] if not b.endswith("@.service")))
 
 
 def cmd_cihaz(args) -> int:
@@ -4282,6 +4157,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--global", dest="global_bridge", action="store_true", help="uyumluluk bayrağı (global köprü artık varsayılan açık; BELLEK_GLOBAL=0'ı da geçersiz kılar)")
     s.add_argument("--no-global", action="store_true", help="kurulumda global köprü kurma (varsayılan: makinede kurulu CLI'ler için .bak yedeğiyle kur; BELLEK_GLOBAL=0 de atlar)")
     s.add_argument("--no-gece", action="store_true", help="kurulumda gece LLM denetimini kurma (varsayılan: kur)")
+    s.add_argument("--cihazdan", metavar="ID", help="kasadaki bu cihazın parçalarını (belirteçler, MCP, skill'ler) bu "
+                   "cihaza kur; yeni klonda kasada tek cihaz varsa kendiliğinden kurulur")
+    s.add_argument("--no-cihaz-parcalari", action="store_true", help="kasadaki cihaz parçalarını kurma")
     s.add_argument("--gece", action="store_true", help="uyumluluk bayrağı (gece LLM denetimi artık varsayılan açık)")
     s.add_argument("--no-openchamber", action="store_true", help="kurulumda OpenChamber çakışan araç ayarlarına dokunma (varsayılan: kuruluysa uygula)")
     s.add_argument("--vcredist", action="store_true", help="Windows: vektör için eksikse Microsoft Visual C++ çalışma kitaplığını kur (resmi paket, yönetici onayı)")
@@ -4453,16 +4331,6 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--golge", action="store_true", help="gölge kipteki sınıfların would_block sayıları ve örnekleri")
     s.add_argument("--gun", type=int, default=7, help="--golge: son kaç gün (varsayılan 7)")
     s.add_argument("--axis", default="policy", choices=gate.AXES)
-    s = p("cihaz-yedek", cmd_cihaz_yedek, "cihaz parçalarının kasada şifreli yedeği (ek program gerekmez): durum | anahtar | al | dene | geri")
-    s.add_argument("op", nargs="?", default="durum", choices=("durum", "anahtar", "al", "dene", "geri"))
-    s.add_argument("--kuru", action="store_true", help="al/geri: yalnız ne olacağını göster")
-    s.add_argument("--zorla", action="store_true", help="al: içerik değişmese de yeniden şifrele")
-    s.add_argument("--yenile", action="store_true", help="anahtar: var olan anahtarı yenisiyle değiştir")
-    s.add_argument("--anahtari-sakla", action="store_true",
-                   help="anahtar/geri: gizli anahtarı bu cihazda da tut (~/.config/bellek, 0600; parola bir daha sorulmaz)")
-    s.add_argument("--kimlik", help="dene/geri: gizli anahtar dosyası (verilmezse cihazdaki, yoksa kasadaki parolalı)")
-    s.add_argument("--cihaz", help="dene/geri: hangi cihazın paketi (varsayılan bu cihaz ya da tek paket)")
-    s.add_argument("--ustune", action="store_true", help="geri: farklı olan var olan dosyanın üstüne yaz (eskisi yedeklenir)")
     s = p("cihaz", cmd_cihaz, "çok cihazlı bellek: durum | tanit | liste | ad | cikar | yonetici-ol | mod | ozel")
     s.add_argument("op", nargs="?", default="durum",
                    choices=("durum", "tanit", "liste", "ad", "cikar", "yonetici-ol", "mod", "ozel"))
