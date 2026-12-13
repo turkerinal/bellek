@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A cloned vault no longer starts with a doctor warning about open files.** Git does not keep file modes, so on a
+  second device the cloned journal (`log/*.jsonl`) arrived readable by other users, and `bellek doctor` warned
+  until you ran `--fix-safe`; journal files that later came in with a sync did the same. `bellek setup` and every
+  sync that brings in commits now make those files owner-only themselves (contents unchanged, not a git change).
 - **A tool call seen by two hook copies is logged once.** When the agent works inside the vault, both the global
   bridge (`~/.claude/settings.json`, `~/.gemini/config/hooks.json`, the OpenCode global plugin) and the vault's own
   hook run the PreToolUse gate for the same call. Running the gate twice is deliberate (we cannot tell which copy the
