@@ -137,7 +137,10 @@ _NUM_END = r"(?![\w/+=])(?!-[^\W\d_])"
 
 
 PATTERNS = (
-    ("private_key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+    # Maskeleme anahtarın GÖVDESİNİ de kapsamalı: yalnız başlık maskelenirse base64 gövde metinde kalırdı. END
+    # varsa blok sonuna dek; yoksa (kırpılmış çıktı) başlığı izleyen, tamamı base64 olan satırlar alınır.
+    ("private_key", re.compile(r"-----BEGIN ([A-Z ]*)PRIVATE KEY-----(?:[\s\S]*?-----END \1PRIVATE KEY-----"
+                               r"|(?:[ \t]*\r?\n[ \t]*[A-Za-z0-9+/=]{4,}(?=[ \t]*(?:\r?\n|$)))*)")),
     ("aws_access_key", re.compile(r"\b(AKIA|ASIA)[0-9A-Z]{16}\b")),
     ("github_token", re.compile(r"\b(ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{20,}\b")),
     ("anthropic_key", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}\b")),
