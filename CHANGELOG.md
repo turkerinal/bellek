@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Two tests no longer turn red by chance.** `test_provenance` mocked `time.sleep` for the whole process to check
+  that the engine waits (or does not wait) before re-reading a fresh note; under load `subprocess` also sleeps while
+  it reaps a git child, and the test counted those sleeps (seen in parallel runs). The engine's own waits in
+  `bellek/vcs.py` now go through `vcs._bekle`, which the tests mock instead. The night-maintenance test
+  `test_no_pile_up_when_gate_blocks` failed about once in a thousand runs because the old secret scan read digits in
+  the random temp-path source hash as an ID or card number and rejected both writes; that scan was fixed earlier
+  today, and the test now checks that its writes succeed and pins three such paths as a regression.
 - **A device job's output no longer fills the target's memory.** A command job's output was read whole into memory
   and cut to 64 KB only afterwards, so a command that writes without stopping (up to the 10-minute timeout) could
   use up the target device's memory. Output is now read as it comes and only its first and last 32 KB are kept; the
