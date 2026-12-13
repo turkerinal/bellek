@@ -389,25 +389,47 @@ def uninstall_sync() -> list[str]:
     return removed
 
 
+def _sync_task_sorgu() -> tuple[bool, int | None]:
+    """Windows: `schtasks /Query /TN bellek-senkron /XML` → (kurulu mu, aralık dakika ya da None).
+    Görev dosyası yoktur; Görev Zamanlayıcısı'nın kendisine sorulur (kullanıcı görevi elle silmiş olabilir)."""
+    try:
+        r = subprocess.run([schtasks_exe(), "/Query", "/TN", SYNC_TASK_NAME, "/XML"], stdin=subprocess.DEVNULL,
+                           capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return False, None
+    if r.returncode != 0:
+        return False, None
+    ham = r.stdout or b""
+    metin = ""
+    for kod in (("utf-16",) if ham[:2] in (b"\xff\xfe", b"\xfe\xff") else ()) + ("utf-8", "latin-1"):
+        try:
+            metin = ham.decode(kod)
+            break
+        except UnicodeDecodeError:
+            continue
+    m = re.search(r"<Interval>PT(\d+)M</Interval>", metin.replace("\x00", ""))
+    return True, (int(m.group(1)) if m else None)
+
+
 def sync_installed() -> bool:
-    """Bu makinede yönetici senkron zamanlayıcısının dosyası var mı (Windows'ta bilinemez: False)?"""
+    """Bu makinede yönetici senkron zamanlayıcısı kurulu mu (Windows'ta Görev Zamanlayıcısı'na sorulur)?"""
     plat = _platform()
     if plat == "darwin":
         return sync_plist_path().exists()
     if plat == "win32":
-        return False
+        return _sync_task_sorgu()[0]
     return (sync_unit_dir() / SYNC_TIMER).exists()
 
 
 def sync_aralik_kurulu() -> int | None:
-    """Kurulu zamanlayıcının aralığı (dakika); kurulu değilse ya da okunamıyorsa (Windows) None."""
+    """Kurulu zamanlayıcının aralığı (dakika); kurulu değilse ya da okunamıyorsa None."""
     plat = _platform()
     try:
         if plat == "darwin":
             p = sync_plist_path()
             return int(plistlib.loads(p.read_bytes())["StartInterval"]) // 60 if p.exists() else None
         if plat == "win32":
-            return None
+            return _sync_task_sorgu()[1]
         p = sync_unit_dir() / SYNC_TIMER
         if not p.exists():
             return None
