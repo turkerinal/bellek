@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **A tool call seen by two hook copies is logged once.** When the agent works inside the vault, both the global
+  bridge (`~/.claude/settings.json`, `~/.gemini/config/hooks.json`, the OpenCode global plugin) and the vault's own
+  hook run the PreToolUse gate for the same call. Running the gate twice is deliberate (we cannot tell which copy the
+  host loaded), but both copies wrote the same `gate` and `would_block` lines and counters, so the shell-gate shadow
+  counts of 2026-12-09..13 were about twice too high. The hook now gives each call a fingerprint (host, session, tool,
+  input and the host's call id such as `tool_use_id`) and a log or counter line is written only by the first copy
+  (`.locks/kanca-tekil/`, O_EXCL marker, `kanca_tekil_sn` = 10 s). Both copies still decide; a line whose content
+  differs (one allows, the other denies) is still written twice; if the marker cannot be written the line is written
+  anyway. Without a host call id, the same command repeated within 10 s in one session counts once. Lines already in
+  the vault log are not rewritten; `bellek gate --golge` keeps counting by command. A second, older vault folder with
+  its own embedded engine (seen once on 2026-12-12) is not covered: its lines come in through git and only removing
+  that folder's hooks stops them.
+
 - **A record whose source file is on another device no longer counts as a stale source.** The vault syncs between
   devices, but a record's source file stays on the device that wrote it. On a second or cloud device nearly every
   file source was "missing", so `bellek doctor` reported a 98% stale-source ratio and the night maintenance could
