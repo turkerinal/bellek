@@ -113,7 +113,7 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
     ids: dict[str, str] = {}
     future: list[str] = []
     for p in paths:
-        rel = p.relative_to(root).as_posix()
+        rel = index.rel_posix(p, root)
         try:
             meta, body = frontmatter.parse(p.read_text(encoding="utf-8"))
             if schema.is_future(meta):

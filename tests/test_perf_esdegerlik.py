@@ -53,3 +53,54 @@ class KumeOnbellek(unittest.TestCase):
     def test_term_set_ile_ayni(self):
         for t in _ornekler()[:800]:
             self.assertEqual(set(similar._kume(t)), textnorm.term_set(t), repr(t))
+
+
+class YolEsdegerlik(unittest.TestCase):
+    """`index.rel_posix` ve `index._disk_rels`, eski `relative_to`/`resolve` ifadeleriyle aynı sonucu verir;
+    sembolik bağlı dosya ve ara dizin dahil."""
+
+    def test_disk_rels_ve_note_paths(self):
+        import os
+        import tempfile
+        from bellek import index
+
+        with tempfile.TemporaryDirectory() as td:
+            kok = Path(td) / "kasa"
+            nd = kok / "notes" / "2026" / "11"
+            nd.mkdir(parents=True)
+            (nd / "a.md").write_text("x", encoding="utf-8")
+            (kok / "notes" / "2026" / ".gizli").mkdir()
+            (kok / "notes" / "2026" / ".gizli" / "g.md").write_text("x", encoding="utf-8")
+            (kok / "notes" / ".dot.md").write_text("x", encoding="utf-8")
+            dis = Path(td) / "dis"
+            (dis / "alt").mkdir(parents=True)
+            (dis / "alt" / "b.md").write_text("x", encoding="utf-8")
+            (kok / "notes" / "baska").mkdir()
+            (kok / "notes" / "baska" / "c.md").write_text("x", encoding="utf-8")
+            bagli = True
+            try:
+                os.symlink(nd / "a.md", kok / "notes" / "baska" / "bag.md")
+                os.symlink(dis / "alt", kok / "notes" / "dizinbag", target_is_directory=True)
+            except (OSError, NotImplementedError):
+                bagli = False
+            d = kok / "notes"
+            eski_paths = sorted(p for p in d.rglob("*.md") if not any(part.startswith(".") for part in p.relative_to(d).parts))
+            yeni_paths = index.note_paths(kok)
+            self.assertEqual(yeni_paths, eski_paths)
+            for p in yeni_paths:
+                self.assertEqual(index.rel_posix(p, kok), p.relative_to(kok).as_posix())
+            eski = {}
+            hata_eski = hata_yeni = None
+            try:
+                eski = {p.resolve().relative_to(kok.resolve()).as_posix(): p for p in eski_paths}
+            except ValueError as e:
+                hata_eski = type(e)
+            try:
+                yeni = index._disk_rels(kok, yeni_paths)
+            except ValueError as e:
+                hata_yeni = type(e)
+                yeni = {}
+            self.assertEqual(hata_yeni, hata_eski)
+            self.assertEqual(yeni, eski)
+            if bagli:
+                self.assertIn("notes/2026/11/a.md", yeni)
