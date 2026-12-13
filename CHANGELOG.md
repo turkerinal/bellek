@@ -9,6 +9,11 @@
   `test_no_pile_up_when_gate_blocks` failed about once in a thousand runs because the old secret scan read digits in
   the random temp-path source hash as an ID or card number and rejected both writes; that scan was fixed earlier
   today, and the test now checks that its writes succeed and pins three such paths as a regression.
+- **Error reports remove more forms of the home folder.** `bellek hata bildir` builds a GitHub issue draft with
+  personal details removed. The user name still showed in paths from WSL to the Windows disk (`/mnt/c/Users/…`),
+  from Windows into WSL (`\\wsl.localhost\…\home\…`), on Fedora Silverblue (`/var/home/…`), and as the
+  second word of a macOS or Windows user name with a space in it. These are now replaced with `~` too.
+
 - **A device job's output no longer fills the target's memory.** A command job's output was read whole into memory
   and cut to 64 KB only afterwards, so a command that writes without stopping (up to the 10-minute timeout) could
   use up the target device's memory. Output is now read as it comes and only its first and last 32 KB are kept; the

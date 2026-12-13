@@ -39,6 +39,24 @@ class Temizle(VaultCase):
         self.assertIn("<vault>/notes/x.md", s)
         self.assertIn("<e-posta>", s)
 
+    def test_wsl_silverblue_ve_bosluklu_kullanici_adi(self):
+        """Ev yolu biçimleri: WSL'den Windows diski, Windows'tan WSL, Silverblue, boşluklu macOS/Windows adı."""
+        ornekler = {
+            "/mnt/c/Users/Ayse/proje/a.py": "~/proje/a.py",
+            "\\\\wsl.localhost\\Ubuntu\\home\\ayse\\v\\a.md": "~\\v\\a.md",
+            "//wsl$/Ubuntu/home/ayse/v": "~/v",
+            "/var/home/ayse/v/a.md": "~/v/a.md",
+            "/Users/Ayse Kaya/v/a.md": "~/v/a.md",
+            "C:\\Users\\Ayse Nur Kaya\\v\\a.md": "~\\v\\a.md",
+            "'C:\\\\Users\\\\Ayse Kaya\\\\v'": "'~\\\\v'",
+        }
+        for girdi, beklenen in ornekler.items():
+            with self.subTest(girdi=girdi):
+                self.assertEqual(hatarapor.temizle(girdi), beklenen)
+        # Ad sonrası düz metin silinmez; göreli `home/` yolu ev sayılmaz.
+        self.assertEqual(hatarapor.temizle("/Users/Ayse and /tmp/x"), "~ and /tmp/x")
+        self.assertEqual(hatarapor.temizle("src/home/sayfa.py"), "src/home/sayfa.py")
+
     def test_kullanici_ve_makine_adi(self):
         with mock.patch.object(hatarapor, "_yerel_adlar", return_value=["zeynepk", "masaustu-7"]):
             s = hatarapor.temizle("zeynepk@masaustu-7 üzerinde; zeynepkaya ayrı sözcük")
