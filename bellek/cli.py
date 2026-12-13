@@ -2811,6 +2811,10 @@ def _commit_uzak_onay(root: Path, now: str, ok: list, sus: dict, past: list, kim
             print(f"bellek: {uzakonay.AYAR_YOLU} güvenilir değil; Telegram'dan commit onayı reddedildi",
                   file=sys.stderr)
             return False
+        if not uzakonay._ilk_ad_alani():  # ayar burada gizlenmiş olabilir: "dosya yok" güvenilir bilgi değil
+            print("bellek: süreç ilk kullanıcı ad alanında değil (ya da doğrulanamadı), uzak onayın kurulu olup "
+                  "olmadığı bilinemiyor; Telegram'dan commit onayı reddedildi", file=sys.stderr)
+            return False
         return True
     satirlar = []
     for w in ok:

@@ -373,6 +373,22 @@ class TestCommitOnaylaIkiAsama(VcsCase):
         self.assertEqual(rc, 1)
         self.assertNotIn(".env", tracked(self.root))
 
+    def test_ad_alani_dogrulanamazsa_tek_dugmeye_dusmez(self):
+        # `unshare -rm` içinde /etc örtülüp ayar gizlenebilir: dosyanın görünmemesi "kurulu değil" demek değildir.
+        put(self.root, ".env", "X=1\n")
+        os.unlink(uzakonay.AYAR_YOLU)
+        with mock.patch.object(uzakonay, "_ilk_ad_alani", return_value=False):
+            rc, _ = self._calistir("evet")
+        self.assertEqual(rc, 1)
+        self.assertNotIn(".env", tracked(self.root))
+
+    def test_kurulu_degilse_tek_dugme_calisir(self):
+        put(self.root, ".env", "X=1\n")
+        os.unlink(uzakonay.AYAR_YOLU)
+        rc, _ = self._calistir("evet")
+        self.assertEqual(rc, 0)
+        self.assertIn(".env", tracked(self.root))
+
     def test_ajan_ortami_hala_ret(self):
         put(self.root, ".env", "X=1\n")
         with mock.patch.object(cli_mod, "_interactive_human", return_value=False), \

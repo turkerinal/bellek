@@ -34,8 +34,8 @@ gerekmez. `kur` ve `kapat` ajan oturumundan çalışmaz.
 - **Varsayılan kapalı.** Ayar dosyası (`/etc/bellek-uzak-onay.json`) yoksa hiçbir şey değişmez.
 - **Güven kaynağı root'a ait (S-141).** Ayarın yeri sabittir; ortam değişkeni, `HOME` ya da `XDG_*` onu değiştiremez.
   Dosya ve dizini root'a ait, başkasınca yazılamaz ve düzenli dosya değilse, ya da süreç ayrı bir kullanıcı ad
-  alanındaysa (`unshare -r`, ayrıcalıksız kapsayıcı) uzak onay kapalı sayılır. Dosya var ama güvenilmezse Telegram'dan
-  `commit --onayla` da reddedilir (tek düğmeli kanala düşülmez).
+  alanındaysa (`unshare -r`, ayrıcalıksız kapsayıcı) uzak onay kapalı sayılır. Dosya var ama güvenilmezse ya da
+  ad alanı doğrulanamıyorsa Telegram'dan `commit --onayla` da reddedilir (tek düğmeli kanala düşülmez).
 - **Yalnız izinli sohbet.** Yanıt, ayardaki sohbet kimliklerinden biri adına gelmelidir; bot da yalnız eşleşmiş
   sohbete duyurur.
 - **Tek kullanımlık, kısa ömürlü, içeriğe bağlı.** Her istek rastgele 128 bitlik kimlik ve isteğin tam içeriğinin
@@ -61,6 +61,8 @@ Kalan riskler (dürüstçe):
   çevrimdışı PIN deneyebilir (motor PIN'i kullanıcı olarak doğruladığı için dosya kullanıcının grubuna okunurdur),
   kullanıcıya ait deneme kilidini silebilir ve motorun değiştirilmiş bir kopyasını çalıştırabilir. Bu, masaüstü
   penceresine otomasyonla tıklayabilmesine denktir; savunma kabuk kapısıdır. Uzun ve rastgele bir PIN seçin.
+- Çok kullanıcılı bir makinede hesaplar ortak birincil grup kullanıyorsa (ör. `users`), ayar dosyası 0640 olduğu için o
+  gruptaki öteki kullanıcılar da PIN türevini okuyabilir. Böyle bir makinede hesabınıza özel birincil grup kullanın.
 - Bot belirteci çalınırsa saldırgan güncellemeleri botla yarışarak okuyabilir; PIN mesajı silinse de o anda
   görülebilir. Bot belirtecini sır gibi saklayın.
 - Ajan sokete `hayir` gönderip isteği reddedebilir ya da yanlış PIN ile kanalı kilitleyebilir: bu yalnız hizmet

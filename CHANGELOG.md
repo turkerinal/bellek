@@ -13,8 +13,9 @@ Remote approval now trusts only a root-owned settings file (S-141). If you enabl
   had never been enabled. The settings now live in `/etc/bellek-uzak-onay.json`, the location is fixed, and a file that
   is missing, not owned by root, writable by others or a symbolic link means the feature is off. `kur` and `kapat` ask
   for your sudo password. The queue folder no longer follows the environment either.
-- **A Telegram `commit --onayla` is refused when the settings file exists but is not trusted,** instead of falling back
-  to the single-button channel.
+- **A Telegram `commit --onayla` is refused when the settings file exists but is not trusted,** or when a Linux process
+  runs in a separate user namespace where the file could be hidden, instead of falling back to the single-button
+  channel.
 - **The remote approval PIN needs at least 12 characters with letters and digits.**
 
 ## 0.88.1 — 2026-12-14
