@@ -1468,7 +1468,7 @@ def _chain_detail(*steps: dict) -> dict:
 
 
 def cmd_gece(args) -> int:
-    """`bellek gece kur|durum|kaldir`: zamanlanmış gece LLM denetimi (S-67, S-107)."""
+    """`bellek gece kur|durum|kaldir|bakim`: zamanlanmış gece LLM denetimi (S-67, S-107)."""
     from . import gece
     now = utcnow()
     try:
@@ -4349,7 +4349,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("ids", nargs="*")
     s.add_argument("--konu")
 
-    s = p("zincir", cmd_zincir, "süpersede zincirleri: ölç (salt okunur) | birlestir <baş> (kuru çalıştırma; --uygula yazar) (S-138)")
+    s = p("zincir", cmd_zincir, "süpersede zincirleri: liste (varsayılan; salt okunur) | birlestir <baş> "
+                                "(kuru çalıştırma; --uygula yazar) (S-138)")
     s.add_argument("op", nargs="?", choices=("liste", "birlestir"))
     s.add_argument("id", nargs="?")
     s.add_argument("--esik", type=int, help="liste: bu uzunluk ve üstü (varsayılan chain_depth_warn)")
@@ -4433,7 +4434,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--short-ids", choices=("on", "off"), help="bu çağrı için kısa kimliği zorla (prefs'e yazmaz; önizleme)")
     s.add_argument("--scope")
     s.add_argument("--agent")
-    s = p("index", cmd_index, "indeks")
+    s = p("index", cmd_index, "indeks: rebuild | status | catch-up")
     s.add_argument("op", choices=("rebuild", "status", "catch-up"))
     s = p("doctor", cmd_doctor, "sağlık denetimi")
     s.add_argument("--fix-safe", action="store_true")
@@ -4465,7 +4466,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--zincir", help="kur: yedek zinciri, sırayla denenir: 'opencode:hesap/model, opencode:hesap2/model, "
                                     "claude:sonnet' (bir halka düşerse sonraki; --cli/--model yerine)")
     s.add_argument("--timeout", type=int, help="kur: tek LLM çağrısı zaman aşımı, saniye (BELLEK_LLM_TIMEOUT)")
-    s = p("proposals", cmd_proposals, "öneriler")
+    s = p("proposals", cmd_proposals, "öneriler: list | show <id> | approve <id> | reject <id> | revive <id>")
     s.add_argument("op", choices=("list", "show", "approve", "reject", "revive"))
     s.add_argument("id", nargs="?")
     s.add_argument("--reason")
@@ -4473,12 +4474,13 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--kanal", choices=("telegram",),
                    help="approve/reject: etkileşimsiz insan kanalı (Telegram düğmesi); ajan ortamında RET")
     s.add_argument("--kimlik", help="--kanal ile: kararı veren kullanıcının kanal kimliği (sayısal)")
-    s = p("projects", cmd_projects, "proje kayıt defteri")
+    s = p("projects", cmd_projects, "proje kayıt defteri: add | list | which | dir")
     s.add_argument("op", choices=("add", "list", "which", "dir"))
     s.add_argument("id", nargs="?")
     s.add_argument("--path", action="append")
     s.add_argument("--title")
-    s = p("yetki", cmd_yetki, "dar sudo yetkisi: onaylı bakım komutları şifresiz (şifre saklanmaz)")
+    s = p("yetki", cmd_yetki, "dar sudo yetkisi: durum | kur | calistir | kaldir | denetle; onaylı bakım "
+                              "komutları şifresiz (şifre saklanmaz)")
     s.add_argument("op", choices=("durum", "kur", "calistir", "kaldir", "denetle"))
     s.add_argument("eylem", nargs="*")
     s.add_argument("--cikti", help="kurulum/kaldırma betiğinin yazılacağı dosya")
@@ -4725,6 +4727,13 @@ def main(argv: list[str] | None = None) -> int:
     except KeyError as e:
         print(f"bellek: bulunamadı: {e}", file=sys.stderr)
         return 1
+    except BrokenPipeError:  # `bellek export | head`: okuyan erken kapandı; ileti yok, çıkışta yeniden patlamasın
+        try:
+            devnull = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(devnull, sys.stdout.fileno())
+        except (OSError, ValueError):
+            pass
+        return 141
     except (OSError, ValueError) as e:  # eksik dosya, bozuk JSON/frontmatter, doğrulama hatası: yığın izi değil ileti
         print(f"bellek: {type(e).__name__}: {e}", file=sys.stderr)
         return 1
