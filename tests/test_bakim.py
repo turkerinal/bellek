@@ -395,6 +395,33 @@ class Perms(VaultCase):
         self.assertEqual(self.mode(".index"), 0o700)
         self.assertEqual(doctor.check(self.root, NOW)["info"]["loose_perms"], [])
 
+    def test_senkron_birlesmesinden_sonra_sikilasir(self):
+        # Öbür cihazdan gelen günlük git'le 0644 açılır (git kip taşımaz); birleşme sonrası tazeleme sıkılaştırır.
+        from bellek import senkron
+        self.w(draft("Sunucu portu 2222 zeplin."))
+        log = self.root / "log" / f"{NOW[:10]}.jsonl"
+        os.chmod(log, 0o644)
+        senkron._index_catch_up(self.root, NOW)
+        self.assertEqual(self.mode(log.relative_to(self.root)), 0o600)
+
+    def test_klonlanmis_kasada_setup_sikilastirir(self):
+        # İkinci cihaz: kasa klonlanır, sonra `bellek setup`. Günlük klondan 0644 gelir; setup yalnız sahibine açar.
+        import contextlib
+        import io
+
+        from bellek import cli
+        self.w(draft("Sunucu portu 2222 zeplin."))
+        log = self.root / "log" / f"{NOW[:10]}.jsonl"
+        os.chmod(log, 0o644)
+        out = io.StringIO()
+        with mock.patch("bellek.hosts.install.setup", return_value=[]), \
+                mock.patch.object(cli, "_interactive_human", return_value=False), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            cli.main(["setup", str(self.root), "--no-git", "--no-vektor", "--no-gece", "--no-openchamber",
+                      "--no-global"])
+        self.assertEqual(self.mode(log.relative_to(self.root)), 0o600)
+        self.assertIn("yalnız sahibine açıldı", out.getvalue())
+
     def test_symlink_not_followed(self):
         outside = self.tmp / "dis.json"
         outside.write_text("{}", encoding="utf-8", newline="")
@@ -523,7 +550,7 @@ class StaleGitLock(VcsCase):
         (self.root / "pinned" / "Core.md").write_text("# Core\n", encoding="utf-8", newline="")
         import contextlib
         import io
-        with mock.patch.object(vcs.time, "sleep"), contextlib.redirect_stderr(io.StringIO()):
+        with mock.patch.object(vcs, "_bekle"), contextlib.redirect_stderr(io.StringIO()):
             run_hook(self.root, {"hook_event_name": "Stop", "session_id": "g1"})
         self.assertTrue(self.lock.exists())
         self.assertTrue(counters(self.root, "git_fail"))

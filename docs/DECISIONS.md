@@ -1150,7 +1150,7 @@ cihazın yazdığı `cihazlar/<id>.json` kaydı durur; makine adı yazılmaz, es
 etkileşimli terminal ve onay penceresi ister. Yönetici yokken devri kullanıcı elle yapar, doctor 2 gün sonra uyarır.
 (3) Varsayılan `cihazlar.mod=tek-dal` ve yönetici seçilmemiş: her cihaz bugünkü gibi her işi yapar; şema değişmez.
 (4) Dallı modda uydu yalnız `cihaz/<id>` dalına gönderir, ana dalı ve öbür cihaz dallarını birleştirir; yönetici
-dalları bugünkü denetimden geçirip ana dala birleştirir; yöneticiye ait yollar cihaz dalından alınmaz. (5) Gece LLM'i,
+dalları bugünkü denetimden geçirip ana dala birleştirir; yöneticiye ait yollar cihaz dalından alınmaz. Uydu ana dalı alınca alınmayan kendi değişikliği ana dalın sürümüne döner; o yol ana dalda uydunun en son aldığı hâlden beri değişmediyse bu bulgu sayılmaz, bildirilir ve gönderim durmaz (yeni içerik gelmedi); yönetici yolu gerçekten değiştirdiyse bulgu aynen kalır, politika yine insan onayı ister (2026-12-13). Uydu, yöneticinin almadığı yolu ana dalı almadan bir kez daha değiştirirse ve yönetici o yolu değiştirmediyse çakışma uydunun sürümüyle çözülür ve bildirilir; yönetici yine almaz; yönetici değiştirdiyse birleştirme iptal edilir (2026-12-13). (5) Gece LLM'i,
 bakım, yinelenme taraması ve motor güncellemesi yönetici seçilince yalnız yöneticide çalışır. (6) `cihaz:<ad>`
 etiketiyle cihaza iş; özel kayıt kapalı cihazda private ve kişisel kayıt aramaya, karta ve bağlama girmez; bu bir
 gösterme kuralıdır, güvenlik sınırı değildir (tek depoda dal düzeyinde gizlilik yok). **Reddedilen:** kendiliğinden
@@ -1206,6 +1206,17 @@ zorlanmaz, eski klasöre dokunulmadan ertelenir ve çıktıda söylenir. `update
 çalışır (`kasa tasi --oto`); OpenChamber/ortak ayar tazelemesi ve `guncelleme uygula`'nın `doctor` adımı yeni kasada
 yapılır. `BELLEK_KASA_OTO=0` otomatiği kapatır. `kasa tasi` artık onay sormaz. *Öldürücü:* `tests/test_kasa.py`
 (`Otomatik`).
+
+*Ek (2026-12-13, eski geliştirme kopyasından kurtarıldı):* S-130 ilk olarak dizüstündeki geliştirme kopyasında
+yazılmış, bu kayıt GitHub'a hiç ulaşmamıştı. O kayıttaki **reddedilen seçenekler:** `SessionStart` kancasında taşıma
+(kanca zaman bütçesini aşar, açık oturumun altından klasörü çekip oturumu susturur); `doctor` içinde taşıma (salt
+okunur sözleşmesini bozar); otomatik taşımada `izlenmeyen_kalsin=True` (kullanıcının izlenmeyen notunu eski klasörde
+sessizce geride bırakır); 0.79.0'ın eski `cmd_update` sürecinden yan etkiyle taşıma (eski `guncelleme uygula` hemen
+ardından `doctor --vault ~/bellek` koştuğu için güncellemeyi kırar). **0.80.0'da kaydedilen sınır:** `<0.80.0`
+sürümünden eski gömülü `./bellek guncelleme uygula` ya da `./bellek update` ile ilk güncellemede eski süreç kodu
+bellekte olduğu için yalnız yeni motor gömülür; sonraki `update`, `guncelleme uygula`, `setup` ya da `kasa tasi`
+çağrısı taşımayı yürütür. O kopyanın ek sınamaları `tests/test_kasa.py` içinde `AutoMove` sınıfındadır; eski klasörün
+korunduğunu varsayan yerleri S-131'e göre çevrildi.
 
 **S-131: doğrulanan taşımadan sonra eski kasa klasörü silinir (2026-12-12, 0.81.0).** Proje sahibi kararı: yeni
 sürüme geçen herkes tek bir `~/bellek-vault` klasörüyle ilerlesin; geride kalanlar (indeks, oturum dosyaları, iç hata
@@ -1313,3 +1324,71 @@ paylaşılan gizli anahtar kasa ve cihaz yedeği üzerinden sızar); kasadaki bi
 (7) `cihaz.bul` önce tam kimliği, sonra etkin kaydı, en son çıkarılmış kaydı döndürür: aynı adlı eski bir kayıt
 bugünkü cihazın önüne geçmesin.
 *Öldürücü:* `tests/test_isler.py`.
+
+**S-136: yönetici birleştirme zamanlayıcısının aralığı seçilir (2026-12-13, 0.86.0).** Proje sahibi isteği: laptop
+(yönetici) cihaz dallarını ve öbür cihazlardan gelen işleri 5 dakikada bir alsın. Karar: `bellek sync --zamanlayici
+kur --aralik <dk>` (5–60, varsayılan 10); yeniden kurmak aralığı değiştirir, `durum` kurulu aralığı okur. Kurmak
+yine yalnız kullanıcının terminalinden. **Reddedilen:** 5 dakikanın altı (kanca aralığı 120 sn, oturum açıkken
+zaten daha sık birleşir; daha sık zamanlayıcı yalnız ağ ve pil yer); aralığı kasadaki bir ayarda tutmak (aralık
+o makinenin görevidir, kasaya yazabilen her şey değiştirmesin). *Öldürücü:* `tests/test_senkron_dalli.py`
+(`test_aralik_her_platformda`, `test_aralik_siniri`, `test_zamanlayici_kur_aralik_gecer_ve_sinirli`).
+
+**S-137: küçük yakın anlam listesi sorguya alternatif olarak girer (2026-12-13).** Proje sahibinin gerçek soru setinde
+(25 soru, sözcüksel, ilk 5) 0.76.0 ve 0.86.0 19 isabetteydi; kalan 6 kaçırmanın 5'i aynı kavramın ikinci adıydı
+(soru "virüs", kayıt "zararlı yazılım"; "internet"/"web"; "cevap"/"yanıt"; "kıyaslama"/"değerlendirme";
+"geçici"/"/tmp"), altıncısı proje kapsamlı bir kaydın genel kapsamdan sorulmasıydı (tasarım gereği görünmez).
+S-78 450 gruplu genel sözlüğü kör holdout'ta etkisiz bulmuştu; o sözlük her türlü eşanlamı tutuyordu. Bu kez
+yalnız bir sınıf alındı: bilgisayar ve ajan kullanımında aynı şeyin Türkçe ve İngilizce/yerleşik adı (55 grup,
+`bellek/yakinanlam.py`). Kurallar S-78 ile aynı: eşanlam sorgu teriminin alternatifidir, kapının saydığı terim
+sayısı değişmez; ağırlık `yakin_anlam_agirlik` = 0,8 (asıl sözcüklü kayıt önde kalır; 0,9'luk açık sorgu tek terim
+eşiğinin altında, alternatif tek başına açık kapıyı açmaz); çok sözcüklü üye ancak bütün terimleri kayıttaysa
+eşleşir; budayıcının ≤3 harfe kısalttığı kök atılır. Yalnız sorgu tarafı: indeks ve terim parmak izi değişmez.
+Ölçüm (vektörsüz): gerçek set 19 → 23 (CLI ve kanca); donmuş ikinci set 15/15, MRR 0,956 → 0,956; cevapsız 10 soruda
+sonuç dönen CLI 2 → 2, kanca 0 → 0; fixture 57/57; holdout 1–5 hiçbir bantta düşmedi, holdout 2 etiketli korpusta
+paraphrase 0,07 → 0,10. Uyarı: gerçek set 0.75.0 ayarında da kullanılmıştı ve gruplardan beşi o kaçırmalara bakılarak
+seçildi; bağımsız kanıt yalnız holdout'lar ve ikinci settir. Kalan kaçırma "geçici dosyalar" ↔ "/tmp, RAM": kayıtla
+ortak tek kavram var, kapı iki ister. **Reddedilen:** eşanlamı ayrı terim saymak (kapıyı şişirir, S-07 dolgu
+sorunu); kök budayıcıya -lAmA eki eklemek (indeks terimleri değişir, tüm kasalar yeniden kurulur; "kıyaslama" grupla
+karşılandı). *Öldürücü:* `tests/test_recall_yakin_anlam.py`.
+
+**S-128 ek (2026-12-13, Unreleased): uydu yöneticinin motor güncellemesini bulgusuz alır.** 0.85.0 → main denemesi:
+yönetici `bellek update` yapınca uydu ana dalı alırken motor, başlatıcı, host ve skill yollarının (31) hepsi "motor
+dışı commit" bulgusu oldu; P3 ("yeni motor senkronla gelir") her güncellemede her uyduda doctor HATA'sı bırakıyordu,
+etkileşimli terminali olmayan uydu kapatamıyordu. Karar: uydu ana daldan gelen motor yazımı yolunu (`ENGINE_WRITES`,
+`policy.json` hariç) yola dokunan her commit `bellek: ` konulu ve yalnız yöneticinin damgasını taşıyorsa, yönetici
+aralığın iki ucunda aynıysa ve uçtaki içerik o commit'inkiyse bulgu saymaz; eski motorun açık bıraktığı böyle
+bulgular sonraki senkronda kapanır. Güven sınırı yöneticinin ana dal denetimiyle (`doctor` eski motor uyarısı) aynıdır:
+damga. Gizli bilgi bulgusu hiç düşmez; başka cihazın damgası ya da elle commit bulgu kalır. *Öldürücü:*
+`tests/test_senkron_uydu_motor.py`.
+
+**S-138: süpersede zinciri ekleyerek kısaltılır; doctor zincirin başını adlandırır (2026-12-13, Unreleased).**
+Ölçüm (gerçek bir kasa): elle `--supersedes` ile kurulan 181 zincirden 6'sı ≥5 halka (en uzunu 13: adım adım
+düzeltilen bir skill), doctor uyarısı eşiği geçen ESKİ ara halkaları alfabetik ilk beşiyle adlandırıyordu (asıl
+düzeltilecek baş görünmüyordu) ve motorda zinciri kısaltan resmi yol yoktu. Arama etkilenmiyordu (yalnız etkin
+kayıt döner). Kullanıcı kararı (2026-12-10): eşik yükseltilmez, denetim gevşetilmez, zincir meşru tarihçedir. Kararlar:
+(1) Doctor kuralı 6 zincir BAŞINI (kimsenin geçersiz kılmadığı halka) uzunluğuyla ve zincir sayısıyla bildirir;
+eşik (`chain_depth_warn`) ve aynı anahtarlı zaman çizgisi muafiyeti aynıdır, döngü ayrı uyarıdır. Uyarının çıkma
+koşulu değişmedi: ≥eşik derin bir ara halka her zaman ≥eşik derin bir baş (ya da döngü) demektir. (2) Kenar
+birleştirme: `bellek zincir birlestir <baş>` başı AYNI metin, kaynak ve yazarla yeniden yazar; yeni kayıt zincirin
+bütün eski halkalarını doğrudan geçersiz kılar (tek tarihçe kenarı). Başı bütün geçmişini doğrudan kapsayan
+zincir 2 sayılır; sonra eklenen her elle halka yeniden sayılır, zincir yeniden uzarsa uyarı geri gelir. Varsayılan
+kuru çalıştırmadır, yalnız `--uygula` yazar; hiçbir eski dosya değişmez ya da silinmez, kendiliğinden (gece
+turunda) birleştirme yoktur. Döngü birleştirilemez. Aynı içerikli yazım normalde no-op'tur; yalnız bu komutun iç
+bayrağı ve yinelenen kayıt geçersiz kılınanlar arasındaysa yazılır. Kullanıcının dersi kullanıcının sözü kalır
+(S-98 `konu ata` gibi birebir kopya); farklı metinli kullanıcı kaydını kapsayan birleştirme yine reddedilir. (3)
+Okuma sırasında sona çözme: `bellek show <eski-id>` geçersiz kılınmış kayıtta `latest` alanında zincirin ucundaki
+kayıt(lar)ı gösterir (yalnız geçersiz kılınmış kayıtta; öbür çıktı aynı). `bellek zincir` salt okunur ölçümdür.
+**Reddedilen:** eşiği yükseltmek ya da birleşik zinciri saymamak (kullanıcı kararı; gerçek döngü/çelişki gizlenir);
+eski halkaların `supersedes` alanını yeniden yazmak (D13/D14: authored kayıt değişmez); yeni bir kayıt türü ya da
+durum kararı (kayıt biçimi değişirdi; mevcut `supersedes` alanı yeter); gece turunda kendiliğinden birleştirme
+(kasa kayıtlarını kendiliğinden yazmak). *Öldürücü:* `tests/test_zincir.py`.
+
+**S-139: ekrandaki onaylar Telegram'dan iki aşamalı verilebilir (2026-12-13, Unreleased).** Proje sahibi isteği:
+PC başında onay gerektiğinde uzaktaysa yalnız Telegram'dan onaylayabilmeli; kiralık uzak PC'de yalnız Telegram açılarak
+bellek takılmadan kullanılabilmeli. Karar: `yetki.ask_consent` (tek boğaz) ve Telegram kanallı `commit --onayla`
+kullanıcı `bellek uzak-onay kur` ile açtıysa isteği kuyruğa da yazar; yönlendirici düğme + PIN ile yanıtlar, PIN'i
+motor doğrular (scrypt). İlk gelen kazanır; masaüstü/terminal yoksa yalnız uzak kanal sorar. Varsayılan kapalı,
+açma/kapatma yalnız insan terminali; istek tek kullanımlık, 10 dk, içerik özetine bağlı; istek başına 3, 15 dk'da 5
+yanlış PIN sınırı; her olay denetimde. Uzak onay kurulu değilken Telegram'ın eski tek düğmeli `commit --onayla`
+kanalı geri uyumluluk için aynen çalışır. Kalan risk (aynı kullanıcıyla keyfi kod çalıştıran süreç ayarı yeniden
+yazabilir) belgede; savunması kabuk kapısının sır okuma sınıfıdır (kapının kipi değiştirilmedi).

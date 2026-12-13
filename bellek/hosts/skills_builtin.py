@@ -33,7 +33,7 @@ Write record text (`--text`, `--quote`, `--tag`) in the user's language too: sea
    (SESSION_ID is printed in the memory card as "Session id: ...".)
 2. The user corrects you: `./bellek write --kind lesson --text "<rule>" --pattern "<what was done>" --why-wrong "<why it is wrong>" --source-type user --ref session:<SESSION_ID> --quote "<exact words>" --authored-by user`
 3. Lasting technical information read from a file: `./bellek write --kind fact --text "<fact>" --source-type file --ref <path> --quote "<exact line from the file>" --authored-by agent`
-4. A decision: `--kind decision`. A task: `./bellek task add "<task>" [--due YYYY-MM-DD] [--strict]`; close it with `./bellek task done <id> [--evidence <path>]`.
+4. A decision: `--kind decision`. A task: `./bellek task add "<task>" [--due YYYY-MM-DD] [--strict] [--body "<steps>"]`; close it with `./bellek task done <id> [--evidence <path>]`.
 5. A meaningful piece of work is finished: `./bellek receipt --session <SESSION_ID> --summary "<result>" --ref <changed file> [--learned "<one-sentence lesson>"]`
 
 Add 2-5 `--tag` synonyms the user might search with (search matches words).

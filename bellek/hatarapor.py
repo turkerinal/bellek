@@ -50,8 +50,17 @@ DURUMLAR = ("acik", "cozuldu")
 KIMLIK = re.compile(r"H-[0-9a-f]{8}")
 
 _SEP = r"(?:\\\\|[\\/])"  # `/`, `\` ya da repr'deki çift `\\`
-_ABS_HOME = re.compile(r"(?<![\w.-])(?:/(?:home|Users)/[A-Za-z0-9._-]+|/root|[A-Za-z]:" + _SEP + r"Users" + _SEP
-                       + r"[^\\/\s'\"]+)(?=[\\/]|\b|$)")
+# Ev dizini: Linux `/home/ad` (Silverblue `/var/home/ad`, WSL'e Windows'tan `\\\\wsl.localhost\\<dağıtım>\\home\\ad`),
+# `/root`, macOS `/Users/ad`, Windows `C:\\Users\\ad` ve WSL'den Windows diski `/mnt/c/Users/ad`. macOS ve Windows
+# kullanıcı adı boşluk içerebilir ("Ali Veli"): ardından ayırıcı geliyorsa üç sözcüğe kadar ad sayılır.
+_UNIX_AD = r"[A-Za-z0-9._-]+"
+_WIN_AD = r"(?:[^\\/\s'\":]+(?: [^\\/\s'\":]+){0,2}(?=[\\/])|[^\\/\s'\":]+)"
+_ABS_HOME = re.compile(r"(?<![\w.-])(?:"
+                       r"(?:" + _SEP + r"{2}wsl(?:\.localhost|\$)" + _SEP + r"[^\\/\s'\"]+)?(?:" + _SEP + r"var)?"
+                       + _SEP + r"home" + _SEP + _UNIX_AD
+                       + r"|/root"
+                       + r"|(?:/mnt/[A-Za-z]|[A-Za-z]:)?" + _SEP + r"Users" + _SEP + _WIN_AD
+                       + r")(?=[\\/]|\b|$)")
 _EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 # Çift tırnak: içte `'` serbest; tek tırnak: sözcük içi kesme işareti (don't, Ali'nin) açılış/kapanış sayılmaz.
 _QUOTED = re.compile(r'"(?:\\.|[^"\\]){41,}"|(?:(?<!\w)|(?<=\bb))\'(?:\\.|(?<=\w)\'(?=\w)|[^\'\\]){41,}\'(?!\w)',

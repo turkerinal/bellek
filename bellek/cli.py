@@ -395,6 +395,69 @@ def _topic_rows(conn):
             if st.get(r["id"]) == "active"]
 
 
+def cmd_zincir(args) -> int:
+    """S-138 süpersede zincirleri: `zincir` ölçer (salt okunur), `zincir birlestir <baş>` başı aynı içerikle
+    yeniden yazıp bütün eski halkaları doğrudan geçersiz kılan planı gösterir; yalnız `--uygula` yazar.
+    Hiçbir eski kayıt dosyası değişmez ya da silinmez."""
+    from . import zincir
+    root = find_vault(args.vault)
+    conn = index.connect(root)
+    try:
+        if args.op != "birlestir":
+            res = zincir.chains(conn, threshold=args.esik)
+            lines = [f"zincir başı {res['heads']} · elle kenar {res['edges']} · uzunluk dağılımı "
+                     + ", ".join(f"{k}:{v}" for k, v in res["length_dist"].items())]
+            for d in res["deep"]:
+                lines.append(f"  {d['length']:>3}  {d['id']}  ({d['kind']}, {d['state']}, {d['members']} eski halka)")
+            if not res["deep"]:
+                lines.append(f"  eşik ({res['threshold']}) ve üstü zincir yok")
+            if res["collapsed"]:
+                lines.append(f"birleşik (tek tarihçe kenarı): {len(res['collapsed'])}")
+            if res["cycle"]:
+                lines.append(f"döngü: {', '.join(res['cycle'][:10])}")
+            if res["deep"]:
+                lines.append("tek tarihçe kenarına indirmek için: bellek zincir birlestir <baş> (kuru çalıştırma; --uygula yazar)")
+            _out(args, res, "\n".join(lines))
+            return 0
+        if not args.id:
+            print("bellek: kullanım: bellek zincir birlestir <baş-id> [--uygula]", file=sys.stderr)
+            return 2
+        try:
+            head = _resolve_one(root, args.id)
+        except Exception as e:  # noqa: BLE001 — kısa kimlik çözülemedi (belirsiz ya da yok): tahmin yok
+            print(f"bellek: kimlik çözülemedi: {e}", file=sys.stderr)
+            return 1
+        pl = zincir.plan(conn, head)
+    finally:
+        conn.close()
+    if "error" in pl:
+        if pl.get("already"):
+            _out(args, pl, f"değişiklik yok: {pl['error']}")
+            return 0
+        print(f"bellek: {pl['error']}", file=sys.stderr)
+        return 1
+    meta, body, _ = vault.read_note(root, head)
+    summary = (f"baş: {head} ({pl['kind']}) · uzunluk {pl['length']} → {pl['after']} · "
+               f"{len(pl['members'])} eski halka tek tarihçe kenarına iner\n"
+               f"yeni kayıt başın metnini, kaynağını ve yazarını birebir taşır; eski kayıt dosyaları değişmez, silinmez")
+    if not args.uygula:
+        _out(args, pl | {"dry_run": True}, summary + "\n" + "\n".join(f"  geçersiz kılınacak: {m}" for m in pl["supersedes"])
+             + "\nkuru çalıştırma: hiçbir şey yazılmadı (uygulamak için --uygula)")
+        return 0
+    src = {k: meta["source"][k] for k in ("type", "ref", "quote") if meta["source"].get(k)}
+    extra = {k: meta[k] for k in zincir.RESTATE_FIELDS if meta.get(k) not in (None, "", [])}
+    extra["valid_from"] = meta["valid_from"]
+    extra["_zincir_birlestir"] = True
+    if meta.get("authored_by") == "user":
+        extra["_user_verified"] = True  # metin ve alıntı birebir kopyadır, yeni iddia yoktur (S-98 `konu ata` gibi)
+    dr = vault.Draft(kind=meta["kind"], text=meta["text"], source=src, scope=meta["scope"], body=body,
+                     agent=meta.get("agent"), entity=meta.get("entity"), attribute=meta.get("attribute"),
+                     supersedes=pl["supersedes"], authored_by=meta.get("authored_by") or "agent", extra=extra)
+    if not args.json:
+        print(summary)
+    return _do_write(root, [dr], args)
+
+
 def cmd_konu(args) -> int:
     """S-98 konu katmanı: `konu` listeler, `konu oner` konusuz kayda konu önerir (yazmaz), `konu ata` atar."""
     from . import inject
@@ -732,7 +795,11 @@ def cmd_task(args) -> int:
             extra["contract"] = "strict"
         if cihaz_tag:
             extra["tags"] = [cihaz_tag]
-        dr = vault.Draft(kind="task", text=args.text, scope=_scope(args, root),
+        # Adımlar gövdeye yazma anında girer: sonradan notu elle düzenlemek D14 (yazımdan sonra değişti) hatası verir.
+        body = args.body or ""
+        if args.body_file:
+            body = Path(args.body_file).read_text(encoding="utf-8")
+        dr = vault.Draft(kind="task", text=args.text, scope=_scope(args, root), body=body,
                          source={"type": "tool", "ref": f"bellek-cli:task:{utcnow()}"}, extra=extra)
         return _do_write(root, [dr], args)
     if args.op in ("done", "set"):
@@ -914,6 +981,15 @@ def _show_payload(root: Path, nid: str) -> tuple[dict, str]:
     rel = p.relative_to(root).as_posix()
     derived = {"state": st, "source_status": row["source_status"], "confidence": recall.confidence(row["source_type"], row["source_status"]),
                "superseded_by": by, "decisions": decisions, "path": rel}
+    if by:
+        # S-138: okuma sırasında sona çözme — uzun zincirde doğrudan halefin de geçersiz kılınmış olabileceği
+        # için zincirin ucundaki (kimsenin geçersiz kılmadığı) kayıt(lar) ayrıca gösterilir.
+        from . import zincir
+        conn = index.connect(root)
+        try:
+            derived["latest"] = zincir.latest(conn, nid)
+        finally:
+            conn.close()
     return ({"meta": meta, "body": body, "derived": derived},
             f"{rel}\n{json.dumps(meta, ensure_ascii=False, indent=2)}\n\n{body}\n\n— türetilmiş —\n{json.dumps(derived, ensure_ascii=False, indent=2)}")
 
@@ -1392,7 +1468,7 @@ def _chain_detail(*steps: dict) -> dict:
 
 
 def cmd_gece(args) -> int:
-    """`bellek gece kur|durum|kaldir`: zamanlanmış gece LLM denetimi (S-67, S-107)."""
+    """`bellek gece kur|durum|kaldir|bakim`: zamanlanmış gece LLM denetimi (S-67, S-107)."""
     from . import gece
     now = utcnow()
     try:
@@ -1636,6 +1712,62 @@ def cmd_projects(args) -> int:
     return 0
 
 
+def cmd_uzak_onay(args) -> int:
+    """S-139 uzak onay: ekrandaki onayları Telegram'dan düğme + PIN ile vermek. Açmak/kapatmak YALNIZ kullanıcının
+    kendi etkileşimli terminalinden (ajan kendine onay kanalı kuramaz, kanalı da susturamaz)."""
+    import getpass
+    from . import uzakonay
+    if args.op in ("durum", "bekleyenler"):
+        if args.op == "durum":
+            d = uzakonay.durum()
+            _out(args, d, f"uzak onay: {'AÇIK' if d['etkin'] else 'kapalı'}"
+                 + (f" · sohbetler: {', '.join(map(str, d['sohbetler']))} · istek ömrü {d['omur_sn']} sn"
+                    if d["etkin"] else "")
+                 + f" · bekleyen: {d['bekleyen']}" + (" · KİLİTLİ (çok yanlış PIN)" if d["kilitli"] else "")
+                 + ("" if d["destek"] else " · bu sistem desteklemiyor (Unix soketi/scrypt yok)"))
+        else:
+            b = uzakonay.bekleyenler()
+            _out(args, b, "\n".join(f"{x['id'][:12]} {x['baslik']} (bitiş {x['bitis']})" for x in b) or "bekleyen yok")
+        return 0
+    if not _interactive_human():
+        print(f"bellek uzak-onay {args.op}: yalnız kullanıcının kendi terminalinden çalışır; ajan oturumundan "
+              "reddedildi. Kendi terminalinde: ./bellek uzak-onay " + args.op, file=sys.stderr)
+        return 1
+    if args.op == "kapat":
+        print("uzak onay kapatıldı" if uzakonay.kapat() else "uzak onay zaten kapalı")
+        return 0
+    # kur
+    if not uzakonay.destekleniyor():
+        print("bellek uzak-onay: bu sistem desteklemiyor (Unix soketi/scrypt gerekir)", file=sys.stderr)
+        return 1
+    soh = args.sohbet or []
+    if not soh:
+        ham = input("İzin verilecek Telegram sohbet kimliği (sayısal; virgülle birden çok): ").strip()
+        soh = [x.strip() for x in ham.split(",") if x.strip()]
+    try:
+        sohbetler = [int(x) for x in soh]
+    except ValueError:
+        print("bellek uzak-onay: sohbet kimliği sayısal olmalı", file=sys.stderr)
+        return 2
+    pin = getpass.getpass(f"İkinci aşama PIN'i ({uzakonay.PIN_EN_AZ}+ karakter; Telegram'da onaydan sonra sorulur): ")
+    hata = uzakonay.pin_gecerli(pin)
+    if hata:
+        print(f"bellek uzak-onay: {hata}", file=sys.stderr)
+        return 2
+    if getpass.getpass("PIN (tekrar): ") != pin:
+        print("bellek uzak-onay: PIN'ler eşleşmedi", file=sys.stderr)
+        return 2
+    try:
+        res = uzakonay.kur(sohbetler, pin, omur_sn=args.omur or uzakonay.OMUR_VARSAYILAN)
+    except uzakonay.UzakOnayError as e:
+        print(f"bellek uzak-onay: {e}", file=sys.stderr)
+        return 1
+    _out(args, res, f"uzak onay AÇIK · sohbetler: {', '.join(map(str, res['sohbetler']))} · istek ömrü "
+         f"{res['omur_sn']} sn\nTelegram yönlendiricisi (0.7.0+) istekleri bu sohbete düğmeyle gönderir; "
+         "Onayla'dan sonra PIN sorar. Kapatmak: ./bellek uzak-onay kapat")
+    return 0
+
+
 def cmd_yetki(args) -> int:
     """Dar sudo yetkisi (S-48). Şifre hiçbir yerde saklanmaz; sınır sudoers'tır, kurulumu kullanıcı yapar."""
     import getpass
@@ -1862,8 +1994,18 @@ def cmd_setup(args) -> int:
         git_line = f"  git: takip açık ({'yeni depo' if g['created'] else 'mevcut depo'}); yazımlar yerel commit olur, push yok"
     elif args.no_git:
         git_line = "  git: --no-git ile kapalı (`bellek git init` ile açılır)"
+    # Git dosya kipini taşımaz: klonlanmış kasada günlük ve benzeri hassas dosyalar umask'la (0644) gelir.
+    from . import bakim
+    sikilasan = bakim.tighten(root)
     print(f"taşınabilir vault hazır: {root}")
+    _ev = os.environ.get("BELLEK_VAULT", "").strip()
+    if _ev and Path(_ev).expanduser().resolve() != Path(root).resolve():
+        # `setup` hedefini BELLEK_VAULT'tan almaz; öteki komutlar ise önce ona bakar: kurulan kasa "bulunamaz".
+        print(f"  dikkat: BELLEK_VAULT başka bir yeri gösteriyor ({_ev}); öteki komutlar o yolu kullanır. Bu kasa "
+              "için BELLEK_VAULT'u kaldırın ya da bu yola ayarlayın", file=sys.stderr)
     print(git_line)
+    if sikilasan:
+        print(f"  izinler: {len(sikilasan)} hassas dosya/dizin yalnız sahibine açıldı (git dosya kipini taşımaz)")
     if not args.no_projects:
         print(f"  projeler: {_setup_projects(root, args.projects)} (varsayılan proje çalışma klasörü)")
     if not getattr(args, "no_cihaz_parcalari", False):
@@ -2209,6 +2351,14 @@ def cmd_vektor(args) -> int:
     from . import vektor
     root = find_vault(args.vault)
     if args.op == "serve":
+        import importlib.util
+        # Sunucuyu motor, `vektor kur`un sanal ortam Python'uyla başlatır; sistem Python'unda gömme paketleri yoktur.
+        # Elle çalıştırılınca iç hata kaydı değil, yol gösteren ileti.
+        eksik = [m for m in ("numpy", "fastembed") if importlib.util.find_spec(m) is None]
+        if eksik:
+            print(f"bellek vektor serve: {', '.join(eksik)} bu Python'da yok. Sunucuyu arama kendiliğinden açar; "
+                  "kurulu değilse önce `bellek vektor kur`, durum için `bellek vektor durum`", file=sys.stderr)
+            return 1
         from . import vektor_sunucu
         index.catch_up(root, utcnow(), refresh_sources=False)
         return vektor_sunucu.serve(root, idle_s=vektor.idle_for(root), device=vektor.device_of(vektor.load_config()))
@@ -2588,6 +2738,39 @@ def _commit_restore(args, root: Path) -> int:
     return 0 if done and not refused else 1
 
 
+def _commit_uzak_onay(root: Path, now: str, ok: list, sus: dict, past: list, kimlik) -> bool:
+    """S-139: Telegram düğmesi (1. aşama) uzak onay açıksa yetmez; özet + PIN (2. aşama) istenir. Uzak onay
+    kurulmamışsa eski tek düğmeli kanal aynen çalışır (geri uyumluluk)."""
+    import subprocess
+    from . import uzakonay
+    if not uzakonay.etkin():
+        return True
+    satirlar = []
+    for w in ok:
+        neden = [why for p, why in sus.items() if p == w or p.startswith(w + "/")]
+        neden += [f"commit {e['commit'][:12]}: {e['reason']}" for e in past
+                  if e["path"] == w or e["path"].startswith(w + "/")]
+        satirlar.append(f"• {w}: {'; '.join(neden)[:300] or '-'}")
+    try:
+        fark = subprocess.run(["git", "-C", str(root), "diff", "--stat", "HEAD", "--", *ok], capture_output=True,
+                              text=True, encoding="utf-8", errors="replace", timeout=20).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        fark = ""
+    metin = ("bellek, korumalı/şüpheli değişikliği commit'e almak için onay istiyor:\n\n" + "\n".join(satirlar)
+             + (f"\n\nDeğişiklik özeti:\n{fark[-1500:]}" if fark else "")
+             + "\n\nBilerek yaptıysanız onaylayın; bilmiyorsanız reddedin.")
+    try:
+        onay_ = uzakonay.sor("bellek — commit onayı", metin,
+                             {"tur": "commit_onayla", "yollar": ok, "kimlik": str(kimlik)}, root=root)
+    except (uzakonay.UzakOnayError, OSError) as e:
+        print(f"bellek: uzak onay sorulamadı: {e}", file=sys.stderr)
+        return False
+    if not onay_:
+        print("bellek: commit onayı Telegram'da verilmedi (ret, yanlış PIN ya da süre doldu)", file=sys.stderr)
+        audit.count(root, now, "gate_blocked", reason="approve_channel_remote_denied")
+    return onay_
+
+
 def _commit_approve(args, root: Path, now: str) -> int:
     """Kullanıcının BİLEREK yaptığı değişikliği commit'e alır: korumalı yapılandırma (politika, günlük, motor,
     kanca, başlatıcı), gizli bilgi taşıyan/taranamayan dosya, motor dışı commit'in HEAD'e soktuğu şüpheli ve
@@ -2629,6 +2812,8 @@ def _commit_approve(args, root: Path, now: str) -> int:
         past += [e for e in old if e not in past]
     if not ok:
         print(f"bellek: onaylanacak şüpheli yol yok: {refused}", file=sys.stderr)
+        return 1
+    if kanal and not _commit_uzak_onay(root, now, ok, sus, past, getattr(args, "kimlik", "")):
         return 1
     try:
         pol_hash = gate.policy_sha256(root)
@@ -2804,6 +2989,10 @@ def cmd_sync(args) -> int:
     from . import senkron
     root = find_vault(args.vault)
     human = _interactive_human()
+    if getattr(args, "aralik", None) is not None and getattr(args, "zamanlayici", None) != "kur":
+        # `--aralik` yalnız zamanlayıcı kurarken anlamlı; tek başına verilince sessizce tam senkron koşmasın.
+        print("bellek sync: --aralik yalnız --zamanlayici kur ile kullanılır", file=sys.stderr)
+        return 2
     if getattr(args, "zamanlayici", None):
         return _sync_zamanlayici(args, root, human)
     if getattr(args, "zamanli", False):
@@ -2863,6 +3052,14 @@ def cmd_sync(args) -> int:
         if res.get("tutulan_yollar"):
             lines.append("cihaz dallarından gelen yöneticiye ait değişiklik alınmadı: "
                          + "; ".join(f"{e['dal']}: {e['yol']}" for e in res["tutulan_yollar"][:5]))
+        if res.get("geri_donen_yollar"):
+            lines.append("yönetici bu cihazın değişikliğini ana dala almadı; ana dalın sürümüne dönüldü: "
+                         + ", ".join(res["geri_donen_yollar"][:5])
+                         + " — istiyorsan değişikliği yönetici cihazda yap (politika için insan onayıyla)")
+        if res.get("korunan_yollar"):
+            lines.append("yönetici bu cihazın önceki değişikliğini almamıştı; bu cihazın yeni değişikliği korundu "
+                         "ama ana dala yine alınmayacak: " + ", ".join(res["korunan_yollar"][:5])
+                         + " — istiyorsan değişikliği yönetici cihazda yap (politika için insan onayıyla)")
     if res.get("bulgu_sayisi"):
         lines.append(f"gelen commit'lerde şüpheli {res['bulgu_sayisi']} kayıt: "
                      + "; ".join(f"{e['path']} ({e['reason']})" for e in res["bulgular"][:5])
@@ -2886,7 +3083,7 @@ def cmd_sync(args) -> int:
 
 
 def _sync_zamanlayici(args, root, human: bool) -> int:
-    """`bellek sync --zamanlayici kur|kaldir|durum`: yöneticinin 10 dakikalık birleştirme zamanlayıcısı (S-128).
+    """`bellek sync --zamanlayici kur|kaldir|durum`: yöneticinin birleştirme zamanlayıcısı (S-128; aralık S-136).
     Kurmak bu makinede kalıcı bir görev açar: yalnız kullanıcının etkileşimli terminalinden."""
     from . import vcs as _vcs, zamanlayici
     op = args.zamanlayici
@@ -2895,8 +3092,9 @@ def _sync_zamanlayici(args, root, human: bool) -> int:
         return 0
     cd = _vcs.cihaz_durumu(root)
     if op == "durum":
-        _out(args, {"kurulu": zamanlayici.sync_installed(), "mod": cd["mod"], "rol": cd["rol"],
-                    "aralik_dk": zamanlayici.SYNC_ARALIK_DK})
+        kurulu = zamanlayici.sync_installed()
+        _out(args, {"kurulu": kurulu, "mod": cd["mod"], "rol": cd["rol"],
+                    "aralik_dk": zamanlayici.sync_aralik_kurulu() if kurulu else None})
         return 0
     if not human:
         print("bellek sync --zamanlayici kur: yalnız kullanıcının etkileşimli terminalinden kurulur", file=sys.stderr)
@@ -2905,7 +3103,12 @@ def _sync_zamanlayici(args, root, human: bool) -> int:
         print("bellek sync --zamanlayici kur: yalnız dallı modda ve yönetici cihazda kurulur "
               f"(mod {cd['mod']}, rol {cd['rol']})", file=sys.stderr)
         return 1
-    res = zamanlayici.install_sync(root)
+    from .gece import GeceError
+    try:
+        res = zamanlayici.install_sync(root, getattr(args, "aralik", None))
+    except GeceError as e:
+        print(f"bellek sync --zamanlayici kur: {e}", file=sys.stderr)
+        return 2
     _out(args, res, f"yönetici senkronu: {res['zamanlayici']} (her {res['aralik_dk']} dakikada)"
                     + "".join(f"\nUYARI: {w}" for w in res["uyarilar"]))
     return 0 if res["zamanlayici"] != "yok" else 1
@@ -3752,11 +3955,12 @@ def cmd_is(args) -> int:
             if not args.hepsi:
                 rows = [r for r in rows if r["durum"] == isler.BEKLIYOR or r["kime"] == k["id"] or r["kimden"] == k["id"]]
                 rows = [r for r in rows if r["durum"] == isler.BEKLIYOR] or rows[-10:]
-            lines = [isler.ozet_satiri(r)
-                     + (" · KÖKEN DOĞRULANAMADI: " + "; ".join(isler.dogrula(root, r, now))
-                        if r["durum"] == isler.BEKLIYOR and r["kime"] == k["id"] and r["tur"] == "komut"
-                        and isler.dogrula(root, r, now) else "")
-                     for r in rows] or ["iş yok"]
+            def _koken(r) -> str:  # köken denetimi git geçmişi okur: satır başına bir kez
+                if not (r["durum"] == isler.BEKLIYOR and r["kime"] == k["id"] and r["tur"] == "komut"):
+                    return ""
+                sor = isler.dogrula(root, r, now)
+                return " · KÖKEN DOĞRULANAMADI: " + "; ".join(sor) if sor else ""
+            lines = [isler.ozet_satiri(r) + _koken(r) for r in rows] or ["iş yok"]
             iz = isler.izin_oku()
             lines.append(f"bu cihaz: {k.get('ad') or k['id']} · komut izni "
                          + ("misafir (yalnız `--onayla` ile, ajanın kararı)" if k["misafir"] else
@@ -3775,7 +3979,7 @@ def cmd_is(args) -> int:
                 sor = isler.dogrula(root, rec, now)
                 txt.append("doğrulama: " + ("geçti" if not sor else "; ".join(sor)))
             p = isler.is_dizini(root, rec["id"]) / isler.CIKTI_DOSYA
-            if p.is_file():
+            if p.is_file() and not isler.baglanti_var(root, rec["id"]):  # bağlantı kasa dışı dosyayı okuturdu
                 txt.append("--- çıktı ---\n" + p.read_text(encoding="utf-8", errors="replace")[-4000:])
             _out(args, rec, "\n".join(txt))
             return 0
@@ -3788,7 +3992,11 @@ def cmd_is(args) -> int:
             durum = isler.REDDEDILDI if op == "reddet" else (isler.HATA if args.hata else isler.BITTI)
             cikti = None
             if op == "bitir" and args.cikti_dosyasi:
-                cikti = Path(args.cikti_dosyasi).read_text(encoding="utf-8", errors="replace")[-isler.CIKTI_AZAMI:]
+                # Yalnız son CIKTI_AZAMI bayt okunur: büyük bir günlük dosyası bütünüyle belleğe alınmaz.
+                with open(args.cikti_dosyasi, "rb") as f:
+                    f.seek(0, os.SEEK_END)
+                    f.seek(max(0, f.tell() - isler.CIKTI_AZAMI))
+                    cikti = f.read().decode("utf-8", errors="replace")
             son = isler.sonuc_yaz(root, now, rec, durum, onay="elle", cikis=args.cikis, not_=args.not_metni,
                                   cikti=cikti)
             from . import vcs
@@ -3890,6 +4098,17 @@ def cmd_is(args) -> int:
 # penceresi); ajan kendini yönetici yapamaz. Tanıtmak, ad değiştirmek ve özel kaydı KAPATMAK onaysızdır.
 
 def _cihaz_onay(root: Path, now: str, baslik: str, metin: str, komut: str) -> bool:
+    from . import uzakonay
+    if not _interactive_human() and uzakonay.etkin():
+        # S-139: terminal yok ama kullanıcı uzak onayı açmış: aynı soru Telegram'dan düğme + PIN ile sorulur.
+        try:
+            ok = uzakonay.sor(baslik, metin, {"tur": "cihaz", "komut": komut}, root=root)
+        except (uzakonay.UzakOnayError, OSError) as e:
+            print(f"bellek cihaz: uzak onay sorulamadı: {e}", file=sys.stderr)
+            return False
+        if not ok:
+            print("bellek cihaz: kullanıcı onaylamadı (Telegram)", file=sys.stderr)
+        return ok
     if not _interactive_human():
         print(f"bellek cihaz: bu değişiklik insan onayı ister; ajan oturumundan reddedildi.\n"
               f"  Kendi terminalinde çalıştır: ./bellek {komut}", file=sys.stderr)
@@ -3897,7 +4116,8 @@ def _cihaz_onay(root: Path, now: str, baslik: str, metin: str, komut: str) -> bo
         return False
     from . import yetki
     try:
-        ok = yetki.ask_consent(baslik, metin, timeout=yetki.ONAY_TIMEOUT)
+        ok = yetki.ask_consent(baslik, metin, timeout=yetki.ONAY_TIMEOUT, root=root,
+                               baglam={"tur": "cihaz", "komut": komut})
     except yetki.YetkiError as e:
         print(f"bellek cihaz: onay sorulamadı: {e}", file=sys.stderr)
         return False
@@ -4232,6 +4452,13 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("ids", nargs="*")
     s.add_argument("--konu")
 
+    s = p("zincir", cmd_zincir, "süpersede zincirleri: liste (varsayılan; salt okunur) | birlestir <baş> "
+                                "(kuru çalıştırma; --uygula yazar) (S-138)")
+    s.add_argument("op", nargs="?", choices=("liste", "birlestir"))
+    s.add_argument("id", nargs="?")
+    s.add_argument("--esik", type=int, help="liste: bu uzunluk ve üstü (varsayılan chain_depth_warn)")
+    s.add_argument("--uygula", action="store_true", help="birlestir: planı yaz (yoksa yalnız gösterir)")
+
     s = p("extra", cmd_extra, "isteğe bağlı ek paketler: guncelle | liste | ara <sözcük...> | goster <ad> | kur <ad>")
     s.add_argument("op", choices=("guncelle", "liste", "ara", "goster", "kur"))
     s.add_argument("ad", nargs="?")
@@ -4248,6 +4475,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--evidence", action="append")
     s.add_argument("--strict", action="store_true", help="kanıtsız kapatılamaz (completion contract)")
     s.add_argument("--cihaz", help="işi bir cihaza bırak (cihaz:<ad> etiketi); list: yalnız o cihazın işleri")
+    s.add_argument("--body", help="add: adımlar ve ayrıntı (gövde); not sonradan elle düzenlenmez")
+    s.add_argument("--body-file", help="add: gövdeyi dosyadan oku")
     s.add_argument("--scope")
     s.add_argument("--all", action="store_true")
 
@@ -4308,7 +4537,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--short-ids", choices=("on", "off"), help="bu çağrı için kısa kimliği zorla (prefs'e yazmaz; önizleme)")
     s.add_argument("--scope")
     s.add_argument("--agent")
-    s = p("index", cmd_index, "indeks")
+    s = p("index", cmd_index, "indeks: rebuild | status | catch-up")
     s.add_argument("op", choices=("rebuild", "status", "catch-up"))
     s = p("doctor", cmd_doctor, "sağlık denetimi")
     s.add_argument("--fix-safe", action="store_true")
@@ -4340,7 +4569,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--zincir", help="kur: yedek zinciri, sırayla denenir: 'opencode:hesap/model, opencode:hesap2/model, "
                                     "claude:sonnet' (bir halka düşerse sonraki; --cli/--model yerine)")
     s.add_argument("--timeout", type=int, help="kur: tek LLM çağrısı zaman aşımı, saniye (BELLEK_LLM_TIMEOUT)")
-    s = p("proposals", cmd_proposals, "öneriler")
+    s = p("proposals", cmd_proposals, "öneriler: list | show <id> | approve <id> | reject <id> | revive <id>")
     s.add_argument("op", choices=("list", "show", "approve", "reject", "revive"))
     s.add_argument("id", nargs="?")
     s.add_argument("--reason")
@@ -4348,12 +4577,19 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--kanal", choices=("telegram",),
                    help="approve/reject: etkileşimsiz insan kanalı (Telegram düğmesi); ajan ortamında RET")
     s.add_argument("--kimlik", help="--kanal ile: kararı veren kullanıcının kanal kimliği (sayısal)")
-    s = p("projects", cmd_projects, "proje kayıt defteri")
+    s = p("projects", cmd_projects, "proje kayıt defteri: add | list | which | dir")
     s.add_argument("op", choices=("add", "list", "which", "dir"))
     s.add_argument("id", nargs="?")
     s.add_argument("--path", action="append")
     s.add_argument("--title")
-    s = p("yetki", cmd_yetki, "dar sudo yetkisi: onaylı bakım komutları şifresiz (şifre saklanmaz)")
+    s = p("uzak-onay", cmd_uzak_onay, "ekrandaki onayları Telegram'dan iki aşamalı (düğme + PIN) vermek: "
+                                       "durum | kur | kapat | bekleyenler; varsayılan kapalı, yalnız kullanıcı "
+                                       "terminalinden açılır")
+    s.add_argument("op", choices=("durum", "kur", "kapat", "bekleyenler"))
+    s.add_argument("--sohbet", action="append", help="kur: izinli Telegram sohbet kimliği (tekrarlanabilir)")
+    s.add_argument("--omur", type=int, help="kur: istek ömrü, saniye (60–1800, varsayılan 600)")
+    s = p("yetki", cmd_yetki, "dar sudo yetkisi: durum | kur | calistir | kaldir | denetle; onaylı bakım "
+                              "komutları şifresiz (şifre saklanmaz)")
     s.add_argument("op", choices=("durum", "kur", "calistir", "kaldir", "denetle"))
     s.add_argument("eylem", nargs="*")
     s.add_argument("--cikti", help="kurulum/kaldırma betiğinin yazılacağı dosya")
@@ -4453,7 +4689,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--zamanli", action="store_true",
                    help="yönetici zamanlayıcısı için: yalnız dallı modda yönetici cihazda --otomatik çalışır, başka yerde sessiz çıkar")
     s.add_argument("--zamanlayici", choices=("kur", "kaldir", "durum"),
-                   help="yöneticinin 10 dakikalık birleştirme zamanlayıcısı (kur: yalnız terminalden, dallı mod + yönetici)")
+                   help="yöneticinin birleştirme zamanlayıcısı (kur: yalnız terminalden, dallı mod + yönetici)")
+    s.add_argument("--aralik", type=int, metavar="DK",
+                   help="--zamanlayici kur ile: kaç dakikada bir (5-60, varsayılan 10); yeniden kurmak aralığı değiştirir")
     s = p("guncelleme", cmd_guncelleme,
           "yeni sürüm bildirimi: durum | kontrol | ac | kapat [--depo URL] | uygula (onaydan sonra pull + update + doctor)")
     s.add_argument("op", nargs="?", default="durum", choices=("durum", "kontrol", "ac", "kapat", "uygula"))
@@ -4598,6 +4836,13 @@ def main(argv: list[str] | None = None) -> int:
     except KeyError as e:
         print(f"bellek: bulunamadı: {e}", file=sys.stderr)
         return 1
+    except BrokenPipeError:  # `bellek export | head`: okuyan erken kapandı; ileti yok, çıkışta yeniden patlamasın
+        try:
+            devnull = os.open(os.devnull, os.O_WRONLY | _io.O_BINARY)
+            os.dup2(devnull, sys.stdout.fileno())
+        except (OSError, ValueError):
+            pass
+        return 141
     except (OSError, ValueError) as e:  # eksik dosya, bozuk JSON/frontmatter, doğrulama hatası: yığın izi değil ileti
         print(f"bellek: {type(e).__name__}: {e}", file=sys.stderr)
         return 1

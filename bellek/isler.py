@@ -36,6 +36,7 @@ komut işi o cihazda kod çalıştırmaktır. Sınırlar:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -57,6 +58,7 @@ VARSAYILAN_SURE_SAAT = 24
 AZAMI_SURE_SAAT = 24 * 14
 VARSAYILAN_ZAMAN_ASIMI = 600
 AZAMI_ZAMAN_ASIMI = 6 * 3600
+SAAT_KAYMASI = timedelta(hours=1)  # cihaz saatleri arasında tanınan kayma
 CIKTI_AZAMI = 64 * 1024
 BASLIK_AZAMI = 120
 METIN_AZAMI = 8000
@@ -129,8 +131,10 @@ def izin_yaz(seviye: str, gonderenler: list[str]) -> dict:
 
 
 def _parse(ts: str | None) -> datetime | None:
+    if not isinstance(ts, str):
+        return None
     try:
-        return datetime.strptime(ts or "", "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
     except ValueError:
         return None
 
@@ -139,11 +143,42 @@ def _fmt(d: datetime) -> str:
     return d.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _yaz_json(p: Path, d: dict) -> None:
+def _yaz_metin(p: Path, metin: str) -> None:
+    """Atomik yazım; bağlantı izlenmez. İş dizini ortak kasadan gelir: önceden konmuş bir sembolik bağlantı (geçici
+    adda ya da hedefte) yazımı kasa dışına taşımasın. Geçici dosya O_EXCL ile açılır (var olan bağlantıyı izlemez),
+    `os.replace` hedefteki bağlantının kendisini değiştirir, gösterdiği dosyayı değil."""
     p.parent.mkdir(parents=True, exist_ok=True)
+    if p.parent.is_symlink():
+        raise IsError(f"iş dizini sembolik bağlantı; yazılmadı: {p.parent.name}")
     tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="")
-    os.replace(tmp, p)
+    fl = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        fd = os.open(tmp, fl, 0o644)
+    except FileExistsError:
+        raise IsError(f"geçici dosya zaten var (bağlantı ya da yarım yazım): {tmp.name}") from None
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(metin.encode("utf-8"))
+        os.replace(tmp, p)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
+
+
+def _yaz_json(p: Path, d: dict) -> None:
+    _yaz_metin(p, json.dumps(d, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+
+
+def baglanti_var(root: Path, is_id: str) -> bool:
+    """İş kutusu, iş dizini ya da içindeki bir girdi sembolik bağlantı mı? (Ortak kasada başka cihaz koyabilir.)"""
+    d = is_dizini(root, is_id)
+    if (Path(root) / DIZIN).is_symlink() or d.is_symlink():
+        return True
+    try:
+        return any(e.is_symlink() for e in d.iterdir()) if d.is_dir() else False
+    except OSError:
+        return True
 
 
 def _oku_json(p: Path) -> dict | None:
@@ -262,10 +297,26 @@ def commit_iletisi(baslik: str, is_id: str, *, govde: str = "") -> str:
 # ---------------------------------------------------------------- okuma ve doğrulama
 
 
+def bicim_gecerli(rec: dict) -> bool:
+    """İş kaydının biçimi (listeleme ve kart onu okuyabilsin): elle ya da bozuk yazılmış kayıt düşer.
+    Köken, süre ve izin denetimleri `dogrula`dadır; bu yalnız şekil denetimidir."""
+    if not all(isinstance(rec.get(k), str) and rec[k] for k in ("id", "baslik", "kimden", "kime")):
+        return False
+    if rec.get("tur") == "komut":
+        return isinstance(rec.get("komut"), list) and bool(rec["komut"]) \
+            and all(isinstance(a, str) and a for a in rec["komut"])
+    if rec.get("tur") == "not":
+        return isinstance(rec.get("metin"), str) and bool(rec["metin"].strip())
+    return False
+
+
 def oku(root: Path, is_id: str) -> dict | None:
+    """İş kaydı ve (varsa) sonucu. Biçimi bozuk kayıt None döner: tek bozuk dosya bütün listeyi düşürmesin."""
     d = is_dizini(root, is_id)
+    if (Path(root) / DIZIN).is_symlink() or d.is_symlink() or (d / IS_DOSYA).is_symlink():
+        return None  # kasa dışını gösteren iş okunmaz (bkz. baglanti_var)
     rec = _oku_json(d / IS_DOSYA)
-    if not rec or rec.get("id") != is_id:
+    if not rec or rec.get("id") != is_id or not bicim_gecerli(rec):
         return None
     son = _oku_json(d / SONUC_DOSYA)
     return {**rec, "sonuc": son if son and son.get("id") == is_id else None}
@@ -283,7 +334,7 @@ def hepsi(root: Path, now: str) -> list[dict]:
     d = Path(root) / DIZIN
     out = []
     for p in sorted(d.iterdir()) if d.is_dir() else []:
-        if p.is_dir() and ID_RE.match(p.name):
+        if p.is_dir() and not p.is_symlink() and ID_RE.match(p.name):
             r = oku(root, p.name)
             if r:
                 out.append({**r, "durum": durum_of(r, now)})
@@ -342,13 +393,23 @@ def dogrula(root: Path, rec: dict, now: str) -> list[str]:
     elif any(i != rec.get("kimden") for i in izler):
         sorun.append("iş dosyasını gönderenden başka bir cihaz yazmış ya da değiştirmiş "
                      f"(izler: {', '.join(sorted(set(izler))) or 'izsiz'})")
+    if baglanti_var(root, rec["id"]):
+        sorun.append("iş dizininde sembolik bağlantı var (sonuç ya da çıktı kasa dışına yazılabilirdi)")
     if durum_of(rec, now) != BEKLIYOR:
         sorun.append(f"iş bekleyen değil ({durum_of(rec, now)})")
-    try:
-        if int(rec.get("zaman_asimi") or 0) < 1:
-            sorun.append("zaman aşımı geçersiz")
-    except (TypeError, ValueError):
-        sorun.append("zaman aşımı geçersiz")
+    # Süre: `ver` en çok AZAMI_SURE_SAAT verir. Elle yazılmış kayıtta son tarih yoksa ya da okunamıyorsa iş hiç
+    # "süresi geçmiş" sayılmazdı; aşırı uzak bir son tarih de 24 saat sınırını boşa çıkarırdı.
+    bas, son = _parse(rec.get("olusturma")), _parse(rec.get("son"))
+    if bas is None or son is None or not timedelta(hours=1) <= son - bas <= timedelta(hours=AZAMI_SURE_SAAT):
+        sorun.append(f"süre geçersiz (oluşturma ile son arası 1 saat - {AZAMI_SURE_SAAT // 24} gün olmalı)")
+    # İleri tarihli oluşturma: `son - olusturma` sınırı tutsa da iş yıllarca "bekliyor" kalır ve süre sınırı boşa
+    # çıkardı. Cihaz saatleri arasındaki kayma için SAAT_KAYMASI payı tanınır.
+    n = _parse(now)
+    if bas is not None and n is not None and bas > n + SAAT_KAYMASI:
+        sorun.append("oluşturma zamanı gelecekte (gönderen cihazın saati ileri ya da kayıt elle yazılmış)")
+    za = rec.get("zaman_asimi")
+    if isinstance(za, bool) or not isinstance(za, int) or not 1 <= za <= AZAMI_ZAMAN_ASIMI:
+        sorun.append(f"zaman aşımı geçersiz (1-{AZAMI_ZAMAN_ASIMI} sn)")
     return sorun
 
 
@@ -395,6 +456,48 @@ def _kirp(b: bytes) -> str:
     return b.decode("utf-8", errors="replace")
 
 
+class _CiktiToplayici:
+    """Süreç çıktısını akışla okur, belleğe yalnız baştan ve sondan CIKTI_AZAMI/2'şer bayt alır.
+
+    `communicate()` bütün çıktıyı belleğe toplar: zaman aşımına dek gigabaytlarca yazan bir komut (`yes` gibi)
+    hedef cihazın belleğini tüketirdi; kırpma ancak sonra yapılıyordu. Sonuç `_kirp` ile aynı biçimdedir."""
+
+    def __init__(self, akis):
+        import threading
+        self.bas, self.son, self.toplam = bytearray(), bytearray(), 0
+        self._akis = akis
+        self._t = threading.Thread(target=self._oku, daemon=True)
+        self._t.start()
+
+    def _oku(self) -> None:
+        yarim = CIKTI_AZAMI // 2
+        try:
+            while True:
+                parca = self._akis.read(65536)
+                if not parca:
+                    break
+                self.toplam += len(parca)
+                if len(self.bas) < yarim:
+                    al = yarim - len(self.bas)
+                    self.bas += parca[:al]
+                    parca = parca[al:]
+                if parca:
+                    self.son += parca
+                    if len(self.son) > yarim:
+                        del self.son[:len(self.son) - yarim]
+        except (OSError, ValueError):
+            pass
+
+    def metin(self, bekle: float = 5.0) -> str:
+        self._t.join(bekle)
+        if self.toplam <= CIKTI_AZAMI:
+            # Hepsi sığdı: baş ve son yan yana tam çıktıdır (son, başın bittiği yerden başlar).
+            b = bytes(self.bas) + bytes(self.son)
+        else:
+            b = bytes(self.bas) + f"\n… [{self.toplam - CIKTI_AZAMI} bayt kırpıldı] …\n".encode() + bytes(self.son)
+        return b.decode("utf-8", errors="replace")
+
+
 def sonuc_yaz(root: Path, now: str, rec: dict, durum: str, *, onay: str, cikis: int | None = None,
               baslangic: str | None = None, cikti: str | None = None, not_: str | None = None) -> dict:
     from . import cihaz, secretscan
@@ -406,6 +509,8 @@ def sonuc_yaz(root: Path, now: str, rec: dict, durum: str, *, onay: str, cikis: 
     if rec.get("sonuc"):
         raise IsError(f"işin sonucu zaten yazılmış ({rec['sonuc'].get('durum')})")
     d = is_dizini(root, rec["id"])
+    if baglanti_var(root, rec["id"]):
+        raise IsError("iş dizininde sembolik bağlantı var; sonuç yazılmadı")
     son = {"surum": 1, "id": rec["id"], "durum": durum, "calistiran": k["id"], "calistiran_ad": k.get("ad") or k["id"],
            "onay": onay, "baslangic": baslangic or now, "bitis": now}
     if cikis is not None:
@@ -414,7 +519,7 @@ def sonuc_yaz(root: Path, now: str, rec: dict, durum: str, *, onay: str, cikis: 
         son["not"] = secretscan.redact(not_[:METIN_AZAMI])
     yazilan = [rel(rec["id"], SONUC_DOSYA)]
     if cikti is not None:
-        (d / CIKTI_DOSYA).write_text(secretscan.redact(cikti), encoding="utf-8", newline="")
+        _yaz_metin(d / CIKTI_DOSYA, secretscan.redact(cikti))
         son["cikti"] = CIKTI_DOSYA
         yazilan.append(rel(rec["id"], CIKTI_DOSYA))
     _yaz_json(d / SONUC_DOSYA, son)
@@ -437,8 +542,9 @@ def calistir(root: Path, now_fn, rec: dict, onay: str) -> dict:
     except OSError as e:
         return sonuc_yaz(root, now_fn(), rec, HATA, onay=onay, baslangic=bas,
                          cikti=f"başlatılamadı: {type(e).__name__}: {e}\n", cikis=None)
+    topla = _CiktiToplayici(p.stdout)
     try:
-        out, _ = p.communicate(timeout=int(rec.get("zaman_asimi") or VARSAYILAN_ZAMAN_ASIMI))
+        p.wait(timeout=int(rec.get("zaman_asimi") or VARSAYILAN_ZAMAN_ASIMI))
         durum = BITTI if p.returncode == 0 else HATA
     except subprocess.TimeoutExpired:
         if os.name == "posix":
@@ -448,10 +554,14 @@ def calistir(root: Path, now_fn, rec: dict, onay: str) -> dict:
                 p.kill()
         else:
             p.kill()
-        out, _ = p.communicate()
+        p.wait()
         durum = ZAMAN_ASIMI
-    return sonuc_yaz(root, now_fn(), rec, durum, onay=onay, cikis=p.returncode, baslangic=bas,
-                     cikti=_kirp(out or b""))
+    cikti = topla.metin()
+    try:
+        p.stdout.close()
+    except OSError:
+        pass
+    return sonuc_yaz(root, now_fn(), rec, durum, onay=onay, cikis=p.returncode, baslangic=bas, cikti=cikti)
 
 
 _FIIL = {BITTI: "bitirdi", HATA: "bitiremedi", REDDEDILDI: "reddetti", ZAMAN_ASIMI: "bitiremedi (zaman aşımı)"}
@@ -477,6 +587,13 @@ def ozet_satiri(r: dict) -> str:
             f"{r['baslik']} — {ne}")
 
 
+def _tek_satir(v, n: int) -> str:
+    """Denetim karakterleri ve satır sonları boşluğa, art arda boşluk teke; `n` karakterden uzunsa `…` ile kesilir."""
+    t = " ".join("".join(" " if (ord(c) < 32 or 0x7f <= ord(c) < 0xa0 or c in "\u2028\u2029") else c
+                         for c in str(v or "")).split())
+    return t if len(t) <= n else t[:n - 1].rstrip() + "…"
+
+
 def kart_satiri(root: Path, now: str) -> str:
     """Oturum kartı için tek satır (İngilizce, kartın dili): bu cihaza bekleyen iş varsa."""
     try:
@@ -485,7 +602,10 @@ def kart_satiri(root: Path, now: str) -> str:
         return ""
     if not b:
         return ""
-    adlar = "; ".join(f"{r['baslik']} ({r['tur']}, from {r.get('kimden_ad')})" for r in b[:3])
+    # Başlık ve ad kasaya yazabilen herkesin metnidir: kart her oturumun bağlamına girer, tek satır ve kısa kalsın
+    # (elle yazılmış kayıtta `ver`in 120 karakter, tek satır sınırı yoktur).
+    adlar = "; ".join(f"{_tek_satir(r['baslik'], BASLIK_AZAMI)} ({r['tur']}, from "
+                      f"{_tek_satir(r.get('kimden_ad') or r.get('kimden'), 40)})" for r in b[:3])
     more = f" +{len(b) - 3}" if len(b) > 3 else ""
     return (f"device jobs waiting for this device: {len(b)} — {adlar}{more}. "
             "See `bellek is liste`; run with `bellek is calistir`, close a note job with `bellek is bitir <id>`.")

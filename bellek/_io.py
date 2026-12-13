@@ -30,6 +30,27 @@ def _rm_readonly(func, path, exc) -> None:
     raise exc
 
 
+# Windows: hedef dosyayı başka bir süreç (eşzamanlı kanca okuyucusu, virüs tarayıcısı, dizinleyici) paylaşım
+# silme izni olmadan açık tutuyorsa `os.replace` PermissionError (WinError 5/32) verir; tutuş genelde
+# milisaniyelerdir. Kısa aralıklarla yeniden denenir. POSIX'te doğrudan `os.replace` (davranış aynı).
+_REPLACE_BEKLE = (0.01, 0.02, 0.05, 0.1, 0.2, 0.4)
+
+
+def replace(src, dst) -> None:
+    """`os.replace(src, dst)`; Windows'ta geçici paylaşım ihlalinde birkaç kez yeniden dener."""
+    if not _NT:
+        os.replace(src, dst)
+        return
+    import time
+    for bekle in _REPLACE_BEKLE:
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            time.sleep(bekle)
+    os.replace(src, dst)
+
+
 def rmtree(path, ignore_errors: bool = False) -> None:
     """`shutil.rmtree` gibi; Windows'ta salt okunur dosyaları (git nesneleri) da siler."""
     import shutil

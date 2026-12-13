@@ -7,7 +7,7 @@ from unittest import mock
 from bellek import cli, index, night, similar, textnorm, vault
 from bellek import constants as C
 
-from .helpers import NOW, VaultCase, draft
+from .helpers import NOW, ONAY_ANI, VaultCase, draft
 
 BASE = "Sunucu yedeği her gece saat ikide restic ile alınır ve doğrulanır."
 NEAR = "Sunucu yedeği her gece saat ikide restic ile alınır."          # aynı olgu, biraz kısa
@@ -168,6 +168,7 @@ class ApproveFlow(VaultCase):
                                   json=False, session="")
         with mock.patch.object(cli, "_interactive_human", return_value=True), \
                 mock.patch.object(cli, "find_vault", return_value=self.root), \
+                mock.patch.object(cli, "utcnow", return_value=ONAY_ANI), \
                 mock.patch.object(cli, "_autocommit"), redirect_stdout(io.StringIO()):
             code = cli.cmd_proposals(args)
         self.assertEqual(code, 0)

@@ -115,14 +115,28 @@ class NightFixes(VaultCase):
         src.write_text("kullanici kahve sever sutsuz sade icer\n", encoding="utf-8", newline="")
 
         def w(text, now):
-            return vault.write(self.root, [vault.Draft(kind="fact", text=text, source={
+            (r,) = vault.write(self.root, [vault.Draft(kind="fact", text=text, source={
                 "type": "file", "ref": str(src), "quote": "kahve sever"})], now=now, turn_id="t")
+            # Yazım sonucu denetlenir: reddedilen yazım çifti hiç oluşturmaz, test "0 != 1" diye yanıltıcı düşerdi.
+            self.assertEqual(r.status, "written", r.reason)
         w("kullanici sabah sade kahve icmeyi sever", NOW)
         w("kullanici sabah sade kahve icmeyi cok sever", NOW.replace("12:00", "12:01"))
         src.unlink()
         for d in ("2026-11-13", "2026-11-14", "2026-11-15"):
             s = night.run(self.root, d + "T10:00:00Z")
         self.assertEqual(s["open"], 1)
+
+    def test_random_tmp_path_hash_not_secret(self):
+        # 2026-12-13 kararsız test: kaynak özeti (source.hash) geçici dizinin rastgele adına bağlıdır; eski gizli
+        # bilgi taraması yaklaşık binde bir özetteki rakam dizisini TCKN/kart sanıp iki yazımı da reddediyordu
+        # (s["open"] 0 çıkıyordu). Bu üç yol eski taramada reddedilen gerçek koşu dizinleridir.
+        from bellek import schema, secretscan
+        for ref in ("/tmp/bellek-testkosu-atw88mmc/bellek-test-263a302l/v/s.txt",
+                    "/tmp/bellek-testkosu-fylmmo3l/bellek-test-3_pplv7u/v/s.txt",
+                    "/tmp/bellek-testkosu-0p1jgzm5/bellek-test-03xnci5i/v/s.txt"):
+            src = {"type": "file", "ref": ref, "quote": "kahve sever"}
+            src["hash"] = schema.source_hash(src)
+            self.assertEqual(secretscan.scan_record({"source": src}, "x"), [], ref)
 
 
 class ProjectsOrder(VaultCase):
@@ -174,8 +188,10 @@ class DoctorFixes(VaultCase):
             prev = self.w(d, now=NOW.replace("12:00", f"12:0{i}"))[0].id
         warn = [w for w in doctor.check(self.root, NOW)["warnings"] if "süpersede zinciri" in w]
         self.assertEqual(len(warn), 1)
-        self.assertIn("sozcuk3x", warn[0])
-        self.assertNotIn("sozcuk4x", warn[0])
+        # S-138: uyarı zincirin başını (en yeni halka) uzunluğuyla adlandırır; eski ara halkalar listelenmez.
+        self.assertIn("sozcuk7x", warn[0])
+        self.assertIn("(8)", warn[0])
+        self.assertNotIn("sozcuk3x", warn[0])
 
 
 class SkillSymlink(VaultCase):

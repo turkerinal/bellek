@@ -230,6 +230,46 @@ class Tarayici(VaultCase):
         self.assertIn("[GIZLI]", out)
 
 
+class SayiYanlisAlarm(VaultCase):
+    """Özet/UUID/base64 içindeki rastlantısal rakam dizisi ve sipariş numarası kart ya da kimlik sayılmaz;
+    gerçek kart yazımları yakalanmaya devam eder. Eskiden kaydın `source.hash` değeri binde bir reddediliyordu."""
+
+    def test_belirtec_icindeki_rakam_dizisi_yakalanmaz(self):
+        from bellek import secretscan
+        for s in ("9f4111111111111111e0", "a10000000146b", "68537664-5177-4955-8acd-b00b7375b986",
+                  "x/4111111111111111+y", "4111111111111111-son"):
+            self.assertEqual(secretscan.scan(s), [], s)
+
+    def test_kaynak_ozeti_kaydi_reddettirmez(self):
+        from bellek import secretscan
+        meta = {"text": "Zeplin sunucusu 2222 portunda dinler.",
+                "source": {"type": "file", "hash": "3c9f4111111111111111e0a10000000146b7d2"}}
+        self.assertEqual(secretscan.scan_record(meta), [])
+
+    def test_rastgele_ozetlerde_alarm_yok(self):
+        import hashlib
+        from bellek import secretscan
+        hits = [h for h in (hashlib.sha256(str(i).encode()).hexdigest() for i in range(20000)) if secretscan.scan(h)]
+        self.assertEqual(hits, [])
+
+    def test_ag_onegi_ve_gruplama(self):
+        from bellek import secretscan
+        # Luhn tutuyor ama hiçbir kart ağının öneki değil; karışık ayraç ve yarım gruplama kart yazımı değil.
+        for s in ("2000000000000006", "4111 1111-1111 1111", "41111111-1111-1111"):
+            self.assertEqual(secretscan.scan(s), [], s)
+        for s in ("5105 1051 0510 5100", "5105-1051-0510-5100", "kart 4111111111111111'dir", "kart 4111111111111111-12/27"):
+            self.assertEqual(secretscan.scan(s), ["card_number"], s)
+
+    def test_siparis_baglami(self):
+        from bellek import secretscan
+        self.assertEqual(secretscan.scan("sipariş no 4111111111111111"), [])
+        self.assertEqual(secretscan.scan("Kargo takip: 5105105105105100"), [])
+        # Gruplu yazım ve kart sözcüğü bağlamı geçersiz kılar.
+        self.assertEqual(secretscan.scan("takip no 4111 1111 1111 1111"), ["card_number"])
+        self.assertEqual(secretscan.scan("sipariş kartı 4111111111111111"), ["card_number"])
+        self.assertEqual(secretscan.scan(f"sipariş 1\nkart {KART.replace(' ', '')}"), ["card_number"])
+
+
 class GeceDislamasi(VaultCase):
     """Gece LLM turları kişisel ve `private` kayıt metnini sağlayıcıya göndermez."""
 

@@ -194,6 +194,8 @@ bellek task add "Holdout v2 üret" --due 2026-11-20
 bellek task done <id>
 bellek show <id> [@kısa ...]                         # en çok 10 kimlik tek çağrıda; verilen sırayla, yinelenen bir kez (S-89)
 bellek dispute <id> --reason "yanlış ölçüm"          # dosya değişmez, karar kaydı yazılır
+bellek zincir [--esik 5]                              # 5+ halkalı supersede zincirleri, baş kayda göre (salt okunur)
+bellek zincir birlestir <baş> [--uygula]              # başı yeni kayıt olarak yazar, eski halkaların hepsini doğrudan supersede eder (--uygula yoksa yalnız plan)
 bellek card                                           # oturum kartını gör
 bellek card --breakdown [--short-ids off]             # kartın karakter dökümü: önek/kimlik/metin payı (S-88/S-107)
 bellek receipt --summary "Sonuç" --ref src/x.py --learned "Tek cümle öğrenim"
@@ -253,7 +255,9 @@ Birden çok cihaz tek bir yönetici cihazla aynı vault'u paylaşabilir (S-128):
 cihaza ad verir, `bellek cihaz yonetici-ol` (kendi terminalinde onayınla) sürekli açık cihazı yönetici yapar ve o
 andan sonra gece LLM denetimi, bakım ve motor güncellemesi yalnız orada çalışır. `bellek cihaz mod dalli` öbür
 cihazları yöneticinin birleştirdiği kendi `cihaz/<id>` dallarına geçirir. Yönetici seçene kadar hiçbir şey
-değişmez. `bellek task add --cihaz <ad>` bir cihaza iş bırakır.
+değişmez. Yöneticide `bellek sync --zamanlayici kur [--aralik 5]` birleştirme zamanlayıcısını kurar (varsayılan her
+10 dakikada); bkz. [docs/github-backup.tr.md](docs/github-backup.tr.md#birden-çok-cihaz-bir-yönetici).
+`bellek task add --cihaz <ad>` bir cihaza iş bırakır.
 `bellek is ver <cihaz> --baslik "…" -- <komut>` kasa üzerinden başka bir cihaza iş verir, sonuç aynı yoldan döner
 (S-135); bir cihaz komut işini yalnız `bellek is izin` ile verdiğin ölçüde çalıştırır (varsayılan: kapalı).
 

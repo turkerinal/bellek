@@ -195,6 +195,8 @@ bellek task add "Build holdout v2" --due 2026-11-20
 bellek task done <id>
 bellek show <id> [@short ...]                        # at most 10 IDs per call; in the given order, duplicates once (S-89)
 bellek dispute <id> --reason "wrong measurement"     # the file doesn't change, a decision record is written
+bellek zincir [--esik 5]                              # supersede chains of 5+ links, by head record (read-only)
+bellek zincir birlestir <head> [--uygula]             # write the head again as one record that supersedes every older link (dry run without --uygula)
 bellek card                                           # see the session card
 bellek card --breakdown [--short-ids off]             # character breakdown of the card: prefix/ID/text share (S-88/S-107)
 bellek receipt --summary "Result" --ref src/x.py --learned "One-sentence lesson"
@@ -254,7 +256,9 @@ Several devices can share one vault with a single lead device (S-128): `bellek c
 each device, `bellek cihaz yonetici-ol` (your approval in your own terminal) makes the always-on one the lead, and
 from then on the nightly LLM review, upkeep and engine updates run only there. `bellek cihaz mod dalli` moves
 the other devices to their own `cihaz/<id>` branches, which the lead merges. Until you choose a lead, nothing
-changes. `bellek task add --cihaz <name>` leaves a task for one device.
+changes. On the lead, `bellek sync --zamanlayici kur [--aralik 5]` installs the merge timer (every 10 minutes by
+default); see [docs/github-backup.md](docs/github-backup.md#several-devices-one-lead). `bellek task add --cihaz
+<name>` leaves a task for one device.
 `bellek is ver <device> --baslik "…" -- <command>` hands another device a job through the vault and the result
 comes back the same way (S-135); a device runs command jobs only as far as you allow with `bellek is izin`
 (default: off).

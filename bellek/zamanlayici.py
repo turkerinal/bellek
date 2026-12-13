@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import plistlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -66,14 +67,21 @@ def win_python() -> str:
     return str(exe)
 
 
+def _win_q(s: str) -> str:
+    """Windows komut satırı (CommandLineToArgvW / MSVC CRT) için çift tırnaklı bağımsız değişken. Tırnaktan önceki
+    ters eğik çizgiler ikilenir: `"D:\\"` kapanış tırnağını kaçırıp sonraki bağımsız değişkenleri yutardı (sürücü
+    kökündeki vault `D:\\`). Tırnak içeren değer çağıranda reddedilir."""
+    return '"' + s + "\\" * (len(s) - len(s.rstrip("\\"))) + '"'
+
+
 def win_arguments(vault: Path, env_file: Path) -> str:
     """Görevin komut satırı bağımsız değişkenleri. Yollar çift tırnaklıdır; tırnak içeren yol reddedilir."""
     from .gece import GeceError
     parts = (motor_path(vault), vault, env_file)
     if any('"' in str(p) for p in parts):
         raise GeceError('yol çift tırnak (") içeremez')
-    m, v, e = (str(p) for p in parts)
-    return f'"{m}" night --llm --vault "{v}" --env-file "{e}"'
+    m, v, e = (_win_q(str(p)) for p in parts)
+    return f'{m} night --llm --vault {v} --env-file {e}'
 
 
 def task_xml(vault: Path, env_file: Path, saat: str) -> bytes:
@@ -199,6 +207,18 @@ SYNC_LABEL = "com.bellek.senkron"
 SYNC_SERVICE = "bellek-senkron.service"
 SYNC_TIMER = "bellek-senkron.timer"
 SYNC_ARALIK_DK = 10
+# `--aralik` ile seçilir (S-136). Alt sınır 5 dakika: kanca aralığının (120 sn) altına inmek yalnız ağ ve pil yer.
+SYNC_ARALIK_EN_AZ, SYNC_ARALIK_EN_COK = 5, 60
+
+
+def aralik_dogrula(dk) -> int:
+    """Zamanlayıcı aralığı (dakika, tam sayı) 5..60 arasında olmalı; yoksa GeceError."""
+    from .gece import GeceError
+    if dk is None:
+        return SYNC_ARALIK_DK
+    if isinstance(dk, bool) or not isinstance(dk, int) or not (SYNC_ARALIK_EN_AZ <= dk <= SYNC_ARALIK_EN_COK):
+        raise GeceError(f"senkron aralığı {SYNC_ARALIK_EN_AZ}-{SYNC_ARALIK_EN_COK} dakika arasında bir tam sayı olmalı: {dk!r}")
+    return dk
 
 
 def _platform() -> str:
@@ -211,13 +231,14 @@ def sync_args(vault: Path) -> list[str]:
     return [str(motor_path(vault)), "sync", "--otomatik", "--zamanli", "--vault", str(vault)]
 
 
-def sync_task_xml(vault: Path) -> bytes:
+def sync_task_xml(vault: Path, dk: int = SYNC_ARALIK_DK) -> bytes:
     vault = Path(vault).resolve()
+    dk = aralik_dogrula(dk)
     if any('"' in a for a in sync_args(vault)):
         from .gece import GeceError
         raise GeceError('yol çift tırnak (") içeremez')
     m, *rest = sync_args(vault)
-    args = f'"{m}" ' + " ".join(f'"{a}"' if a == str(vault) else a for a in rest)
+    args = _win_q(m) + " " + " ".join(_win_q(a) if a == str(vault) else a for a in rest)
     x = escape
     text = f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -226,7 +247,7 @@ def sync_task_xml(vault: Path) -> bytes:
     <TimeTrigger>
       <StartBoundary>2026-01-01T00:00:00</StartBoundary>
       <Enabled>true</Enabled>
-      <Repetition><Interval>PT{SYNC_ARALIK_DK}M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>
+      <Repetition><Interval>PT{dk}M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>
     </TimeTrigger>
   </Triggers>
   <Principals>
@@ -256,13 +277,14 @@ def sync_plist_path() -> Path:
     return Path.home() / "Library" / "LaunchAgents" / f"{SYNC_LABEL}.plist"
 
 
-def sync_plist_bytes(vault: Path) -> bytes:
+def sync_plist_bytes(vault: Path, dk: int = SYNC_ARALIK_DK) -> bytes:
     vault = Path(vault).resolve()
+    dk = aralik_dogrula(dk)
     log = str(Path.home() / "Library" / "Logs" / "bellek-senkron.log")
     return plistlib.dumps({
         "Label": SYNC_LABEL,
         "ProgramArguments": [sys.executable, *sync_args(vault)],
-        "StartInterval": SYNC_ARALIK_DK * 60,
+        "StartInterval": dk * 60,
         "WorkingDirectory": str(vault),
         "ProcessType": "Background",
         "StandardOutPath": log,
@@ -285,21 +307,25 @@ def sync_service_text(vault: Path) -> str:
             f"WorkingDirectory={_systemd_unit_arg(str(vault))}\nExecStart={cmd}\n")
 
 
-def sync_timer_text() -> str:
+def sync_timer_text(dk: int = SYNC_ARALIK_DK) -> str:
+    dk = aralik_dogrula(dk)
     return ("[Unit]\nDescription=bellek yonetici senkronu zamanlayicisi\n\n"
-            f"[Timer]\nOnBootSec=2min\nOnUnitActiveSec={SYNC_ARALIK_DK}min\n\n"
+            f"[Timer]\nOnBootSec=2min\nOnUnitActiveSec={dk}min\n\n"
             "[Install]\nWantedBy=timers.target\n")
 
 
-def install_sync(vault: Path) -> dict:
-    """Yönetici birleştirme zamanlayıcısını kurar. Dönüş: {"zamanlayici": systemd|schtasks|launchd|yok, "uyarilar"}."""
+def install_sync(vault: Path, aralik_dk: int | None = None) -> dict:
+    """Yönetici birleştirme zamanlayıcısını kurar (`aralik_dk` dakikada bir; verilmezse 10). Kurulu olanın üstüne
+    yazar: aralığı değiştirmek için yeniden kurmak yeter. Dönüş: {"zamanlayici": systemd|schtasks|launchd|yok,
+    "aralik_dk", "uyarilar"}."""
     from . import gece
     vault = Path(vault).resolve()
+    dk = aralik_dogrula(aralik_dk)
     warnings: list[str] = []
     plat = _platform()
     kind = "yok"
     if plat == "win32":
-        data = sync_task_xml(vault)
+        data = sync_task_xml(vault, dk)
         cfg = gece.config_dir()
         gece.bakim.mkdir_private(cfg)
         fd, tmp = tempfile.mkstemp(prefix="bellek-senkron-", suffix=".xml", dir=str(cfg))
@@ -317,7 +343,7 @@ def install_sync(vault: Path) -> dict:
         domain = f"gui/{_uid()}"
         _run([LAUNCHCTL, "bootout", f"{domain}/{SYNC_LABEL}"])
         (Path.home() / "Library" / "Logs").mkdir(parents=True, exist_ok=True)
-        gece._write_private(p, sync_plist_bytes(vault).decode("utf-8"))
+        gece._write_private(p, sync_plist_bytes(vault, dk).decode("utf-8"))
         if _run([LAUNCHCTL, "bootstrap", domain, str(p)]) == 0:
             kind = "launchd"
         else:
@@ -328,7 +354,7 @@ def install_sync(vault: Path) -> dict:
         if ctl:
             d = sync_unit_dir()
             gece._write_private(d / SYNC_SERVICE, sync_service_text(vault))
-            gece._write_private(d / SYNC_TIMER, sync_timer_text())
+            gece._write_private(d / SYNC_TIMER, sync_timer_text(dk))
             if _run([ctl, "--user", "daemon-reload"]) == 0 and \
                     _run([ctl, "--user", "enable", "--now", SYNC_TIMER]) == 0:
                 kind = "systemd"
@@ -337,7 +363,7 @@ def install_sync(vault: Path) -> dict:
                 warnings.append("systemd --user zamanlayıcısı etkinleştirilemedi")
         else:
             warnings.append("systemd --user yok; yönetici senkronu yalnız oturum kancalarıyla çalışır")
-    return {"zamanlayici": kind, "aralik_dk": SYNC_ARALIK_DK, "uyarilar": warnings}
+    return {"zamanlayici": kind, "aralik_dk": dk, "uyarilar": warnings}
 
 
 def uninstall_sync() -> list[str]:
@@ -370,11 +396,51 @@ def uninstall_sync() -> list[str]:
     return removed
 
 
+def _sync_task_sorgu() -> tuple[bool, int | None]:
+    """Windows: `schtasks /Query /TN bellek-senkron /XML` → (kurulu mu, aralık dakika ya da None).
+    Görev dosyası yoktur; Görev Zamanlayıcısı'nın kendisine sorulur (kullanıcı görevi elle silmiş olabilir)."""
+    try:
+        r = subprocess.run([schtasks_exe(), "/Query", "/TN", SYNC_TASK_NAME, "/XML"], stdin=subprocess.DEVNULL,
+                           capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return False, None
+    if r.returncode != 0:
+        return False, None
+    ham = r.stdout or b""
+    metin = ""
+    for kod in (("utf-16",) if ham[:2] in (b"\xff\xfe", b"\xfe\xff") else ()) + ("utf-8", "latin-1"):
+        try:
+            metin = ham.decode(kod)
+            break
+        except UnicodeDecodeError:
+            continue
+    m = re.search(r"<Interval>PT(\d+)M</Interval>", metin.replace("\x00", ""))
+    return True, (int(m.group(1)) if m else None)
+
+
 def sync_installed() -> bool:
-    """Bu makinede yönetici senkron zamanlayıcısının dosyası var mı (Windows'ta bilinemez: False)?"""
+    """Bu makinede yönetici senkron zamanlayıcısı kurulu mu (Windows'ta Görev Zamanlayıcısı'na sorulur)?"""
     plat = _platform()
     if plat == "darwin":
         return sync_plist_path().exists()
     if plat == "win32":
-        return False
+        return _sync_task_sorgu()[0]
     return (sync_unit_dir() / SYNC_TIMER).exists()
+
+
+def sync_aralik_kurulu() -> int | None:
+    """Kurulu zamanlayıcının aralığı (dakika); kurulu değilse ya da okunamıyorsa None."""
+    plat = _platform()
+    try:
+        if plat == "darwin":
+            p = sync_plist_path()
+            return int(plistlib.loads(p.read_bytes())["StartInterval"]) // 60 if p.exists() else None
+        if plat == "win32":
+            return _sync_task_sorgu()[1]
+        p = sync_unit_dir() / SYNC_TIMER
+        if not p.exists():
+            return None
+        m = re.search(r"^OnUnitActiveSec=(\d+)min$", p.read_text(encoding="utf-8"), re.M)
+        return int(m.group(1)) if m else None
+    except (OSError, ValueError, KeyError, plistlib.InvalidFileException):
+        return None

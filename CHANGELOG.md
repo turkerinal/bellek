@@ -1,5 +1,282 @@
 # Changelog
 
+## Unreleased
+
+- **The Hermes plugin keeps the turn when the hook returns odd output.** If the hook's context came back as
+  something other than text, joining the parts failed and the Hermes turn raised an error. Such output is now
+  treated as no context. The plugin had no tests before; it now has.
+
+- **Restoring a device backup stays inside the home folder.** A device package comes from another device through
+  the shared vault. Its list of symbolic links to recreate was followed as written, so a package could place a
+  link outside the home folder (an absolute path or one climbing out with `..`). Such links are now skipped and
+  listed. A project file at the wrong depth in the package no longer stops the restore half way.
+
+- **GitHub error messages hide both tokens even when one contains the other.** When `GITHUB_TOKEN` and `GH_TOKEN`
+  held different values and the shorter was part of the longer, removing the shorter first left the rest of the
+  longer token in the message. The longer value is now removed first. A GitHub remote whose owner or repository
+  is `.` or `..` is no longer read as a repository name.
+
+- **`bellek gizlilik --temizle` no longer changes lines it does not mask.** When history was rewritten to mask a
+  secret in a `log/*.jsonl` file, a line elsewhere in the file with bytes that are not UTF-8 came back with those
+  bytes replaced, a JSON line holding a Unicode line separator (U+2028) was split and its line number reported one
+  too high, and a line ending in a bare `\r` lost its line break when masked. Lines are now split on line breaks
+  only, unchanged lines keep their exact bytes and masked lines keep their line ending.
+
+- **A sync remote that looks like an ssh option is refused.** The scp-style remote form (`user@host:path`) accepted a
+  user or host starting with `-`, which ssh could read as an option. Such remotes, and hosts containing spaces or
+  `/`, are now refused when a remote is set.
+
+- **Masking a private key now hides its body too.** The secret scanner masked only the `-----BEGIN … PRIVATE
+  KEY-----` header line, so the base64 key body stayed in masked text (job output, notes, reports). The whole block
+  up to its END line is now masked; when the END line was cut off, the base64 lines after the header are masked and
+  ordinary text after them is kept.
+
+- **A device job dated in the future no longer waits for ever.** A job record whose creation time lay far ahead
+  kept the "waiting" state for years, which defeated the 24-hour / 14-day limit. A job created more than one hour
+  (allowed clock drift between devices) after the running device's time is now refused.
+
+- **New tests for the device job box and the secret scan.** Duration parsing, timeout checks, run-once rule,
+  foreign result files, broken local permission files, mask idempotence and the commit scan's name and added-line
+  rules are now covered.
+
+- **On-screen approvals can be given from Telegram in two steps (S-139).** `bellek uzak-onay kur`, run by the user
+  in their own terminal, turns it on (off by default). Every question the desktop dialog or terminal asks (sudo
+  actions, GitHub backup, auto-sync, device roles) and a Telegram-button `commit --onayla` then also reaches
+  Telegram: a button with the request summary, then a PIN that bellek verifies (scrypt; never stored in plain text).
+  First answer wins. Requests are single-use, short-lived and bound to a digest of their content; wrong PINs are
+  limited and audited. Without a desktop or terminal, Telegram alone asks. Needs telegram-yonlendirici 0.7.0.
+  See `docs/uzak-onay.tr.md`.
+
+- **Security hardening from an audit.** Symbolic links that reach the vault from another device are no longer
+  followed: sync stops before merging a new link, and device jobs refuse a job folder that holds one. The vector
+  server no longer uses a runtime folder that other users can write to. Text files saved as UTF-16
+  (the Windows PowerShell 5.1 default) are now checked by the secret scan before commit. Restoring a device backup
+  no longer passes a stored remote address or branch to git as an option, and no longer writes outside the
+  project folder.
+
+- **Large vaults are faster, with the same results.** Measured on a synthetic vault of 5,000 records (see
+  `docs/OLCUM-BUYUK-KASA-2026-12-13.md` and `scripts/perf_buyuk_kasa.py`): search, the session card, the
+  session-start hook and a no-change sync take about half the time (0.45 s → 0.20-0.28 s), `doctor` 1.85 s →
+  1.59 s, and writing 5,000 records in one process 114 s → 57 s. The index scan that runs before every read no
+  longer resolves each note path separately, `doctor` takes relative paths by string prefix, and the
+  similar-record check at write time reads only the record's own scope, kind and agent and caches term sets.
+  Outputs, search ranking and index terms are unchanged; `tests/test_perf_esdegerlik.py` compares the fast
+  paths with the old code.
+
+- **Windows and macOS fixes from a platform review.**
+  - The sudo gate now sees code piped to `fish` (`echo '…' | fish`) and to `busybox sh`. Before, the quoted text
+    was cleared as plain data and a `sudo` inside it passed unseen. `busybox rm policy.json` and other busybox
+    applets are now checked as the command they run.
+  - On macOS the file system treats the NFC and NFD spellings of a name (`Çalışma`) as the same folder. A
+    target path given in NFD spelling was judged outside the vault, so a protected file such as `policy.json`
+    could be written. Paths and protected patterns are now compared in NFC; on Linux and Windows, where the two
+    spellings are different names, the outside-vault decision is unchanged.
+  - The Windows Task Scheduler command line for `gece kur` and the manager sync task now doubles the backslashes
+    before a closing quote. A vault at a drive root (`D:\`) used to swallow the arguments that followed it.
+  - On Windows, replacing a file that another process holds open for a moment (a parallel hook, antivirus) failed
+    with `PermissionError`. Session state, approval state and note writes now retry briefly there; on Linux and
+    macOS the call is unchanged.
+  - Without `XDG_RUNTIME_DIR` (always on macOS) the vector server's socket folder is `/tmp/bellek-<uid>`, where any
+    local user can create folders. A folder that already existed was accepted as is, so another user could put
+    their own socket there and answer searches. The engine now uses the folder only when it belongs to the user
+    and is closed to others (not a link); otherwise vector search is skipped.
+  - The source repository now has a `.gitattributes` that checks every text file out with LF. With Git for
+    Windows' default `core.autocrlf=true`, the test fixtures failed their SHA-256 manifest and the engine copy
+    put into a vault carried CRLF line ends to the user's other devices.
+
+- **`bellek is liste` checks each pending command job's origin once.** The origin check reads git history and ran
+  twice per listed job; the output is unchanged.
+
+- **`bellek zincir birlestir` says why a keyed timeline is not merged.** Records that replace each other with the
+  same `--entity/--attribute` are one state's timeline and are not counted as a chain. Asked to merge such a head,
+  the command said the record "supersedes no record", which was wrong. It now says the head only replaces records
+  with the same key, so there is no hand-made chain to merge.
+
+- **`bellek setup` warns when `BELLEK_VAULT` points elsewhere.** Setup chooses its folder from the path given, the
+  current vault, the config or `~/bellek-vault`; it does not read `BELLEK_VAULT`. Every other command looks at
+  `BELLEK_VAULT` first, so with that variable set to another folder, the new vault was "not found" right after
+  setup. Setup now says so and names the variable to change. Where setup puts the vault is unchanged.
+
+- **A satellite takes the lead device's engine update without an alarm.** With several devices in branch mode,
+  only the lead device updates the engine and the other devices receive it with `bellek sync`. Tried on a copy
+  going from 0.85.0 to today's engine: after the lead's `bellek update`, the satellite's sync flagged all 31
+  engine, host and skill files as changed outside a bellek command, its `bellek doctor` reported an error, and a
+  cloud satellite with no interactive terminal could not clear it with `bellek commit --onayla`. A change to those
+  paths that came from the main branch is now accepted when every commit that touched the path is a `bellek: `
+  commit stamped by the lead device named in `policy.json` at both ends of the range, and the file still has that
+  commit's content. Such findings left open by an older engine close on the next sync. `policy.json` is not
+  covered, secret findings never drop, and a change stamped by any other device still stays a finding.
+
+- **Every `bellek` command in the documents is checked against the real command line.** A new test reads every
+  code example in the READMEs, `INSTALL.md`, `CONTRIBUTING.md` and `docs/`, parses each `bellek …` call with the
+  engine's own parser (nothing is run) and fails on an unknown command, action or option, a shortened option name or
+  a missing argument. It also checks that the English and Turkish copies show the same commands and options, that
+  every command and action is documented somewhere (or listed as internal with a reason), and that `bellek --help`
+  names every action. The first run found `bellek commit --geri-al` without the path it needs in
+  `docs/skill-audit.md` (now `bellek commit --geri-al .bellek/skill-baseline.json`).
+
+- **Undocumented commands are now in the documents.** `bellek zincir` and `bellek zincir birlestir <head> [--uygula]`
+  are in the README's daily-use list. `docs/github-backup.md` (and the Turkish copy) lists the other device and job
+  commands: `cihaz liste|ad|cikar|ozel` and `is liste|goster|calistir|bitir|reddet`. `bellek --help` now names the
+  actions of `index`, `proposals`, `projects`, `uzak-onay`, `yetki` and `zincir`, and `docs/uzak-onay.md` lists
+  `bellek uzak-onay bekleyenler`.
+
+- **`bellek export | head` ends quietly.** When the reading side of a pipe closed early, the command printed
+  `BrokenPipeError` and exited with 1. It now stops without a message and exits with 141, as other command-line tools
+  do.
+
+- **A record's source is found on another device under more home-folder forms.** When a vault is opened on another
+  machine, a source path under the writing machine's home folder is looked up under this machine's home folder.
+  This now also covers WSL's view of the Windows disk (`/mnt/c/Users/<name>/…`), Fedora Silverblue
+  (`/var/home/<name>/…`) and `/root/…`, so such records are no longer counted as missing. Records are not
+  rewritten.
+
+- **Two tests no longer turn red by chance.** `test_provenance` mocked `time.sleep` for the whole process to check
+  that the engine waits (or does not wait) before re-reading a fresh note; under load `subprocess` also sleeps while
+  it reaps a git child, and the test counted those sleeps (seen in parallel runs). The engine's own waits in
+  `bellek/vcs.py` now go through `vcs._bekle`, which the tests mock instead. The night-maintenance test
+  `test_no_pile_up_when_gate_blocks` failed about once in a thousand runs because the old secret scan read digits in
+  the random temp-path source hash as an ID or card number and rejected both writes; that scan was fixed earlier
+  today, and the test now checks that its writes succeed and pins three such paths as a regression.
+
+- **`bellek vektor serve` run by hand explains itself.** The engine starts the vector server with the Python of the
+  environment that `bellek vektor kur` makes. Run with the system Python, the command stopped with an internal
+  error and filed an error record. It now says which package is missing and points to `bellek vektor kur` and
+  `bellek vektor durum`.
+
+- **Error reports remove more forms of the home folder.** `bellek hata bildir` builds a GitHub issue draft with
+  personal details removed. The user name still showed in paths from WSL to the Windows disk (`/mnt/c/Users/…`),
+  from Windows into WSL (`\\wsl.localhost\…\home\…`), on Fedora Silverblue (`/var/home/…`), and as the
+  second word of a macOS or Windows user name with a space in it. These are now replaced with `~` too.
+
+- **A device job's output no longer fills the target's memory.** A command job's output was read whole into memory
+  and cut to 64 KB only afterwards, so a command that writes without stopping (up to the 10-minute timeout) could
+  use up the target device's memory. Output is now read as it comes and only its first and last 32 KB are kept; the
+  saved `cikti.txt` is the same as before. A leftover child process that keeps the output open no longer makes the
+  run wait forever after the timeout. `bellek is bitir --cikti-dosyasi` likewise reads only the file's last 64 KB.
+
+- **`bellek github kur` compares the remote with the branch it will push.** The check that refuses to push a
+  vault into a non-empty repository with unrelated history fetched the remote's default branch, not the vault's
+  own branch. When the remote's default pointed at a branch that does not exist, setup stopped with "remote could
+  not be read"; when the default was an unrelated branch, a device that shared history on its own branch was told
+  to clone first. The check now fetches the vault's branch when the remote has it, falls back to the default, and
+  still refuses when neither exists.
+
+- **Long supersede chains can be shortened, and the doctor names the record to fix.** A lesson corrected step by
+  step builds a chain of `--supersedes` links; a real vault had six chains of five or more links, the longest 13.
+  The doctor's "supersede chain ≥5" warning listed the oldest links in alphabetical order, so the record to look at
+  did not appear. It now names each chain's head (the newest record) with its length. The threshold and the checks
+  are unchanged. `bellek zincir` lists the chains (read only). `bellek zincir birlestir <head>` shows how the chain
+  would be reduced to one history edge: the head is written again with the same text, source and author, and the
+  new record supersedes every older link directly. Nothing is written without `--uygula`, and no old record file is
+  changed or deleted. A chain that grows again afterwards is counted again. `bellek show <old-id>` now also lists
+  the record at the end of the chain under `latest`.
+- **The lead's merge timer is documented.** `bellek sync --zamanlayici kur|durum|kaldir` and `--aralik` were only in
+  this changelog; `docs/github-backup.md` (and the Turkish copy) now has a "Several devices, one lead" section with
+  the four steps, and the README points to it.
+- **`bellek sync --zamanlayici durum` sees the merge timer on Windows.** On Windows the timer is a Task Scheduler task
+  with no file of its own, so `durum` always said it was not installed. It now asks Task Scheduler
+  (`schtasks /Query`) and shows the installed interval too.
+- **A cloned vault no longer starts with a doctor warning about open files.** Git does not keep file modes, so on a
+  second device the cloned journal (`log/*.jsonl`) arrived readable by other users, and `bellek doctor` warned
+  until you ran `--fix-safe`; journal files that later came in with a sync did the same. `bellek setup` and every
+  sync that brings in commits now make those files owner-only themselves (contents unchanged, not a git change).
+- **A tool call seen by two hook copies is logged once.** When the agent works inside the vault, both the global
+  bridge (`~/.claude/settings.json`, `~/.gemini/config/hooks.json`, the OpenCode global plugin) and the vault's own
+  hook run the PreToolUse gate for the same call. Running the gate twice is deliberate (we cannot tell which copy the
+  host loaded), but both copies wrote the same `gate` and `would_block` lines and counters, so the shell-gate shadow
+  counts of 2026-12-09..13 were about twice too high. The hook now gives each call a fingerprint (host, session, tool,
+  input and the host's call id such as `tool_use_id`) and a log or counter line is written only by the first copy
+  (`.locks/kanca-tekil/`, O_EXCL marker, `kanca_tekil_sn` = 10 s). Both copies still decide; a line whose content
+  differs (one allows, the other denies) is still written twice; if the marker cannot be written the line is written
+  anyway. Without a host call id, the same command repeated within 10 s in one session counts once. Lines already in
+  the vault log are not rewritten, so `bellek gate --golge` still shows the doubled counts of those days. A second, older vault folder with
+  its own embedded engine (seen once on 2026-12-12) is not covered: its lines come in through git and only removing
+  that folder's hooks stops them.
+
+- **A record whose source file is on another device no longer counts as a stale source.** The vault syncs between
+  devices, but a record's source file stays on the device that wrote it. On a second or cloud device nearly every
+  file source was "missing", so `bellek doctor` reported a 98% stale-source ratio and the night maintenance could
+  pick those records as candidates. A missing source whose whole folder tree is absent on this machine is now shown
+  as `baska_cihaz` and left out of the ratio and of the maintenance candidates. A file deleted from a folder that
+  still exists here counts as missing, as before. The memory card marks such a record "(source: on another device)"
+  instead of "(source: missing)".
+- **A job's title enters the session card as one short line.** The card line about jobs waiting for this device
+  quoted each job's title and sender name as written. `bellek is ver` keeps a title to one line of 120 characters,
+  but a hand-written job file had no limit, so a long or multi-line title went into every agent session's context
+  as written. The card now joins lines, drops control characters and cuts the title at 120 and the name at 40.
+- **A failed vault commit is no longer silent.** When the engine's own vault commit fails the work goes on, as
+  before, but the failure was only counted by its exception type (`RuntimeError`), and nothing showed the count. A
+  real vault had 21 such failures in a week that nobody saw. The counter now keeps git's own first line (home
+  directory shown as `~`), and `bellek doctor` warns about failures in the last 7 days with the latest reason.
+- **The nightly card maintenance no longer moves a lesson into the project it is already in.** When a lesson moved
+  to a project still did not fit that project's card, the model could name the same project again, and each move
+  added another `[project]` prefix and another link to the supersede chain (`[bellek] [bellek] [bellek] [bellek] …`
+  in a real vault, and the doctor's "supersede chain ≥5" warning). A lesson already in that project is now kept,
+  and a move replaces an earlier prefix instead of stacking it.
+- **The automatic session episode lists only files.** When an edit tool's chunks carried the old text under a
+  generic key (agy's `Target`), lines of code were counted as changed files, and the episode read "9 files changed —
+  ayar.py,     # Etkin …" with code in its file list. A value that spans lines or starts or ends with whitespace is no
+  longer recorded as a changed file. The protected-path gate still checks every value.
+- **`bellek task add --body "<steps>"` (and `--body-file`).** A task's steps now go into its body when it is
+  written. Before, an agent had to add them by editing the note afterwards, and `bellek doctor` then reported the
+  note as changed after writing (D14). The body is kept when the task changes state.
+- **A hand-written or damaged job file no longer breaks device jobs (S-135).** `bellek is liste`, the session card
+  and the after-sync job run read every `isler/*/is.json`; one file with a missing title, a non-list command or a
+  non-text date stopped all of them. Such a file is now skipped. Before running, a job must also have a creation
+  time and an expiry between 1 hour and 14 days apart, and a timeout of 1 second to 6 hours: a job with no readable
+  expiry never counted as expired, and a huge timeout meant no timeout.
+- **Three hidden platform tests run again.** Two test classes in `tests/test_platform_io.py` had the same name, so
+  the second silently replaced the first and its three vector-platform tests never ran; one of them was red, because
+  an earlier clean-up of personal paths had changed the Windows user name in only one of two paths it compares. The
+  class is renamed, the path fixed, and a new test fails whenever a test file repeats a class name or a method name
+  inside a class.
+- **Work left in the old development copy is recovered.** Five commits that lived only in the old local
+  development copy never reached GitHub. None of them changed engine code; what remained was tests and one
+  decision note. The extra tests for the automatic vault move (S-130), the night job `--timeout` and the
+  verification prompt's search limit are now in the suite, adapted where they assumed the old folder is kept
+  (since S-131 it is deleted after a verified move). `docs/DECISIONS.md` S-130 gains the rejected options and the
+  limit recorded at 0.80.0. Their older README and INSTALL wording was left out, since 0.81.0 replaced it.
+- **`bellek doctor` shows the manager paths that the branched sync held back (S-128).** When a device branch
+  changes a manager path (`policy.json`, views), the manager's sync deliberately does not take it and records it in
+  `senkron-durum.json`; until now nothing read that record. On the manager, in branched mode, doctor now warns
+  while the device branch still carries a different version of that path, and the warning clears by itself once
+  the device takes the main branch (or the manager makes the change itself). Read-only: sync behaviour is unchanged.
+- **Search finds a note when you ask with the other common name for the same thing (S-137).** A short hand-picked
+  list of near-synonyms pairs Turkish words with their English or loanword equivalent (`virüs` ↔ `zararlı yazılım`,
+  `internet` ↔ `web`, `cevap` ↔ `yanıt`, `kıyaslama` ↔ `değerlendirme`/`benchmark`, `geçici` ↔ `tmp`, 55 groups).
+  A synonym counts as an alternative for the query word, not as an extra word: the gate still needs the same
+  number of shared words, a synonym match weighs 0.8 of the word itself, and a note with the exact word stays
+  ahead. Query side only, so the index is not rebuilt. On a real vault (lexical, top 5): 19 → 23 of 25 questions;
+  the frozen second set stays 15/15 (MRR 0.956) and unanswerable questions return nothing more than before.
+  The fixture stays green and holdouts 1–5 do not drop (holdout 2 paraphrase 0.07 → 0.10).
+- **`--aralik` alone no longer runs a full sync.** `bellek sync --aralik 5` without `--zamanlayici kur` (or with
+  `--zamanlayici durum`) silently ignored the interval and ran a normal sync; it now stops with an error and does nothing.
+- **A satellite keeps sending after the manager declines its policy change (S-128).** In branched mode, when a
+  satellite changed `policy.json` (or another manager path) outside the `cihazlar` key, the manager kept its own
+  version; when the satellite then took the main branch, its file went back to the manager's version, and that
+  return was counted as a policy change needing approval, so the satellite stopped sending its own branch until
+  `bellek commit --onayla policy.json`. Now, if the path on the main branch is unchanged since the satellite last
+  took it, the return is not a finding: `bellek sync` says the manager did not take the change
+  (`geri_donen_yollar`) and sends as usual. If the manager really changed the path, the finding stays and the
+  policy still needs your approval in your terminal. Secret findings are never dropped.
+- **A satellite that changes the policy a second time no longer stops with a "two managers" error (S-128).** When the
+  manager had not taken a satellite's earlier change to `policy.json` (or another manager path) and the satellite
+  changed the same file again before taking the main branch, the merge conflicted and `bellek sync` stopped, saying
+  two devices might be trying to be manager. Now, if the manager did not change that path since the satellite last
+  took the main branch, the satellite keeps its own new version, `bellek sync` says so (`korunan_yollar`) and sends
+  its branch; the manager still does not take it and lists it as before. If the manager really changed the path, the
+  merge is still cancelled as before.
+
+- **Hashes and order numbers no longer read as card or ID numbers.** The secret scan that guards every record
+  rejected a record when a run of digits inside a hex digest happened to pass the card (Luhn) or T.C. ID check:
+  about one `source.hash` in a thousand, which also made a doctor test fail now and then. A number candidate now has
+  to stand on its own (not inside a hash, UUID, base64 or URL path); a card number also needs a known card network's
+  prefix and length (Visa, Mastercard, Amex, Mir, JCB, Diners, Discover, UnionPay, Maestro and now Troy) and one kind
+  of separator in full groups; and a bare number right after an order, tracking, invoice or reference word, with no
+  card word, is taken as that document's number. Grouped card numbers and numbers next to a card word are still
+  caught everywhere.
+
 ## 0.86.0 — 2026-12-13
 
 - **The vault syncs once every five minutes, and no more often (S-136).** The project owner asked for a five-minute
@@ -11,6 +288,17 @@
   - Unchanged: `bellek sync --otomatik` itself, the pre-push privacy check, the pid lock, and the doctor/status
     reporting. The `bellek-servis` timer is still a health tour (it does not push while everything is healthy),
     so it stays at 15 minutes.
+- **The lead's merge timer interval is yours to pick (S-136).** `bellek sync --zamanlayici kur --aralik 5` sets up
+  the lead device's merge timer to run every 5 minutes instead of 10 (5 to 60 minutes; running it again changes
+  the interval). On a lead that merges other devices' branches, that is also how soon a job one of them leaves is
+  picked up and its result goes back. `bellek sync --zamanlayici durum` now shows the installed interval.
+- **The voice server leaves ordinals to normalizer-tr 0.9.0.** normalizer-tr 0.9.0 (2026-12-10) shipped the
+  reviewed ordinal noun list proposed upstream (#74, 75 spellings including `kattaki` and `sıradaki`), which covers
+  all 69 spellings of the local rule in `ses_sunucu.py`. The server now reads the installed normalizer-tr version
+  and applies its own ordinal rule only to an older or unknown install. `bellek ses kur` installs
+  `normalizer-tr>=0.9.0`, so running it again upgrades an existing voice environment (ema-lightning itself only
+  asks for >=0.6). The built-in lexicon is unchanged: `MB`/`KB`/`TB` (#84), `-li` after numbers (#82), Unicode
+  fractions (#83) and dashes in year ranges (#85) are not in a release yet.
 
 ## 0.85.0 — 2026-12-13
 

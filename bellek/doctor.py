@@ -113,7 +113,7 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
     ids: dict[str, str] = {}
     future: list[str] = []
     for p in paths:
-        rel = p.relative_to(root).as_posix()
+        rel = index.rel_posix(p, root)
         try:
             meta, body = frontmatter.parse(p.read_text(encoding="utf-8"))
             if schema.is_future(meta):
@@ -241,57 +241,36 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
         # Aynı anahtarlı (scope+agent+entity+attribute) otomatik süpersede bir durumun zaman çizgisidir
         # (sürüm 0.4.8 → 0.4.9 → …): uzunluğu kusur değildir, sayılmaz. Yalnız elle kurulan
         # (`--supersedes`) ya da anahtarı farklı kayıtları bağlayan halkalar derinliğe girer.
-        keys = {r["id"]: (r["scope"], r["agent"] or "", r["entity"], r["attribute"]) for r in conn.execute(
-            "SELECT id, scope, agent, entity, attribute FROM notes_meta WHERE entity IS NOT NULL AND attribute IS NOT NULL")}
-        sup = {}
-        for r in conn.execute("SELECT src, dst FROM supersedes"):
-            if r["src"] in keys and keys.get(r["src"]) == keys.get(r["dst"]):
-                continue
-            sup.setdefault(r["dst"], []).append(r["src"])
-        # Bellekli yinelemesiz DFS: eşkenar-dörtgen (elmas) DAG'da üstel, uzun zincirde RecursionError olmasın.
-        # Döngü: derinlik 99 (eski davranış); döngüdeki düğüm sonucu bellekten kullanılmaz, yalnız kendi kolunda 99 verir.
-        memo: dict[str, int] = {}
-
-        def depth(root_id):
-            if root_id in memo:
-                return memo[root_id]
-            stack = [(root_id, iter(sup.get(root_id, [])))]
-            onpath = {root_id}
-            best = {root_id: 0}
-            while stack:
-                node, it = stack[-1]
-                for s in it:
-                    if s in onpath:
-                        best[node] = max(best[node], 99)
-                        continue
-                    if s in memo:
-                        best[node] = max(best[node], memo[s])
-                        continue
-                    onpath.add(s)
-                    best[s] = 0
-                    stack.append((s, iter(sup.get(s, []))))
-                    break
-                else:
-                    stack.pop()
-                    onpath.discard(node)
-                    memo[node] = 1 + best.pop(node)
-                    if stack:
-                        par = stack[-1][0]
-                        best[par] = max(best[par], memo[node])
-            return memo[root_id]
-        max_depth = C.get("chain_depth_warn")
-        deep = sorted({x for x in sup if depth(x) >= max_depth})
-        if deep:
-            report["warnings"].append(f"süpersede zinciri ≥{max_depth}: {deep[:5]} (elle inceleme önerilir)")
+        # S-138: uyarı zincirin BAŞINI (en yeni, düzeltilecek halka) adlandırır, eski ara halkaları değil; eşik
+        # ve döngü denetimi aynıdır. Başı bütün eski halkaları doğrudan kapsayan zincir (`bellek zincir
+        # birlestir`, tek tarihçe kenarı) 2 sayılır; sonra eklenen her elle halka yeniden sayılır.
+        from . import zincir
+        zc = zincir.chains(conn)
+        max_depth = zc["threshold"]
+        report["info"]["supersede_chains"] = {
+            "deep": len(zc["deep"]), "collapsed": len(zc["collapsed"]), "cycle": len(zc["cycle"]),
+            "longest": zc["deep"][0]["length"] if zc["deep"] else max(zc["length_dist"] or {0: 0})}
+        if zc["deep"]:
+            heads = [f"{d['id']} ({d['length']})" for d in zc["deep"][:5]]
+            more = f" +{len(zc['deep']) - 5}" if len(zc["deep"]) > 5 else ""
+            report["warnings"].append(
+                f"süpersede zinciri ≥{max_depth}: {len(zc['deep'])} zincir, baş (uzunluk): {', '.join(heads)}{more} "
+                "(elle inceleme önerilir; ayrıntı `bellek zincir`, tek tarihçe kenarına indirmek için "
+                "`bellek zincir birlestir <baş>` — varsayılan kuru çalıştırma, kayıt silmez)")
+        if zc["cycle"]:
+            report["warnings"].append(f"süpersede döngüsü: {zc['cycle'][:5]} (elle inceleme önerilir)")
         # 7. kaynak çürümesi
         # Yalnız aktif kayıtlar sayılır: geçersiz kılınmış/arşivlenmiş kaydın kaynağının
         # değişmesi çürüme değil tarihtir; düzeltilmiş bayat kayıt oranı düşürmelidir.
-        fs = conn.execute("SELECT id, source_status FROM notes_meta WHERE source_type='file' AND kind != 'doc' AND action IS NULL").fetchall()
+        fs = conn.execute("SELECT id, source_ref, source_status FROM notes_meta WHERE source_type='file' AND kind != 'doc' AND action IS NULL").fetchall()
         dist: dict[str, int] = {}
         for r in fs:
             if state.get(r["id"]) == "active":
-                dist[r["source_status"]] = dist.get(r["source_status"], 0) + 1
-        n_file = sum(dist.values())
+                st_ = r["source_status"]
+                if st_ == "missing" and index.source_elsewhere(r["source_ref"]):
+                    st_ = "baska_cihaz"  # başka cihazın dosyası: çürüme değil, bu makinede yok (orana girmez)
+                dist[st_] = dist.get(st_, 0) + 1
+        n_file = sum(v for k, v in dist.items() if k != "baska_cihaz")
         stale_ratio = (dist.get("stale", 0) + dist.get("missing", 0)) / n_file if n_file else None
         report["info"]["source_status"] = dist
         report["info"]["stale_ratio"] = None if stale_ratio is None else round(stale_ratio, 4)
@@ -457,6 +436,29 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
         report["info"]["failopen_eski"] = eski
         if yeni:
             report["warnings"].append(f"fail-open olayı (son 7 gün): {yeni} — son: {son_yer} (log/counters.jsonl)")
+    # Vault commit'i başarısız olunca iş durmaz (D8), yalnız sayılır; sayaç hiçbir yerde görünmeyince kayıtlar
+    # sessizce commit'siz kalıyordu (kasada bir haftada 21 `git_fail`). Son 7 gün uyarı olur, nedeniyle.
+    from datetime import datetime, timedelta, timezone
+    try:
+        git_sinir = datetime.strptime(now, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) - timedelta(days=7)
+    except ValueError:
+        git_sinir = None
+    git_yeni, git_son = 0, ""
+    for c in audit.read_counters(root):
+        if not (isinstance(c, dict) and c.get("name") == "git_fail"):
+            continue
+        try:
+            t = datetime.strptime(str(c.get("ts")), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        except (TypeError, ValueError):
+            t = None
+        if git_sinir is not None and t is not None and t < git_sinir:
+            continue
+        git_yeni += 1
+        lb = c.get("labels") if isinstance(c.get("labels"), dict) else {}
+        git_son = str(lb.get("neden") or lb.get("error") or "")[:120]
+    if git_yeni:
+        report["warnings"].append(f"vault git commit'i başarısız (son 7 gün): {git_yeni} — son: {git_son or '?'} "
+                                  "(iş durmadı; `bellek git status`)")
     # 9b. S-100: kayıtlı iç hatalar (yerel, git dışı); açık olan bildirilebilir
     from . import hatarapor
     acik = [r["id"] for r in hatarapor.liste(root) if r.get("durum") == "acik" and r.get("id")]
@@ -723,6 +725,7 @@ def _cihazlar(root: Path, now: str, report: dict) -> None:
     """Çok cihazlı kasa uyarıları (salt okunur, ağa çıkmaz; dallar son çekime göre):
     - yönetici YONETICI_SESSIZ_GUN gündür görülmedi (yalnız uydu cihazda; devri kullanıcı yapar),
     - iki yönetici iddiası (politika çakışması ya da bir cihazın kendini yönetici yazdığı dal),
+    - dallı modda senkronun bir cihaz dalından almadığı yönetici yolu değişikliği (açık kaldıkça),
     - dallı modda eski motor ana dala bir cihaz dalından geçmeden yazdı."""
     from . import tekil
     yid = tekil.yonetici_id(root)
@@ -731,6 +734,8 @@ def _cihazlar(root: Path, now: str, report: dict) -> None:
     if not vcs.is_repo(root):
         return
     _iki_yonetici(root, report, yid)
+    if info["mod"] == "dalli":
+        _tutulan_yollar(root, report)
     if yid is None:
         return
     info["rol"] = tekil.karar(root, now=now)["rol"]
@@ -792,6 +797,57 @@ def _iki_yonetici(root: Path, report: dict, yid: str | None) -> None:
                                   "yöneticide çalışır; hangisinin yönetici olacağına sen karar ver, o cihazda "
                                   "`bellek cihaz yonetici-ol` (insan onayıyla)")
         report["info"]["cihazlar"]["iddialar"] = iddia
+
+
+def _cihaz_dali_ucu(root: Path, dal: str) -> str | None:
+    """`cihaz/<id>` dalının bilinen ucu: önce uzaktaki (son çekime göre), yoksa yereldeki."""
+    cid = dal[len("cihaz/"):] if dal.startswith("cihaz/") else ""
+    refs = [ref for ref, c in _cihaz_dallari(root) if c == cid]
+    for ref in sorted(refs, key=lambda r: not r.startswith("refs/remotes/")):
+        uc = (_git_out(root, "rev-parse", "-q", "--verify", f"{ref}^{{commit}}") or "").strip()
+        if uc:
+            return uc
+    return None
+
+
+def _blob(root: Path, rev: str, yol: str) -> str:
+    return (_git_out(root, "rev-parse", "-q", "--verify", f"{rev}:{yol}") or "").strip()
+
+
+def _tutulan_yollar(root: Path, report: dict) -> None:
+    """Dallı senkronun tuttuğu yönetici yolu değişiklikleri (S-128 P2 → `senkron-durum.json` "dallar"
+    "yonetici_bulgulari"): yönetici bir cihaz dalının değiştirdiği yönetici yolunu (politika vb.) ana dala almadı.
+    Kayıt açık sayılır, ta ki o cihaz dalının ucundaki dosya bu cihazdakiyle aynı olana dek (yönetici değişikliği
+    kendisi yaptı ya da cihaz ana dalı alıp geri döndü) ya da dal ortadan kalkana dek. Ağa çıkmaz, bir şey almaz."""
+    from . import senkron
+    from . import tekil
+    kayit = senkron.dal_durumu(root).get("yonetici_bulgulari")
+    if not isinstance(kayit, list):
+        return
+    acik: dict[tuple[str, str], str] = {}  # (dal, yol) -> ilk görülme
+    for e in kayit:
+        if not isinstance(e, dict):
+            continue
+        dal, yol = e.get("dal"), e.get("yol")
+        if not (isinstance(dal, str) and dal.startswith("cihaz/") and isinstance(yol, str) and yol):
+            continue
+        if (dal, yol) in acik:
+            continue
+        uc = _cihaz_dali_ucu(root, dal)
+        if not uc or _blob(root, uc, yol) == _blob(root, "HEAD", yol):
+            continue
+        acik[(dal, yol)] = str(e.get("ts") or "")
+    if not acik:
+        return
+    ogeler = sorted(acik)
+    report["info"]["cihazlar"]["tutulan_yollar"] = [{"dal": d, "yol": y, "ilk": acik[(d, y)]} for d, y in ogeler]
+    goster = [f"{tekil.cihaz_adi(root, d[len('cihaz/'):])}: {y}" for d, y in ogeler[:5]]
+    if len(ogeler) > 5:
+        goster.append(f"+{len(ogeler) - 5}")
+    report["warnings"].append(
+        f"cihaz dalındaki yönetici yolu değişikliği ana dala alınmadı ({'; '.join(goster)}). Senkron bunu bilerek "
+        "tutar: politika ve görünümler yalnız yöneticide değişir. İstiyorsan değişikliği bu cihazda kendin yap "
+        "(politika için insan onayıyla); istemiyorsan o cihaz ana dalı aldığında uyarı kendiliğinden kapanır")
 
 
 def _eski_motor(root: Path, report: dict, yid: str) -> None:

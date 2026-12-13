@@ -17,12 +17,20 @@ import fnmatch
 import hashlib
 import json
 import re
+import sys
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
 from . import SCHEMA_VERSION
 from . import constants as C
 from . import secretscan
+
+_PLATFORM = sys.platform  # testler macOS dalını bununla sınar
+
+
+def _nfc(s: str) -> str:
+    return unicodedata.normalize("NFC", s)
 
 AXES = ("external_comm", "payment", "destructive", "policy")
 LOG_PATH_MAX = 300
@@ -154,10 +162,19 @@ def _norm_rel(vault: Path, target: str) -> str | None:
         return t.relative_to(vault).as_posix()
     except ValueError:
         pass
+    # macOS (APFS/HFS+) adın Unicode biçimine duyarsızdır: `Çalışma` NFC ve NFD yazımı aynı dizindir. Ajan NFD
+    # yol verirse (`resolve` biçimi düzeltmez) vault dışı sayılıp korumalı dosya geçerdi; parçalar NFC'ye indirilir.
+    # Linux ve Windows (NTFS) biçime duyarlıdır: orada iki yazım iki ayrı addır, davranış değişmez.
+    nf, ci = _PLATFORM == "darwin", case_insensitive_fs(vault)
+    if not (nf or ci):
+        return None
+    def key(x: str) -> str:
+        x = _nfc(x) if nf else x
+        return x.casefold() if ci else x
     vp, tp = vault.parts, t.parts
-    if (len(tp) >= len(vp) and [x.casefold() for x in tp[:len(vp)]] == [x.casefold() for x in vp]
-            and case_insensitive_fs(vault)):
-        return Path(*tp[len(vp):]).as_posix()
+    if len(tp) >= len(vp) and [key(x) for x in tp[:len(vp)]] == [key(x) for x in vp]:
+        rest = Path(*tp[len(vp):]).as_posix() if len(tp) > len(vp) else "."
+        return _nfc(rest) if nf else rest
     return None
 
 
@@ -179,6 +196,8 @@ def case_insensitive_fs(vault: Path) -> bool:
 
 
 def _matches(rel: str, patterns: list[str], fold: bool = False) -> bool:
+    # Yol ve kalıp aynı Unicode biçiminde karşılaştırılır (NFC): NFD `notlar/çalışma.md` NFC kalıbı atlamaz.
+    rel, patterns = _nfc(rel), [_nfc(p) for p in patterns]
     if fold:
         rel = rel.casefold()
         patterns = [p.casefold() for p in patterns]

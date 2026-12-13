@@ -1,4 +1,4 @@
-"""Gece LLM denetimi kurulumu ve durumu (`bellek gece kur|durum|kaldir`) (S-67, S-107, S-108).
+"""Gece LLM denetimi kurulumu ve durumu (`bellek gece kur|durum|kaldir|bakim`) (S-67, S-107, S-108).
 
 İki arka uç desteklenir:
 - CLI arka ucu (varsayılan, S-108): kullanıcının zaten giriş yaptığı `opencode` ya da `claude` CLI'si

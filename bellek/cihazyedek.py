@@ -92,8 +92,15 @@ def _goster(p: Path) -> str:
         return Path(p).as_posix()
 
 
-def _coz(s: str) -> Path:
-    return Path.home() / s[2:] if s.startswith("~/") else Path(s)
+def _ev_ici(s) -> Path | None:
+    """Paketten gelen `~/…` yolu bu cihazın ev dizininde bir yola; ev dışı, mutlak ya da `..` içeren yol None.
+    Paket başka bir cihazdan (ortak kasa) gelir: geri kurulum ev dizini dışına bağ ya da dosya koymaz."""
+    if not isinstance(s, str) or not s.startswith("~/"):
+        return None
+    rel = Path(s[2:])
+    if not rel.parts or rel.is_absolute() or ".." in rel.parts:
+        return None
+    return Path.home() / rel
 
 
 def _arc(p: Path) -> str | None:
@@ -676,16 +683,21 @@ def _proje_geri(ad: str, parca: dict[str, bytes], bilgi: dict, pdir: Path, kuru:
         uzak = bilgi.get("uzak")
         if not uzak:
             return [f"proje {ad}: klasör yok ve uzak adresi bilinmiyor, elle kurulmalı"]
+        # Paket kasadan (başka cihazdan) gelir: `-` ile başlayan "adres" git'e seçenek olarak geçerdi
+        # (`--upload-pack=<komut>`, `--template=<dizin>`); dal adı da öyle.
+        dal = bilgi.get("dal")
+        if not isinstance(uzak, str) or uzak.startswith("-") or any(c in uzak for c in "\0\n\r") \
+                or (dal is not None and (not isinstance(dal, str) or dal.startswith("-"))):
+            return [f"proje {ad}: paketteki uzak adresi ya da dal adı geçersiz, klonlanmadı (elle kurulmalı)"]
         sat.append(f"proje {ad}: {uzak} klonlanacak" if kuru else f"proje {ad}: klonlandı ({uzak})")
         if not kuru:
             pdir.mkdir(parents=True, exist_ok=True)
-            r = subprocess.run(["git", "clone", "-q", uzak, str(hedef)], capture_output=True, timeout=1200,
+            r = subprocess.run(["git", "clone", "-q", "--", uzak, str(hedef)], capture_output=True, timeout=1200,
                                env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
             if r.returncode != 0:
                 return [f"proje {ad}: klonlanamadı ({uzak}); gönderilmemiş iş pakette duruyor"]
-            dal = bilgi.get("dal")
             if dal and dal != "HEAD":
-                _git(hedef, "checkout", "-q", dal)
+                _git(hedef, "checkout", "-q", dal, "--")
     elif kuru:
         sat.append(f"proje {ad}: klasör var, gönderilmemiş commit'ler refs/cihaz-yedek/ altına alınacak")
     if kuru:
@@ -719,6 +731,14 @@ def _proje_geri(ad: str, parca: dict[str, bytes], bilgi: dict, pdir: Path, kuru:
     for k, v in parca.items():
         if k.startswith("izlenmeyen/"):
             q = hedef / k[len("izlenmeyen/"):]
+            # Klonlanan depoda izlenen bir sembolik bağlantı (`a -> ~/.ssh`) yazımı proje dışına taşımasın.
+            try:
+                icinde = q.parent.resolve().is_relative_to(hedef.resolve())
+            except OSError:
+                icinde = False
+            if not icinde or q.is_symlink():
+                sat.append(f"proje {ad}: {k[len('izlenmeyen/'):]} proje klasörü dışını gösteriyor, konmadı")
+                continue
             if not q.exists():
                 q.parent.mkdir(parents=True, exist_ok=True)
                 q.write_bytes(v)
@@ -785,10 +805,13 @@ def geri(root: Path, cid: str | None = None, kuru: bool = False, ustune: bool = 
             if host in mcp_dosyalari():
                 diger += _mcp_birlestir(host, json.loads(uyeler[arc][0]), ustune, kuru, ts)
     meta = json.loads(uyeler.get("meta.json", (b"{}", 0))[0] or b"{}")
-    for b in meta.get("baglar", []):
-        p = _coz(b.get("yol", ""))
+    for b in meta.get("baglar", []) if isinstance(meta, dict) else []:
+        p = _ev_ici(b.get("yol")) if isinstance(b, dict) else None
+        if p is None:
+            diger.append(f"bağ {b.get('yol') if isinstance(b, dict) else b!r}: ev dizini dışında, kurulmadı")
+            continue
         hedef = b.get("hedef")
-        if hedef and not (p.exists() or p.is_symlink()):
+        if isinstance(hedef, str) and hedef and not (p.exists() or p.is_symlink()):
             hp = (p.parent / hedef) if not os.path.isabs(hedef) else Path(hedef)
             if hp.exists():
                 diger.append(f"bağ {_goster(p)} → {hedef}")
@@ -808,7 +831,7 @@ def geri(root: Path, cid: str | None = None, kuru: bool = False, ustune: bool = 
         pbilgi = {}
     pp: dict[str, dict[str, bytes]] = {}
     for arc, (data, _) in uyeler.items():
-        if arc.startswith("proje/"):
+        if arc.startswith("proje/") and arc.count("/") >= 2:
             _, ad, rest = arc.split("/", 2)
             pp.setdefault(ad, {})[rest] = data
     for ad in sorted(set(pbilgi) | set(pp)):

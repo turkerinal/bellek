@@ -20,7 +20,7 @@ from unittest import mock
 from bellek import cli, index, night, shellgate
 from bellek.hosts import hook
 
-from .helpers import NOW, VaultCase, draft
+from .helpers import NOW, ONAY_ANI, VaultCase, draft
 from .test_guard import run_cli
 from .test_vcs import VcsCase, git
 
@@ -81,9 +81,11 @@ class RunDugmesi(VaultCase):
         with mock.patch.dict(os.environ, env if env is not None else TEMIZ), \
                 mock.patch.object(cli, "find_vault", return_value=self.root), \
                 mock.patch.object(cli, "_interactive_human", return_value=False), \
+                mock.patch.object(cli, "utcnow", return_value="2026-11-13T12:00:00Z"), \
                 mock.patch.object(cli.os, "getppid", return_value=bas), \
                 mock.patch.object(cli, "_proc_info", Probe(tablo), create=True), \
                 mock.patch.object(cli, "_opencode_shell_record", kullanici_kaydi, create=True), \
+                mock.patch.object(cli, "utcnow", return_value=ONAY_ANI), \
                 mock.patch.object(cli, "_autocommit"), redirect_stdout(io.StringIO()), redirect_stderr(err):
             return cli.cmd_proposals(args), err.getvalue()
 

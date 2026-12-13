@@ -716,6 +716,13 @@ def _unwrap(words: list[str], ctx: "_Ctx | None" = None, chdir: list | None = No
             return w
         if ctx is not None:
             w[0] = _expand(w[0], ctx)
+        # `busybox rm f` / `busybox ash -c …`: busybox applet çalıştırır; applet komut olarak taranır (yoksa
+        # busybox kabuk sayılır, `-c` aranır, `busybox rm policy.json` yazma hedefi olmadan geçerdi).
+        if _cmd(w[0]) == "busybox" and len(w) > 1 and not w[1].startswith("-"):
+            w = w[1:]
+            if _cmd(w[0]) in ("ash", "hush"):
+                w[0] = "sh"
+            continue
         if _cmd(w[0]) not in WRAPPERS:
             return w
         name, w = _cmd(w[0]), w[1:]
@@ -1233,7 +1240,7 @@ def _sir_mi(parts: tuple[str, ...], dizin_olur: bool) -> bool:
                        ((".kube",), ("config",)), ((".docker",), ("config.json",)),
                        ((".codex",), ("auth.json",)), ((".gemini",), ("oauth_creds.json",)),
                        ((".config", "github-copilot"), ("hosts.json", "apps.json")),
-                       ((".bellek",), ("serve-token",))):
+                       ((".bellek",), ("serve-token",)), ((".config", "bellek"), ("uzak-onay.json",))):
         sub = under(*seq)
         if sub is not None:
             if not sub:

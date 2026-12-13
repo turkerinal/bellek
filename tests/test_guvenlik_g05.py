@@ -42,6 +42,8 @@ class TagPin(unittest.TestCase):
     def tearDown(self):
         if self._old_env is not None:
             os.environ["BELLEK_GUNCELLEME_IMZA_ZORUNLU"] = self._old_env
+        else:
+            os.environ.pop("BELLEK_GUNCELLEME_IMZA_ZORUNLU", None)
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def release(self, ver, content, tag=True, msg=None):

@@ -340,6 +340,13 @@ def _new_notes(porc: list[tuple[str, str]]) -> list[str]:
         and not any(part.startswith(".") for part in p.split("/")[1:])))
 
 
+def _bekle(sn: float) -> None:
+    """Motorun kendi kısa beklemeleri (taze dosya yeniden bakışı, index.lock yeniden denemesi). Testler YALNIZ bunu
+    taklit eder: `time.sleep` modül niteliğidir, onu taklit etmek süreçteki her beklemeyi (ör. `subprocess`'in git
+    çocuğunu biçmek için yük altında yaptığı kısa yoklamaları) da sayar ve test makine yüküne bağlı kırmızıya döner."""
+    time.sleep(sn)
+
+
 def unlogged(root: Path, porc: list[tuple[str, str]] | None = None) -> list[str]:
     """Yeni (izlenmeyen) not dosyalarından log karşılığı olmayan ya da özeti log'la tutmayanlar.
     Bash ile bırakılan sahte kayıt `tampered`'a görünmez (değişen değil, yeni dosyadır); burada yakalanır.
@@ -352,7 +359,7 @@ def unlogged(root: Path, porc: list[tuple[str, str]] | None = None) -> list[str]
     if bad and _recent(root, bad):
         # Eşzamanlı bir yazım dosyayı koymuş, log satırını henüz eklememiş olabilir (ms penceresi):
         # meşru kayda "sahte" denmesin diye yalnız taze dosyalarda bir kez kısa bekleyip yeniden bakılır.
-        time.sleep(0.3)
+        _bekle(0.3)
         bad = index.unlogged_paths(root, list(bad))
     return sorted(bad)
 
@@ -1039,8 +1046,19 @@ def commit(root: Path, now: str, message: str, trusted=(), seed: bool = True, de
         return {"committed": False, "reason": "deferred"}
     except (OSError, subprocess.SubprocessError, RuntimeError) as e:
         print(f"bellek: git commit başarısız: {e}", file=sys.stderr)
-        audit.count(root, now, "git_fail", error=type(e).__name__)
+        audit.count(root, now, "git_fail", error=type(e).__name__, neden=_fail_reason(e))
         return {"committed": False, "reason": f"error:{type(e).__name__}"}
+
+
+def _fail_reason(e: BaseException) -> str:
+    """Sayaca yazılacak kısa neden: ilk satır, 160 karakter, ev dizini `~` (sayaç kasayla eşitlenir; yalnız tür
+    yazılınca "RuntimeError" sayılarından hangi git hatası olduğu anlaşılmıyordu)."""
+    msg = (str(e).strip().splitlines() or [""])[0][:160]
+    try:
+        home = str(Path.home())
+    except (OSError, RuntimeError):
+        home = ""
+    return msg.replace(home, "~") if home and home != "/" else msg
 
 
 def _lock_wait() -> float | None:
@@ -1092,7 +1110,7 @@ def _commit_locked(root: Path, now: str, message: str, trusted: tuple = (), seed
         left = remaining()
         if left is not None and left < 0.2 * (attempt + 1) + _write_reserve():
             break
-        time.sleep(0.2 * (attempt + 1))
+        _bekle(0.2 * (attempt + 1))
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout).strip()[:200])
     head = _advance(root, st)
