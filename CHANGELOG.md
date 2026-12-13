@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A sync remote that looks like an ssh option is refused.** The scp-style remote form (`user@host:path`) accepted a
+  user or host starting with `-`, which ssh could read as an option. Such remotes, and hosts containing spaces or
+  `/`, are now refused when a remote is set.
+
 - **Masking a private key now hides its body too.** The secret scanner masked only the `-----BEGIN … PRIVATE
   KEY-----` header line, so the base64 key body stayed in masked text (job output, notes, reports). The whole block
   up to its END line is now masked; when the END line was cut off, the base64 lines after the header are masked and
