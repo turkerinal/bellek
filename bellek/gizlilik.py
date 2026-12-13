@@ -437,16 +437,19 @@ def _redact_jsonl_blob(raw: bytes, rel: str) -> tuple[bytes, list[dict]]:
     """`log/*.jsonl` içeriğindeki sır eşleşmelerini `[GIZLI]` ile değiştirir; (yeni_baytlar, konumlar)."""
     if filescan.is_binary(raw):
         return raw, []
-    text = raw.decode("utf-8", "replace")
     level = filescan.level_for(rel)
-    out_lines: list[str] = []
+    out_lines: list[bytes] = []
     locations: list[dict] = []
     changed = False
-    for lineno, line in enumerate(text.splitlines(keepends=True), 1):
+    # Satırlar BAYT olarak bölünür (yalnız \n, \r\n, \r): str.splitlines U+2028 gibi ayırıcılarda da böler, JSON
+    # dizesindeki böyle bir karakter satırı ikiye ayırıp satır numarasını kaydırırdı. Değişmeyen satır özgün
+    # baytlarıyla kalır: UTF-8 olmayan bir bayt geçmiş yeniden yazılırken sessizce U+FFFD'ye dönmesin.
+    for lineno, raw_line in enumerate(raw.splitlines(keepends=True), 1):
+        line = raw_line.decode("utf-8", "replace")
         if line.endswith("\r\n"):
             body, eol = line[:-2], "\r\n"
-        elif line.endswith("\n"):
-            body, eol = line[:-1], "\n"
+        elif line.endswith(("\n", "\r")):
+            body, eol = line[:-1], line[-1]
         else:
             body, eol = line, ""
         hits: list[str] = []
@@ -474,12 +477,12 @@ def _redact_jsonl_blob(raw: bytes, rel: str) -> tuple[bytes, list[dict]]:
             changed = True
             for pat in hits:
                 locations.append({"path": rel, "line": lineno, "pattern": pat})
-            out_lines.append(new_body + eol)
+            out_lines.append((new_body + eol).encode("utf-8"))
         else:
-            out_lines.append(line)
+            out_lines.append(raw_line)
     if not changed:
         return raw, []
-    return "".join(out_lines).encode("utf-8"), locations
+    return b"".join(out_lines), locations
 
 
 def _parse_commit(raw: bytes) -> tuple[str, list[str], dict[str, str], bytes]:
