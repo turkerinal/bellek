@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **`bellek task add --body "<steps>"` (and `--body-file`).** A task's steps now go into its body when it is
+  written. Before, an agent had to add them by editing the note afterwards, and `bellek doctor` then reported the
+  note as changed after writing (D14). The body is kept when the task changes state.
 - **Work left in the old development copy is recovered.** Five commits that lived only in the old local
   development copy never reached GitHub. None of them changed engine code; what remained was tests and one
   decision note. The extra tests for the automatic vault move (S-130), the night job `--timeout` and the

@@ -732,7 +732,11 @@ def cmd_task(args) -> int:
             extra["contract"] = "strict"
         if cihaz_tag:
             extra["tags"] = [cihaz_tag]
-        dr = vault.Draft(kind="task", text=args.text, scope=_scope(args, root),
+        # Adımlar gövdeye yazma anında girer: sonradan notu elle düzenlemek D14 (yazımdan sonra değişti) hatası verir.
+        body = args.body or ""
+        if args.body_file:
+            body = Path(args.body_file).read_text(encoding="utf-8")
+        dr = vault.Draft(kind="task", text=args.text, scope=_scope(args, root), body=body,
                          source={"type": "tool", "ref": f"bellek-cli:task:{utcnow()}"}, extra=extra)
         return _do_write(root, [dr], args)
     if args.op in ("done", "set"):
@@ -4254,6 +4258,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--evidence", action="append")
     s.add_argument("--strict", action="store_true", help="kanıtsız kapatılamaz (completion contract)")
     s.add_argument("--cihaz", help="işi bir cihaza bırak (cihaz:<ad> etiketi); list: yalnız o cihazın işleri")
+    s.add_argument("--body", help="add: adımlar ve ayrıntı (gövde); not sonradan elle düzenlenmez")
+    s.add_argument("--body-file", help="add: gövdeyi dosyadan oku")
     s.add_argument("--scope")
     s.add_argument("--all", action="store_true")
 
