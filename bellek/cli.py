@@ -3887,7 +3887,11 @@ def cmd_is(args) -> int:
             durum = isler.REDDEDILDI if op == "reddet" else (isler.HATA if args.hata else isler.BITTI)
             cikti = None
             if op == "bitir" and args.cikti_dosyasi:
-                cikti = Path(args.cikti_dosyasi).read_text(encoding="utf-8", errors="replace")[-isler.CIKTI_AZAMI:]
+                # Yalnız son CIKTI_AZAMI bayt okunur: büyük bir günlük dosyası bütünüyle belleğe alınmaz.
+                with open(args.cikti_dosyasi, "rb") as f:
+                    f.seek(0, os.SEEK_END)
+                    f.seek(max(0, f.tell() - isler.CIKTI_AZAMI))
+                    cikti = f.read().decode("utf-8", errors="replace")
             son = isler.sonuc_yaz(root, now, rec, durum, onay="elle", cikis=args.cikis, not_=args.not_metni,
                                   cikti=cikti)
             from . import vcs
