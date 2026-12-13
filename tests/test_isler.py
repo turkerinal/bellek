@@ -224,6 +224,18 @@ class Calistirma(IsCase):
             isler.sonuc_yaz(self.root, NOW, isler.oku(self.root, rec["id"]), "bitti", onay="elle")
 
 
+    def test_bitir_cikti_dosyasinin_sonunu_alir(self):
+        rec = self.ver(B, "Günlüğü topla", metin="Günlüğün sonunu ekle.")
+        self.b()
+        gunluk = self.tmp / "gunluk.txt"
+        gunluk.write_bytes(b"BAS" + b"x" * (3 * isler.CIKTI_AZAMI) + b"SON")
+        rc, _, err, _ = self.cli("bitir", rec["id"], "--cikti-dosyasi", str(gunluk))
+        self.assertEqual(rc, 0, err)
+        txt = (isler.is_dizini(self.root, rec["id"]) / isler.CIKTI_DOSYA).read_text(encoding="utf-8")
+        self.assertTrue(txt.endswith("SON"))
+        self.assertNotIn("BAS", txt)
+        self.assertEqual(len(txt), isler.CIKTI_AZAMI)
+
 class ElleYazilmisKayit(IsCase):
     """Kasaya elle ya da bozuk yazılmış iş kaydı listeyi düşürmez; süresiz ya da sınır dışı iş çalışmaz."""
 
