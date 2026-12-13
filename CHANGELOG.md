@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **The voice server leaves ordinals to normalizer-tr 0.9.0.** normalizer-tr 0.9.0 (2026-12-10) shipped the
+  reviewed ordinal noun list proposed upstream (#74, 75 spellings including `kattaki` and `sıradaki`), which covers
+  all 69 spellings of the local rule in `ses_sunucu.py`. The server now reads the installed normalizer-tr version
+  and applies its own ordinal rule only to an older or unknown install. `bellek ses kur` installs
+  `normalizer-tr>=0.9.0`, so running it again upgrades an existing voice environment (ema-lightning itself only
+  asks for >=0.6). The built-in lexicon is unchanged: `MB`/`KB`/`TB` (#84), `-li` after numbers (#82), Unicode
+  fractions (#83) and dashes in year ranges (#85) are not in a release yet.
+
 ## 0.85.0 — 2026-12-13
 
 - **Devices hand each other jobs through the vault (S-135).** One brain, several bodies: a device leaves a job for

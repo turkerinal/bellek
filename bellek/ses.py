@@ -14,7 +14,9 @@ SERVICE = "ema-tts.service"
 MODEL = "ema-lightning"
 VOICE = "ema"
 TORCH_INDEX = "https://download.pytorch.org/whl/cpu"  # CPU derlemesi: ~0,2 GB indirme, GPU'ya ihtiyaç yok
-PIP_PACKAGES = ("ema-lightning", "soundfile")
+# normalizer-tr: EMA'nın metin normalleştiricisi (ema-lightning yalnız >=0.6 ister). 0.9.0 sıra sayılarını kendisi
+# okur; `bellek ses kur` yeniden çalışınca eski kurulum da yükselir (S-123 telaffuz katmanı).
+PIP_PACKAGES = ("ema-lightning", "normalizer-tr>=0.9.0", "soundfile")
 
 
 def _xdg(var: str, default: str) -> Path:
