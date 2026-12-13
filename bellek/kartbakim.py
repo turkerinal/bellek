@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from datetime import timedelta
 from pathlib import Path
 
@@ -223,6 +224,8 @@ def decide(cfg: llm.Config, rec, kept: list, active_ids: set[str], proj: dict) -
             return {"karar": "tut", "neden": "kullanıcı beyanı/tercih taşınmaz"}
         if not isinstance(hedef, str) or hedef not in proj:
             return {"karar": "tut", "neden": "proje geçersiz"}
+        if hedef == rec["scope"]:  # zaten o projede: yeniden taşımak yalnız "[p] [p] …" öneki ve zincir üretir
+            return {"karar": "tut", "neden": "zaten bu proje kapsamında"}
         claim = (f"Kural: {_clip(rec['text'])}\nİddia: Bu kural yalnız '{hedef}' projesinin geliştirme işine aittir; "
                  "başka projelerde ya da genel çalışmada uygulanmaz.")
     try:
@@ -260,11 +263,19 @@ def _meta(root: Path, nid: str):
         conn.close()
 
 
+_SCOPE_PREFIX = re.compile(r"^(?:\[[a-z0-9][a-z0-9-]*\]\s+)+")
+
+
+def strip_scope_prefix(text: str) -> str:
+    """Önceki taşımaların "[proje] " öneklerini atar: taşınan ders tek önek taşır ("[a] [b] metin" → "metin")."""
+    return _SCOPE_PREFIX.sub("", text, count=1)
+
+
 def _apply_rescope(root: Path, now: str, rec, proje: str, neden: str):
     row = _meta(root, rec["id"])
     if not row["pattern"] or not row["why_wrong"]:
         return False, "pattern/why_wrong eksik"
-    d = vault.Draft(kind="lesson", text=f"[{proje}] {row['text']}", scope=proje, authored_by="night",
+    d = vault.Draft(kind="lesson", text=f"[{proje}] {strip_scope_prefix(row['text'])}", scope=proje, authored_by="night",
                     source={"type": "tool", "ref": f"bellek-night:kart:{rec['id']}"},
                     supersedes=[rec["id"]],
                     extra={"pattern": row["pattern"], "why_wrong": row["why_wrong"],

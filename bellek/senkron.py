@@ -41,7 +41,9 @@ DURUM_FILE = ".index/senkron-durum.json"
 AYAR = "senkron"
 
 # Uzak adres şemaları: yalnız veri taşıyan protokoller. `ext::` gibi taşıyıcılar komut çalıştırır.
-_URL_OK = re.compile(r"^(https?://|ssh://|git://|file://|[A-Za-z0-9._-]+@[^:]+:|/|\.\.?/|~/)")
+# scp biçimi (`kullanici@makine:yol`): kullanıcı ve makine `-` ile başlayamaz (ssh'a seçenek olarak geçerdi,
+# CVE-2017-1000117 sınıfı); makine boşluk ya da `/` içeremez.
+_URL_OK = re.compile(r"^(https?://|ssh://|git://|file://|[A-Za-z0-9._][A-Za-z0-9._-]*@[^:/\s-][^:/\s]*:|/|\.\.?/|~/)")
 # Windows yerel yolu: sürücü harfi (C:\ ya da C:/), UNC (\\sunucu\pay) ya da .\ / ..\ . POSIX'te kabul edilmez:
 # orada `C:\x` git'e scp biçimli ssh adresi gibi görünür.
 _URL_OK_NT = re.compile(r"^([A-Za-z]:[\\/]|\\\\[^\\/]+[\\/]|\.\.?\\)")
@@ -272,12 +274,47 @@ def _changed(root: Path, base: str, rev: str) -> list[str]:
     return [x for x in r.stdout.split("\0") if x] if r.returncode == 0 else []
 
 
+def gelen_baglantilar(root: Path, base: str, rev: str) -> list[str]:
+    """`base..rev` arasında eklenen ya da sembolik bağlantıya dönüşen yollar (git kip 120000).
+
+    Kasaya başka cihazdan gelen bir bağlantı (`notes/2027 -> ~/`, `isler/<id>/cikti.txt -> ~/.bashrc`) birleşince
+    motorun sonraki yazımları onu izleyip kasa dışına yazardı. Var olan (yerelde zaten olan) bağlantılar sayılmaz."""
+    r = vcs._git(root, "diff", "--raw", "-z", "--no-renames", "--no-abbrev", base, rev, "--")
+    if r.returncode != 0:
+        return []
+    out, parca = [], r.stdout.split("\0")
+    for i in range(0, len(parca) - 1, 2):
+        meta, yol = parca[i], parca[i + 1]
+        alan = meta.lstrip(":").split()
+        if len(alan) >= 5 and alan[1] == "120000" and alan[4] in ("A", "M", "T"):
+            out.append(yol)
+    return out
+
+
+def _baglanti_reddi(root: Path, base: str, tip: str, kaynak: str) -> None:
+    bag = gelen_baglantilar(root, base, tip)
+    if bag:
+        raise SyncError(f"{kaynak} sembolik bağlantı getiriyor ({', '.join(bag[:5])}); kasa dışına yazımı açardı, "
+                        "senkron birleştirmeye başlamadı — bağlantıyı gönderen cihazda kaldırıp düz dosya yap")
+
+
 def _index_catch_up(root: Path, now: str) -> dict:
+    _izinleri_sikilastir(root)
     try:
         index.ensure(root, now)
         return index.catch_up(root, now)
     except Exception as e:  # noqa: BLE001 — indeks türevdir: eşitleme başarısını düşürmez ama görünür olmalı
         return {"hata": f"{type(e).__name__}: {e}"}
+
+
+def _izinleri_sikilastir(root: Path) -> list[str]:
+    """Git dosya kipini taşımaz: öbür cihazdan gelen günlük (`log/*.jsonl`) burada umask'la (çoğu zaman 0644) açılır.
+    Birleşmeden sonra hassas yolların grup/diğer bitleri kalkar (`doctor --fix-safe` ile aynı iş; içerik değişmez)."""
+    try:
+        from . import bakim
+        return bakim.tighten(root)
+    except Exception:  # noqa: BLE001 — izin düzeltmesi senkronu düşürmez; kalan gevşeklik doctor'da görünür
+        return []
 
 
 def run(root: Path, now: str, *, kontrol: bool = False, push: bool = False, remote: str | None = None) -> dict:
@@ -376,6 +413,7 @@ def run(root: Path, now: str, *, kontrol: bool = False, push: bool = False, remo
                 mb = merge_base(root, local, tip) if local else None
                 if not mb:
                     raise SyncError("ortak ata bulunamadı; senkron reddedildi")
+                _baglanti_reddi(root, mb, tip, f"{rem}/{branch}")
                 pre = local
                 r = vcs._git(root, "merge", "--no-commit", "--no-ff", "--no-edit", tip, ident=True)
                 if r.returncode != 0:
@@ -531,20 +569,24 @@ def _yolu_geri_al(root: Path, rel: str, pre: str) -> None:
         raise SyncError(f"yöneticiye ait yol geri alınamadı ({rel}): {_out(r)}")
 
 
-def _birlestir(root: Path, rem: str, hedef: dict, *, yonetici_yollari_tut: bool) -> dict:
+def _birlestir(root: Path, rem: str, hedef: dict, *, yonetici_yollari_tut: bool,
+               korunabilir: frozenset[str] = frozenset()) -> dict:
     """Tek bir uzak ucu yerel dala birleştirir (git kilidi altında çağrılır). Dönüş: {pre, post, mb, merge,
-    tutulan}. `yonetici_yollari_tut`: uçtan gelen yöneticiye ait yol değişikliği alınmaz (bulgu)."""
+    tutulan, korunan}. `yonetici_yollari_tut`: uçtan gelen yöneticiye ait yol değişikliği alınmaz (bulgu).
+    `korunabilir`: çakışırsa bizim sürümle çözülecek yollar (`_korunabilir_yollar`); çözülenler `korunan`."""
     tip = hedef["uc"]
     pre = _head(root)
     mb = merge_base(root, pre, tip) if pre else None
     if not mb:
         raise SyncError(f"{rem}/{hedef['dal']} ile ortak ata yok (ilgisiz geçmiş); senkron reddedildi")
+    _baglanti_reddi(root, mb, tip, f"{rem}/{hedef['dal']}")
     tutulan = sorted(p for p in _changed(root, mb, tip) if vcs.yonetici_yolu(p)) if yonetici_yollari_tut else []
     if mb == pre and not tutulan:
         r = vcs._git(root, "merge", "--ff-only", "-q", tip)
         if r.returncode != 0:
             raise SyncError(f"ileri sarım başarısız ({rem}/{hedef['dal']}): {_out(r)}")
-        return {"pre": pre, "post": _head(root), "mb": mb, "merge": False, "tutulan": []}
+        return {"pre": pre, "post": _head(root), "mb": mb, "merge": False, "tutulan": [], "korunan": []}
+    korunan: list[str] = []
     r = vcs._git(root, "merge", "--no-commit", "--no-ff", "--no-edit", tip, ident=True)
     if r.returncode != 0:
         bad = _unmerged(root)
@@ -552,10 +594,13 @@ def _birlestir(root: Path, rem: str, hedef: dict, *, yonetici_yollari_tut: bool)
             raise SyncError(f"birleştirme başarısız ({rem}/{hedef['dal']}): {_out(r)}{_abort_merge(root)}")
         # Cihaz dalındaki yöneticiye ait yol çakışması bizim sürümle çözülür (zaten alınmayacak). Ana daldan
         # gelen çakışma (iki cihaz aynı anda yönetici olmaya çalıştı) birleştirmeyi iptal eder.
-        rest = [p for p in bad if p not in tutulan]
+        # Uyduda, yöneticinin almadığı yolda ana dalın yalnız "geri dönüşü" ile uydunun yeni değişikliği çakışırsa
+        # (yönetici yolu değiştirmedi) bu iki yönetici değildir: uydunun sürümü korunur (S-128).
+        korunan = sorted(p for p in bad if p in korunabilir and p not in tutulan)
+        rest = [p for p in bad if p not in tutulan and p not in korunan]
         try:
             for p in bad:
-                if p in tutulan:
+                if p in tutulan or p in korunan:
                     _yolu_geri_al(root, p, pre)
             _resolve_logs(root, rest)
         except SyncError as e:
@@ -572,7 +617,8 @@ def _birlestir(root: Path, rem: str, hedef: dict, *, yonetici_yollari_tut: bool)
     if _merge_in_progress(root):
         _commit_merge(root, f"bellek: senkron {rem}/{hedef['dal']}")
         merged = True
-    return {"pre": pre, "post": _head(root), "mb": mb, "merge": merged, "tutulan": tutulan}
+    return {"pre": pre, "post": _head(root), "mb": mb, "merge": merged, "tutulan": tutulan,
+            "korunan": korunan}
 
 
 def _policy_at(root: Path, rev: str) -> dict | None:
@@ -594,6 +640,147 @@ def _yalniz_cihazlar(root: Path, a: str, b: str) -> bool:
     x.pop("cihazlar", None)
     y.pop("cihazlar", None)
     return x == y
+
+
+def _ana_dalin_onceki_ucu(root: Path, local: str, tip: str) -> str | None:
+    """Ana dalın (`tip`) ilk ebeveyn zincirinde bu cihazın zaten bildiği (`local`in geçmişindeki) ilk commit:
+    uydunun ana daldan en son aldığı hâl. Bulunamazsa ya da doğrulanamazsa None (çağıran bulguyu bırakır)."""
+    r = vcs._git(root, "rev-list", "--first-parent", tip, f"^{local}")
+    if r.returncode != 0:
+        return None
+    yeni = r.stdout.split()
+    if not yeni:
+        return None
+    p = vcs._git(root, "rev-parse", "-q", "--verify", f"{yeni[-1]}^1")
+    onceki = p.stdout.strip() if p.returncode == 0 else ""
+    return onceki if onceki and _is_ancestor(root, onceki, local) else None
+
+
+def _blob(root: Path, rev: str, rel: str) -> str:
+    r = vcs._git(root, "rev-parse", "-q", "--verify", f"{rev}:{rel}")
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def _alinmayan_geri_donusler(root: Path, local: str, tip: str, found: list[dict]) -> tuple[list[dict], list[str]]:
+    """Uydu, ana dalı alırken: yöneticinin ALMADIĞI kendi yönetici yolu değişikliği (S-128 P2) ana dalla geri
+    döner; bu yeni bir içerik değil, ana dalda zaten var olan sürümdür. Yol ana dalda, uydunun ondan en son aldığı
+    hâlden beri değişmediyse (aynı blob ya da ikisinde de yok) bulgu sayılmaz, ayrıca bildirilir: aksi hâlde uydu
+    kendi dalını göndermeyi `commit --onayla` gelene dek durdururdu. Ana dalda yolu yönetici GERÇEKTEN değiştirdiyse
+    (yeni içerik) bulgu aynen kalır; gizli bilgi bulgusu hiç düşmez. Dönüş: (kalan bulgular, geri dönen yollar)."""
+    aday = [f for f in found if f.get("kind") != "gizli" and vcs.yonetici_yolu(f.get("path") or "")]
+    if not aday:
+        return found, []
+    onceki = _ana_dalin_onceki_ucu(root, local, tip)
+    if not onceki:
+        return found, []
+    geri = sorted({f["path"] for f in aday if _blob(root, tip, f["path"]) == _blob(root, onceki, f["path"])})
+    gizli = {f["path"] for f in found if f.get("kind") == "gizli"}
+    geri = [p for p in geri if p not in gizli]
+    return [f for f in found if f["path"] not in geri], geri
+
+
+_MOTOR_YAZIMI = tuple(p for p in vcs.ENGINE_WRITES if p != vcs.POLICY_FILE)
+
+
+def _motor_yazimi(rel: str) -> bool:
+    """Yöneticinin motor komutlarının (`update`, `install --refresh`) yazdığı yol; `policy.json` dışarıda kalır."""
+    return any(rel == p or (p.endswith("/") and rel.startswith(p)) for p in _MOTOR_YAZIMI)
+
+
+def _politika_yonetici(root: Path, rev: str) -> str | None:
+    r = vcs._git(root, "show", f"{rev}:{vcs.POLICY_FILE}")
+    if r.returncode != 0:
+        return None
+    try:
+        v = (json.loads(r.stdout) or {}).get("cihazlar")
+    except ValueError:
+        return None
+    y = v.get("yonetici") if isinstance(v, dict) else None
+    return y if isinstance(y, str) and y else None
+
+
+def _yalniz_yonetici_motoru(root: Path, base: str, tip: str, rel: str, yid: str) -> bool:
+    """`base..tip` arasında `rel`e dokunan her commit yöneticinin motor commit'i mi (konu `bellek: `, cihaz damgası
+    yalnız yönetici) ve `tip`teki içerik o commit'lerin sonuncusununki mi (birleşme commit'i yolu sonradan
+    değiştirmedi)? Doğrulanamayan her durum False (bulgu kalır)."""
+    r = vcs._git(root, "log", "--no-merges", f"--format=%H%x00%s%x00{_TRAILER_FMT}%x1e", f"{base}..{tip}",
+                 "--", f":(literal){rel}")
+    if r.returncode != 0:
+        return False
+    kayitlar = [k.strip("\n") for k in r.stdout.split("\x1e") if k.strip()]
+    if not kayitlar:
+        return False
+    for k in kayitlar:
+        parca = k.split("\x00")
+        if len(parca) != 3 or not parca[1].startswith("bellek: "):
+            return False
+        damga = [x.strip() for x in parca[2].split(",") if x.strip()]
+        if damga != [yid]:
+            return False
+    son = kayitlar[0].split("\x00")[0].strip()
+    return _blob(root, tip, rel) == _blob(root, son, rel)
+
+
+def _yonetici_motor_guncellemesi(root: Path, base: str, tip: str, found: list[dict]) -> tuple[list[dict], list[str]]:
+    """Uydu, ana dalı alırken: yöneticinin kendi motor komutuyla yazdığı motor, başlatıcı, host ve skill dosyası
+    değişikliği (P3: motoru yalnız yönetici günceller, uyduya senkronla gelir) motor dışı değişiklik bulgusu
+    sayılmaz; aksi hâlde her motor güncellemesi her uyduda doctor HATA'sı bırakır, uydu (çoğu zaman etkileşimli
+    terminali olmayan bulut cihazı) onu `commit --onayla` ile kapatamaz. Şartlar: yönetici aralığın iki ucunda aynı
+    cihaz, yola dokunan her commit onun `bellek: ` commit'i, gizli bilgi bulgusu hiç düşmez, `policy.json` kapsam
+    dışı. Dönüş: (kalan bulgular, kabul edilen yollar)."""
+    aday = sorted({f["path"] for f in found if f.get("kind") != "gizli" and _motor_yazimi(f.get("path") or "")})
+    if not aday:
+        return found, []
+    yid = _politika_yonetici(root, tip)
+    if not yid or _politika_yonetici(root, base) != yid:
+        return found, []
+    gizli = {f["path"] for f in found if f.get("kind") == "gizli"}
+    kabul = [p for p in aday if p not in gizli and _yalniz_yonetici_motoru(root, base, tip, p, yid)]
+    return [f for f in found if f["path"] not in kabul], kabul
+
+
+def _acik_motor_bulgularini_kapat(root: Path, tip: str) -> list[str]:
+    """Uydu: eski motorun (yönetici kuralı yokken) açık bıraktığı, yöneticinin motor commit'inden gelen bulguları
+    aynı şartla kapatır. Dönüş: kapatılan yollar."""
+    from .locking import WaitLock
+    if not tip:
+        return []
+    with WaitLock(Path(root) / ".locks" / "git.lock", timeout=vcs._lock_wait()):
+        st = vcs._load_state(root)
+        acik = st.get("open") or [] if st else []
+        if not acik:
+            return []
+        kapat: list[dict] = []
+        for e in acik:
+            if e.get("kind") == "gizli" or not _motor_yazimi(e.get("path") or "") or not e.get("base"):
+                continue
+            yid = _politika_yonetici(root, tip)
+            if not yid or _politika_yonetici(root, e["base"]) != yid:
+                continue
+            if _yalniz_yonetici_motoru(root, e["base"], tip, e["path"], yid) \
+                    and _blob(root, "HEAD", e["path"]) == _blob(root, tip, e["path"]):
+                kapat.append(e)
+        if not kapat:
+            return []
+        st["open"] = [e for e in acik if e not in kapat]
+        vcs._save_state(root, st)
+    return sorted({e["path"] for e in kapat})
+
+
+def _korunabilir_yollar(root: Path, local: str, tip: str) -> frozenset[str]:
+    """Uydu, ana dalı alırken: ana dalın `local`den bu yana değiştirdiği, ama uydunun ondan en son aldığı hâle göre
+    DEĞİŞTİRMEDİĞİ yönetici yolları. Bu fark yalnız yöneticinin uydunun önceki değişikliğini almamasıdır (yeni
+    içerik yok). Uydu bu yolu bir kez daha değiştirdiyse birleşmede çakışır; o zaman uydunun sürümü korunur ve cihaz
+    dalıyla yine öneri olarak gider (yönetici almaz, kaydını tutar). Yönetici yolu gerçekten değiştirdiyse yol
+    listede yoktur: çakışma bugünkü gibi birleştirmeyi iptal eder. Uydunun hiç commit etmediği yollar
+    (`current/`, `pinned/`) ve doğrulanamayan durum listeye girmez (kapalı başarısızlık)."""
+    onceki = _ana_dalin_onceki_ucu(root, local, tip)
+    mb = merge_base(root, local, tip)
+    if not onceki or not mb:
+        return frozenset()
+    return frozenset(p for p in _changed(root, mb, tip)
+                     if vcs.yonetici_yolu(p) and not vcs.uydu_tutar(p)
+                     and _blob(root, tip, p) == _blob(root, onceki, p))
 
 
 def _yerel_gorunumleri_birak(root: Path, gelen: set[str]) -> list[str]:
@@ -658,6 +845,9 @@ def _run_dalli(root: Path, now: str, res: dict, cd: dict, *, kontrol: bool, push
     tutulan: list[dict] = []
     yabanci: list[str] = []
     birlesen: list[str] = []
+    geri_donen: list[str] = []
+    korunan: list[str] = []
+    motor_kabul: list[str] = []
     inspect_exc: BaseException | None = None
     with WriteLock(root / ".locks" / "write.lock"):
         kayit = vcs.cihaz_kaydi_tazele(root, now)
@@ -685,14 +875,23 @@ def _run_dalli(root: Path, now: str, res: dict, cd: dict, *, kontrol: bool, push
             with WaitLock(root / ".locks" / "git.lock", timeout=vcs._lock_wait()):
                 if _is_ancestor(root, h["uc"], _head(root) or ""):
                     continue  # önceki birleşme bu ucu zaten getirdi
-                b = _birlestir(root, rem, h, yonetici_yollari_tut=not h["ana"])
+                koru = _korunabilir_yollar(root, _head(root) or "", h["uc"]) \
+                    if h["ana"] and not yonetici else frozenset()
+                b = _birlestir(root, rem, h, yonetici_yollari_tut=not h["ana"], korunabilir=koru)
+                korunan += b["korunan"]
                 found: list[dict] = []
                 if b["post"] != b["pre"]:
                     try:
-                        found = vcs.inspect_range(root, b["mb"], h["uc"], skip=b["tutulan"])
+                        # Korunan yolun gelen sürümü alınmadı: denetlenecek yeni içerik değildir (tutulan gibi).
+                        found = vcs.inspect_range(root, b["mb"], h["uc"], skip=b["tutulan"] + b["korunan"])
                         if h["ana"] and any(f["path"] == vcs.POLICY_FILE for f in found) \
                                 and _yalniz_cihazlar(root, b["mb"], h["uc"]):
                             found = [f for f in found if f["path"] != vcs.POLICY_FILE]
+                        if h["ana"] and not yonetici and found:
+                            found, geri = _alinmayan_geri_donusler(root, b["pre"], h["uc"], found)
+                            geri_donen += geri
+                            found, motor = _yonetici_motor_guncellemesi(root, b["mb"], h["uc"], found)
+                            motor_kabul += motor
                     except BaseException as e:  # noqa: BLE001 — birleşme yine de kaydedilir (B-8)
                         inspect_exc = e
             if b["post"] != b["pre"]:
@@ -719,6 +918,14 @@ def _run_dalli(root: Path, now: str, res: dict, cd: dict, *, kontrol: bool, push
         res["bulgu_sayisi"] = len(findings)
         if tutulan:
             res["tutulan_yollar"] = tutulan[:20]
+        if geri_donen:
+            res["geri_donen_yollar"] = sorted(set(geri_donen))
+        if korunan:
+            res["korunan_yollar"] = sorted(set(korunan))
+        if not yonetici:
+            motor_kabul += _acik_motor_bulgularini_kapat(root, _rev(root, f"refs/remotes/{rem}/{branch}") or "")
+        if motor_kabul:
+            res["yonetici_motor_yollari"] = sorted(set(motor_kabul))
         _dal_kaydet(root, now, yonetici, birlesen, tutulan, [y for y in yabanci if y != cd["id"]])
 
     hedef = f"refs/heads/{branch}" if yonetici else f"refs/heads/{own}"

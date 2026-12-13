@@ -85,3 +85,35 @@ sildiğin bir şey silinmiş kalır; `--cihazdan <id>` başka bir cihazın parç
 Var olan farklı dosyanın üstüne hiç yazılmaz. MCP girişleri birleştirilir, eksik bağlı projeler klonlanır, servisler
 geri konur ama etkinleştirilmez, kasadaki kopya yalnız sahibine açık (0600) yapılır. Misafir cihaz (`BELLEK_CIHAZ`
 etiketi ya da kasadaki kaydı misafir diyen cihaz, ör. web oturumu) ne toplar ne de geri kurar.
+
+## Birden çok cihaz, bir yönetici
+
+Kasayı birden çok cihaz paylaşınca biri yönetici olabilir (S-128): gece LLM denetimi, bakım ve motor güncellemesi
+o zaman yalnız orada çalışır.
+
+1. Her cihazda: `./bellek cihaz tanit --ad <ad>` (`--surekli-acik` sürekli açık olanı işaretler).
+2. Sürekli açık cihazda: `./bellek cihaz yonetici-ol` (kendi terminalinde senin onayınla).
+3. İsteğe bağlı, herhangi bir cihazda: `./bellek cihaz mod dalli` (senin onayınla). Öbür cihazlar o zaman kendi
+   `cihaz/<id>` dallarına gönderir, yönetici onları ana dala birleştirir.
+4. Dallı modda, yöneticide: `./bellek sync --zamanlayici kur` birleştirme zamanlayıcısını kurar (yalnız kendi
+   terminalinden). Her 10 dakikada birleştirir; `--aralik 5` 5 ile 60 dakika arasında başka bir aralık seçer, yeniden
+   çalıştırmak aralığı değiştirir. `--zamanlayici durum` kurulu olup olmadığını ve aralığını gösterir,
+   `--zamanlayici kaldir` kaldırır. Zamanlayıcı Linux'ta `systemd --user` birimi, macOS'ta LaunchAgent, Windows'ta
+   Görev Zamanlayıcısı görevidir. Kurulmazsa yönetici yalnız kendi ajan oturumlarından biri senkron yaptığında
+   birleştirir.
+
+Başka bir cihazın `bellek is ver` ile bıraktığı işin cihaza ulaşması ve sonucun dönmesi de bu aralıkla olur. Bir cihaz
+komut işini yalnız `bellek is izin` ile verdiğin ölçüde çalıştırır (varsayılan: kapalı).
+
+Öbür cihaz komutları:
+
+- `bellek cihaz` (`cihaz durum` ile aynı) bu cihazı, rolünü ve modu gösterir; `bellek cihaz liste` kayıtlı her
+  cihazı motor sürümü ve son görülme zamanıyla listeler.
+- `bellek cihaz ad <ad>` bu cihazın adını değiştirir; `bellek cihaz cikar <ad|kimlik>` (senin onayınla) bir cihazı
+  çıkarılmış sayar, bıraktığı işler artık çalışmaz. Asıl kesme o cihazdaki GitHub belirtecini iptal etmektir.
+- `bellek cihaz ozel ac|kapat` bu cihazın `private` ve kişisel kayıtları indeksleyip gösterip göstermeyeceğini
+  belirler (`ac` senin onayını ister).
+- `bellek is` (`is liste` ile aynı) işleri ve bu cihazın iznini listeler, `bellek is goster <kimlik>` bir işi
+  sonucu ve çıktısıyla gösterir, `bellek is calistir [<kimlik>]` bu cihazı bekleyen işleri çalıştırır.
+- Not işi (komutsuz) `bellek is bitir <kimlik>` ile kapanır (başarısızsa `--hata`); `bellek is reddet <kimlik>` işi
+  çalıştırmadan geri çevirir.

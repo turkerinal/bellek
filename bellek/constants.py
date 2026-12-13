@@ -58,6 +58,9 @@ CONSTANTS: dict[str, dict] = {
     "kind_mult_preference": {"value": 1.25, "class": "BASLANGIC", "ref": "test:test_recall_tur_agirligi"},
     "kind_mult_lesson": {"value": 1.25, "class": "BASLANGIC", "ref": "test:test_recall_tur_agirligi"},
     "hook_episode_mult": {"value": 0.75, "class": "BASLANGIC", "ref": "test:test_recall_tur_agirligi"},
+    # S-137: yakın anlam alternatifiyle eşleşen terim r_idf'inin bu katıyla sayılır (asıl sözcük önde kalır).
+    # Kapıyı değiştirmez; 0,9'un altında olduğu için alternatif tek başına açık sorgu kapısını (explicit_term_r_idf) açmaz.
+    "yakin_anlam_agirlik": {"value": 0.8, "class": "BASLANGIC", "ref": "test:test_recall_yakin_anlam"},
     "missing_score_mult": {"value": 0.4, "class": "BASLANGIC", "ref": "fixture:stale"},
     "stale_score_mult": {"value": 0.7, "class": "BASLANGIC", "ref": "fixture:stale"},
     # --- blok (passage) ---
@@ -249,6 +252,9 @@ CONSTANTS: dict[str, dict] = {
     # dikkat satırı (kısa ağ kesintisi gürültü yapmaz; yedeğin saatlerce geride kalması sessiz geçmez).
     "senkron_kritik_saat": {"value": 6, "class": "VARSAYILAN", "ref": "test:test_otosenkron.Durum"},
     # Çalışan otomatik senkron işaretçisi (pid) bu yaştan eskiyse bayat sayılır ve yeni tetiklemeyi engellemez.
+    # Aynı araç çağrısını işleyen ikinci kanca kopyasının (küresel köprü + kasanın kendi kancası) aynı günlük/sayaç
+    # satırını yazmadığı pencere (sn). Kopyalar ~0,2-1 sn arayla koşar (ölçüm: kasa günlüğü 2026-12-12).
+    "kanca_tekil_sn": {"value": 10, "class": "VARSAYILAN", "ref": "test:test_kanca_tekil.KancaTekil"},
     "senkron_kilit_bayat_sn": {"value": 1800, "class": "VARSAYILAN", "ref": "test:test_otosenkron.Kanca"},
     # --- fixture tabanı (Faz 0') ---
     "fixture_recall5_floor": {"value": 0.90, "class": "BASLANGIC", "ref": "fixture:tr32"},

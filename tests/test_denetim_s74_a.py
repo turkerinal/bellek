@@ -17,7 +17,7 @@ from unittest import mock
 
 from bellek import cli, frontmatter, night, schema
 
-from .helpers import NOW, VaultCase, draft
+from .helpers import NOW, ONAY_ANI, VaultCase, draft
 
 BIN = Path(__file__).resolve().parents[1] / "bin" / "bellek"
 ROOT = Path(__file__).resolve().parents[1]
@@ -213,6 +213,7 @@ class Proposals(VaultCase):
                                   json=False, session="")
         with mock.patch.object(cli, "_interactive_human", return_value=True), \
                 mock.patch.object(cli, "find_vault", return_value=self.root), \
+                mock.patch.object(cli, "utcnow", return_value=ONAY_ANI), \
                 mock.patch.object(cli, "_autocommit"), redirect_stdout(io.StringIO()):
             code = cli.cmd_proposals(args)
         self.assertEqual(code, 0)

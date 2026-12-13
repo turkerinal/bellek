@@ -295,6 +295,146 @@ class Yonetici(DalliCase):
         self.sync(B)
         self.assertEqual((self.b / "policy.json").read_text(encoding="utf-8"), before)
 
+    def _doktor_tutulan(self, cihaz):
+        from bellek import doctor
+        rep = {"info": {"cihazlar": {}}, "warnings": [], "errors": []}
+        with self.on(cihaz):
+            doctor._tutulan_yollar(self.roots[cihaz], rep)
+        return rep
+
+    def test_doctor_tutulan_yonetici_yolunu_gosterir_ve_kendiliginden_kapanir(self):
+        with self.on(B):
+            self.set_policy(self.b, ornek_anahtar=True)
+        self.write(B, "B politika denemesi (doktor).")
+        self.sync(B)
+        self.sync(A)
+        rep = self._doktor_tutulan(A)
+        self.assertEqual(len(rep["warnings"]), 1, rep)
+        self.assertIn("policy.json", rep["warnings"][0])
+        self.assertEqual([(e["dal"], e["yol"]) for e in rep["info"]["cihazlar"]["tutulan_yollar"]],
+                         [(f"cihaz/{B}", "policy.json")])
+        self.assertEqual(rep["errors"], [])
+        self.assertTrue(self._doktor_tutulan(A)["warnings"])  # B dalı hâlâ eski uçta: kayıt açık
+        # B ana dalı alır ve yöneticinin politikasına döner. Bu, ana dalda zaten olan sürüm: bulgu değildir,
+        # gönderim durmaz, B dalı yöneticinin sürümüyle gider; uyarı kendiliğinden kapanır.
+        r = self.sync(B)
+        self.assertTrue(r["ok"] and r["push"], r)
+        self.assertEqual(r["geri_donen_yollar"], ["policy.json"])
+        self.sync(A)
+        self.assertTrue(senkron.dal_durumu(self.a)["yonetici_bulgulari"])  # iz durur
+        rep = self._doktor_tutulan(A)
+        self.assertEqual(rep["warnings"], [], rep)
+        self.assertNotIn("tutulan_yollar", rep["info"]["cihazlar"])
+
+    def test_alinmayan_politika_uydunun_gonderimini_durdurmaz(self):
+        before = (self.a / "policy.json").read_text(encoding="utf-8")
+        with self.on(B):
+            self.set_policy(self.b, ornek_anahtar=True)
+        rb = self.write(B, "B politika denemesi (gönderim).")
+        self.sync(B)
+        self.assertEqual(self.sync(A)["tutulan_yollar"][0]["yol"], "policy.json")
+        res = self.sync(B)
+        self.assertTrue(res["ok"] and res["push"], res)
+        self.assertEqual((res["bulgu_sayisi"], res["geri_donen_yollar"]), (0, ["policy.json"]))
+        self.assertEqual((self.b / "policy.json").read_text(encoding="utf-8"), before)
+        self.assertEqual(self.tip(f"cihaz/{B}"), self.head(self.b))
+        with self.on(B):
+            self.assertEqual(vcs.history_check(self.b), [])
+        # Sonraki notlar da gider; döngü yok.
+        rb2 = self.write(B, "B politikadan sonraki not.")
+        res = self.sync(B)
+        self.assertTrue(res["ok"] and res["push"], res)
+        self.assertNotIn("geri_donen_yollar", res)
+        self.assertTrue(self.sync(A)["ok"])
+        self.assertTrue(self.has_note(self.a, rb) and self.has_note(self.a, rb2))
+
+    def test_alinmayan_politika_uydu_yeni_commitle_birlesince_de_gonderir(self):
+        with self.on(B):
+            self.set_policy(self.b, ornek_anahtar=True)
+        self.write(B, "B politika denemesi (birleşme).")
+        self.sync(B)
+        self.sync(A)
+        rb = self.write(B, "B gönderilmemiş yeni not.")  # B ileri sarılamaz: gerçek birleşme
+        res = self.sync(B)
+        self.assertTrue(res["ok"] and res["push"], res)
+        self.assertTrue(res["merge"], res)
+        self.assertEqual(res["geri_donen_yollar"], ["policy.json"])
+        self.assertTrue(self.sync(A)["ok"])
+        self.assertTrue(self.has_note(self.a, rb))
+
+    def test_yonetici_politikayi_gercekten_degistirdiyse_onay_ister(self):
+        # B'nin değişikliği alınmadı AMA yönetici politikayı kendisi de değiştirdi: B'ye gelen yeni içerik
+        # bulgudur, gönderim durur (politika değişikliği insan onayı ister; gevşetilmez).
+        with self.on(B):
+            self.set_policy(self.b, ornek_anahtar=True)
+        self.write(B, "B politika denemesi (yönetici de değiştirdi).")
+        self.sync(B)
+        self.sync(A)
+        with self.on(A):
+            self.set_policy(self.a, ornek_anahtar="yonetici")
+        self.sync(A)
+        res = self.sync(B)
+        self.assertEqual([f["path"] for f in res["bulgular"]], ["policy.json"])
+        self.assertFalse(res["push"], res)
+        self.assertNotIn("geri_donen_yollar", res)
+
+    def test_uydu_politikayi_ikinci_kez_degistirince_durmaz(self):
+        # Yönetici B'nin ilk politika değişikliğini almadı; B ana dalı almadan politikayı bir kez daha değiştirir.
+        # Ana dalın "geri dönüşü" ile B'nin yeni değişikliği çakışır: bu iki yönetici değil (yönetici yolu
+        # değiştirmedi). B'nin yeni sürümü korunur, açıkça bildirilir, gönderim sürer; yönetici yine almaz.
+        before = (self.a / "policy.json").read_text(encoding="utf-8")
+        with self.on(B):
+            self.set_policy(self.b, ornek_anahtar="ilk")
+        self.write(B, "B ilk politika denemesi.")
+        self.sync(B)
+        self.assertEqual(self.sync(A)["tutulan_yollar"][0]["yol"], "policy.json")
+        with self.on(B):
+            self.set_policy(self.b, ornek_anahtar="ikinci")
+        rb = self.write(B, "B ikinci politikadan sonraki not.")
+        res = self.sync(B)
+        self.assertTrue(res["ok"] and res["push"], res)
+        self.assertTrue(res["merge"], res)
+        self.assertEqual((res["bulgu_sayisi"], res["korunan_yollar"]), (0, ["policy.json"]))
+        self.assertNotIn("geri_donen_yollar", res)
+        self.assertEqual(json.loads((self.b / "policy.json").read_text(encoding="utf-8"))["ornek_anahtar"], "ikinci")
+        self.assertEqual(self.tip(f"cihaz/{B}"), self.head(self.b))
+        self.assertEqual(git(self.b, "status", "--porcelain").stdout.strip(), "")
+        # Yönetici yeni değişikliği de almaz, kaydını tutar; notu alır.
+        ra = self.sync(A)
+        self.assertTrue(ra["ok"], ra)
+        self.assertEqual([e["yol"] for e in ra["tutulan_yollar"]], ["policy.json"])
+        self.assertEqual((self.a / "policy.json").read_text(encoding="utf-8"), before)
+        self.assertTrue(self.has_note(self.a, rb))
+        self.assertTrue(self._doktor_tutulan(A)["warnings"])
+        # B ana dalı alınca yöneticinin sürümüne döner (S-128 ilk düzeltmesi), döngü yok, uyarı kapanır.
+        res = self.sync(B)
+        self.assertTrue(res["ok"] and res["push"], res)
+        self.assertEqual(res["geri_donen_yollar"], ["policy.json"])
+        self.assertEqual((self.b / "policy.json").read_text(encoding="utf-8"), before)
+        self.assertTrue(self.sync(A)["ok"])
+        self.assertEqual(self._doktor_tutulan(A)["warnings"], [])
+
+    def test_uydu_ikinci_politika_yonetici_de_degistirdiyse_durur(self):
+        # Yönetici politikayı gerçekten değiştirdiyse çakışma gerçek: birleştirme bugünkü gibi iptal edilir.
+        with self.on(B):
+            self.set_policy(self.b, ornek_anahtar="ilk")
+        self.sync(B)
+        self.sync(A)
+        with self.on(A):
+            self.set_policy(self.a, ornek_anahtar="yonetici")
+        self.sync(A)
+        with self.on(B):
+            self.set_policy(self.b, ornek_anahtar="ikinci")
+        with self.assertRaises(senkron.SyncError) as ctx:
+            self.sync(B)
+        self.assertIn("policy.json", str(ctx.exception))
+        self.assertNotEqual(git(self.b, "rev-parse", "-q", "--verify", "MERGE_HEAD").returncode, 0)
+        self.assertEqual(json.loads((self.b / "policy.json").read_text(encoding="utf-8"))["ornek_anahtar"], "ikinci")
+
+    def test_doctor_tutulan_kayit_yoksa_sessiz(self):
+        rep = self._doktor_tutulan(A)
+        self.assertEqual((rep["warnings"], rep["info"]["cihazlar"]), ([], {}))
+
     def test_uydu_obur_uydunun_yonetici_yolunu_almaz(self):
         with self.on(B):
             self.set_policy(self.b, ornek_anahtar=True)
@@ -438,6 +578,29 @@ class Zamanli(DalliCase):
             self.assertEqual(self._cli(self.a, "--zamanlayici", "kur"), 1)
         inst.assert_not_called()
 
+    def test_zamanlayici_kur_aralik_gecer_ve_sinirli(self):
+        # S-136: `--aralik 5` kurulan göreve geçer; sınır dışı aralık hiçbir şey kurmadan reddedilir.
+        from bellek import cli
+        with self.on(A), mock.patch.object(cli, "_interactive_human", return_value=True), \
+                mock.patch("bellek.zamanlayici.install_sync",
+                           return_value={"zamanlayici": "systemd", "aralik_dk": 5, "uyarilar": []}) as inst:
+            self.assertEqual(self._cli(self.a, "--zamanlayici", "kur", "--aralik", "5"), 0)
+        inst.assert_called_once()
+        self.assertEqual(inst.call_args.args[1], 5)
+        with self.on(A), mock.patch.object(cli, "_interactive_human", return_value=True), \
+                mock.patch("bellek.zamanlayici._run") as run:
+            self.assertEqual(self._cli(self.a, "--zamanlayici", "kur", "--aralik", "2"), 2)
+        run.assert_not_called()
+
+    def test_aralik_kur_olmadan_reddedilir(self):
+        # `--aralik` tek başına ya da `durum` ile verilince sessizce tam senkron koşmaz, hiçbir şey kurulmaz.
+        with self.on(A), mock.patch.object(senkron, "run_auto") as ra, \
+                mock.patch.object(senkron, "run", create=True) as r, \
+                mock.patch("bellek.zamanlayici.install_sync") as inst:
+            self.assertEqual(self._cli(self.a, "--aralik", "5"), 2)
+            self.assertEqual(self._cli(self.a, "--zamanlayici", "durum", "--aralik", "5"), 2)
+        ra.assert_not_called(); r.assert_not_called(); inst.assert_not_called()
+
     def test_zamanlayici_kur_uyduda_reddedilir(self):
         from bellek import cli
         with self.on(B), mock.patch.object(cli, "_interactive_human", return_value=True), \
@@ -519,6 +682,50 @@ class YoneticiZamanlayicisi(unittest.TestCase):
             self.assertIn(["/usr/bin/systemctl", "--user", "enable", "--now", self.z.SYNC_TIMER], self.calls)
             self.assertEqual(len(self.z.uninstall_sync()), 2)
             self.assertFalse(self.z.sync_installed())
+
+    def test_aralik_her_platformda(self):
+        # S-136: 5 dakikalık görev üç platformda da 5 dakikaya kurulur; kurulu aralık geri okunur.
+        import plistlib
+        import xml.etree.ElementTree as ET
+        with self.on("win32"):
+            self.assertEqual(self.z.install_sync(self.vault, 5)["aralik_dk"], 5)
+        ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
+        self.assertEqual(ET.fromstring(self.xml.decode("utf-16")).find(".//t:Repetition/t:Interval", ns).text, "PT5M")
+        with self.on("darwin"):
+            self.z.install_sync(self.vault, 5)
+            self.assertEqual(plistlib.loads(self.z.sync_plist_path().read_bytes())["StartInterval"], 300)
+            self.assertEqual(self.z.sync_aralik_kurulu(), 5)
+        with self.on("linux"), mock.patch.object(self.gece, "systemd_available", return_value="/usr/bin/systemctl"):
+            self.assertIsNone(self.z.sync_aralik_kurulu())
+            self.z.install_sync(self.vault, 5)
+            self.assertIn("OnUnitActiveSec=5min", (self.z.sync_unit_dir() / self.z.SYNC_TIMER).read_text(encoding="utf-8"))
+            self.assertEqual(self.z.sync_aralik_kurulu(), 5)
+            self.z.install_sync(self.vault)
+            self.assertEqual(self.z.sync_aralik_kurulu(), 10, "yeniden kurmak aralığı değiştirir")
+
+    def test_windows_durumu_gorev_zamanlayicisina_sorar(self):
+        # Windows'ta görev dosyası yok: `durum` eskiden hep "kurulu değil" derdi. Artık schtasks /Query sorulur.
+        import subprocess
+        xml = self.z.sync_task_xml(self.vault, 5)
+        cevaplar = {"utf16": subprocess.CompletedProcess([], 0, xml, b""),
+                    "utf8": subprocess.CompletedProcess([], 0, xml.decode("utf-16").encode("utf-8"), b""),
+                    "yok": subprocess.CompletedProcess([], 1, b"", b"ERROR")}
+        for ad, cevap in cevaplar.items():
+            with self.subTest(ad), self.on("win32"), \
+                    mock.patch.object(self.z.subprocess, "run", return_value=cevap) as run:
+                kurulu = ad != "yok"
+                self.assertEqual(self.z.sync_installed(), kurulu)
+                self.assertEqual(self.z.sync_aralik_kurulu(), 5 if kurulu else None)
+                argv = run.call_args.args[0]
+                self.assertEqual(argv[1:], ["/Query", "/TN", self.z.SYNC_TASK_NAME, "/XML"])
+        with self.on("win32"), mock.patch.object(self.z.subprocess, "run", side_effect=OSError("yok")):
+            self.assertFalse(self.z.sync_installed())
+
+    def test_aralik_siniri(self):
+        for dk in (0, 4, 61, -5, "5", 5.0, True):
+            with self.subTest(dk=dk), self.on("linux"), self.assertRaises(self.gece.GeceError):
+                self.z.install_sync(self.vault, dk)
+        self.assertEqual(self.calls, [], "sınır dışı aralıkta hiçbir şey kurulmaz")
 
     def test_linux_systemd_yoksa_uyarir(self):
         with self.on("linux"), mock.patch.object(self.gece, "systemd_available", return_value=None):

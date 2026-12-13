@@ -20,21 +20,25 @@ from __future__ import annotations
 import re
 
 class _Checked:
-    """Sağlama toplamı doğrulanan sayı deseni (kimlik/IBAN/kart): regex adayı bulur, `ok` doğrular. `re.Pattern`
-    gibi `search` ve `sub` sunar (gizlilik, hatarapor ve maskeleme aynı arayüzü kullanır)."""
+    """Sağlama toplamı doğrulanan sayı deseni (kimlik/IBAN/kart): regex adayı bulur, `ok` doğrular, varsa `veto`
+    (metin, eşleşme) bağlama bakıp adayı düşürür. `re.Pattern` gibi `search` ve `sub` sunar (gizlilik, hatarapor ve
+    maskeleme aynı arayüzü kullanır)."""
 
-    def __init__(self, rx: "re.Pattern[str]", ok):
-        self.rx, self.ok = rx, ok
+    def __init__(self, rx: "re.Pattern[str]", ok, veto=None):
+        self.rx, self.ok, self.veto = rx, ok, veto
+
+    def _hit(self, m: "re.Match[str]") -> bool:
+        return self.ok(m.group(0)) and not (self.veto and self.veto(m.string, m))
 
     def finditer(self, text: str):
-        return (m for m in self.rx.finditer(text) if self.ok(m.group(0)))
+        return (m for m in self.rx.finditer(text) if self._hit(m))
 
     def search(self, text: str):
         return next(self.finditer(text), None)
 
     def sub(self, repl, text: str):
         def one(m):
-            if not self.ok(m.group(0)):
+            if not self._hit(m):
                 return m.group(0)
             return repl(m) if callable(repl) else repl
         return self.rx.sub(one, text)
@@ -61,11 +65,7 @@ def _iban_ok(s: str) -> bool:
     return int("".join(str(int(ch, 36)) for ch in rot)) % 97 == 1
 
 
-def _card_ok(s: str) -> bool:
-    """Ödeme kartı: 15-19 hane, Luhn geçerli, tek haneden oluşmaz."""
-    d = _digits(s)
-    if not 15 <= len(d) <= 19 or len(set(d)) == 1:
-        return False
+def _luhn_ok(d: str) -> bool:
     tot = 0
     for i, ch in enumerate(reversed(d)):
         n = int(ch)
@@ -75,8 +75,72 @@ def _card_ok(s: str) -> bool:
     return tot % 10 == 0
 
 
+# Kart ağları: (önek aralığı, uzunluklar). Rastgele Luhn tutan bir sayının hem bir ağın önekine hem o ağın
+# uzunluğuna uyması gerekir: 15-19 hanelik her Luhn sayısını kart saymak yanlış alarm üretiyordu.
+_CARD_NETS = (
+    ((4, 4), (16, 19)),                          # Visa
+    ((51, 55), (16,)), ((2221, 2720), (16,)),    # Mastercard
+    ((34, 34), (15,)), ((37, 37), (15,)),        # American Express
+    ((2200, 2204), (16, 17, 18, 19)),            # Mir
+    ((3528, 3589), (16, 17, 18, 19)),            # JCB
+    ((300, 305), (16, 17, 18, 19)), ((36, 36), (15, 16, 17, 18, 19)), ((38, 39), (16, 17, 18, 19)),  # Diners
+    ((6011, 6011), (16, 17, 18, 19)), ((644, 649), (16, 17, 18, 19)), ((65, 65), (16, 17, 18, 19)),  # Discover
+    ((62, 62), (16, 17, 18, 19)),                # UnionPay
+    ((50, 50), (16, 17, 18, 19)), ((56, 69), (16, 17, 18, 19)),  # Maestro
+    ((9792, 9792), (16,)),                       # Troy
+)
+
+
+def _card_net_ok(d: str) -> bool:
+    for (lo, hi), lens in _CARD_NETS:
+        k = len(str(lo))
+        if len(d) in lens and lo <= int(d[:k]) <= hi:
+            return True
+    return False
+
+
+def _card_ok(s: str) -> bool:
+    """Ödeme kartı: tek tip ayraç (hep boşluk, hep tire ya da hiç) ve ayraç varsa her grupta, bilinen bir kart ağının öneki ve uzunluğu,
+    Luhn geçerli, tek haneden oluşmaz."""
+    if " " in s and "-" in s:
+        return False
+    groups = re.split(r"[ -]", s)
+    if len(groups) > 1 and not (len(groups) in (4, 5) and all(len(g) in (3, 4) for g in groups)):
+        return False  # yarım gruplama (`68537664-5177-4955`, UUID başı) kart yazımı değildir
+    d = _digits(s)
+    if not 15 <= len(d) <= 19 or len(set(d)) == 1:
+        return False
+    return _card_net_ok(d) and _luhn_ok(d)
+
+
+# Bağlam: ayraçsız yazılmış uzun sayının hemen önünde (aynı satırda, en çok 40 karakter) sipariş/takip/fatura/
+# referans gibi bir kimlik sözcüğü varsa ve kart sözcüğü yoksa sayı kart değil o belgenin numarasıdır. Gruplu yazım
+# (`4111 1111 1111 1111`) bağlamdan bağımsız yakalanır; kart sözcüğü her zaman kazanır.
+_CARD_WORDS = re.compile(r"(?i)(?<![\w])(?:kart|kredi|banka|card|visa|master\s?card|amex|troy|cvv|cvc|son kullanma|expir)")
+_ID_WORDS = re.compile(r"(?i)(?<![\w])(?:sipariş|siparis|takip|kargo|gönderi|gonderi|fatura|referans|ref|order|tracking|"
+                       r"invoice|shipment|parcel|abone|müşteri|musteri|dosya|başvuru|basvuru|id)(?![\w])")
+
+
+def _card_context_veto(text: str, m: "re.Match[str]") -> bool:
+    if not m.group(0).isdigit():
+        return False
+    line_start = text.rfind("\n", 0, m.start()) + 1
+    before = text[max(line_start, m.start() - 40):m.start()]
+    return bool(_ID_WORDS.search(before)) and not _CARD_WORDS.search(before)
+
+
+# Sayı adayı harf/rakamdan oluşan bir belirtecin parçası olamaz: özet (sha256 onaltılık), commit kimliği, base64
+# içindeki rakam dizisi kimlik ya da kart değildir. Eskiden yalnız rakam sınırı vardı ve kaydın `source.hash`
+# değerindeki rastlantısal dizi kart/TCKN sayılıp kayıt reddediliyordu (yaklaşık binde bir özet).
+_NUM_START = r"(?<![\w.,/+])(?<!\w-)"
+_NUM_END = r"(?![\w/+=])(?!-[^\W\d_])"
+
+
 PATTERNS = (
-    ("private_key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+    # Maskeleme anahtarın GÖVDESİNİ de kapsamalı: yalnız başlık maskelenirse base64 gövde metinde kalırdı. END
+    # varsa blok sonuna dek; yoksa (kırpılmış çıktı) başlığı izleyen, tamamı base64 olan satırlar alınır.
+    ("private_key", re.compile(r"-----BEGIN ([A-Z ]*)PRIVATE KEY-----(?:[\s\S]*?-----END \1PRIVATE KEY-----"
+                               r"|(?:[ \t]*\r?\n[ \t]*[A-Za-z0-9+/=]{4,}(?=[ \t]*(?:\r?\n|$)))*)")),
     ("aws_access_key", re.compile(r"\b(AKIA|ASIA)[0-9A-Z]{16}\b")),
     ("github_token", re.compile(r"\b(ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{20,}\b")),
     ("anthropic_key", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}\b")),
@@ -117,12 +181,14 @@ PATTERNS = (
     ("url_credentials", re.compile(r"(?i)\b[a-z][a-z0-9+.-]{1,15}://[^\s/:@\"'<>]+:(?![$<{*%])[^\s/@\"'<>]+@[^\s/@\"'<>]+")),
     # Kişisel katman (0.77.0): kimlik, banka ve kart numaraları hafızaya girmez. Sezgisel (yalnız `tam` düzey: kayıt
     # yazımı, elle yazılan yüzey): sağlama toplamı tutan rastgele sayı kaynak kodda yanlış alarm olurdu. Kart deseni
-    # 2-6 ile başlar; 1 ile başlayan milisaniye zaman damgaları (13 hane) adayı bile olmaz.
-    ("tc_kimlik", _Checked(re.compile(r"(?<![\d.,])[1-9]\d{10}(?![\d])"), _tckn_ok)),
+    # 2-6 (ya da Troy 9792) ile başlar ve bilinen bir kart ağının önek ve uzunluğuna uymalıdır; 1 ile başlayan
+    # milisaniye zaman damgaları (13 hane) adayı bile olmaz.
+    ("tc_kimlik", _Checked(re.compile(_NUM_START + r"[1-9]\d{10}" + _NUM_END), _tckn_ok)),
     ("iban", _Checked(re.compile(r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?(?![A-Za-z0-9])"),
                       _iban_ok)),
-    ("card_number", _Checked(re.compile(r"(?<![\d.,])[2-6]\d{3}(?:[ -]?\d{4}){2}[ -]?\d{3,4}(?:[ -]?\d{3})?(?![\d])"),
-                             _card_ok)),
+    ("card_number", _Checked(re.compile(_NUM_START + r"(?:[2-6]\d{3}|9792)(?:[ -]?\d{4}){2}[ -]?\d{3,4}(?:[ -]?\d{3})?"
+                                        + _NUM_END),
+                             _card_ok, _card_context_veto)),
 )
 
 PRECISE = ("private_key", "aws_access_key", "github_token", "anthropic_key", "openai_key", "slack_token",

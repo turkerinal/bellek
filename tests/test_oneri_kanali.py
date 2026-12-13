@@ -15,7 +15,7 @@ from unittest import mock
 from bellek import audit, cli, index, night, shellgate
 from bellek.hosts import hook
 
-from .helpers import NOW, VaultCase, draft
+from .helpers import NOW, ONAY_ANI, VaultCase, draft
 
 BASE = "Sunucu yedeği her gece saat ikide restic ile alınır ve doğrulanır."
 MID = "Sunucu yedeği her gece restic ile alınır."  # Jaccard 0,625: orta kademe → öneri
@@ -43,6 +43,7 @@ class ProposalChannel(VaultCase):
         with mock.patch.dict(os.environ, env), mock.patch.object(cli, "find_vault", return_value=self.root), \
                 mock.patch.object(cli, "_agent_ancestor", return_value=self.ancestor), \
                 mock.patch.object(cli, "_interactive_human", return_value=False), \
+                mock.patch.object(cli, "utcnow", return_value=ONAY_ANI), \
                 mock.patch.object(cli, "_autocommit"), redirect_stdout(io.StringIO()), redirect_stderr(err):
             return cli.cmd_proposals(args), err.getvalue()
 

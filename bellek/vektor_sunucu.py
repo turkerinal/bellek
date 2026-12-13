@@ -313,7 +313,9 @@ def serve(root: Path, *, idle_s: float, embed: tuple[Embed, Embed] | None = None
           model: str = vektor.MODEL_ID, threads: int = 4, out=sys.stderr, device: str = "cpu") -> int:
     root = Path(root).resolve()
     sock = sock or vektor.socket_path(root)
-    sock.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not vektor.ozel_dizin(sock.parent):
+        print(f"bellek-vektor: soket dizini güvenli değil (başkasına ait ya da açık izinli): {sock.parent}", file=out)
+        return 1
     # Geçici (deneme/test) vault: çağıran ne verirse versin kısa boşta kalma süresi (unutulan /tmp kasası olayı).
     if vektor.is_temp_vault(root):
         idle_s = min(idle_s, vektor.idle_for(root))

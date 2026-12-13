@@ -294,8 +294,10 @@ def exists(vault: Path) -> bool:
 _LINE_SUFFIX = re.compile(r"^(.*?):(\d+)(?:-\d+)?$")
 
 
-# Başka makinenin ev dizini öneki (Linux home, macOS Users, Windows Users); kalan yol bu makinenin evine eklenir.
-_FOREIGN_HOME = re.compile(r"^(?:/home/[^/]+|/Users/[^/]+|[A-Za-z]:[\\/]Users[\\/][^\\/]+)[\\/](.+)$")
+# Başka makinenin ev dizini öneki (Linux home, Silverblue /var/home, root, macOS Users, Windows Users, WSL'den Windows
+# diski /mnt/c/Users); kalan yol bu makinenin evine eklenir.
+_FOREIGN_HOME = re.compile(r"^(?:(?:/var)?/home/[^/]+|/root|(?:/mnt/[A-Za-z])?/Users/[^/]+|"
+                           r"[A-Za-z]:[\\/]Users[\\/][^\\/]+)[\\/](.+)$")
 
 
 def _remap_home(p: Path) -> Path:
@@ -308,6 +310,42 @@ def _remap_home(p: Path) -> Path:
         return p
     cand = Path.home() / m.group(1).replace("\\", "/")
     return cand if cand != p and cand.exists() else p
+
+
+def source_elsewhere(ref: str) -> bool:
+    """`missing` kaynak bu makinede hiç bulunmayan bir dizin ağacında mı (başka cihazın dosyası).
+
+    Kasa cihazlar arasında eşitlenir; laptopta yazılan kaydın kaynağı (`~/projeler/x/a.py`) bulut ya da ikinci
+    cihazda hiç yoktur. Orada bunu "kaynak çürüdü" saymak doctor'un bayat oranını %98'e çıkarıyor ve gece bakımına
+    yanlış aday veriyordu. Ölçüt: mutlak yolun (ve başka makine ev dizini eşlemesinin) var olan en yakın atası
+    yalnız kök, ev dizini ya da ev dizinlerinin üstü. Proje klasörü bu makinede duruyor ama dosya silinmişse
+    yine `missing` sayılır. Kasa içi (göreli) yol hiçbir zaman başka cihazın değildir."""
+    raw = ref[5:] if ref.startswith("file:") else ref
+    m = _LINE_SUFFIX.match(raw)
+    if m and not Path(raw).exists():
+        raw = m.group(1)
+    p = Path(raw).expanduser()
+    if not p.is_absolute():
+        return False
+    try:
+        home = Path.home()
+    except (OSError, RuntimeError):
+        return False
+    trivial = {Path(p.anchor), home, home.parent}
+    cands = [p]
+    fm = _FOREIGN_HOME.match(str(p))
+    if fm:
+        foreign = Path(str(p)[:fm.start(1)].rstrip("/\\"))  # yazan makinenin ev dizini (`/home/<ad>`)
+        trivial |= {foreign, foreign.parent}
+        cands.append(home / fm.group(1).replace("\\", "/"))
+    for c in cands:
+        try:
+            near = next((a for a in c.parents if a.exists()), Path(c.anchor))
+        except OSError:
+            return False
+        if near not in trivial:
+            return False
+    return True
 
 
 _ESKI_KASA_CACHE: dict = {}
@@ -607,11 +645,53 @@ def _drop_path(conn: sqlite3.Connection, rel: str) -> None:
 
 # ---------------------------------------------------------------- indeksleme
 
+def rel_posix(path: Path, base: Path) -> str:
+    """`path.relative_to(base).as_posix()` ile aynı sonuç, dize öneki ile. Python 3.12+ `relative_to` her çağrıda
+    `base in path.parents` dizisini kurar: 5000 notlu kasada `doctor`un yarı süresi buydu. Önek tutmazsa (ör. `..`,
+    farklı yazım) eski yola düşülür; hata davranışı da aynıdır."""
+    s, b = str(path), str(base)
+    pre = b if b.endswith(os.sep) else b + os.sep
+    if s.startswith(pre) and len(s) > len(pre):
+        r = s[len(pre):]
+        return r.replace(os.sep, "/") if os.sep != "/" else r
+    return Path(path).relative_to(base).as_posix()
+
+
+def _disk_rels(vault: Path, paths: list[Path]) -> dict[str, Path]:
+    """`{pth.resolve().relative_to(vault.resolve()).as_posix(): pth}` ile aynı eşleme. Her not için `resolve()`
+    (yol bileşeni başına lstat) yerine kök ve `notes/` bir kez çözülür; bir dosya ya da `notes/` altındaki bir
+    ara dizin sembolik bağsa o yol eskisi gibi tek tek çözülür."""
+    kok = Path(vault).resolve()
+    nd = Path(vault) / "notes"
+    nd_res = nd.resolve()
+    bag_dizin: dict[str, bool] = {}
+
+    def _dizin_bag(rel_dir: str) -> bool:
+        if rel_dir not in bag_dizin:
+            parca = rel_dir.split("/")
+            bag_dizin[rel_dir] = any((nd.joinpath(*parca[:i + 1])).is_symlink() for i in range(len(parca)))
+        return bag_dizin[rel_dir]
+
+    out: dict[str, Path] = {}
+    for pth in paths:
+        r = rel_posix(pth, nd)
+        d = r.rpartition("/")[0]
+        if pth.is_symlink() or (d and _dizin_bag(d)):
+            out[rel_posix(pth.resolve(), kok)] = pth
+        else:
+            out[rel_posix(nd_res.joinpath(*r.split("/")), kok)] = pth
+    return out
+
+
+def _gizli_parca(rel: str) -> bool:
+    return rel.startswith(".") or "/." in rel
+
+
 def note_paths(vault: Path) -> list[Path]:
     d = Path(vault) / "notes"
     if not d.is_dir():
         return []
-    return sorted(p for p in d.rglob("*.md") if not any(part.startswith(".") for part in p.relative_to(d).parts))
+    return sorted(p for p in d.rglob("*.md") if not _gizli_parca(rel_posix(p, d)))
 
 
 def _index_terms(meta: dict, body: str) -> list[str]:
@@ -903,7 +983,7 @@ def catch_up(vault: Path, now: str, refresh_sources: bool = True) -> dict:
         known = {r["path"]: (r["id"], r["doc_sig"]) for r in conn.execute("SELECT path, id, doc_sig FROM notes_meta WHERE kind != 'doc'")}
         errs = {r["path"] for r in conn.execute("SELECT path FROM index_errors")}
         quarantined = {r["path"]: (r["sig"], r["prov"]) for r in conn.execute("SELECT path, sig, prov FROM unverified")}
-        on_disk = {pth.resolve().relative_to(Path(vault).resolve()).as_posix(): pth for pth in note_paths(vault)}
+        on_disk = _disk_rels(vault, note_paths(vault))
         added = 0
         for rel, pth in on_disk.items():
             if not _needs_index(conn, rel, pth, known, quarantined):

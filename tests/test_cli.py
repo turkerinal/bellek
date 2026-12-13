@@ -92,6 +92,19 @@ class Cli(VaultCase):
         self.assertGreater(self.run_cli("views", json_out=True)["pages"], 3)
         self.assertEqual(self.run_cli("prefs", "ekonomik", json_out=True)["card_chars"], 1200)
 
+    def test_task_add_body_kept_through_state_change(self):
+        """Adımlar `task add --body` ile yazılır; not elle düzenlenmez, durum değişince gövde korunur, doctor temiz."""
+        self.run_cli("task", "add", "Laptopta güncelle", "--body", "1. etiketi gönder\n2. güncelle")
+        tid = self.run_cli("task", "list", json_out=True)[0]["id"]
+        self.assertIn("2. güncelle", self.run_cli("show", tid, json_out=True)["body"])
+        (self.root / "adim.md").write_text("dosyadan adım\n", encoding="utf-8", newline="")
+        self.run_cli("task", "add", "Dosyalı iş", "--body-file", str(self.root / "adim.md"))
+        self.run_cli("task", "set", tid, "--state", "waiting")
+        rows = {r["text"]: r["id"] for r in self.run_cli("task", "list", json_out=True)}
+        self.assertIn("2. güncelle", self.run_cli("show", rows["Laptopta güncelle"], json_out=True)["body"])
+        self.assertIn("dosyadan adım", self.run_cli("show", rows["Dosyalı iş"], json_out=True)["body"])
+        self.assertTrue(self.run_cli("doctor", json_out=True)["ok"])
+
     def test_doctor_status_backup_canary_export(self):
         self.run_cli("write", "--kind", "decision", "--text", "Vault tabanı seçildi.", "--source-type", "tool", "--ref", "cli:k")
         self.run_cli("write", "--kind", "preference", "--text", "Kısa yanıt sever.", "--source-type", "tool", "--ref", "cli:p")

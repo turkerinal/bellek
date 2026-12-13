@@ -815,6 +815,59 @@ class BosUzakDepo(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def _kur(self, tmp):
+        root = vault.init_vault(tmp / "v")
+        vcs.init(root, NOW)
+        dal = subprocess.run(["git", "-C", str(root), "branch", "--show-current"],
+                             capture_output=True, text=True).stdout.strip() or "main"
+        bare = tmp / "r.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+        return root, dal, bare
+
+    def _yabanci(self, tmp, bare, ref):
+        o = tmp / "o"
+        subprocess.run(["git", "init", "-q", str(o)], check=True)
+        subprocess.run(["git", "-C", str(o), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                        "commit", "-q", "--allow-empty", "-m", "yabanci"], check=True)
+        subprocess.run(["git", "-C", str(o), "push", "-q", str(bare), f"HEAD:{ref}"], check=True,
+                       capture_output=True)
+
+    def test_varsayilan_dal_yoksa_gonderilecek_dal_karsilastirilir(self):
+        """Uzağın HEAD'i var olmayan bir dalı gösteriyor: ön denetim 'okunamadı' diye reddetmez."""
+        tmp = Path(tempfile.mkdtemp(prefix="bellek-ortak-"))
+        try:
+            root, dal, bare = self._kur(tmp)
+            subprocess.run(["git", "-C", str(bare), "symbolic-ref", "HEAD", "refs/heads/baska"], check=True)
+            subprocess.run(["git", "-C", str(root), "push", "-q", str(bare), f"{dal}:{dal}"], check=True,
+                           capture_output=True)
+            self.assertIs(githubkur._ortak_gecmis(root, str(bare), dal), True)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_varsayilan_dal_yabanciysa_kendi_dalina_bakar(self):
+        """Uzağın varsayılan dalı yabancı geçmişte ama bizim dal ortak: ikinci cihaz sanılıp reddedilmez."""
+        tmp = Path(tempfile.mkdtemp(prefix="bellek-ortak-"))
+        try:
+            root, dal, bare = self._kur(tmp)
+            subprocess.run(["git", "-C", str(bare), "symbolic-ref", "HEAD", "refs/heads/baska"], check=True)
+            subprocess.run(["git", "-C", str(root), "push", "-q", str(bare), f"{dal}:{dal}"], check=True,
+                           capture_output=True)
+            self._yabanci(tmp, bare, "refs/heads/baska")
+            self.assertIs(githubkur._ortak_gecmis(root, str(bare), dal), True)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_dal_ve_varsayilan_yoksa_yabanci_sayilir(self):
+        """Depo dolu, bizim dal yok, HEAD hiçbir dalı göstermiyor: yabancı geçmiş itilmez."""
+        tmp = Path(tempfile.mkdtemp(prefix="bellek-ortak-"))
+        try:
+            root, dal, bare = self._kur(tmp)
+            subprocess.run(["git", "-C", str(bare), "symbolic-ref", "HEAD", "refs/heads/yok"], check=True)
+            self._yabanci(tmp, bare, "refs/heads/baska-" + dal)
+            self.assertIs(githubkur._ortak_gecmis(root, str(bare), dal), False)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
 
 class TekSenkron(Base):
     """İki otomatik senkron aynı anda koşmaz: kilit meşgulse ikincisi atlanır, HATA kaydı bırakmaz."""

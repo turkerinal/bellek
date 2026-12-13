@@ -32,7 +32,8 @@ def _run(payload: dict) -> str:
         out = json.loads(r.stdout or "{}")
         if not isinstance(out, dict):
             return ""
-        return (out.get("hookSpecificOutput") or {}).get("additionalContext") or ""
+        ctx = (out.get("hookSpecificOutput") or {}).get("additionalContext")
+        return ctx if isinstance(ctx, str) else ""  # bozuk çıktı Hermes turunu düşürmesin (join TypeError)
     except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
         return ""
 
