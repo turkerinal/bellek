@@ -9,6 +9,9 @@ Telegram alone asks.
 Enable/disable in your own terminal only: `./bellek uzak-onay kur --sohbet <chat id>`, `./bellek uzak-onay durum`,
 `./bellek uzak-onay kapat`; `./bellek uzak-onay bekleyenler` lists the requests still waiting for an answer. Off by
 default. Requests are single-use, expire (default 10 min), are bound to a SHA-256 digest of their full content, and
-accept answers only from allow-listed chats. The PIN is stored only as a scrypt derivative; 3 wrong PINs burn a
+accept answers only from allow-listed chats. The settings live
+in the root-owned `/etc/bellek-uzak-onay.json` (S-141): `kur` asks for your sudo password, the location cannot be
+changed through the environment, and a missing or wrongly owned file means the feature is off. The PIN (12+ characters,
+letters and digits) is stored only as a scrypt derivative; 3 wrong PINs burn a
 request, 5 in 15 minutes lock the channel for 15 minutes. Rejecting needs no PIN. Every event is audited. Nothing is
 ever auto-approved. Threat model, residual risks and protocol: [uzak-onay.tr.md](uzak-onay.tr.md).

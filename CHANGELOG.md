@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.89.0 — 2026-12-14
+
+Remote approval now trusts only a root-owned settings file (S-141). If you enabled it with 0.87 or 0.88, run
+`./bellek uzak-onay kur` once more in your own terminal; until then it is off.
+
+- **Security: an agent could approve its own requests through remote approval (S-141).** The location of the settings
+  file followed `BELLEK_UZAK_ONAY_AYAR`, `XDG_CONFIG_HOME` and `HOME`, so a process running as the user could point the
+  engine at settings with its own PIN and answer the request itself, including `yetki calistir`, even when the feature
+  had never been enabled. The settings now live in `/etc/bellek-uzak-onay.json`, the location is fixed, and a file that
+  is missing, not owned by root, writable by others or a symbolic link means the feature is off. `kur` and `kapat` ask
+  for your sudo password. The queue folder no longer follows the environment either.
+- **A Telegram `commit --onayla` is refused when the settings file exists but is not trusted,** instead of falling back
+  to the single-button channel.
+- **The remote approval PIN needs at least 12 characters with letters and digits.**
+
 ## 0.88.1 — 2026-12-14
 
 The assistant session no longer collects memory records for job results relayed by the Telegram bot, and the test
