@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Security hardening from an audit.** Symbolic links that reach the vault from another device are no longer
+  followed: sync stops before merging a new link, and device jobs refuse a job folder that holds one. The vector
+  server's socket folder must belong to the current user and not be writable by others. Text files saved as UTF-16
+  (the Windows PowerShell 5.1 default) are now checked by the secret scan before commit. Restoring a device backup
+  no longer passes a stored remote address or branch to git as an option, and no longer writes outside the
+  project folder.
+
 - **`bellek is liste` checks each pending command job's origin once.** The origin check reads git history and ran
   twice per listed job; the output is unchanged.
 
