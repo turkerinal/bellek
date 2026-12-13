@@ -8,6 +8,11 @@
   verification prompt's search limit are now in the suite, adapted where they assumed the old folder is kept
   (since S-131 it is deleted after a verified move). `docs/DECISIONS.md` S-130 gains the rejected options and the
   limit recorded at 0.80.0. Their older README and INSTALL wording was left out, since 0.81.0 replaced it.
+- **`bellek doctor` shows the manager paths that the branched sync held back (S-128).** When a device branch
+  changes a manager path (`policy.json`, views), the manager's sync deliberately does not take it and records it in
+  `senkron-durum.json`; until now nothing read that record. On the manager, in branched mode, doctor now warns
+  while the device branch still carries a different version of that path, and the warning clears by itself once
+  the device takes the main branch (or the manager makes the change itself). Read-only: sync behaviour is unchanged.
 
 ## 0.86.0 — 2026-12-13
 
