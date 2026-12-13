@@ -1942,6 +1942,11 @@ def cmd_setup(args) -> int:
     from . import bakim
     sikilasan = bakim.tighten(root)
     print(f"taşınabilir vault hazır: {root}")
+    _ev = os.environ.get("BELLEK_VAULT", "").strip()
+    if _ev and Path(_ev).expanduser().resolve() != Path(root).resolve():
+        # `setup` hedefini BELLEK_VAULT'tan almaz; öteki komutlar ise önce ona bakar: kurulan kasa "bulunamaz".
+        print(f"  dikkat: BELLEK_VAULT başka bir yeri gösteriyor ({_ev}); öteki komutlar o yolu kullanır. Bu kasa "
+              "için BELLEK_VAULT'u kaldırın ya da bu yola ayarlayın", file=sys.stderr)
     print(git_line)
     if sikilasan:
         print(f"  izinler: {len(sikilasan)} hassas dosya/dizin yalnız sahibine açıldı (git dosya kipini taşımaz)")
