@@ -1351,7 +1351,7 @@ ortak tek kavram var, kapı iki ister. **Reddedilen:** eşanlamı ayrı terim sa
 sorunu); kök budayıcıya -lAmA eki eklemek (indeks terimleri değişir, tüm kasalar yeniden kurulur; "kıyaslama" grupla
 karşılandı). *Öldürücü:* `tests/test_recall_yakin_anlam.py`.
 
-**S-128 ek (2026-12-13, Unreleased): uydu yöneticinin motor güncellemesini bulgusuz alır.** 0.85.0 → main denemesi:
+**S-128 ek (2026-12-13, 0.87.0): uydu yöneticinin motor güncellemesini bulgusuz alır.** 0.85.0 → main denemesi:
 yönetici `bellek update` yapınca uydu ana dalı alırken motor, başlatıcı, host ve skill yollarının (31) hepsi "motor
 dışı commit" bulgusu oldu; P3 ("yeni motor senkronla gelir") her güncellemede her uyduda doctor HATA'sı bırakıyordu,
 etkileşimli terminali olmayan uydu kapatamıyordu. Karar: uydu ana daldan gelen motor yazımı yolunu (`ENGINE_WRITES`,
@@ -1361,7 +1361,7 @@ bulgular sonraki senkronda kapanır. Güven sınırı yöneticinin ana dal denet
 damga. Gizli bilgi bulgusu hiç düşmez; başka cihazın damgası ya da elle commit bulgu kalır. *Öldürücü:*
 `tests/test_senkron_uydu_motor.py`.
 
-**S-138: süpersede zinciri ekleyerek kısaltılır; doctor zincirin başını adlandırır (2026-12-13, Unreleased).**
+**S-138: süpersede zinciri ekleyerek kısaltılır; doctor zincirin başını adlandırır (2026-12-13, 0.87.0).**
 Ölçüm (gerçek bir kasa): elle `--supersedes` ile kurulan 181 zincirden 6'sı ≥5 halka (en uzunu 13: adım adım
 düzeltilen bir skill), doctor uyarısı eşiği geçen ESKİ ara halkaları alfabetik ilk beşiyle adlandırıyordu (asıl
 düzeltilecek baş görünmüyordu) ve motorda zinciri kısaltan resmi yol yoktu. Arama etkilenmiyordu (yalnız etkin
@@ -1383,7 +1383,7 @@ eski halkaların `supersedes` alanını yeniden yazmak (D13/D14: authored kayıt
 durum kararı (kayıt biçimi değişirdi; mevcut `supersedes` alanı yeter); gece turunda kendiliğinden birleştirme
 (kasa kayıtlarını kendiliğinden yazmak). *Öldürücü:* `tests/test_zincir.py`.
 
-**S-139: ekrandaki onaylar Telegram'dan iki aşamalı verilebilir (2026-12-13, Unreleased).** Proje sahibi isteği:
+**S-139: ekrandaki onaylar Telegram'dan iki aşamalı verilebilir (2026-12-13, 0.87.0).** Proje sahibi isteği:
 PC başında onay gerektiğinde uzaktaysa yalnız Telegram'dan onaylayabilmeli; kiralık uzak PC'de yalnız Telegram açılarak
 bellek takılmadan kullanılabilmeli. Karar: `yetki.ask_consent` (tek boğaz) ve Telegram kanallı `commit --onayla`
 kullanıcı `bellek uzak-onay kur` ile açtıysa isteği kuyruğa da yazar; yönlendirici düğme + PIN ile yanıtlar, PIN'i
