@@ -37,6 +37,15 @@
   while the device branch still carries a different version of that path, and the warning clears by itself once
   the device takes the main branch (or the manager makes the change itself). Read-only: sync behaviour is unchanged.
 
+- **Hashes and order numbers no longer read as card or ID numbers.** The secret scan that guards every record
+  rejected a record when a run of digits inside a hex digest happened to pass the card (Luhn) or T.C. ID check:
+  about one `source.hash` in a thousand, which also made a doctor test fail now and then. A number candidate now has
+  to stand on its own (not inside a hash, UUID, base64 or URL path); a card number also needs a known card network's
+  prefix and length (Visa, Mastercard, Amex, Mir, JCB, Diners, Discover, UnionPay, Maestro and now Troy) and one kind
+  of separator in full groups; and a bare number right after an order, tracking, invoice or reference word, with no
+  card word, is taken as that document's number. Grouped card numbers and numbers next to a card word are still
+  caught everywhere.
+
 ## 0.86.0 — 2026-12-13
 
 - **The lead's merge timer interval is yours to pick (S-136).** `bellek sync --zamanlayici kur --aralik 5` sets up
