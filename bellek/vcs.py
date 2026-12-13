@@ -11,6 +11,7 @@ Bu modül YAPMAZ: authored dosya üretmez, kayıt doğrulamaz, uzak depoya dokun
 from __future__ import annotations
 
 import contextlib
+import errno
 import contextvars
 import hashlib
 import json
@@ -1034,6 +1035,8 @@ def commit(root: Path, now: str, message: str, trusted=(), seed: bool = True, de
     if not is_repo(root) or os.environ.get("BELLEK_NO_GIT") == "1":
         return {"committed": False, "reason": "disabled"}
     from .locking import LockTimeout, WaitLock
+    if _git_salt_okunur(root):
+        return _salt_okunur_ertele(root, now)
     try:
         # Bellek'in kendi commit'leri sıraya girer (Stop + CLI yazımı aynı anda): iki commit HEAD'i
         # aynı anda güncellerse "cannot lock ref" ile biri düşüyordu. Yeniden deneme yalnız
@@ -1045,9 +1048,35 @@ def commit(root: Path, now: str, message: str, trusted=(), seed: bool = True, de
         audit.count(root, now, "commit_deferred", reason=type(e).__name__)
         return {"committed": False, "reason": "deferred"}
     except (OSError, subprocess.SubprocessError, RuntimeError) as e:
+        if _EROFS in str(e) or getattr(e, "errno", None) == errno.EROFS:
+            return _salt_okunur_ertele(root, now)
         print(f"bellek: git commit başarısız: {e}", file=sys.stderr)
         audit.count(root, now, "git_fail", error=type(e).__name__, neden=_fail_reason(e))
         return {"committed": False, "reason": f"error:{type(e).__name__}"}
+
+
+# Ajan sandbox'ı (agy başsız/print kipi terminal sandbox'ı) `.git`'i salt okunur bağlar: CLI yazımı notu yazar
+# ama commit "Read-only file system" ile düşer. Değişiklik çalışma ağacında kalır, sandbox dışındaki ilk commit
+# (tur sonu kancası, senkron) onu işler; bu hata değil ertelemedir, `git_fail` sayılmaz (kasadaki 21 olayın 21'i).
+# git `LC_ALL=C` ile çalışır (`_env`), ileti dile göre değişmez.
+_EROFS = "Read-only file system"
+
+
+def _git_salt_okunur(root: Path) -> bool:
+    """`.git` dizini salt okunur bağlanmış mı (mount bayrağı; izin hatası değil). Bilinemiyorsa False."""
+    g = Path(root) / ".git"
+    if not hasattr(os, "statvfs") or not g.is_dir():
+        return False
+    try:
+        return bool(os.statvfs(g).f_flag & os.ST_RDONLY)
+    except (OSError, AttributeError):
+        return False
+
+
+def _salt_okunur_ertele(root: Path, now: str) -> dict:
+    print("bellek: .git salt okunur (sandbox); commit ertelendi, değişiklik tur sonunda işlenir", file=sys.stderr)
+    audit.count(root, now, "commit_deferred", reason="git_salt_okunur")
+    return {"committed": False, "reason": "deferred"}
 
 
 def _fail_reason(e: BaseException) -> str:
