@@ -133,11 +133,21 @@ class Failure(VcsCase):
         self.assertFalse(res["committed"])
         self.assertTrue(res["reason"].startswith("error:"), res)
         self.assertEqual(len([c for c in audit.read_counters(self.root) if c["name"] == "git_fail"]), 1)
+        (c,) = [c for c in audit.read_counters(self.root) if c["name"] == "git_fail"]
+        self.assertTrue(c["labels"].get("neden"), c)  # yalnız tür değil, git'in kendi nedeni de kaydedilir
+        self.assertNotIn("\n", c["labels"]["neden"])
         (r,) = self.w(draft("Git bozukken de yazılır."))
         self.assertEqual(r.status, "written")
         with mock.patch("sys.stderr"):
             rep = doctor.check(self.root, NOW)
         self.assertTrue(any("git durumu okunamadı" in w for w in rep["warnings"]))
+        self.assertTrue(any(w.startswith("vault git commit'i başarısız (son 7 gün): 1") for w in rep["warnings"]),
+                        rep["warnings"])
+
+    def test_fail_reason_hides_home(self):
+        from pathlib import Path
+        e = RuntimeError(f"fatal: {Path.home()}/kasa/.git/index.lock: File exists.\nikinci satır")
+        self.assertEqual(vcs._fail_reason(e), "fatal: ~/kasa/.git/index.lock: File exists.")
 
 
 class Doctor(VcsCase):

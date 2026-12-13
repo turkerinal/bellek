@@ -1039,8 +1039,19 @@ def commit(root: Path, now: str, message: str, trusted=(), seed: bool = True, de
         return {"committed": False, "reason": "deferred"}
     except (OSError, subprocess.SubprocessError, RuntimeError) as e:
         print(f"bellek: git commit başarısız: {e}", file=sys.stderr)
-        audit.count(root, now, "git_fail", error=type(e).__name__)
+        audit.count(root, now, "git_fail", error=type(e).__name__, neden=_fail_reason(e))
         return {"committed": False, "reason": f"error:{type(e).__name__}"}
+
+
+def _fail_reason(e: BaseException) -> str:
+    """Sayaca yazılacak kısa neden: ilk satır, 160 karakter, ev dizini `~` (sayaç kasayla eşitlenir; yalnız tür
+    yazılınca "RuntimeError" sayılarından hangi git hatası olduğu anlaşılmıyordu)."""
+    msg = (str(e).strip().splitlines() or [""])[0][:160]
+    try:
+        home = str(Path.home())
+    except (OSError, RuntimeError):
+        home = ""
+    return msg.replace(home, "~") if home and home != "/" else msg
 
 
 def _lock_wait() -> float | None:

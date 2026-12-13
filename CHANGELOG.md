@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A failed vault commit is no longer silent.** When the engine's own vault commit fails the work goes on, as
+  before, but the failure was only counted by its exception type (`RuntimeError`), and nothing showed the count. A
+  real vault had 21 such failures in a week that nobody saw. The counter now keeps git's own first line (home
+  directory shown as `~`), and `bellek doctor` warns about failures in the last 7 days with the latest reason.
 - **Work left in the old development copy is recovered.** Five commits that lived only in the old local
   development copy never reached GitHub. None of them changed engine code; what remained was tests and one
   decision note. The extra tests for the automatic vault move (S-130), the night job `--timeout` and the
