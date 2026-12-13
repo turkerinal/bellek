@@ -67,14 +67,21 @@ def win_python() -> str:
     return str(exe)
 
 
+def _win_q(s: str) -> str:
+    """Windows komut satırı (CommandLineToArgvW / MSVC CRT) için çift tırnaklı bağımsız değişken. Tırnaktan önceki
+    ters eğik çizgiler ikilenir: `"D:\\"` kapanış tırnağını kaçırıp sonraki bağımsız değişkenleri yutardı (sürücü
+    kökündeki vault `D:\\`). Tırnak içeren değer çağıranda reddedilir."""
+    return '"' + s + "\\" * (len(s) - len(s.rstrip("\\"))) + '"'
+
+
 def win_arguments(vault: Path, env_file: Path) -> str:
     """Görevin komut satırı bağımsız değişkenleri. Yollar çift tırnaklıdır; tırnak içeren yol reddedilir."""
     from .gece import GeceError
     parts = (motor_path(vault), vault, env_file)
     if any('"' in str(p) for p in parts):
         raise GeceError('yol çift tırnak (") içeremez')
-    m, v, e = (str(p) for p in parts)
-    return f'"{m}" night --llm --vault "{v}" --env-file "{e}"'
+    m, v, e = (_win_q(str(p)) for p in parts)
+    return f'{m} night --llm --vault {v} --env-file {e}'
 
 
 def task_xml(vault: Path, env_file: Path, saat: str) -> bytes:
@@ -231,7 +238,7 @@ def sync_task_xml(vault: Path, dk: int = SYNC_ARALIK_DK) -> bytes:
         from .gece import GeceError
         raise GeceError('yol çift tırnak (") içeremez')
     m, *rest = sync_args(vault)
-    args = f'"{m}" ' + " ".join(f'"{a}"' if a == str(vault) else a for a in rest)
+    args = _win_q(m) + " " + " ".join(_win_q(a) if a == str(vault) else a for a in rest)
     x = escape
     text = f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">

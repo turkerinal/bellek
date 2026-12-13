@@ -848,7 +848,9 @@ def _match(words: list[str], allowed: list[str]) -> str | None:
     return None
 
 
-_PIPE_SHELL = re.compile(r"\|\s*(?:sudo\s+)?(?:\S*/)?(?:ba|z|da|k)?sh(?![\w-])")
+# fish (kullanıcı kabuğu olabilir) ve `busybox sh` da kabuktur: `echo 'sudo …' | fish` tırnakları boşaltılmadan
+# denetlenir; yoksa sudo kapısı borulanan kodu görmezdi.
+_PIPE_SHELL = re.compile(r"\|\s*(?:sudo\s+)?(?:\S*/)?(?:(?:ba|z|da|k)?sh|fish|busybox\s+(?:ba)?sh)(?![\w-])")
 # Kabuk ayrılmış sözcükleri: `then sudo …`, `! sudo …`, `{ sudo …; }` çağrıdır (E-6).
 _RESERVED = frozenset({"if", "then", "elif", "else", "fi", "do", "done", "while", "until", "for", "case", "esac",
                        "{", "}", "!", "function", "select", "coproc"})
