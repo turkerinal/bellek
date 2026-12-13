@@ -92,8 +92,15 @@ def _goster(p: Path) -> str:
         return Path(p).as_posix()
 
 
-def _coz(s: str) -> Path:
-    return Path.home() / s[2:] if s.startswith("~/") else Path(s)
+def _ev_ici(s) -> Path | None:
+    """Paketten gelen `~/…` yolu bu cihazın ev dizininde bir yola; ev dışı, mutlak ya da `..` içeren yol None.
+    Paket başka bir cihazdan (ortak kasa) gelir: geri kurulum ev dizini dışına bağ ya da dosya koymaz."""
+    if not isinstance(s, str) or not s.startswith("~/"):
+        return None
+    rel = Path(s[2:])
+    if not rel.parts or rel.is_absolute() or ".." in rel.parts:
+        return None
+    return Path.home() / rel
 
 
 def _arc(p: Path) -> str | None:
@@ -785,10 +792,13 @@ def geri(root: Path, cid: str | None = None, kuru: bool = False, ustune: bool = 
             if host in mcp_dosyalari():
                 diger += _mcp_birlestir(host, json.loads(uyeler[arc][0]), ustune, kuru, ts)
     meta = json.loads(uyeler.get("meta.json", (b"{}", 0))[0] or b"{}")
-    for b in meta.get("baglar", []):
-        p = _coz(b.get("yol", ""))
+    for b in meta.get("baglar", []) if isinstance(meta, dict) else []:
+        p = _ev_ici(b.get("yol")) if isinstance(b, dict) else None
+        if p is None:
+            diger.append(f"bağ {b.get('yol') if isinstance(b, dict) else b!r}: ev dizini dışında, kurulmadı")
+            continue
         hedef = b.get("hedef")
-        if hedef and not (p.exists() or p.is_symlink()):
+        if isinstance(hedef, str) and hedef and not (p.exists() or p.is_symlink()):
             hp = (p.parent / hedef) if not os.path.isabs(hedef) else Path(hedef)
             if hp.exists():
                 diger.append(f"bağ {_goster(p)} → {hedef}")
@@ -808,7 +818,7 @@ def geri(root: Path, cid: str | None = None, kuru: bool = False, ustune: bool = 
         pbilgi = {}
     pp: dict[str, dict[str, bytes]] = {}
     for arc, (data, _) in uyeler.items():
-        if arc.startswith("proje/"):
+        if arc.startswith("proje/") and arc.count("/") >= 2:
             _, ad, rest = arc.split("/", 2)
             pp.setdefault(ad, {})[rest] = data
     for ad in sorted(set(pbilgi) | set(pp)):
