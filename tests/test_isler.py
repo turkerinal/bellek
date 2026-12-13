@@ -208,6 +208,56 @@ class Calistirma(IsCase):
             isler.sonuc_yaz(self.root, NOW, isler.oku(self.root, rec["id"]), "bitti", onay="elle")
 
 
+class ElleYazilmisKayit(IsCase):
+    """Kasaya elle ya da bozuk yazılmış iş kaydı listeyi düşürmez; süresiz ya da sınır dışı iş çalışmaz."""
+
+    def _yaz(self, is_id, **alan):
+        d = isler.is_dizini(self.root, is_id)
+        d.mkdir(parents=True)
+        rec = {"surum": 1, "id": is_id, "baslik": "elle", "tur": "komut", "kimden": self.a_id, "kimden_ad": A,
+               "kime": B, "kime_ad": B, "olusturma": NOW, "son": SONRA, "zaman_asimi": 60, "komut": ["ls"]}
+        rec.update(alan)
+        rec = {k: v for k, v in rec.items() if v is not None}
+        (d / isler.IS_DOSYA).write_text(json.dumps(rec), encoding="utf-8", newline="")
+        vcs.commit(self.root, NOW, isler.commit_iletisi("test: elle iş", is_id))
+        return is_id
+
+    def test_bozuk_kayit_listeyi_dusurmez(self):
+        iyi = self.ver(B, "Sağlam", komut=["ls"])["id"]
+        self._yaz("2026-11-12-1201-bozuk-a", komut="ls")             # komut liste değil
+        self._yaz("2026-11-12-1202-bozuk-b", tur="not", komut=None)  # metinsiz not
+        self._yaz("2026-11-12-1203-bozuk-c", baslik=None)            # başlıksız
+        self._yaz("2026-11-12-1204-bozuk-d", son=12345)              # sayı olan son tarih
+        self.b()
+        # Biçimi bozuk üçü düşer; sayı olan son tarih listede kalır (çalışmasını `dogrula` engeller).
+        self.assertEqual([r["id"] for r in isler.hepsi(self.root, NOW)], sorted([iyi, "2026-11-12-1204-bozuk-d"]))
+        rc, out, err, _ = self.cli("liste")
+        self.assertEqual(rc, 0, err)
+        self.assertIn(iyi, out)
+        self.assertNotIn("bozuk-a", out)
+
+    def test_suresiz_ya_da_asiri_uzun_is_calismaz(self):
+        isler.izin_yaz("serbest", [self.a_id])
+        for is_id, alan in (("2026-11-12-1201-suresiz", {"son": None}),
+                            ("2026-11-12-1202-sayi-son", {"son": 12345}),
+                            ("2026-11-12-1203-cok-uzun", {"son": "2027-11-12T12:00:00Z"}),
+                            ("2026-11-12-1204-ters", {"son": "2026-11-12T11:00:00Z"}),
+                            ("2026-11-12-1205-sonsuz-zaman", {"zaman_asimi": 10 ** 9}),
+                            ("2026-11-12-1206-bool-zaman", {"zaman_asimi": True})):
+            self._yaz(is_id, **alan)
+            self.b()
+            r = isler.oku(self.root, is_id)
+            with self.subTest(is_id):
+                self.assertIsNotNone(r)
+                self.assertTrue(isler.dogrula(self.root, r, NOW), "doğrulamadan geçmemeli")
+            self.a()
+
+    def test_saglam_is_dogrulamadan_gecer(self):
+        is_id = self._yaz("2026-11-12-1201-saglam")
+        self.b()
+        self.assertEqual(isler.dogrula(self.root, isler.oku(self.root, is_id), NOW), [])
+
+
 class Izin(IsCase):
     def test_varsayilan_kapali_onayli_insan(self):
         self.b()

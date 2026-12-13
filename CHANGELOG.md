@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **A hand-written or damaged job file no longer breaks device jobs (S-135).** `bellek is liste`, the session card
+  and the after-sync job run read every `isler/*/is.json`; one file with a missing title, a non-list command or a
+  non-text date stopped all of them. Such a file is now skipped. Before running, a job must also have a creation
+  time and an expiry between 1 hour and 14 days apart, and a timeout of 1 second to 6 hours: a job with no readable
+  expiry never counted as expired, and a huge timeout meant no timeout.
 - **Work left in the old development copy is recovered.** Five commits that lived only in the old local
   development copy never reached GitHub. None of them changed engine code; what remained was tests and one
   decision note. The extra tests for the automatic vault move (S-130), the night job `--timeout` and the
