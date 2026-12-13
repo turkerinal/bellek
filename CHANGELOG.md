@@ -7,7 +7,8 @@
   file source was "missing", so `bellek doctor` reported a 98% stale-source ratio and the night maintenance could
   pick those records as candidates. A missing source whose whole folder tree is absent on this machine is now shown
   as `baska_cihaz` and left out of the ratio and of the maintenance candidates. A file deleted from a folder that
-  still exists here counts as missing, as before.
+  still exists here counts as missing, as before. The memory card marks such a record "(source: on another device)"
+  instead of "(source: missing)".
 - **Work left in the old development copy is recovered.** Five commits that lived only in the old local
   development copy never reached GitHub. None of them changed engine code; what remained was tests and one
   decision note. The extra tests for the automatic vault move (S-130), the night job `--timeout` and the
