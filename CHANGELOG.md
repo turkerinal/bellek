@@ -36,6 +36,14 @@
   `senkron-durum.json`; until now nothing read that record. On the manager, in branched mode, doctor now warns
   while the device branch still carries a different version of that path, and the warning clears by itself once
   the device takes the main branch (or the manager makes the change itself). Read-only: sync behaviour is unchanged.
+- **Search finds a note when you ask with the other common name for the same thing (S-137).** A short hand-picked
+  list of near-synonyms pairs Turkish words with their English or loanword equivalent (`virüs` ↔ `zararlı yazılım`,
+  `internet` ↔ `web`, `cevap` ↔ `yanıt`, `kıyaslama` ↔ `değerlendirme`/`benchmark`, `geçici` ↔ `tmp`, 55 groups).
+  A synonym counts as an alternative for the query word, not as an extra word: the gate still needs the same
+  number of shared words, a synonym match weighs 0.8 of the word itself, and a note with the exact word stays
+  ahead. Query side only, so the index is not rebuilt. On a real vault (lexical, top 5): 19 → 23 of 25 questions;
+  the frozen second set stays 15/15 (MRR 0.956) and unanswerable questions return nothing more than before.
+  The fixture stays green and holdouts 1–5 do not drop (holdout 2 paraphrase 0.07 → 0.10).
 
 - **Hashes and order numbers no longer read as card or ID numbers.** The secret scan that guards every record
   rejected a record when a run of digits inside a hex digest happened to pass the card (Luhn) or T.C. ID check:

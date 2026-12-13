@@ -58,6 +58,9 @@ CONSTANTS: dict[str, dict] = {
     "kind_mult_preference": {"value": 1.25, "class": "BASLANGIC", "ref": "test:test_recall_tur_agirligi"},
     "kind_mult_lesson": {"value": 1.25, "class": "BASLANGIC", "ref": "test:test_recall_tur_agirligi"},
     "hook_episode_mult": {"value": 0.75, "class": "BASLANGIC", "ref": "test:test_recall_tur_agirligi"},
+    # S-137: yakın anlam alternatifiyle eşleşen terim r_idf'inin bu katıyla sayılır (asıl sözcük önde kalır).
+    # Kapıyı değiştirmez; 0,9'un altında olduğu için alternatif tek başına açık sorgu kapısını (explicit_term_r_idf) açmaz.
+    "yakin_anlam_agirlik": {"value": 0.8, "class": "BASLANGIC", "ref": "test:test_recall_yakin_anlam"},
     "missing_score_mult": {"value": 0.4, "class": "BASLANGIC", "ref": "fixture:stale"},
     "stale_score_mult": {"value": 0.7, "class": "BASLANGIC", "ref": "fixture:stale"},
     # --- blok (passage) ---
