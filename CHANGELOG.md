@@ -30,6 +30,7 @@
   current vault, the config or `~/bellek-vault`; it does not read `BELLEK_VAULT`. Every other command looks at
   `BELLEK_VAULT` first, so with that variable set to another folder, the new vault was "not found" right after
   setup. Setup now says so and names the variable to change. Where setup puts the vault is unchanged.
+
 - **A satellite takes the lead device's engine update without an alarm.** With several devices in branch mode,
   only the lead device updates the engine and the other devices receive it with `bellek sync`. Tried on a copy
   going from 0.85.0 to today's engine: after the lead's `bellek update`, the satellite's sync flagged all 31
