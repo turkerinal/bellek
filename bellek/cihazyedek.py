@@ -676,16 +676,21 @@ def _proje_geri(ad: str, parca: dict[str, bytes], bilgi: dict, pdir: Path, kuru:
         uzak = bilgi.get("uzak")
         if not uzak:
             return [f"proje {ad}: klasör yok ve uzak adresi bilinmiyor, elle kurulmalı"]
+        # Paket kasadan (başka cihazdan) gelir: `-` ile başlayan "adres" git'e seçenek olarak geçerdi
+        # (`--upload-pack=<komut>`, `--template=<dizin>`); dal adı da öyle.
+        dal = bilgi.get("dal")
+        if not isinstance(uzak, str) or uzak.startswith("-") or any(c in uzak for c in "\0\n\r") \
+                or (dal is not None and (not isinstance(dal, str) or dal.startswith("-"))):
+            return [f"proje {ad}: paketteki uzak adresi ya da dal adı geçersiz, klonlanmadı (elle kurulmalı)"]
         sat.append(f"proje {ad}: {uzak} klonlanacak" if kuru else f"proje {ad}: klonlandı ({uzak})")
         if not kuru:
             pdir.mkdir(parents=True, exist_ok=True)
-            r = subprocess.run(["git", "clone", "-q", uzak, str(hedef)], capture_output=True, timeout=1200,
+            r = subprocess.run(["git", "clone", "-q", "--", uzak, str(hedef)], capture_output=True, timeout=1200,
                                env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
             if r.returncode != 0:
                 return [f"proje {ad}: klonlanamadı ({uzak}); gönderilmemiş iş pakette duruyor"]
-            dal = bilgi.get("dal")
             if dal and dal != "HEAD":
-                _git(hedef, "checkout", "-q", dal)
+                _git(hedef, "checkout", "-q", dal, "--")
     elif kuru:
         sat.append(f"proje {ad}: klasör var, gönderilmemiş commit'ler refs/cihaz-yedek/ altına alınacak")
     if kuru:
@@ -719,6 +724,14 @@ def _proje_geri(ad: str, parca: dict[str, bytes], bilgi: dict, pdir: Path, kuru:
     for k, v in parca.items():
         if k.startswith("izlenmeyen/"):
             q = hedef / k[len("izlenmeyen/"):]
+            # Klonlanan depoda izlenen bir sembolik bağlantı (`a -> ~/.ssh`) yazımı proje dışına taşımasın.
+            try:
+                icinde = q.parent.resolve().is_relative_to(hedef.resolve())
+            except OSError:
+                icinde = False
+            if not icinde or q.is_symlink():
+                sat.append(f"proje {ad}: {k[len('izlenmeyen/'):]} proje klasörü dışını gösteriyor, konmadı")
+                continue
             if not q.exists():
                 q.parent.mkdir(parents=True, exist_ok=True)
                 q.write_bytes(v)
