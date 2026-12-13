@@ -1,10 +1,11 @@
 """Platforma özgü kabuk varsayımları: sudo kapısı fish ve `busybox sh`a borulanan kodu da görür; Windows görev
 komut satırı ters eğik çizgiyle biten yolu (sürücü kökü) bozmadan tırnaklar."""
+import tempfile
 import unittest
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 from unittest import mock
 
-from bellek import yetki, zamanlayici
+from bellek import shellgate, yetki, zamanlayici
 
 S = "su" + "do"
 IZIN = ["paket-onbellek"]
@@ -19,6 +20,16 @@ class FishBoruTest(unittest.TestCase):
     def test_duz_metin_gecer(self):
         for s in (f"git commit -m '{S} fish docs'", f"echo '{S} x' | fishy", f"echo '{S} x' | fish-lint"):
             self.assertIsNone(yetki.check(s, IZIN)[0], s)
+
+
+class BusyboxAppletTest(unittest.TestCase):
+    def test_applet_yazma_hedefi(self):
+        with tempfile.TemporaryDirectory() as d:
+            v = Path(d)
+            for s in ("busybox rm policy.json", "busybox ash -c 'rm policy.json'", "sudo busybox mv policy.json x",
+                      "echo 'rm policy.json' | busybox sh"):
+                self.assertIn(str(v / "policy.json"), shellgate.write_targets(s, str(v), v), s)
+            self.assertEqual(shellgate.write_targets("busybox cat policy.json", str(v), v), [])
 
 
 def argv_w(cmd: str) -> list[str]:
