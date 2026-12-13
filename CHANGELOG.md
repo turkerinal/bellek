@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A failed vault commit is no longer silent.** When the engine's own vault commit fails the work goes on, as
+  before, but the failure was only counted by its exception type (`RuntimeError`), and nothing showed the count. A
+  real vault had 21 such failures in a week that nobody saw. The counter now keeps git's own first line (home
+  directory shown as `~`), and `bellek doctor` warns about failures in the last 7 days with the latest reason.
 - **The nightly card maintenance no longer moves a lesson into the project it is already in.** When a lesson moved
   to a project still did not fit that project's card, the model could name the same project again, and each move
   added another `[project]` prefix and another link to the supersede chain (`[bellek] [bellek] [bellek] [bellek] …`
