@@ -86,3 +86,21 @@ identity. A different existing file is never overwritten. MCP entries are merged
 services are restored but not enabled, and the vault's copy is set to owner-only (0600). A guest device (a
 `BELLEK_CIHAZ` label, or one the vault registry marks as a guest, such as a web session) collects nothing and gets
 nothing put back.
+
+## Several devices, one lead
+
+When several devices share the vault, one of them can be the lead (S-128): the nightly LLM review, upkeep and
+engine updates then run only there.
+
+1. On every device: `./bellek cihaz tanit --ad <name>` (`--surekli-acik` marks the always-on one).
+2. On the always-on device: `./bellek cihaz yonetici-ol` (your approval in your own terminal).
+3. Optional, on any device: `./bellek cihaz mod dalli` (your approval). The other devices then push to their own
+   `cihaz/<id>` branches and the lead merges them into the main branch.
+4. In branched mode, on the lead: `./bellek sync --zamanlayici kur` installs the merge timer (only from your own
+   terminal). It merges every 10 minutes; `--aralik 5` picks another interval from 5 to 60 minutes, and running it
+   again changes it. `--zamanlayici durum` shows whether it is installed and its interval, `--zamanlayici kaldir`
+   removes it. The timer is a `systemd --user` unit on Linux, a LaunchAgent on macOS and a Task Scheduler task on
+   Windows. Without it the lead merges only when one of its own agent sessions syncs.
+
+The same interval is how soon a job that another device leaves with `bellek is ver` reaches a device and its result
+comes back. A device runs command jobs only as far as you allow with `bellek is izin` (default: off).
