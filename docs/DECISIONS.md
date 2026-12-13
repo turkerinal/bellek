@@ -1330,3 +1330,21 @@ yine yalnız kullanıcının terminalinden. **Reddedilen:** 5 dakikanın altı (
 zaten daha sık birleşir; daha sık zamanlayıcı yalnız ağ ve pil yer); aralığı kasadaki bir ayarda tutmak (aralık
 o makinenin görevidir, kasaya yazabilen her şey değiştirmesin). *Öldürücü:* `tests/test_senkron_dalli.py`
 (`test_aralik_her_platformda`, `test_aralik_siniri`, `test_zamanlayici_kur_aralik_gecer_ve_sinirli`).
+
+**S-137: küçük yakın anlam listesi sorguya alternatif olarak girer (2026-12-13).** Proje sahibinin gerçek soru setinde
+(25 soru, sözcüksel, ilk 5) 0.76.0 ve 0.86.0 19 isabetteydi; kalan 6 kaçırmanın 5'i aynı kavramın ikinci adıydı
+(soru "virüs", kayıt "zararlı yazılım"; "internet"/"web"; "cevap"/"yanıt"; "kıyaslama"/"değerlendirme";
+"geçici"/"/tmp"), altıncısı proje kapsamlı bir kaydın genel kapsamdan sorulmasıydı (tasarım gereği görünmez).
+S-78 450 gruplu genel sözlüğü kör holdout'ta etkisiz bulmuştu; o sözlük her türlü eşanlamı tutuyordu. Bu kez
+yalnız bir sınıf alındı: bilgisayar ve ajan kullanımında aynı şeyin Türkçe ve İngilizce/yerleşik adı (55 grup,
+`bellek/yakinanlam.py`). Kurallar S-78 ile aynı: eşanlam sorgu teriminin alternatifidir, kapının saydığı terim
+sayısı değişmez; ağırlık `yakin_anlam_agirlik` = 0,8 (asıl sözcüklü kayıt önde kalır; 0,9'luk açık sorgu tek terim
+eşiğinin altında, alternatif tek başına açık kapıyı açmaz); çok sözcüklü üye ancak bütün terimleri kayıttaysa
+eşleşir; budayıcının ≤3 harfe kısalttığı kök atılır. Yalnız sorgu tarafı: indeks ve terim parmak izi değişmez.
+Ölçüm (vektörsüz): gerçek set 19 → 23 (CLI ve kanca); donmuş ikinci set 15/15, MRR 0,956 → 0,956; cevapsız 10 soruda
+sonuç dönen CLI 2 → 2, kanca 0 → 0; fixture 57/57; holdout 1–5 hiçbir bantta düşmedi, holdout 2 etiketli korpusta
+paraphrase 0,07 → 0,10. Uyarı: gerçek set 0.75.0 ayarında da kullanılmıştı ve gruplardan beşi o kaçırmalara bakılarak
+seçildi; bağımsız kanıt yalnız holdout'lar ve ikinci settir. Kalan kaçırma "geçici dosyalar" ↔ "/tmp, RAM": kayıtla
+ortak tek kavram var, kapı iki ister. **Reddedilen:** eşanlamı ayrı terim saymak (kapıyı şişirir, S-07 dolgu
+sorunu); kök budayıcıya -lAmA eki eklemek (indeks terimleri değişir, tüm kasalar yeniden kurulur; "kıyaslama" grupla
+karşılandı). *Öldürücü:* `tests/test_recall_yakin_anlam.py`.

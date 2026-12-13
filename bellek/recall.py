@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import constants as C
-from . import index, kisisel, schema, textnorm, vektor
+from . import index, kisisel, schema, textnorm, vektor, yakinanlam
 
 
 @dataclass
@@ -396,15 +396,19 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
     if not qterms:
         return _Lex([], [], [], 0, "no_terms")
     qterms = list(dict.fromkeys(_expand_unknown(conn, qterms)))
+    # S-137: yakın anlam alternatifleri (kapı terim sayısını değiştirmez; eşleşme yoksa yol eskisiyle aynıdır).
+    alts = yakinanlam.alternatifler(qterms)
+    alt_terms = [t for t in dict.fromkeys(x for lst in alts.values() for a in lst for x in a) if t not in qterms]
+    all_terms = qterms + alt_terms
     state = index.validity(conn, as_of)
     # Unutulan kayıt korpus sayısına da girmez: terimleri zaten indeksten silinmiştir, ama
     # df/n_docs oranları sızmasın (S-58).
     n_docs = sum(1 for v in state.values() if v not in ("meta", "forgotten")) or 1
-    df = {r["term"]: r["c"] for part in _chunks(qterms) for r in conn.execute(
+    df = {r["term"]: r["c"] for part in _chunks(all_terms) for r in conn.execute(
         f"SELECT t.term, COUNT(*) c FROM terms t JOIN notes_meta m ON m.id=t.id WHERE m.action IS NULL AND t.term IN ({','.join('?' * len(part))}) GROUP BY t.term",
         part)}
     idf_max = math.log((n_docs + 1) / 2) + 1
-    r_idf = {t: (math.log((n_docs + 1) / (df.get(t, 0) + 1)) + 1) / idf_max for t in qterms}
+    r_idf = {t: (math.log((n_docs + 1) / (df.get(t, 0) + 1)) + 1) / idf_max for t in all_terms}
     fsql, fargs = _eligible_sql(scope, agent=agent, isolate=isolate, kinds=kinds, include_private=include_private,
                                 ozel_kapali=ozel_kapali)
     # Dev sorguda (on binlerce benzersiz terim) tek IN listesi SQLite değişken sınırını aşar ("too many SQL
@@ -412,7 +416,7 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
     # Bir terim bir notta en çok bir satırdır, dolayısıyla parça toplamları tek sorgunun COUNT'una eşittir.
     shared_n: dict[str, int] = {}
     created: dict[str, str] = {}
-    for part in _chunks(qterms):
+    for part in _chunks(all_terms):
         sql = (f"SELECT m.id, m.created, COUNT(t.term) shared FROM terms t JOIN notes_meta m ON m.id=t.id "
                f"WHERE t.term IN ({','.join('?' * len(part))}) AND m.action IS NULL " + fsql)
         args: list = [*part, *fargs]
@@ -452,21 +456,39 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
     vsets: dict[str, set] = {r["id"]: set() for r in rows}
     for x in conn.execute(f"SELECT id, term FROM terms WHERE id IN ({','.join('?' * len(vsets))})", list(vsets)):
         vsets[x["id"]].add(x["term"])
+    syn_w = C.get("yakin_anlam_agirlik")
     for r in rows:
         vset = vsets[r["id"]]
         shared = [t for t in qterms if t in vset]
-        s_r = sum(r_idf[t] for t in shared)
+        val = {t: r_idf[t] for t in shared}
         shared_disc = [t for t in shared if t in disc]
+        syn_hit: dict[str, tuple[str, ...]] = {}
+        if alts:
+            for t in qterms:
+                if t in vset or t not in alts:
+                    continue
+                cands = [a for a in alts[t] if all(x in vset for x in a)]
+                if not cands:
+                    continue
+                a = max(cands, key=lambda a: (max(r_idf[x] for x in a), a))
+                syn_hit[t] = a
+                val[t] = syn_w * max(r_idf[x] for x in a)
+                if min(df.get(x, 0) for x in a) <= disc_cap:
+                    shared_disc.append(t)
+            if syn_hit:
+                shared = [t for t in qterms if t in val]
+                shared_disc = [t for t in shared if t in shared_disc]
+        s_r = sum(val[t] for t in shared)
         if len(qterms) == 1:
             ok = bool(shared_disc) and s_r >= C.get("g_single")
         else:
             ok = len(shared_disc) >= need and s_r >= C.get("g_multi")
         if not ok and mode == "explicit":
-            ok = any(r_idf[t] >= C.get("explicit_term_r_idf") for t in shared_disc)
+            ok = any(val[t] >= C.get("explicit_term_r_idf") for t in shared_disc)
         if not ok:
             continue
         title_terms = textnorm.term_set(r["text"])
-        s_title = sum(r_idf[t] for t in shared if t in title_terms)
+        s_title = sum(val[t] for t in shared if t in title_terms or (t in syn_hit and all(x in title_terms for x in syn_hit[t])))
         weight = (s_r + C.get("title_weight") * s_title) / math.log(10 + len(vset))
         score = weight * status_mult(r["source_status"]) * kind_mult(r["kind"], r["authored_by"])
         # İsim = yapısal ad alanları (entity/attribute/skill). id slug'ı metinden türediği
@@ -481,13 +503,16 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
             elif r["due"] and r["due"][:10] <= today:
                 boost += C.get("boost_due_task") * unit
         score += boost
-        heading, block, _ = best_block(r["body"], r["text"], qterms)
+        bq = [syn_hit[t][0] if t in syn_hit else t for t in qterms] if syn_hit else qterms
+        heading, block, _ = best_block(r["body"], r["text"], bq)
         ex = {}
         if explain:
-            ex = {"shared": shared, "r_idf": {t: round(r_idf[t], 4) for t in shared}, "sum_r_idf": round(s_r, 4),
+            ex = {"shared": shared, "r_idf": {t: round(val[t], 4) for t in shared}, "sum_r_idf": round(s_r, 4),
                   "len_V": len(vset), "weight": round(weight, 4), "status_mult": status_mult(r["source_status"]),
                   "kind_mult": kind_mult(r["kind"], r["authored_by"]),
                   "boost": round(boost, 4), "gate": "single" if len(qterms) == 1 else f"multi(min_shared={need})", "discriminative": sorted(disc)}
+            if syn_hit:
+                ex["yakin_anlam"] = {t: list(a) for t, a in syn_hit.items()}
         passed.append(Hit(r["id"], r["kind"], r["scope"], r["text"], score,
                           confidence(r["source_type"], r["source_status"]), r["source_status"],
                           r["created"], block, heading, ex, r["authored_by"]))
