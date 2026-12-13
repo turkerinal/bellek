@@ -1225,6 +1225,8 @@ def _sir_mi(parts: tuple[str, ...], dizin_olur: bool) -> bool:
                 return parts[k + n:]
         return None
 
+    if parts == ("etc", "bellek-uzak-onay.json"):  # S-141: uzak onay PIN türevi
+        return True
     sub = under(".ssh")
     if sub is not None:
         return dizin_olur if not sub else sub[-1] not in _SSH_GUVENLI

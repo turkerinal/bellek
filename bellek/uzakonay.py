@@ -3,7 +3,12 @@
 Kullanıcı bilgisayardan uzaktayken (ya da kiralık uzak bir PC'de masaüstü hiç yokken) `yetki.ask_consent`'in
 sorduğu onay (sudo eylemleri, GitHub kurulumu, otomatik senkron, cihaz işleri) ve Telegram kanalından gelen
 `commit --onayla` bu kanaldan da yanıtlanabilir. Özellik VARSAYILAN KAPALIDIR; yalnız kullanıcı kendi
-terminalinde `bellek uzak-onay kur` ile açar (ajan ortamında RET).
+terminalinde `bellek uzak-onay kur` ile ve sudo şifresiyle açar (ajan ortamında RET).
+
+Güven kaynağı (S-141): ayar root'a ait `/etc/bellek-uzak-onay.json`dır. Yeri SABİTTİR: ortam değişkeni, HOME ya da
+XDG onu değiştiremez; yoksa, sahibi ya da izni yanlışsa, sembolik bağsa ya da süreç ayrı bir kullanıcı ad alanındaysa
+(`unshare -r` sahte "root" dosyası gösterebilir) özellik KAPALI sayılır. Kullanıcının yazabildiği eski ayar
+(`~/.config/bellek/uzak-onay.json`) hiç okunmaz. Testler yolu yalnız süreç içinden (mock) değiştirir.
 
 Akış (protokol v1, telegram-yonlendirici ile ortak):
 1. Onay gerektiğinde motor kuyruk dizininde rastgele 128 bitlik kimlikli bir istek açar: önce isteğe özel Unix
@@ -32,6 +37,7 @@ import secrets
 import select
 import socket
 import stat
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -40,7 +46,8 @@ from pathlib import Path
 from ._io import O_BINARY
 
 SURUM = 1
-PIN_EN_AZ = 8
+PIN_EN_AZ = 12  # türev kullanıcı grubunca okunabilir: kısa PIN çevrimdışı denenebilirdi
+PIN_FARKLI = 6
 PIN_EN_COK = 64
 OMUR_VARSAYILAN = 600
 OMUR_ARALIK = (60, 1800)
@@ -59,29 +66,82 @@ class UzakOnayError(RuntimeError):
 # ---------------------------------------------------------------- yollar ve ayar
 
 
-def _xdg(var: str, yedek: str) -> Path:
-    return Path(os.environ.get(var) or Path.home() / yedek)
+AYAR_YOLU = "/etc/bellek-uzak-onay.json"
+AYAR_SAHIBI = 0
+AYAR_AZAMI = 64 * 1024
+_UID_HARITASI = "/proc/self/uid_map"
+_SUDO = ("/usr/bin/sudo", "/usr/local/bin/sudo", "/run/wrappers/bin/sudo")
 
 
 def ayar_yolu() -> Path:
-    return Path(os.environ.get("BELLEK_UZAK_ONAY_AYAR")
-                or _xdg("XDG_CONFIG_HOME", ".config") / "bellek" / "uzak-onay.json")
+    return Path(AYAR_YOLU)
+
+
+def _ev() -> Path:
+    """Hesabın parola veritabanındaki ev dizini: `HOME` çağıranın elindedir, kuyruğu ve kilidi taşıyamasın."""
+    import pwd
+    return Path(pwd.getpwuid(os.getuid()).pw_dir)
+
+
+def eski_ayar_yolu() -> Path:
+    """0.87–0.88'in kullanıcıya ait ayarı: yalnız `durum` uyarısı ve `kur` temizliği için; güven kaynağı DEĞİL."""
+    return _ev() / ".config" / "bellek" / "uzak-onay.json"
 
 
 def kuyruk_dizini() -> Path:
-    return Path(os.environ.get("BELLEK_UZAK_ONAY_DIZIN")
-                or _xdg("XDG_STATE_HOME", ".local/state") / "bellek" / "uzak-onay")
+    return _ev() / ".local" / "state" / "bellek" / "uzak-onay"
 
 
 def destekleniyor() -> bool:
     return hasattr(socket, "AF_UNIX") and hasattr(hashlib, "scrypt") and os.name == "posix"
 
 
-def ayar() -> dict | None:
-    """Geçerli ve etkin ayar; yoksa/bozuksa/kapalıysa None."""
+def _ilk_ad_alani() -> bool:
+    """Süreç ilk kullanıcı ad alanında mı (Linux)? `unshare -rm` içinde kullanıcı kendi dosyasını uid 0 gösterip
+    `/etc`nin üstüne bağlayabilir; orada sahiplik bir şey kanıtlamaz. Harita okunamazsa ya da procfs dosyası değilse
+    (gerçeği 0 bayt görünür) hayır."""
+    if not sys.platform.startswith("linux"):
+        return True
     try:
-        v = json.loads(ayar_yolu().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        with open(_UID_HARITASI, "rb") as f:
+            st = os.fstat(f.fileno())
+            return stat.S_ISREG(st.st_mode) and st.st_size == 0 and f.read(256).split() == [b"0", b"0", b"4294967295"]
+    except OSError:
+        return False
+
+
+def _guvenilir_oku() -> bytes | None:
+    """Ayarın içeriği; yalnız root'a ait, başkasının yazamadığı düzenli dosyaysa (dizini de öyleyse). Yoksa None.
+    Denetim AÇILAN dosya üzerinde yapılır (denetim ile okuma arasında dosya değiştirilemesin)."""
+    if not _ilk_ad_alani():
+        return None
+    try:
+        ust = os.stat(os.path.dirname(AYAR_YOLU))
+        if ust.st_uid != AYAR_SAHIBI or ust.st_mode & 0o022:
+            return None
+        fd = os.open(AYAR_YOLU, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if (not stat.S_ISREG(st.st_mode) or st.st_uid != AYAR_SAHIBI or st.st_mode & 0o022
+                or st.st_size > AYAR_AZAMI):
+            return None
+        return os.read(fd, AYAR_AZAMI)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+def ayar() -> dict | None:
+    """Geçerli, güvenilir ve etkin ayar; yoksa/bozuksa/kapalıysa/güvenilmezse None."""
+    if not destekleniyor():
+        return None
+    ham = _guvenilir_oku()
+    try:
+        v = json.loads(ham.decode("utf-8")) if ham else None
+    except ValueError:
         return None
     if not isinstance(v, dict) or v.get("surum") != SURUM or v.get("etkin") is not True:
         return None
@@ -125,13 +185,43 @@ def pin_gecerli(pin: str) -> str | None:
         return f"PIN {PIN_EN_AZ}–{PIN_EN_COK} karakter olmalı"
     if any(c.isspace() or ord(c) < 32 for c in pin):
         return "PIN boşluk ya da kontrol karakteri içeremez"
-    if len(set(pin)) < 3:
-        return "PIN en az 3 farklı karakter içermeli"
+    if len(set(pin)) < PIN_FARKLI or not any(c.isdigit() for c in pin) or not any(c.isalpha() for c in pin):
+        return f"PIN harf ve rakam karışık, en az {PIN_FARKLI} farklı karakterli olmalı"
     return None
 
 
+def _root_calistir(betik: str, girdi: bytes = b"") -> None:
+    """Sabit betiği root olarak çalıştırır; şifreyi sudo kullanıcının terminalinden kendisi sorar (bellek görmez)."""
+    komut = ["/bin/sh", "-c", betik, "bellek-uzak-onay", AYAR_YOLU, str(os.getgid())]
+    if os.getuid() != 0:
+        sudo = next((x for x in _SUDO if os.access(x, os.X_OK)), None)
+        if sudo is None:
+            raise UzakOnayError("sudo bulunamadı: ayar root'a ait olmalı, kurulamaz")
+        komut = [sudo, "--", *komut]
+    try:
+        rc = subprocess.run(komut, input=girdi, timeout=300).returncode
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise UzakOnayError(f"root adımı çalışmadı: {type(e).__name__}") from None
+    if rc != 0:
+        raise UzakOnayError("root adımı başarısız (sudo şifresi verilmedi ya da yetki yok); ayar değişmedi")
+
+
+_YAZ = """set -eu
+PATH=/usr/bin:/bin
+umask 077
+t=$(mktemp "$1.XXXXXX")
+trap 'rm -f "$t"' EXIT
+cat > "$t"
+chown "0:$2" "$t"
+chmod 0640 "$t"
+mv -f "$t" "$1"
+"""
+_SIL = 'PATH=/usr/bin:/bin; rm -f -- "$1"'
+
+
 def kur(sohbetler: list[int], pin: str, omur_sn: int = OMUR_VARSAYILAN, kdf: dict | None = None) -> dict:
-    """Ayarı yazar (0600). PIN yalnız scrypt türevi olarak saklanır. Çağıran insan kanalını DOĞRULAMIŞ olmalı."""
+    """Ayarı root'a ait dosyaya yazar (0640). PIN yalnız scrypt türevi olarak saklanır. Çağıran insan kanalını
+    DOĞRULAMIŞ olmalı; ayrıca sudo şifresi gerekir."""
     if not destekleniyor():
         raise UzakOnayError("bu sistemde uzak onay desteklenmiyor (Unix soketi/scrypt yok)")
     hata = pin_gecerli(pin)
@@ -144,30 +234,39 @@ def kur(sohbetler: list[int], pin: str, omur_sn: int = OMUR_VARSAYILAN, kdf: dic
     cfg = {"surum": SURUM, "etkin": True, "sohbetler": sorted(set(soh)), "kdf": k,
            "dogrulayici": _turet(pin, k).hex(), "omur_sn": max(OMUR_ARALIK[0], min(OMUR_ARALIK[1], int(omur_sn))),
            "kuruldu": _iso(time.time())}
-    _yaz_atomik(ayar_yolu(), cfg)
+    _root_calistir(_YAZ, json.dumps(cfg, ensure_ascii=False, indent=1, sort_keys=True).encode("utf-8"))
+    if ayar() != cfg:
+        raise UzakOnayError(f"ayar yazıldı ama güvenilir okunamadı ({AYAR_YOLU}); uzak onay kapalı sayılır")
+    try:
+        eski_ayar_yolu().unlink(missing_ok=True)  # eski PIN türevi kullanıcı dizininde kalmasın
+    except OSError:
+        pass
     _denetim("kuruldu", sohbet_sayisi=len(cfg["sohbetler"]), omur_sn=cfg["omur_sn"])
     return {k2: v for k2, v in cfg.items() if k2 not in ("dogrulayici", "kdf")}
 
 
 def kapat() -> bool:
-    """Özelliği kapatır (ayar silinir; PIN türevi de gider). Bekleyen istekler süresi dolunca kendiliğinden düşer."""
-    p = ayar_yolu()
-    var = p.exists()
-    p.unlink(missing_ok=True)
+    """Özelliği kapatır (ayar root adımıyla silinir; PIN türevi de gider). Bekleyen istekler süresi dolunca düşer."""
+    var = os.path.lexists(AYAR_YOLU)
     if var:
+        _root_calistir(_SIL)
         _denetim("kapatildi")
     return var
 
 
 def durum() -> dict:
     cfg = ayar()
+    if not destekleniyor():
+        return {"destek": False, "etkin": False, "sohbetler": [], "omur_sn": None, "bekleyen": 0, "kilitli": False,
+                "ayar": AYAR_YOLU, "kuyruk": None, "guvenilmez": False, "eski_ayar": False}
     d = kuyruk_dizini()
     bekleyen = sorted(x.name for x in d.glob("istek-*.json")) if d.is_dir() else []
     kl = _kilit_oku()
     return {"destek": destekleniyor(), "etkin": cfg is not None,
             "sohbetler": (cfg or {}).get("sohbetler", []), "omur_sn": _omur(cfg) if cfg else None,
             "bekleyen": len(bekleyen), "kilitli": kl.get("bitis", 0) > time.time(),
-            "ayar": str(ayar_yolu()), "kuyruk": str(d)}
+            "ayar": str(ayar_yolu()), "kuyruk": str(d),
+            "guvenilmez": cfg is None and os.path.lexists(AYAR_YOLU), "eski_ayar": eski_ayar_yolu().exists()}
 
 
 # ---------------------------------------------------------------- denetim ve kilit
@@ -448,6 +547,8 @@ def yanit_gonder(soket_yolu: str, mesaj: dict, zaman_asimi: float = 10.0) -> dic
 
 
 def bekleyenler() -> list[dict]:
+    if not destekleniyor():
+        return []
     d = kuyruk_dizini()
     out = []
     if not d.is_dir():
