@@ -4837,7 +4837,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     except BrokenPipeError:  # `bellek export | head`: okuyan erken kapandı; ileti yok, çıkışta yeniden patlamasın
         try:
-            devnull = os.open(os.devnull, os.O_WRONLY)
+            devnull = os.open(os.devnull, os.O_WRONLY | _io.O_BINARY)
             os.dup2(devnull, sys.stdout.fileno())
         except (OSError, ValueError):
             pass
