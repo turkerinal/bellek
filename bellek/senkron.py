@@ -41,7 +41,9 @@ DURUM_FILE = ".index/senkron-durum.json"
 AYAR = "senkron"
 
 # Uzak adres şemaları: yalnız veri taşıyan protokoller. `ext::` gibi taşıyıcılar komut çalıştırır.
-_URL_OK = re.compile(r"^(https?://|ssh://|git://|file://|[A-Za-z0-9._-]+@[^:]+:|/|\.\.?/|~/)")
+# scp biçimi (`kullanici@makine:yol`): kullanıcı ve makine `-` ile başlayamaz (ssh'a seçenek olarak geçerdi,
+# CVE-2017-1000117 sınıfı); makine boşluk ya da `/` içeremez.
+_URL_OK = re.compile(r"^(https?://|ssh://|git://|file://|[A-Za-z0-9._][A-Za-z0-9._-]*@[^:/\s-][^:/\s]*:|/|\.\.?/|~/)")
 # Windows yerel yolu: sürücü harfi (C:\ ya da C:/), UNC (\\sunucu\pay) ya da .\ / ..\ . POSIX'te kabul edilmez:
 # orada `C:\x` git'e scp biçimli ssh adresi gibi görünür.
 _URL_OK_NT = re.compile(r"^([A-Za-z]:[\\/]|\\\\[^\\/]+[\\/]|\.\.?\\)")
