@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A record whose source file is on another device no longer counts as a stale source.** The vault syncs between
+  devices, but a record's source file stays on the device that wrote it. On a second or cloud device nearly every
+  file source was "missing", so `bellek doctor` reported a 98% stale-source ratio and the night maintenance could
+  pick those records as candidates. A missing source whose whole folder tree is absent on this machine is now shown
+  as `baska_cihaz` and left out of the ratio and of the maintenance candidates. A file deleted from a folder that
+  still exists here counts as missing, as before.
 - **Work left in the old development copy is recovered.** Five commits that lived only in the old local
   development copy never reached GitHub. None of them changed engine code; what remained was tests and one
   decision note. The extra tests for the automatic vault move (S-130), the night job `--timeout` and the

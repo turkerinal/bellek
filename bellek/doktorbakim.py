@@ -148,16 +148,19 @@ def stale_rows(conn) -> list:
     state = index.validity(conn)
     rows = conn.execute("SELECT * FROM notes_meta WHERE source_type='file' AND kind != 'doc' AND action IS NULL "
                         "AND source_status IN ('stale', 'missing') ORDER BY created, id").fetchall()
-    return [r for r in rows if state.get(r["id"]) == "active"]
+    return [r for r in rows if state.get(r["id"]) == "active"
+            and not (r["source_status"] == "missing" and index.source_elsewhere(r["source_ref"]))]
 
 
 def stale_ratio(conn) -> tuple[float | None, int, int]:
     """Doctor'un bayat kaynak oranıyla AYNI hesap: (oran, bayat+yok, dosya kaynaklı aktif kayıt)."""
     state = index.validity(conn)
     n_file = n_bad = 0
-    for r in conn.execute("SELECT id, source_status FROM notes_meta WHERE source_type='file' AND kind != 'doc' "
+    for r in conn.execute("SELECT id, source_ref, source_status FROM notes_meta WHERE source_type='file' AND kind != 'doc' "
                           "AND action IS NULL"):
         if state.get(r["id"]) == "active":
+            if r["source_status"] == "missing" and index.source_elsewhere(r["source_ref"]):
+                continue  # başka cihazın dosyası (doctor ile aynı)
             n_file += 1
             n_bad += r["source_status"] in ("stale", "missing")
     return (n_bad / n_file if n_file else None), n_bad, n_file

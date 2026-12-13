@@ -310,6 +310,42 @@ def _remap_home(p: Path) -> Path:
     return cand if cand != p and cand.exists() else p
 
 
+def source_elsewhere(ref: str) -> bool:
+    """`missing` kaynak bu makinede hiç bulunmayan bir dizin ağacında mı (başka cihazın dosyası).
+
+    Kasa cihazlar arasında eşitlenir; laptopta yazılan kaydın kaynağı (`~/projeler/x/a.py`) bulut ya da ikinci
+    cihazda hiç yoktur. Orada bunu "kaynak çürüdü" saymak doctor'un bayat oranını %98'e çıkarıyor ve gece bakımına
+    yanlış aday veriyordu. Ölçüt: mutlak yolun (ve başka makine ev dizini eşlemesinin) var olan en yakın atası
+    yalnız kök, ev dizini ya da ev dizinlerinin üstü. Proje klasörü bu makinede duruyor ama dosya silinmişse
+    yine `missing` sayılır. Kasa içi (göreli) yol hiçbir zaman başka cihazın değildir."""
+    raw = ref[5:] if ref.startswith("file:") else ref
+    m = _LINE_SUFFIX.match(raw)
+    if m and not Path(raw).exists():
+        raw = m.group(1)
+    p = Path(raw).expanduser()
+    if not p.is_absolute():
+        return False
+    try:
+        home = Path.home()
+    except (OSError, RuntimeError):
+        return False
+    trivial = {Path(p.anchor), home, home.parent}
+    cands = [p]
+    fm = _FOREIGN_HOME.match(str(p))
+    if fm:
+        foreign = Path(str(p)[:fm.start(1)].rstrip("/\\"))  # yazan makinenin ev dizini (`/home/<ad>`)
+        trivial |= {foreign, foreign.parent}
+        cands.append(home / fm.group(1).replace("\\", "/"))
+    for c in cands:
+        try:
+            near = next((a for a in c.parents if a.exists()), Path(c.anchor))
+        except OSError:
+            return False
+        if near not in trivial:
+            return False
+    return True
+
+
 _ESKI_KASA_CACHE: dict = {}
 
 
