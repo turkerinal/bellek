@@ -3888,7 +3888,7 @@ def cmd_is(args) -> int:
                 sor = isler.dogrula(root, rec, now)
                 txt.append("doğrulama: " + ("geçti" if not sor else "; ".join(sor)))
             p = isler.is_dizini(root, rec["id"]) / isler.CIKTI_DOSYA
-            if p.is_file():
+            if p.is_file() and not isler.baglanti_var(root, rec["id"]):  # bağlantı kasa dışı dosyayı okuturdu
                 txt.append("--- çıktı ---\n" + p.read_text(encoding="utf-8", errors="replace")[-4000:])
             _out(args, rec, "\n".join(txt))
             return 0
