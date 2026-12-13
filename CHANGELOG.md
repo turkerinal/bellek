@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **`bellek gizlilik --temizle` no longer changes lines it does not mask.** When history was rewritten to mask a
+  secret in a `log/*.jsonl` file, a line elsewhere in the file with bytes that are not UTF-8 came back with those
+  bytes replaced, a JSON line holding a Unicode line separator (U+2028) was split and its line number reported one
+  too high, and a line ending in a bare `\r` lost its line break when masked. Lines are now split on line breaks
+  only, unchanged lines keep their exact bytes and masked lines keep their line ending.
+
 - **A sync remote that looks like an ssh option is refused.** The scp-style remote form (`user@host:path`) accepted a
   user or host starting with `-`, which ssh could read as an option. Such remotes, and hosts containing spaces or
   `/`, are now refused when a remote is set.
