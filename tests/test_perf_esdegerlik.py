@@ -104,3 +104,42 @@ class YolEsdegerlik(unittest.TestCase):
             self.assertEqual(yeni, eski)
             if bagli:
                 self.assertIn("notes/2026/11/a.md", yeni)
+
+
+class YakinGrupSuzgeci(unittest.TestCase):
+    """`similar.nearest` SQL grup süzgeciyle eski tam taramayla aynı sonucu verir."""
+
+    def test_nearest_ayni(self):
+        import tempfile
+        from bellek import fixture, index
+
+        def eski_nearest(conn, *, kind, scope, agent, text, thr):
+            mine = textnorm.term_set(text)
+            out = []
+            for r in similar.active_rows(conn):
+                if (r["scope"], r["kind"], r["agent"] or "") != (scope, kind, agent or ""):
+                    continue
+                j = similar.jaccard(mine, textnorm.term_set(r["text"]))
+                if j >= thr:
+                    out.append({"id": r["id"], "jaccard": round(j, 3), "text": r["text"]})
+            out.sort(key=lambda d: (-d["jaccard"], d["id"]))
+            return out[:3]
+
+        with tempfile.TemporaryDirectory() as td:
+            kok = Path(td) / "v"
+            fixture.build(kok, fixture.load("tr_corpus.json"))
+            conn = index.connect(kok)
+            try:
+                rows = list(conn.execute("SELECT kind, scope, agent, text FROM notes_meta WHERE action IS NULL"))
+                self.assertTrue(rows)
+                for r in rows:
+                    if r["kind"] in similar.SKIP_KINDS:
+                        continue
+                    for thr in (0.05, 0.3):
+                        self.assertEqual(
+                            similar.nearest(conn, kind=r["kind"], scope=r["scope"], agent=r["agent"], text=r["text"],
+                                            threshold=thr),
+                            eski_nearest(conn, kind=r["kind"], scope=r["scope"], agent=r["agent"], text=r["text"],
+                                         thr=thr))
+            finally:
+                conn.close()
