@@ -178,6 +178,9 @@ def plan(conn: sqlite3.Connection, head: str) -> dict:
         return {"error": f"{head} bir süpersede döngüsüne bağlı; döngü elle incelenmeli (birleştirme döngüyü gizlemez)"}
     members = closure(back, head)
     if not members:
+        if conn.execute("SELECT 1 FROM supersedes WHERE src = ? LIMIT 1", (head,)).fetchone():
+            return {"error": f"{head} yalnız aynı entity/attribute anahtarlı kayıtları geçersiz kılıyor: bu bir "
+                             "durumun zaman çizgisidir, birleştirilecek elle zincir yok"}
         return {"error": f"{head} hiçbir kaydı geçersiz kılmıyor; zincir yok"}
     if collapsed(back, head):
         return {"error": f"{head} zaten tek tarihçe kenarıyla birleşik (uzunluk {dep})", "already": True}
