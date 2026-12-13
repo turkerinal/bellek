@@ -645,11 +645,53 @@ def _drop_path(conn: sqlite3.Connection, rel: str) -> None:
 
 # ---------------------------------------------------------------- indeksleme
 
+def rel_posix(path: Path, base: Path) -> str:
+    """`path.relative_to(base).as_posix()` ile aynı sonuç, dize öneki ile. Python 3.12+ `relative_to` her çağrıda
+    `base in path.parents` dizisini kurar: 5000 notlu kasada `doctor`un yarı süresi buydu. Önek tutmazsa (ör. `..`,
+    farklı yazım) eski yola düşülür; hata davranışı da aynıdır."""
+    s, b = str(path), str(base)
+    pre = b if b.endswith(os.sep) else b + os.sep
+    if s.startswith(pre) and len(s) > len(pre):
+        r = s[len(pre):]
+        return r.replace(os.sep, "/") if os.sep != "/" else r
+    return Path(path).relative_to(base).as_posix()
+
+
+def _disk_rels(vault: Path, paths: list[Path]) -> dict[str, Path]:
+    """`{pth.resolve().relative_to(vault.resolve()).as_posix(): pth}` ile aynı eşleme. Her not için `resolve()`
+    (yol bileşeni başına lstat) yerine kök ve `notes/` bir kez çözülür; bir dosya ya da `notes/` altındaki bir
+    ara dizin sembolik bağsa o yol eskisi gibi tek tek çözülür."""
+    kok = Path(vault).resolve()
+    nd = Path(vault) / "notes"
+    nd_res = nd.resolve()
+    bag_dizin: dict[str, bool] = {}
+
+    def _dizin_bag(rel_dir: str) -> bool:
+        if rel_dir not in bag_dizin:
+            parca = rel_dir.split("/")
+            bag_dizin[rel_dir] = any((nd.joinpath(*parca[:i + 1])).is_symlink() for i in range(len(parca)))
+        return bag_dizin[rel_dir]
+
+    out: dict[str, Path] = {}
+    for pth in paths:
+        r = rel_posix(pth, nd)
+        d = r.rpartition("/")[0]
+        if pth.is_symlink() or (d and _dizin_bag(d)):
+            out[rel_posix(pth.resolve(), kok)] = pth
+        else:
+            out[rel_posix(nd_res.joinpath(*r.split("/")), kok)] = pth
+    return out
+
+
+def _gizli_parca(rel: str) -> bool:
+    return rel.startswith(".") or "/." in rel
+
+
 def note_paths(vault: Path) -> list[Path]:
     d = Path(vault) / "notes"
     if not d.is_dir():
         return []
-    return sorted(p for p in d.rglob("*.md") if not any(part.startswith(".") for part in p.relative_to(d).parts))
+    return sorted(p for p in d.rglob("*.md") if not _gizli_parca(rel_posix(p, d)))
 
 
 def _index_terms(meta: dict, body: str) -> list[str]:
@@ -941,7 +983,7 @@ def catch_up(vault: Path, now: str, refresh_sources: bool = True) -> dict:
         known = {r["path"]: (r["id"], r["doc_sig"]) for r in conn.execute("SELECT path, id, doc_sig FROM notes_meta WHERE kind != 'doc'")}
         errs = {r["path"] for r in conn.execute("SELECT path FROM index_errors")}
         quarantined = {r["path"]: (r["sig"], r["prov"]) for r in conn.execute("SELECT path, sig, prov FROM unverified")}
-        on_disk = {pth.resolve().relative_to(Path(vault).resolve()).as_posix(): pth for pth in note_paths(vault)}
+        on_disk = _disk_rels(vault, note_paths(vault))
         added = 0
         for rel, pth in on_disk.items():
             if not _needs_index(conn, rel, pth, known, quarantined):
