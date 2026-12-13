@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Long supersede chains can be shortened, and the doctor names the record to fix.** A lesson corrected step by
+  step builds a chain of `--supersedes` links; a real vault had six chains of five or more links, the longest 13.
+  The doctor's "supersede chain ≥5" warning listed the oldest links in alphabetical order, so the record to look at
+  did not appear. It now names each chain's head (the newest record) with its length. The threshold and the checks
+  are unchanged. `bellek zincir` lists the chains (read only). `bellek zincir birlestir <head>` shows how the chain
+  would be reduced to one history edge: the head is written again with the same text, source and author, and the
+  new record supersedes every older link directly. Nothing is written without `--uygula`, and no old record file is
+  changed or deleted. A chain that grows again afterwards is counted again. `bellek show <old-id>` now also lists
+  the record at the end of the chain under `latest`.
 - **A tool call seen by two hook copies is logged once.** When the agent works inside the vault, both the global
   bridge (`~/.claude/settings.json`, `~/.gemini/config/hooks.json`, the OpenCode global plugin) and the vault's own
   hook run the PreToolUse gate for the same call. Running the gate twice is deliberate (we cannot tell which copy the
