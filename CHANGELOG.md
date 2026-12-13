@@ -10,6 +10,15 @@
   limited and audited. Without a desktop or terminal, Telegram alone asks. Needs telegram-yonlendirici 0.7.0.
   See `docs/uzak-onay.tr.md`.
 
+- **Large vaults are faster, with the same results.** Measured on a synthetic vault of 5,000 records (see
+  `docs/OLCUM-BUYUK-KASA-2026-12-13.md` and `scripts/perf_buyuk_kasa.py`): search, the session card, the
+  session-start hook and a no-change sync take about half the time (0.45 s → 0.20-0.28 s), `doctor` 1.85 s →
+  1.59 s, and writing 5,000 records in one process 114 s → 57 s. The index scan that runs before every read no
+  longer resolves each note path separately, `doctor` takes relative paths by string prefix, and the
+  similar-record check at write time reads only the record's own scope, kind and agent and caches term sets.
+  Outputs, search ranking and index terms are unchanged; `tests/test_perf_esdegerlik.py` compares the fast
+  paths with the old code.
+
 - **Windows and macOS fixes from a platform review.**
   - The sudo gate now sees code piped to `fish` (`echo '…' | fish`) and to `busybox sh`. Before, the quoted text
     was cleared as plain data and a `sudo` inside it passed unseen. `busybox rm policy.json` and other busybox
