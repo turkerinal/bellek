@@ -196,3 +196,60 @@ class ProjeKartiTasmasi(VaultCase):
         self.assertTrue(all(r["scope"] == "bellek" for r in om), [r["id"] for r in om])
         self.assertIn(g.id, [r["id"] for r in kept], "kullanıcı kuralı proje kartında da önde kalır")
 
+
+
+class DogrulamaAramaSiniri(VaultCase):
+    """Ders kanıtı: 2026-12-11-gece-llm-dogrulama-oturumlari-aramayi.
+
+    Gece doğrulama oturumları ev dizininin tamamında `grep -r` çalıştırıyordu (ölçüldü: 451 GB okuma).
+    İstem aramayı vault ve proje diziniyle sınırlamalı, ev dizinine yayılmayı açıkça yasaklamalı."""
+
+    def test_dogrulama_istemi_aramayi_vault_ve_projelerle_sinirlar(self):
+        from bellek import doktorbakim, llm
+        kural = "doğrulama için kabuk komutu çalıştırma; kanıt istemdeki metindedir, gerekirse yalnız ./bellek recall kullan"
+        p = kartbakim.verify_prompt(self.root, "İddia: sürüm 1.2.3 doğru")
+        self.assertIn(kural, p)
+        self.assertIn(str(self.root), p)
+        self.assertIn(str(projects.projects_dir(self.root)), p)
+        self.assertIn("grep -r", p)
+        self.assertIn("ev dizininin tamamında", p)
+        self.assertIn("bellek recall", p)
+        self.assertIn("İddia: sürüm 1.2.3 doğru", p)
+        for bos in ("{kok}", "{projeler}", "{claim}"):
+            self.assertNotIn(bos, p, f"doldurulmamış yer tutucu: {bos}")
+        seen: list[str] = []
+        def fake_chat(cfg, prompt):
+            seen.append(prompt)
+            return {"dogru": True}
+        with mock.patch.object(doktorbakim, "_chat", side_effect=fake_chat):
+            self.assertTrue(doktorbakim._verify(llm.Config(cli="opencode"), "İddia: test", self.root))
+        self.assertEqual(len(seen), 1)
+        self.assertIn(kural, seen[0])
+
+    def test_ders_esleme_ile_kanitli_ve_doktor_kanitsiz_sifir(self):
+        """`2026-12-11-gece-llm-dogrulama-oturumlari-aramayi` kaydı `.bellek/ders-esleme.json` ile
+        `tests/test_kartbakim.py` kanıtına bağlanınca `ders denetle` ve `doctor` kanıtsız sayısını 0 gösterir."""
+        from pathlib import Path
+        from bellek import denetle, doctor
+        (rec,) = self.w(les(
+            "Gece LLM doğrulama oturumları aramayı yalnız vault ve proje diziniyle sınırlamalı; "
+            "ev dizininin tamamında grep -r yasak, gerekirse ./bellek recall kullanılır.",
+            who="user",
+        ), now="2026-12-11T22:04:30Z")
+        self.assertEqual(rec.id, "2026-12-11-gece-llm-dogrulama-oturumlari-aramayi")
+        repo_root = Path(__file__).resolve().parents[1]
+        rep_before = denetle.ders_denetle(self.root, repo_root=repo_root)
+        self.assertEqual(rep_before["sayim"]["kanitsiz"], 1)
+        esleme = self.root / denetle.MAP_REL
+        esleme.parent.mkdir(parents=True, exist_ok=True)
+        esleme.write_text(json.dumps({
+            rec.id: {"durum": "kanitli", "kanit": ["tests/test_kartbakim.py"]}
+        }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="")
+        rep_after = denetle.ders_denetle(self.root, repo_root=repo_root)
+        self.assertEqual(rep_after["sayim"]["kanitsiz"], 0)
+        self.assertEqual(rep_after["sayim"]["kanit_kayip"], 0)
+        self.assertEqual(rep_after["sayim"]["kanitli"], 1)
+        self.assertEqual(rep_after["bozuk_esleme"], [])
+        doc = doctor.check(self.root, "2026-12-12T12:00:00Z")
+        self.assertEqual(doc["info"]["denetle"]["ders_kanitsiz"], 0)
+        self.assertEqual(doc["info"]["denetle"]["ders_kanit_kayip"], 0)

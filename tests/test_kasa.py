@@ -1,5 +1,5 @@
-"""S-129: kasa klasörü `~/bellek-vault`, eski `~/bellek`'ten seçici ve geri alınabilir taşıma, motor deposu ve
-kasa izi korumaları."""
+"""S-129 / S-130: kasa klasörü `~/bellek-vault`, eski `~/bellek`'ten seçici, otomatik ve geri alınabilir taşıma,
+motor deposu ve kasa izi korumaları."""
 
 import contextlib
 import importlib.util
@@ -41,7 +41,7 @@ class Base(unittest.TestCase):
                "XDG_CACHE_HOME": str(self.home / ".cache"), "YONLENDIRICI_AYAR_DIZINI": ""}
         self._env = mock.patch.dict(os.environ, env)
         self._env.start()
-        for k in ("BELLEK_VAULT", "YONLENDIRICI_AYAR_DIZINI"):
+        for k in ("BELLEK_VAULT", "YONLENDIRICI_AYAR_DIZINI", "BELLEK_SERVIS_AYAR"):
             os.environ.pop(k, None)
         self.old = vault.init_vault(self.home / "bellek").resolve()
         vcs.init(self.old, NOW)
@@ -258,7 +258,7 @@ class Move(Base):
         eski klasör silinir; `--eski-kalsin` bırakır."""
         env = {**os.environ}
         r = subprocess.run([sys.executable, str(REPO / "bin/bellek"), "kasa", "tasi", "--kuru"], capture_output=True,
-                           text=True, cwd=str(self.old), env=env, timeout=120)
+                           text=True, cwd=str(self.old), env=env, timeout=120, stdin=subprocess.DEVNULL)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("Eski klasörde olduğu gibi kalacaklar", r.stdout)
         self.assertFalse(self.new.exists())
@@ -266,6 +266,7 @@ class Move(Base):
                            capture_output=True, text=True, cwd=str(self.old), env=env, timeout=300,
                            stdin=subprocess.DEVNULL)
         self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("taşındı:", r.stdout)
         self.assertTrue(vault.is_vault(self.new))
         self.assertEqual(kasa.tasindi(self.old)["yeni"], str(self.new.resolve()))
         r = subprocess.run([sys.executable, str(REPO / "bin/bellek"), "kasa", "temizle"], capture_output=True,
@@ -577,6 +578,212 @@ class Protection(Base):
         self.assertIsNone(yg.kasa_izi([f for f in subprocess.run(
             ["git", "-C", str(REPO), "ls-files"], capture_output=True, text=True).stdout.splitlines()]),
             "motor deposunun kendisi temiz")
+
+
+class AutoMove(Base):
+    """S-130 / S-131: eski `~/bellek` kasasının kurulum ve güncelleme akışında sorusuz ve güvenli taşınması; eski geliştirme
+    kopyasından kurtarılan ek sınamalar."""
+
+    def test_otomatik_tasi_moves_legacy_vault_without_prompt(self):
+        self.state()
+        ptr = self.pointers()
+        r = kasa.otomatik_tasi(self.old, NOW2)
+        self.assertEqual(r["durum"], "tasindi", r)
+        new = self.new.resolve()
+        self.assertEqual(r["yeni"], str(new))
+        self.assertTrue(vault.is_vault(new))
+        self.assertTrue((new / self.rec.path).is_file())
+        self.assertTrue((self.old / self.rec.path).is_file(), "eski klasör silinmez")
+        t = kasa.tasindi(self.old)
+        self.assertEqual(t["yeni"], str(new))
+        self.assertTrue(t.get("otomatik"))
+        self.assertEqual(self.cfg()["vault"], str(new))
+        self.assertEqual(self.cfg()["vault_eski"], str(self.old))
+        self.assertIn(f"--vault {new}", ptr["unit"].read_text(encoding="utf-8"))
+        j = json.loads(kasa.gunluk_yolu().read_text(encoding="utf-8"))
+        self.assertTrue(j.get("otomatik"))
+        self.assertTrue(kasa.denetle()["ok"])
+        # İkinci çağrı sessizce atlar (eşgüçlü).
+        r2 = kasa.otomatik_tasi(self.old, NOW2)
+        self.assertEqual(r2["durum"], "gerek_yok")
+
+    def test_otomatik_tasi_skips_custom_path_and_other_config_vault(self):
+        custom = vault.init_vault(self.tmp / "ozel-kasa").resolve()
+        vcs.init(custom, NOW)
+        r = kasa.otomatik_tasi(custom, NOW2)
+        self.assertEqual(r["durum"], "gerek_yok")
+        self.assertFalse(self.new.exists())
+        self._cfg({"vault": str(custom), "projects": str(self.proj)})
+        r2 = kasa.otomatik_tasi(self.old, NOW2)
+        self.assertEqual(r2["durum"], "gerek_yok")
+        self.assertIn("başka bir kasayı", r2["neden"])
+        self.assertFalse(self.new.exists())
+
+    def test_otomatik_tasi_respects_env_opt_out(self):
+        with mock.patch.dict(os.environ, {"BELLEK_KASA_OTO": "0"}):
+            r = kasa.otomatik_tasi(self.old, NOW2)
+        self.assertEqual(r["durum"], "gerek_yok")
+        self.assertIn("BELLEK_KASA_OTO=0", r["neden"])
+        self.assertFalse(self.new.exists())
+
+    def test_otomatik_tasi_respects_user_rollback(self):
+        r = kasa.otomatik_tasi(self.old, NOW2)
+        self.assertEqual(r["durum"], "tasindi")
+        kasa.geri(NOW2)
+        self.assertIsNone(kasa.tasindi(self.old))
+        self.assertEqual(self.cfg()["vault"], str(self.old))
+        # Geri alındıktan sonra otomatik geçiş kullanıcı kararını ezmez.
+        r2 = kasa.otomatik_tasi(self.old, NOW2)
+        self.assertEqual(r2["durum"], "gerek_yok")
+        self.assertIn("geri alınmış", r2["neden"])
+        self.assertIsNone(kasa.tasindi(self.old))
+
+    def test_otomatik_tasi_defers_safely_on_blockers(self):
+        # İzlenmeyen dosya sessizce bırakılmaz; otomatik taşıma ertelenir.
+        untracked = self.put("notes/elle-not.md", "veri kaybolmasın\n")
+        r = kasa.otomatik_tasi(self.old, NOW2)
+        self.assertEqual(r["durum"], "ertelendi")
+        self.assertFalse(self.new.exists())
+        self.assertIsNone(kasa.tasindi(self.old))
+        untracked.unlink()
+        # Commit edilmemiş değişiklik: ertelenir.
+        orig = (self.old / "AGENTS.md").read_text(encoding="utf-8")
+        (self.old / "AGENTS.md").write_text(orig + "\ndeğişti\n", encoding="utf-8", newline="")
+        r2 = kasa.otomatik_tasi(self.old, NOW2)
+        self.assertEqual(r2["durum"], "ertelendi")
+        self.assertFalse(self.new.exists())
+        git(self.old, "checkout", "--", "AGENTS.md")
+        # Dolu hedef: üzerine yazılmaz, ertelenir.
+        self.new.mkdir()
+        (self.new / "dolu.txt").write_text("x\n", encoding="utf-8", newline="")
+        r3 = kasa.otomatik_tasi(self.old, NOW2)
+        self.assertEqual(r3["durum"], "ertelendi")
+        self.assertIn("boş değil", r3["neden"])
+        self.assertIsNone(kasa.tasindi(self.old))
+
+    def test_cli_oto_flag_and_idempotency(self):
+        env = {**os.environ}
+        r = subprocess.run([sys.executable, str(REPO / "bin/bellek"), "kasa", "tasi", "--oto", "--json",
+                            "--vault", str(self.old)], capture_output=True, text=True, cwd=str(self.home),
+                           env=env, timeout=120, stdin=subprocess.DEVNULL)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        d = json.loads(r.stdout)
+        self.assertEqual(d["durum"], "tasindi")
+        self.assertEqual(d["yeni"], str(self.new.resolve()))
+        r2 = subprocess.run([sys.executable, str(REPO / "bin/bellek"), "kasa", "tasi", "--oto", "--json",
+                             "--vault", str(self.old)], capture_output=True, text=True, cwd=str(self.home),
+                            env=env, timeout=120, stdin=subprocess.DEVNULL)
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        self.assertEqual(json.loads(r2.stdout)["durum"], "gerek_yok")
+
+    def test_update_triggers_auto_move_and_check_is_readonly(self):
+        from bellek.hosts import install
+        install.setup(self.old, ("claude",))
+        vcs.commit(self.old, NOW, "bellek: kurulum", trusted=vcs.ENGINE_WRITES)
+        ptr = self.pointers()
+        env = {**os.environ, "BELLEK_OPENCHAMBER": "0", "BELLEK_ORTAK": "0"}
+        # `--check` salt okunurdur: kasayı taşımaz.
+        rc = subprocess.run([sys.executable, str(REPO / "bin/bellek"), "update", "--check", "--from", str(REPO),
+                             "--vault", str(self.old)], capture_output=True, text=True, cwd=str(self.old),
+                            env=env, timeout=120, stdin=subprocess.DEVNULL)
+        self.assertEqual(rc.returncode, 0, rc.stderr)
+        self.assertFalse(self.new.exists())
+        # Gerçek `update`: motoru gömer, commit eder, eski `~/bellek` kasasını otomatik taşır.
+        ru = subprocess.run([sys.executable, str(REPO / "bin/bellek"), "update", "--from", str(REPO),
+                             "--vault", str(self.old)], capture_output=True, text=True, cwd=str(self.old),
+                            env=env, timeout=180, stdin=subprocess.DEVNULL)
+        self.assertEqual(ru.returncode, 0, f"out={ru.stdout}\nerr={ru.stderr}")
+        self.assertIn("otomatik taşındı", ru.stdout)
+        new = self.new.resolve()
+        self.assertTrue(vault.is_vault(new))
+        self.assertTrue((new / self.rec.path).is_file())
+        # S-131: taşıma doğrulanınca eski klasör silinir; yeni yer günlükten bulunur.
+        self.assertFalse(self.old.exists(), "eski klasör doğrulanınca silinir")
+        self.assertEqual(kasa.yeni_yer(self.old), new)
+        self.assertEqual(self.cfg()["vault"], str(new))
+        self.assertIn(f"--vault {new}", ptr["unit"].read_text(encoding="utf-8"))
+        self.assertTrue(kasa.denetle()["ok"])
+        # Eski klasör silindiği için geri alma reddedilir.
+        with self.assertRaises(kasa.KasaError) as cm:
+            kasa.geri(NOW2)
+        self.assertIn("silindi", str(cm.exception))
+
+    def test_update_defers_auto_move_safely_when_target_nonempty(self):
+        from bellek.hosts import install
+        install.setup(self.old, ("claude",))
+        vcs.commit(self.old, NOW, "bellek: kurulum", trusted=vcs.ENGINE_WRITES)
+        self.new.mkdir()
+        (self.new / "var.txt").write_text("dolu\n", encoding="utf-8", newline="")
+        env = {**os.environ, "BELLEK_OPENCHAMBER": "0", "BELLEK_ORTAK": "0"}
+        ru = subprocess.run([sys.executable, str(REPO / "bin/bellek"), "update", "--from", str(REPO),
+                             "--vault", str(self.old)], capture_output=True, text=True, cwd=str(self.old),
+                            env=env, timeout=180, stdin=subprocess.DEVNULL)
+        self.assertEqual(ru.returncode, 0, f"out={ru.stdout}\nerr={ru.stderr}")
+        self.assertIn("otomatik taşıma ertelendi", ru.stdout)
+        self.assertIsNone(kasa.tasindi(self.old))
+        self.assertEqual((self.new / "var.txt").read_text(encoding="utf-8"), "dolu\n")
+
+    def test_guncelleme_uygula_follows_moved_vault_for_doctor(self):
+        from bellek import guncelleme
+        src = self.tmp / "src"
+        (src / ".git").mkdir(parents=True)
+        (self.old / ".bellek" / "motor").mkdir(parents=True, exist_ok=True)
+        (self.old / ".bellek" / "motor" / "SOURCE").write_text(f"{src}\n", encoding="utf-8", newline="")
+        calls = []
+
+        def fake_run(cmd, **kw):
+            calls.append((cmd, kw.get("cwd")))
+            if "remote" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout="origin\n", stderr="")
+            if "tag" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout="v0.80.0\n", stderr="")
+            if "cat-file" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout="commit\n", stderr="")
+            if "rev-parse" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout="a" * 40 + "\n", stderr="")
+            if "update" in cmd:
+                # `update` adımı eski kasayı yeni yere taşıdı (simülasyon).
+                (self.new / ".bellek" / "motor" / "bin").mkdir(parents=True, exist_ok=True)
+                (self.new / ".bellek" / "motor" / "bin" / "bellek").write_text("#!/bin/sh\n", encoding="utf-8",
+                                                                               newline="")
+                (self.old / kasa.TASINDI).write_text(json.dumps({"yeni": str(self.new.resolve()), "otomatik": True}),
+                                                     encoding="utf-8", newline="")
+                return subprocess.CompletedProcess(cmd, 0, stdout="updated\n", stderr="")
+            return subprocess.CompletedProcess(cmd, 0, stdout="TAMAM\n", stderr="")
+
+        with mock.patch.dict(os.environ, {"BELLEK_GUNCELLEME_IMZA_ZORUNLU": ""}):
+            res = guncelleme.uygula(self.old, run=fake_run)
+        self.assertTrue(res["tamam"], res)
+        self.assertEqual(res.get("kasa_yeni"), str(self.new.resolve()))
+        doc_cmd, doc_cwd = calls[-1]
+        self.assertEqual(doc_cmd[-3:], ["doctor", "--vault", str(self.new.resolve())])
+        self.assertEqual(doc_cwd, str(self.new.resolve()))
+        self.assertEqual(Path(doc_cmd[1]), self.new.resolve() / ".bellek" / "motor" / "bin" / "bellek")
+
+    def test_git_config_temiz_ve_ek_isaretciler_cevrilir(self):
+        dal = git(self.old, "symbolic-ref", "--short", "HEAD").stdout.strip()
+        git(self.old, "remote", "add", "origin", "https://example.invalid/ozel/kasa.git")
+        git(self.old, "config", f"branch.{dal}.remote", "origin")
+        git(self.old, "config", f"branch.{dal}.merge", f"refs/heads/{dal}")
+        servis_ayar = self.put(".config/bellek-servis/ayar.json",
+                               json.dumps({"vault": str(self.old)}), self.home)
+        asistan_md = self.put(".config/opencode/agents/asistan.md",
+                              f"dizin: {self.old}\n", self.home)
+
+        kasa.uygula(self.old, self.new, NOW, otomatik=True)
+
+        cfg_text = (self.new / ".git" / "config").read_text(encoding="utf-8")
+        self.assertNotIn("bellek-tasima-kaynak", cfg_text)
+        remotes = git(self.new, "config", "--get-all", f"branch.{dal}.remote").stdout.splitlines()
+        self.assertEqual(remotes, ["origin"])
+        merges = git(self.new, "config", "--get-all", f"branch.{dal}.merge").stdout.splitlines()
+        self.assertEqual(merges, [f"refs/heads/{dal}"])
+        filemodes = git(self.new, "config", "--get-all", "core.filemode").stdout.splitlines()
+        self.assertLessEqual(len(filemodes), 1)
+
+        self.assertEqual(json.loads(servis_ayar.read_text(encoding="utf-8"))["vault"], str(self.new.resolve()))
+        self.assertEqual(asistan_md.read_text(encoding="utf-8"), f"dizin: {self.new.resolve()}\n")
+        self.assertEqual(kasa.eski_satirlar(asistan_md.read_text(encoding="utf-8"), self.old), [])
 
 
 if __name__ == "__main__":

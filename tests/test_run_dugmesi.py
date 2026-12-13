@@ -81,6 +81,7 @@ class RunDugmesi(VaultCase):
         with mock.patch.dict(os.environ, env if env is not None else TEMIZ), \
                 mock.patch.object(cli, "find_vault", return_value=self.root), \
                 mock.patch.object(cli, "_interactive_human", return_value=False), \
+                mock.patch.object(cli, "utcnow", return_value="2026-11-13T12:00:00Z"), \
                 mock.patch.object(cli.os, "getppid", return_value=bas), \
                 mock.patch.object(cli, "_proc_info", Probe(tablo), create=True), \
                 mock.patch.object(cli, "_opencode_shell_record", kullanici_kaydi, create=True), \

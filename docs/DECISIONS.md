@@ -1205,6 +1205,17 @@ zorlanmaz, eski klasöre dokunulmadan ertelenir ve çıktıda söylenir. `update
 yapılır. `BELLEK_KASA_OTO=0` otomatiği kapatır. `kasa tasi` artık onay sormaz. *Öldürücü:* `tests/test_kasa.py`
 (`Otomatik`).
 
+*Ek (2026-12-13, eski geliştirme kopyasından kurtarıldı):* S-130 ilk olarak dizüstündeki geliştirme kopyasında
+yazılmış, bu kayıt GitHub'a hiç ulaşmamıştı. O kayıttaki **reddedilen seçenekler:** `SessionStart` kancasında taşıma
+(kanca zaman bütçesini aşar, açık oturumun altından klasörü çekip oturumu susturur); `doctor` içinde taşıma (salt
+okunur sözleşmesini bozar); otomatik taşımada `izlenmeyen_kalsin=True` (kullanıcının izlenmeyen notunu eski klasörde
+sessizce geride bırakır); 0.79.0'ın eski `cmd_update` sürecinden yan etkiyle taşıma (eski `guncelleme uygula` hemen
+ardından `doctor --vault ~/bellek` koştuğu için güncellemeyi kırar). **0.80.0'da kaydedilen sınır:** `<0.80.0`
+sürümünden eski gömülü `./bellek guncelleme uygula` ya da `./bellek update` ile ilk güncellemede eski süreç kodu
+bellekte olduğu için yalnız yeni motor gömülür; sonraki `update`, `guncelleme uygula`, `setup` ya da `kasa tasi`
+çağrısı taşımayı yürütür. O kopyanın ek sınamaları `tests/test_kasa.py` içinde `AutoMove` sınıfındadır; eski klasörün
+korunduğunu varsayan yerleri S-131'e göre çevrildi.
+
 **S-131: doğrulanan taşımadan sonra eski kasa klasörü silinir (2026-12-12, 0.81.0).** Proje sahibi kararı: yeni
 sürüme geçen herkes tek bir `~/bellek-vault` klasörüyle ilerlesin; geride kalanlar (indeks, oturum dosyaları, iç hata
 günlüğü, kilitler, eski motor kopyaları, önbellekler, geçici/yedek dosyalar) taşınmaz. S-129'daki "eski klasör silinmez"
