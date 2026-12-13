@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **`bellek is liste` checks each pending command job's origin once.** The origin check reads git history and ran
+  twice per listed job; the output is unchanged.
+
 - **`bellek setup` warns when `BELLEK_VAULT` points elsewhere.** Setup chooses its folder from the path given, the
   current vault, the config or `~/bellek-vault`; it does not read `BELLEK_VAULT`. Every other command looks at
   `BELLEK_VAULT` first, so with that variable set to another folder, the new vault was "not found" right after

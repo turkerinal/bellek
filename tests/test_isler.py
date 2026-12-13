@@ -264,6 +264,20 @@ class ElleYazilmisKayit(IsCase):
         self.assertIn(iyi, out)
         self.assertNotIn("bozuk-a", out)
 
+    def test_liste_koken_uyarisi_satir_basina_bir_denetim(self):
+        """Liste, hedef cihazdaki bekleyen komut işinin kökenini bir kez denetler ve uyarıyı satıra yazar."""
+        is_id = self.ver(B, "Kökenli", komut=["ls"])["id"]
+        self.b()
+        with mock.patch.object(isler, "dogrula", return_value=["deneme nedeni"]) as d:
+            rc, out, err, _ = self.cli("liste")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(d.call_count, 1)
+        self.assertIn(is_id, out)
+        self.assertIn("KÖKEN DOĞRULANAMADI: deneme nedeni", out)
+        with mock.patch.object(isler, "dogrula", return_value=[]):
+            rc, out, err, _ = self.cli("liste")
+        self.assertNotIn("KÖKEN", out)
+
     def test_suresiz_ya_da_asiri_uzun_is_calismaz(self):
         isler.izin_yaz("serbest", [self.a_id])
         for is_id, alan in (("2026-11-12-1201-suresiz", {"son": None}),
