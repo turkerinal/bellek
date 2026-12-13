@@ -49,10 +49,9 @@ def _scrub(text: str) -> str:
     out = str(text)
     # Tanımlı OLAN her belirteç silinir: GITHUB_TOKEN ve GH_TOKEN ayrı değerler taşıyabilir; yalnız `token()`'ın
     # seçtiği silinirse öteki hata metninde açık kalırdı.
-    for k in _ENV_HIDE:
-        t = (os.environ.get(k) or "").strip()
-        if t:
-            out = out.replace(t, "***")
+    # Uzun değer önce: biri ötekinin parçasıysa kısası önce silinince uzununun kalanı açıkta kalırdı.
+    for t in sorted({(os.environ.get(k) or "").strip() for k in _ENV_HIDE} - {""}, key=len, reverse=True):
+        out = out.replace(t, "***")
     return out[:400]  # önce sil, sonra kes: sınırda öneki sızmasın (B-10)
 
 
@@ -170,7 +169,7 @@ def remote_slug(url: str | None) -> str | None:
         m = rx.match(url.strip())
         if m:
             owner, repo = m.group(1), m.group(2)
-            if _SLUG_PART.fullmatch(owner) and _SLUG_PART.fullmatch(repo):
+            if all(_SLUG_PART.fullmatch(p) and p not in (".", "..") for p in (owner, repo)):
                 return f"{owner}/{repo}"
     return None
 
