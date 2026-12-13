@@ -5,6 +5,11 @@
 - **`bellek is liste` checks each pending command job's origin once.** The origin check reads git history and ran
   twice per listed job; the output is unchanged.
 
+- **`bellek zincir birlestir` says why a keyed timeline is not merged.** Records that replace each other with the
+  same `--entity/--attribute` are one state's timeline and are not counted as a chain. Asked to merge such a head,
+  the command said the record "supersedes no record", which was wrong. It now says the head only replaces records
+  with the same key, so there is no hand-made chain to merge.
+
 - **`bellek setup` warns when `BELLEK_VAULT` points elsewhere.** Setup chooses its folder from the path given, the
   current vault, the config or `~/bellek-vault`; it does not read `BELLEK_VAULT`. Every other command looks at
   `BELLEK_VAULT` first, so with that variable set to another folder, the new vault was "not found" right after
