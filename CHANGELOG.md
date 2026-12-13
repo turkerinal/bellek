@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A record's source is found on another device under more home-folder forms.** When a vault is opened on another
+  machine, a source path under the writing machine's home folder is looked up under this machine's home folder.
+  This now also covers WSL's view of the Windows disk (`/mnt/c/Users/<name>/…`), Fedora Silverblue
+  (`/var/home/<name>/…`) and `/root/…`, so such records are no longer counted as missing. Records are not
+  rewritten.
+
 - **Two tests no longer turn red by chance.** `test_provenance` mocked `time.sleep` for the whole process to check
   that the engine waits (or does not wait) before re-reading a fresh note; under load `subprocess` also sleeps while
   it reaps a git child, and the test counted those sleeps (seen in parallel runs). The engine's own waits in
