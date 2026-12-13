@@ -68,15 +68,15 @@ class YolEsdegerlik(unittest.TestCase):
             kok = Path(td) / "kasa"
             nd = kok / "notes" / "2026" / "11"
             nd.mkdir(parents=True)
-            (nd / "a.md").write_text("x", encoding="utf-8")
+            (nd / "a.md").write_text("x", encoding="utf-8", newline="")
             (kok / "notes" / "2026" / ".gizli").mkdir()
-            (kok / "notes" / "2026" / ".gizli" / "g.md").write_text("x", encoding="utf-8")
-            (kok / "notes" / ".dot.md").write_text("x", encoding="utf-8")
+            (kok / "notes" / "2026" / ".gizli" / "g.md").write_text("x", encoding="utf-8", newline="")
+            (kok / "notes" / ".dot.md").write_text("x", encoding="utf-8", newline="")
             dis = Path(td) / "dis"
             (dis / "alt").mkdir(parents=True)
-            (dis / "alt" / "b.md").write_text("x", encoding="utf-8")
+            (dis / "alt" / "b.md").write_text("x", encoding="utf-8", newline="")
             (kok / "notes" / "baska").mkdir()
-            (kok / "notes" / "baska" / "c.md").write_text("x", encoding="utf-8")
+            (kok / "notes" / "baska" / "c.md").write_text("x", encoding="utf-8", newline="")
             bagli = True
             try:
                 os.symlink(nd / "a.md", kok / "notes" / "baska" / "bag.md")
