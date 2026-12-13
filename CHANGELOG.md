@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The automatic session episode lists only files.** When an edit tool's chunks carried the old text under a
+  generic key (agy's `Target`), lines of code were counted as changed files, and the episode read "9 files changed —
+  ayar.py,     # Etkin …" with code in its file list. A value that spans lines or starts or ends with whitespace is no
+  longer recorded as a changed file. The protected-path gate still checks every value.
 - **`bellek task add --body "<steps>"` (and `--body-file`).** A task's steps now go into its body when it is
   written. Before, an agent had to add them by editing the note afterwards, and `bellek doctor` then reported the
   note as changed after writing (D14). The body is kept when the task changes state.

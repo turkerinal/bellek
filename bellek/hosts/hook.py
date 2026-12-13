@@ -144,6 +144,14 @@ def edit_targets(ti: dict) -> list[str]:
     return list(dict.fromkeys(t for t in out if t))
 
 
+def _plausible_path(t: str) -> bool:
+    """Oturumun "değişen dosyalar" listesine girecek kadar yol benzeri mi. Düzenleme parçası anahtarları genel adlı
+    olabilir (agy düzenleme öğesinde `Target` = eski metin, yol değil): kod satırı yol sanılıp otomatik episode'a
+    "9 dosya değişti — ayar.py,     # Etkin …" diye giriyordu. Satır sonu taşıyan ya da boşlukla başlayan/biten
+    değer yol değildir. Kapı (PreToolUse) bu süzgeçten geçmez: korunan yol denetimi her adayı görmeye devam eder."""
+    return bool(t) and "\n" not in t and "\r" not in t and t == t.strip() and len(t) <= 4096
+
+
 def _patch_text(ti: dict, key: str) -> str:
     """Yama taşıyabilen alanın metni; argv listesi (`["bash", "-lc", "apply_patch <<EOF…"]`) birleştirilir."""
     v = ti.get(key)
@@ -535,7 +543,8 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
         tool = str(payload.get("tool_name") or "")
         targets = edit_targets(ti) if (not tool or is_write_tool(tool, ti)) else []
         for target in targets:
-            session.add_edit(st, target)
+            if _plausible_path(target):  # kapı her hedefi görür; oturum dosya listesine yalnız yol benzeri girer
+                session.add_edit(st, target)
         ctx, dev_changed = _dev_post_tool(host, root, st, tool, ti, targets, payload.get("cwd"), scope,
                                          plugin_dev=bool(payload.get("plugin_dev")))
         kctx, k_changed = _karar_post_tool(host, root, st, targets, payload.get("cwd"))
