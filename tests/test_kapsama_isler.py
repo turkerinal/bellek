@@ -94,7 +94,7 @@ class ElleKayit(IsCase):
         # Başka işin kimliğini taşıyan sonuç dosyası bu işi "bitti" göstermez.
         is_id = self._yaz("2026-11-12-1205-yabanci")
         (isler.is_dizini(self.root, is_id) / isler.SONUC_DOSYA).write_text(
-            json.dumps({"id": "2026-11-12-1299-baska", "durum": "bitti"}), encoding="utf-8")
+            json.dumps({"id": "2026-11-12-1299-baska", "durum": "bitti"}), encoding="utf-8", newline="")
         rec = isler.oku(self.root, is_id)
         self.assertIsNone(rec["sonuc"])
         self.assertEqual(isler.durum_of(rec, NOW), isler.BEKLIYOR)
@@ -111,7 +111,7 @@ class IzinDosyasi(IsCase):
         p.parent.mkdir(parents=True, exist_ok=True)
         for icerik in ("{bozuk", "[]", json.dumps({"seviye": "herkes", "gonderenler": [B]}),
                        json.dumps({"seviye": "serbest", "gonderenler": "hepsi"})):
-            p.write_text(icerik, encoding="utf-8")
+            p.write_text(icerik, encoding="utf-8", newline="")
             with self.subTest(icerik):
                 iz = isler.izin_oku()
                 self.assertIsInstance(iz["gonderenler"], list)
