@@ -1240,7 +1240,7 @@ def _sir_mi(parts: tuple[str, ...], dizin_olur: bool) -> bool:
                        ((".kube",), ("config",)), ((".docker",), ("config.json",)),
                        ((".codex",), ("auth.json",)), ((".gemini",), ("oauth_creds.json",)),
                        ((".config", "github-copilot"), ("hosts.json", "apps.json")),
-                       ((".bellek",), ("serve-token",))):
+                       ((".bellek",), ("serve-token",)), ((".config", "bellek"), ("uzak-onay.json",))):
         sub = under(*seq)
         if sub is not None:
             if not sub:

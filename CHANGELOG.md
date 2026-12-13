@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **On-screen approvals can be given from Telegram in two steps (S-139).** `bellek uzak-onay kur`, run by the user
+  in their own terminal, turns it on (off by default). Every question the desktop dialog or terminal asks (sudo
+  actions, GitHub backup, auto-sync, device roles) and a Telegram-button `commit --onayla` then also reaches
+  Telegram: a button with the request summary, then a PIN that bellek verifies (scrypt; never stored in plain text).
+  First answer wins. Requests are single-use, short-lived and bound to a digest of their content; wrong PINs are
+  limited and audited. Without a desktop or terminal, Telegram alone asks. Needs telegram-yonlendirici 0.7.0.
+  See `docs/uzak-onay.tr.md`.
+
 - **Windows and macOS fixes from a platform review.**
   - The sudo gate now sees code piped to `fish` (`echo '…' | fish`) and to `busybox sh`. Before, the quoted text
     was cleared as plain data and a `sudo` inside it passed unseen. `busybox rm policy.json` and other busybox

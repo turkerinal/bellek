@@ -60,6 +60,7 @@ COUNTERS = {
     "auto_sync_spawn": "otomatik senkron için ayrık süreç başlatıldı (S-61)",
     "baslangic_cekim": "oturum başında uzak değişiklikler kart kurulmadan çekildi (S-69; etiket: sonuç)",
     "github_kur": "GitHub kurulumu/otomatik senkron onayı sonucu (onaylandı/reddedildi/hata)",
+    "uzak_onay": "uzak onay (Telegram düğme + PIN) olayı: açıldı/onaylandı/reddedildi/yanlış PIN/kilit/süre doldu",
     "proposal_decided": "öneri etkileşimsiz insan kanalından (Telegram düğmesi) onaylandı/reddedildi",
 }
 
