@@ -169,7 +169,10 @@ def socket_path(root: Path) -> Path:
     name = f"bellek-vektor-{h}.sock"
     # sun_path sınırı (NUL dahil): Linux 108, macOS/BSD 104. Aşan XDG_RUNTIME_DIR yolu bind'de düşerdi.
     limit = 107 if sys.platform.startswith("linux") else 103
-    if run and os.path.isabs(run) and os.path.isdir(run) and len(os.fsencode(os.path.join(run, name))) <= limit:
+    # Bize ait olmayan ya da herkesin yazabildiği XDG_RUNTIME_DIR (ör. bazı WSLg kurulumları 0777) kullanılmaz:
+    # aşağıdaki özel dizine düşülür; yoksa `ozel_dizin` denetimi vektör aramasını orada bütünüyle kapatırdı.
+    if run and os.path.isabs(run) and os.path.isdir(run) and len(os.fsencode(os.path.join(run, name))) <= limit \
+            and ozel_dizin(Path(run)):
         base = Path(run)
     elif hasattr(os, "getuid"):
         base = Path("/tmp") / f"bellek-{os.getuid()}"
