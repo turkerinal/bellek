@@ -8,12 +8,21 @@ arşivler, düşük eşik (`dup_review_jaccard`) yalnız insan onaylı `merge` �
 
 from __future__ import annotations
 
+import functools
 import sqlite3
 
 from . import index, kisisel, textnorm
 from . import constants as C
 
 SKIP_KINDS = ("episode", "task")  # iş ve oturum kayıtları doğası gereği birbirine benzer
+
+
+@functools.lru_cache(maxsize=1 << 16)
+def _kume(text: str) -> frozenset[str]:
+    """Kayıt metninin terim kümesi, süreç içi önbellekli. Aynı süreçte art arda yazım (içe aktarma, toplu yazım,
+    `serve`) her yazımda bütün aktif kayıtların terimlerini yeniden hesaplıyordu: n kayıt yazmak O(n²) terim
+    hesabıydı. Sonuç `textnorm.term_set` ile aynıdır (dondurulmuş küme, kopyalanmaz)."""
+    return frozenset(textnorm.terms(text))
 
 
 def jaccard(a: set[str], b: set[str]) -> float:
@@ -44,7 +53,7 @@ def nearest(conn: sqlite3.Connection, *, kind: str, scope: str, agent: str | Non
     for r in active_rows(conn):
         if r["id"] in skip or (r["scope"], r["kind"], r["agent"] or "") != (scope, kind, agent or ""):
             continue
-        j = jaccard(mine, textnorm.term_set(r["text"]))
+        j = jaccard(mine, _kume(r["text"]))
         if j >= thr:
             out.append({"id": r["id"], "jaccard": round(j, 3), "text": r["text"]})
     out.sort(key=lambda d: (-d["jaccard"], d["id"]))
@@ -61,7 +70,7 @@ def pairs(conn: sqlite3.Connection, lo: float, hi: float | None = None, *, gece_
         groups.setdefault((r["scope"], r["kind"], r["agent"] or ""), []).append(r)
     out, used = [], set()
     for g in groups.values():
-        sets = [(r, textnorm.term_set(r["text"])) for r in g]
+        sets = [(r, _kume(r["text"])) for r in g]
         for i in range(len(sets)):
             a, sa = sets[i]
             if a["id"] in used or not sa:
