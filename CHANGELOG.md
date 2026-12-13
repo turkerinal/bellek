@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **A record whose source file is on another device no longer counts as a stale source.** The vault syncs between
+  devices, but a record's source file stays on the device that wrote it. On a second or cloud device nearly every
+  file source was "missing", so `bellek doctor` reported a 98% stale-source ratio and the night maintenance could
+  pick those records as candidates. A missing source whose whole folder tree is absent on this machine is now shown
+  as `baska_cihaz` and left out of the ratio and of the maintenance candidates. A file deleted from a folder that
+  still exists here counts as missing, as before. The memory card marks
+  such a record "(source: on another device)" instead of "(source: missing)".
 - **A failed vault commit is no longer silent.** When the engine's own vault commit fails the work goes on, as
   before, but the failure was only counted by its exception type (`RuntimeError`), and nothing showed the count. A
   real vault had 21 such failures in a week that nobody saw. The counter now keeps git's own first line (home
