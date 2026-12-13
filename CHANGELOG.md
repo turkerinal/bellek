@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.86.0 — 2026-12-13
 
+- **The lead's merge timer interval is yours to pick (S-136).** `bellek sync --zamanlayici kur --aralik 5` sets up
+  the lead device's merge timer to run every 5 minutes instead of 10 (5 to 60 minutes; running it again changes
+  the interval). On a lead that merges other devices' branches, that is also how soon a job one of them leaves is
+  picked up and its result goes back. `bellek sync --zamanlayici durum` now shows the installed interval.
 - **The voice server leaves ordinals to normalizer-tr 0.9.0.** normalizer-tr 0.9.0 (2026-12-10) shipped the
   reviewed ordinal noun list proposed upstream (#74, 75 spellings including `kattaki` and `sıradaki`), which covers
   all 69 spellings of the local rule in `ses_sunucu.py`. The server now reads the installed normalizer-tr version
