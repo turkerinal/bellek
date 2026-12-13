@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The Hermes plugin keeps the turn when the hook returns odd output.** If the hook's context came back as
+  something other than text, joining the parts failed and the Hermes turn raised an error. Such output is now
+  treated as no context. The plugin had no tests before; it now has.
+
 - **Restoring a device backup stays inside the home folder.** A device package comes from another device through
   the shared vault. Its list of symbolic links to recreate was followed as written, so a package could place a
   link outside the home folder (an absolute path or one climbing out with `..`). Such links are now skipped and
