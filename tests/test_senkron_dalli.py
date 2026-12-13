@@ -650,6 +650,24 @@ class YoneticiZamanlayicisi(unittest.TestCase):
             self.z.install_sync(self.vault)
             self.assertEqual(self.z.sync_aralik_kurulu(), 10, "yeniden kurmak aralığı değiştirir")
 
+    def test_windows_durumu_gorev_zamanlayicisina_sorar(self):
+        # Windows'ta görev dosyası yok: `durum` eskiden hep "kurulu değil" derdi. Artık schtasks /Query sorulur.
+        import subprocess
+        xml = self.z.sync_task_xml(self.vault, 5)
+        cevaplar = {"utf16": subprocess.CompletedProcess([], 0, xml, b""),
+                    "utf8": subprocess.CompletedProcess([], 0, xml.decode("utf-16").encode("utf-8"), b""),
+                    "yok": subprocess.CompletedProcess([], 1, b"", b"ERROR")}
+        for ad, cevap in cevaplar.items():
+            with self.subTest(ad), self.on("win32"), \
+                    mock.patch.object(self.z.subprocess, "run", return_value=cevap) as run:
+                kurulu = ad != "yok"
+                self.assertEqual(self.z.sync_installed(), kurulu)
+                self.assertEqual(self.z.sync_aralik_kurulu(), 5 if kurulu else None)
+                argv = run.call_args.args[0]
+                self.assertEqual(argv[1:], ["/Query", "/TN", self.z.SYNC_TASK_NAME, "/XML"])
+        with self.on("win32"), mock.patch.object(self.z.subprocess, "run", side_effect=OSError("yok")):
+            self.assertFalse(self.z.sync_installed())
+
     def test_aralik_siniri(self):
         for dk in (0, 4, 61, -5, "5", 5.0, True):
             with self.subTest(dk=dk), self.on("linux"), self.assertRaises(self.gece.GeceError):

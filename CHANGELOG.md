@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **`bellek sync --zamanlayici durum` sees the merge timer on Windows.** On Windows the timer is a Task Scheduler task
+  with no file of its own, so `durum` always said it was not installed. It now asks Task Scheduler
+  (`schtasks /Query`) and shows the installed interval too.
 - **A cloned vault no longer starts with a doctor warning about open files.** Git does not keep file modes, so on a
   second device the cloned journal (`log/*.jsonl`) arrived readable by other users, and `bellek doctor` warned
   until you ran `--fix-safe`; journal files that later came in with a sync did the same. `bellek setup` and every
