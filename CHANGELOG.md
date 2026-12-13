@@ -73,6 +73,14 @@
   The fixture stays green and holdouts 1–5 do not drop (holdout 2 paraphrase 0.07 → 0.10).
 - **`--aralik` alone no longer runs a full sync.** `bellek sync --aralik 5` without `--zamanlayici kur` (or with
   `--zamanlayici durum`) silently ignored the interval and ran a normal sync; it now stops with an error and does nothing.
+- **A satellite keeps sending after the manager declines its policy change (S-128).** In branched mode, when a
+  satellite changed `policy.json` (or another manager path) outside the `cihazlar` key, the manager kept its own
+  version; when the satellite then took the main branch, its file went back to the manager's version, and that
+  return was counted as a policy change needing approval, so the satellite stopped sending its own branch until
+  `bellek commit --onayla policy.json`. Now, if the path on the main branch is unchanged since the satellite last
+  took it, the return is not a finding: `bellek sync` says the manager did not take the change
+  (`geri_donen_yollar`) and sends as usual. If the manager really changed the path, the finding stays and the
+  policy still needs your approval in your terminal. Secret findings are never dropped.
 
 - **Hashes and order numbers no longer read as card or ID numbers.** The secret scan that guards every record
   rejected a record when a run of digits inside a hex digest happened to pass the card (Luhn) or T.C. ID check:
