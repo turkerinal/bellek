@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **`--aralik` alone no longer runs a full sync.** `bellek sync --aralik 5` without `--zamanlayici kur` (or with
+  `--zamanlayici durum`) silently ignored the interval and ran a normal sync; it now stops with an error and does nothing.
+
 ## 0.86.0 — 2026-12-13
 
 - **The lead's merge timer interval is yours to pick (S-136).** `bellek sync --zamanlayici kur --aralik 5` sets up
