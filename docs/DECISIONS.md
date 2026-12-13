@@ -1348,3 +1348,25 @@ seçildi; bağımsız kanıt yalnız holdout'lar ve ikinci settir. Kalan kaçır
 ortak tek kavram var, kapı iki ister. **Reddedilen:** eşanlamı ayrı terim saymak (kapıyı şişirir, S-07 dolgu
 sorunu); kök budayıcıya -lAmA eki eklemek (indeks terimleri değişir, tüm kasalar yeniden kurulur; "kıyaslama" grupla
 karşılandı). *Öldürücü:* `tests/test_recall_yakin_anlam.py`.
+
+**S-138: süpersede zinciri ekleyerek kısaltılır; doctor zincirin başını adlandırır (2026-12-13, Unreleased).**
+Ölçüm (gerçek bir kasa): elle `--supersedes` ile kurulan 181 zincirden 6'sı ≥5 halka (en uzunu 13: adım adım
+düzeltilen bir skill), doctor uyarısı eşiği geçen ESKİ ara halkaları alfabetik ilk beşiyle adlandırıyordu (asıl
+düzeltilecek baş görünmüyordu) ve motorda zinciri kısaltan resmi yol yoktu. Arama etkilenmiyordu (yalnız etkin
+kayıt döner). Kullanıcı kararı (2026-12-10): eşik yükseltilmez, denetim gevşetilmez, zincir meşru tarihçedir. Kararlar:
+(1) Doctor kuralı 6 zincir BAŞINI (kimsenin geçersiz kılmadığı halka) uzunluğuyla ve zincir sayısıyla bildirir;
+eşik (`chain_depth_warn`) ve aynı anahtarlı zaman çizgisi muafiyeti aynıdır, döngü ayrı uyarıdır. Uyarının çıkma
+koşulu değişmedi: ≥eşik derin bir ara halka her zaman ≥eşik derin bir baş (ya da döngü) demektir. (2) Kenar
+birleştirme: `bellek zincir birlestir <baş>` başı AYNI metin, kaynak ve yazarla yeniden yazar; yeni kayıt zincirin
+bütün eski halkalarını doğrudan geçersiz kılar (tek tarihçe kenarı). Başı bütün geçmişini doğrudan kapsayan
+zincir 2 sayılır; sonra eklenen her elle halka yeniden sayılır, zincir yeniden uzarsa uyarı geri gelir. Varsayılan
+kuru çalıştırmadır, yalnız `--uygula` yazar; hiçbir eski dosya değişmez ya da silinmez, kendiliğinden (gece
+turunda) birleştirme yoktur. Döngü birleştirilemez. Aynı içerikli yazım normalde no-op'tur; yalnız bu komutun iç
+bayrağı ve yinelenen kayıt geçersiz kılınanlar arasındaysa yazılır. Kullanıcının dersi kullanıcının sözü kalır
+(S-98 `konu ata` gibi birebir kopya); farklı metinli kullanıcı kaydını kapsayan birleştirme yine reddedilir. (3)
+Okuma sırasında sona çözme: `bellek show <eski-id>` geçersiz kılınmış kayıtta `latest` alanında zincirin ucundaki
+kayıt(lar)ı gösterir (yalnız geçersiz kılınmış kayıtta; öbür çıktı aynı). `bellek zincir` salt okunur ölçümdür.
+**Reddedilen:** eşiği yükseltmek ya da birleşik zinciri saymamak (kullanıcı kararı; gerçek döngü/çelişki gizlenir);
+eski halkaların `supersedes` alanını yeniden yazmak (D13/D14: authored kayıt değişmez); yeni bir kayıt türü ya da
+durum kararı (kayıt biçimi değişirdi; mevcut `supersedes` alanı yeter); gece turunda kendiliğinden birleştirme
+(kasa kayıtlarını kendiliğinden yazmak). *Öldürücü:* `tests/test_zincir.py`.
