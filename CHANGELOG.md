@@ -10,6 +10,13 @@
   limited and audited. Without a desktop or terminal, Telegram alone asks. Needs telegram-yonlendirici 0.7.0.
   See `docs/uzak-onay.tr.md`.
 
+- **Security hardening from an audit.** Symbolic links that reach the vault from another device are no longer
+  followed: sync stops before merging a new link, and device jobs refuse a job folder that holds one. The vector
+  server no longer uses a runtime folder that other users can write to. Text files saved as UTF-16
+  (the Windows PowerShell 5.1 default) are now checked by the secret scan before commit. Restoring a device backup
+  no longer passes a stored remote address or branch to git as an option, and no longer writes outside the
+  project folder.
+
 - **Large vaults are faster, with the same results.** Measured on a synthetic vault of 5,000 records (see
   `docs/OLCUM-BUYUK-KASA-2026-12-13.md` and `scripts/perf_buyuk_kasa.py`): search, the session card, the
   session-start hook and a no-change sync take about half the time (0.45 s → 0.20-0.28 s), `doctor` 1.85 s →
