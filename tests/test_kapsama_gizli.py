@@ -113,3 +113,38 @@ class CommitTaramasi(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Sagama(unittest.TestCase):
+    """Sayı desenlerinin sağlama kuralları: geçerli örnek yakalanır, tek hanesi bozulan örnek yakalanmaz."""
+
+    def test_tckn(self):
+        self.assertTrue(secretscan._tckn_ok("10000000146"))
+        for kotu in ("10000000147", "00000000146", "1000000014", "100000001460"):
+            with self.subTest(kotu):
+                self.assertFalse(secretscan._tckn_ok(kotu))
+        self.assertIn("tc_kimlik", secretscan.scan("kimlik 10000000146"))
+        self.assertNotIn("tc_kimlik", secretscan.scan("kimlik 10000000147"))
+        self.assertNotIn("tc_kimlik", secretscan.scan("ozet a10000000146"), "belirteç parçası sayılmaz")
+
+    def test_iban(self):
+        self.assertTrue(secretscan._iban_ok("GB82WEST12345698765432"))
+        self.assertTrue(secretscan._iban_ok("GB82 WEST 1234 5698 7654 32"))
+        self.assertFalse(secretscan._iban_ok("GB82WEST12345698765433"))
+        self.assertFalse(secretscan._iban_ok("GB82WEST1234"))
+        self.assertIn("iban", secretscan.scan("hesap GB82 WEST 1234 5698 7654 32"))
+
+    def test_kart_luhn_ag_ve_gruplama(self):
+        self.assertTrue(secretscan._card_ok("4111111111111111"))
+        self.assertTrue(secretscan._card_ok("4111 1111 1111 1111"))
+        self.assertFalse(secretscan._card_ok("3782-822463-10005"), "4-6-5 gruplaması kart yazımı sayılmaz")
+        for kotu in ("4111111111111112", "4111 1111-1111 1111", "1111111111111117", "4444444444444444",
+                     "41111111-1111-1111"):
+            with self.subTest(kotu):
+                self.assertFalse(secretscan._card_ok(kotu))
+        self.assertIn("card_number", secretscan.scan("kart 4111 1111 1111 1111"))
+
+    def test_kimlik_sozcugu_ayracsiz_sayiyi_karttan_ayirir(self):
+        self.assertNotIn("card_number", secretscan.scan("sipariş no 4111111111111111"))
+        self.assertIn("card_number", secretscan.scan("sipariş kartı 4111111111111111"))
+        self.assertIn("card_number", secretscan.scan("sipariş 4111 1111 1111 1111"), "gruplu yazım bağlamdan bağımsız")
