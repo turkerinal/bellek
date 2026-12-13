@@ -723,6 +723,7 @@ def _cihazlar(root: Path, now: str, report: dict) -> None:
     """Çok cihazlı kasa uyarıları (salt okunur, ağa çıkmaz; dallar son çekime göre):
     - yönetici YONETICI_SESSIZ_GUN gündür görülmedi (yalnız uydu cihazda; devri kullanıcı yapar),
     - iki yönetici iddiası (politika çakışması ya da bir cihazın kendini yönetici yazdığı dal),
+    - dallı modda senkronun bir cihaz dalından almadığı yönetici yolu değişikliği (açık kaldıkça),
     - dallı modda eski motor ana dala bir cihaz dalından geçmeden yazdı."""
     from . import tekil
     yid = tekil.yonetici_id(root)
@@ -731,6 +732,8 @@ def _cihazlar(root: Path, now: str, report: dict) -> None:
     if not vcs.is_repo(root):
         return
     _iki_yonetici(root, report, yid)
+    if info["mod"] == "dalli":
+        _tutulan_yollar(root, report)
     if yid is None:
         return
     info["rol"] = tekil.karar(root, now=now)["rol"]
@@ -792,6 +795,57 @@ def _iki_yonetici(root: Path, report: dict, yid: str | None) -> None:
                                   "yöneticide çalışır; hangisinin yönetici olacağına sen karar ver, o cihazda "
                                   "`bellek cihaz yonetici-ol` (insan onayıyla)")
         report["info"]["cihazlar"]["iddialar"] = iddia
+
+
+def _cihaz_dali_ucu(root: Path, dal: str) -> str | None:
+    """`cihaz/<id>` dalının bilinen ucu: önce uzaktaki (son çekime göre), yoksa yereldeki."""
+    cid = dal[len("cihaz/"):] if dal.startswith("cihaz/") else ""
+    refs = [ref for ref, c in _cihaz_dallari(root) if c == cid]
+    for ref in sorted(refs, key=lambda r: not r.startswith("refs/remotes/")):
+        uc = (_git_out(root, "rev-parse", "-q", "--verify", f"{ref}^{{commit}}") or "").strip()
+        if uc:
+            return uc
+    return None
+
+
+def _blob(root: Path, rev: str, yol: str) -> str:
+    return (_git_out(root, "rev-parse", "-q", "--verify", f"{rev}:{yol}") or "").strip()
+
+
+def _tutulan_yollar(root: Path, report: dict) -> None:
+    """Dallı senkronun tuttuğu yönetici yolu değişiklikleri (S-128 P2 → `senkron-durum.json` "dallar"
+    "yonetici_bulgulari"): yönetici bir cihaz dalının değiştirdiği yönetici yolunu (politika vb.) ana dala almadı.
+    Kayıt açık sayılır, ta ki o cihaz dalının ucundaki dosya bu cihazdakiyle aynı olana dek (yönetici değişikliği
+    kendisi yaptı ya da cihaz ana dalı alıp geri döndü) ya da dal ortadan kalkana dek. Ağa çıkmaz, bir şey almaz."""
+    from . import senkron
+    from . import tekil
+    kayit = senkron.dal_durumu(root).get("yonetici_bulgulari")
+    if not isinstance(kayit, list):
+        return
+    acik: dict[tuple[str, str], str] = {}  # (dal, yol) -> ilk görülme
+    for e in kayit:
+        if not isinstance(e, dict):
+            continue
+        dal, yol = e.get("dal"), e.get("yol")
+        if not (isinstance(dal, str) and dal.startswith("cihaz/") and isinstance(yol, str) and yol):
+            continue
+        if (dal, yol) in acik:
+            continue
+        uc = _cihaz_dali_ucu(root, dal)
+        if not uc or _blob(root, uc, yol) == _blob(root, "HEAD", yol):
+            continue
+        acik[(dal, yol)] = str(e.get("ts") or "")
+    if not acik:
+        return
+    ogeler = sorted(acik)
+    report["info"]["cihazlar"]["tutulan_yollar"] = [{"dal": d, "yol": y, "ilk": acik[(d, y)]} for d, y in ogeler]
+    goster = [f"{tekil.cihaz_adi(root, d[len('cihaz/'):])}: {y}" for d, y in ogeler[:5]]
+    if len(ogeler) > 5:
+        goster.append(f"+{len(ogeler) - 5}")
+    report["warnings"].append(
+        f"cihaz dalındaki yönetici yolu değişikliği ana dala alınmadı ({'; '.join(goster)}). Senkron bunu bilerek "
+        "tutar: politika ve görünümler yalnız yöneticide değişir. İstiyorsan değişikliği bu cihazda kendin yap "
+        "(politika için insan onayıyla); istemiyorsan o cihaz ana dalı aldığında uyarı kendiliğinden kapanır")
 
 
 def _eski_motor(root: Path, report: dict, yid: str) -> None:

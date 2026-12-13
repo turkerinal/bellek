@@ -295,6 +295,43 @@ class Yonetici(DalliCase):
         self.sync(B)
         self.assertEqual((self.b / "policy.json").read_text(encoding="utf-8"), before)
 
+    def _doktor_tutulan(self, cihaz):
+        from bellek import doctor
+        rep = {"info": {"cihazlar": {}}, "warnings": [], "errors": []}
+        with self.on(cihaz):
+            doctor._tutulan_yollar(self.roots[cihaz], rep)
+        return rep
+
+    def test_doctor_tutulan_yonetici_yolunu_gosterir_ve_kendiliginden_kapanir(self):
+        with self.on(B):
+            self.set_policy(self.b, ornek_anahtar=True)
+        self.write(B, "B politika denemesi (doktor).")
+        self.sync(B)
+        self.sync(A)
+        rep = self._doktor_tutulan(A)
+        self.assertEqual(len(rep["warnings"]), 1, rep)
+        self.assertIn("policy.json", rep["warnings"][0])
+        self.assertEqual([(e["dal"], e["yol"]) for e in rep["info"]["cihazlar"]["tutulan_yollar"]],
+                         [(f"cihaz/{B}", "policy.json")])
+        self.assertEqual(rep["errors"], [])
+        # B ana dalı alır ve yöneticinin politikasına döner. Ana daldaki politika farkı B'de açık bulgudur
+        # (gönderim durur); kullanıcı terminalde onaylayınca (`commit --onayla`) B dalını gönderir.
+        r = self.sync(B)
+        self.assertFalse(r["ok"], r)
+        self.assertTrue(self._doktor_tutulan(A)["warnings"])  # B dalı hâlâ eski uçta: kayıt açık
+        with self.on(B):
+            self.assertTrue(vcs.approve_history(self.b, ["policy.json"]))
+        self.assertTrue(self.sync(B)["ok"])
+        self.sync(A)
+        self.assertTrue(senkron.dal_durumu(self.a)["yonetici_bulgulari"])  # iz durur
+        rep = self._doktor_tutulan(A)
+        self.assertEqual(rep["warnings"], [], rep)
+        self.assertNotIn("tutulan_yollar", rep["info"]["cihazlar"])
+
+    def test_doctor_tutulan_kayit_yoksa_sessiz(self):
+        rep = self._doktor_tutulan(A)
+        self.assertEqual((rep["warnings"], rep["info"]["cihazlar"]), ([], {}))
+
     def test_uydu_obur_uydunun_yonetici_yolunu_almaz(self):
         with self.on(B):
             self.set_policy(self.b, ornek_anahtar=True)
