@@ -121,6 +121,11 @@ def _fold_tr_hesap(text: str) -> str:
     for _ in range(3):
         t = t.translate(_TR_MAP).casefold()
         t = unicodedata.normalize("NFKD", t)
+        # Hızlı yol (sonuç aynı): ASCII metinde birleşen işaret ya da abugida işareti yoktur, süzgeç bir şey atmaz;
+        # küçük harfse casefold/çeviri değiştirmez (döngü biterdi), NFC kimliktir. NFKD büyük harf açtıysa ("𝐒"→"S")
+        # hızlı yol alınmaz, ikinci tur eskisi gibi döner. Katlanmış Türkçe neredeyse hep ASCII'dir.
+        if t.isascii() and t.lower() == t:
+            return t
         t = "".join(ch for ch in t if ch in _ABUGIDA_ISARET or not unicodedata.combining(ch))
         if t.casefold() == t and t.translate(_TR_MAP) == t:  # NFKD büyük harf ya da ı açtıysa ikinci tur
             break
