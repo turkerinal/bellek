@@ -1393,7 +1393,7 @@ yanlış PIN sınırı; her olay denetimde. Uzak onay kurulu değilken Telegram'
 kanalı geri uyumluluk için aynen çalışır. Kalan risk (aynı kullanıcıyla keyfi kod çalıştıran süreç ayarı yeniden
 yazabilir) belgede; savunması kabuk kapısının sır okuma sınıfıdır (kapının kipi değiştirilmedi).
 
-**S-140: motor dışı commit'in bulgusunu ajan da geri alır, kapı gevşemeden (2026-12-13).** Bulgu (laptop): görev
+**S-140: motor dışı commit'in bulgusunu ajan da geri alır, kapı gevşemeden (2026-12-13, 0.88.0).** Bulgu (laptop): görev
 notu motorun commit'iyle yazıldı, bir dakika sonra motor dışı bir commit notu elle değiştirdi; doctor "motor dışı
 commit" ve D14 HATA verdi. Stop ve doctor ajana `git revert` / `git checkout <taban> -- <yol>` öneriyordu, kabuk
 kapısı ikisini de (`.git/` yazımı) engelledi; `commit --geri-al` yalnız commit'lenmemiş değişikliği tanıyordu,

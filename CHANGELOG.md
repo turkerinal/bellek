@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.88.0 — 2026-12-13
+
+Agents can undo a commit made outside the engine with `bellek commit --geri-al` (S-140), and a commit attempted in a
+sandbox that mounts `.git` read-only is postponed instead of being counted as a git failure.
+
+- **A commit from a sandbox with a read-only `.git` is postponed, not counted as a failure.** Some agent sandboxes
+  mount `.git` read-only. The engine wrote the note, the commit failed and was counted as a git error. The change now
+  stays in the working tree and the next commit outside the sandbox records it.
+
 - **Agents can undo a commit made outside the engine without loosening the shell gate (S-140).** When a note or a
   protected file was changed in a `git commit` made outside the engine, doctor reported "motor dışı commit" and D14,
   and the Stop hook and doctor told the agent to run `git revert` or `git checkout`, which the shell gate blocks.
