@@ -57,6 +57,7 @@ VARSAYILAN_SURE_SAAT = 24
 AZAMI_SURE_SAAT = 24 * 14
 VARSAYILAN_ZAMAN_ASIMI = 600
 AZAMI_ZAMAN_ASIMI = 6 * 3600
+SAAT_KAYMASI = timedelta(hours=1)  # cihaz saatleri arasında tanınan kayma
 CIKTI_AZAMI = 64 * 1024
 BASLIK_AZAMI = 120
 METIN_AZAMI = 8000
@@ -365,6 +366,11 @@ def dogrula(root: Path, rec: dict, now: str) -> list[str]:
     bas, son = _parse(rec.get("olusturma")), _parse(rec.get("son"))
     if bas is None or son is None or not timedelta(hours=1) <= son - bas <= timedelta(hours=AZAMI_SURE_SAAT):
         sorun.append(f"süre geçersiz (oluşturma ile son arası 1 saat - {AZAMI_SURE_SAAT // 24} gün olmalı)")
+    # İleri tarihli oluşturma: `son - olusturma` sınırı tutsa da iş yıllarca "bekliyor" kalır ve süre sınırı boşa
+    # çıkardı. Cihaz saatleri arasındaki kayma için SAAT_KAYMASI payı tanınır.
+    n = _parse(now)
+    if bas is not None and n is not None and bas > n + SAAT_KAYMASI:
+        sorun.append("oluşturma zamanı gelecekte (gönderen cihazın saati ileri ya da kayıt elle yazılmış)")
     za = rec.get("zaman_asimi")
     if isinstance(za, bool) or not isinstance(za, int) or not 1 <= za <= AZAMI_ZAMAN_ASIMI:
         sorun.append(f"zaman aşımı geçersiz (1-{AZAMI_ZAMAN_ASIMI} sn)")
