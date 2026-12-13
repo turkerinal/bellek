@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.87.0 — 2026-12-13
+
+Fixes from a security audit (symbolic links from other devices, sync remotes, secret masking, the vector socket
+folder, device backup restore), on-screen approvals from Telegram (S-139), shorter supersede chains (S-138), search
+by the other common name of a thing (S-137), faster large vaults with the same results, Windows and macOS fixes, and
+new coverage tests.
+
 - **The Hermes plugin keeps the turn when the hook returns odd output.** If the hook's context came back as
   something other than text, joining the parts failed and the Hermes turn raised an error. Such output is now
   treated as no context. The plugin had no tests before; it now has.
