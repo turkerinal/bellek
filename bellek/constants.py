@@ -61,6 +61,14 @@ CONSTANTS: dict[str, dict] = {
     # S-137: yakın anlam alternatifiyle eşleşen terim r_idf'inin bu katıyla sayılır (asıl sözcük önde kalır).
     # Kapıyı değiştirmez; 0,9'un altında olduğu için alternatif tek başına açık sorgu kapısını (explicit_term_r_idf) açmaz.
     "yakin_anlam_agirlik": {"value": 0.8, "class": "BASLANGIC", "ref": "test:test_recall_yakin_anlam"},
+    # S-138 yedek eşleşme: çok terimli sorguda kapı iki ortak kavram ister; asıl isabet sayısı yedek_az_esik'in
+    # altındaysa, yalnız TEK ayırt edici kavramı paylaşan (değeri ≥ yedek_terim_r_idf, yakın anlamda 0,8 katı dahil)
+    # kayıtlar en çok yedek_en_cok tane, skoru yedek_agirlik ile çarpılıp asıl isabetlerin arkasına eklenir.
+    "yedek_modlar": {"value": ("explicit",), "class": "BASLANGIC", "ref": "test:test_recall_yedek"},
+    "yedek_az_esik": {"value": 1, "class": "BASLANGIC", "ref": "test:test_recall_yedek"},
+    "yedek_terim_r_idf": {"value": 0.85, "class": "BASLANGIC", "ref": "test:test_recall_yedek"},
+    "yedek_agirlik": {"value": 0.5, "class": "BASLANGIC", "ref": "test:test_recall_yedek"},
+    "yedek_en_cok": {"value": 3, "class": "BASLANGIC", "ref": "test:test_recall_yedek"},
     "missing_score_mult": {"value": 0.4, "class": "BASLANGIC", "ref": "fixture:stale"},
     "stale_score_mult": {"value": 0.7, "class": "BASLANGIC", "ref": "fixture:stale"},
     # --- blok (passage) ---

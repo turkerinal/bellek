@@ -457,6 +457,10 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
     for x in conn.execute(f"SELECT id, term FROM terms WHERE id IN ({','.join('?' * len(vsets))})", list(vsets)):
         vsets[x["id"]].add(x["term"])
     syn_w = C.get("yakin_anlam_agirlik")
+    # S-138 yedek eşleşme: çok terimli sorguda (ayırt edici ≥ 2), tek güçlü ortak kavram.
+    yedek_acik = len(disc) >= 2 and mode in C.get("yedek_modlar")
+    yedek_r = C.get("yedek_terim_r_idf")
+    yedek: list = []
     for r in rows:
         vset = vsets[r["id"]]
         shared = [t for t in qterms if t in vset]
@@ -486,38 +490,60 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
         if not ok and mode == "explicit":
             ok = any(val[t] >= C.get("explicit_term_r_idf") for t in shared_disc)
         if not ok:
+            # S-138: kapıyı tek ortak kavramla kaçıran kayıt yedek adaydır; yalnız sonuç yok/çok azsa kullanılır.
+            if yedek_acik and shared_disc and max(val[t] for t in shared_disc) >= yedek_r:
+                yedek.append((r, vset, shared, val, syn_hit, s_r))
             continue
-        title_terms = textnorm.term_set(r["text"])
-        s_title = sum(val[t] for t in shared if t in title_terms or (t in syn_hit and all(x in title_terms for x in syn_hit[t])))
-        weight = (s_r + C.get("title_weight") * s_title) / math.log(10 + len(vset))
-        score = weight * status_mult(r["source_status"]) * kind_mult(r["kind"], r["authored_by"])
-        # İsim = yapısal ad alanları (entity/attribute/skill). id slug'ı metinden türediği
-        # için DAHİL DEĞİL: dahil edilirse her eşleşen kayıt aynı boost'u alır (ölü boost).
-        name_terms = textnorm.term_set(" ".join(filter(None, [r["entity"], r["attribute"], r["skill_name"]])))
-        name_score = len(set(qterms) & name_terms) / len(qterms)
-        unit = C.get("boost_unit")
-        boost = C.get("boost_name") * unit * name_score
-        if r["kind"] == "task":
-            if r["task_state"] in ("done", "cancelled"):
-                boost += C.get("boost_done_task") * unit
-            elif r["due"] and r["due"][:10] <= today:
-                boost += C.get("boost_due_task") * unit
-        score += boost
-        bq = [syn_hit[t][0] if t in syn_hit else t for t in qterms] if syn_hit else qterms
-        heading, block, _ = best_block(r["body"], r["text"], bq)
-        ex = {}
-        if explain:
-            ex = {"shared": shared, "r_idf": {t: round(val[t], 4) for t in shared}, "sum_r_idf": round(s_r, 4),
-                  "len_V": len(vset), "weight": round(weight, 4), "status_mult": status_mult(r["source_status"]),
-                  "kind_mult": kind_mult(r["kind"], r["authored_by"]),
-                  "boost": round(boost, 4), "gate": "single" if len(qterms) == 1 else f"multi(min_shared={need})", "discriminative": sorted(disc)}
-            if syn_hit:
-                ex["yakin_anlam"] = {t: list(a) for t, a in syn_hit.items()}
-        passed.append(Hit(r["id"], r["kind"], r["scope"], r["text"], score,
-                          confidence(r["source_type"], r["source_status"]), r["source_status"],
-                          r["created"], block, heading, ex, r["authored_by"]))
+        passed.append(_hit(r, vset, shared, val, syn_hit, s_r, qterms, need, disc, today, explain))
+    if yedek and len(passed) < C.get("yedek_az_esik"):
+        mult = C.get("yedek_agirlik")
+        extra = [_hit(r, vset, shared, val, syn_hit, s_r, qterms, need, disc, today, explain, yedek=mult)
+                 for r, vset, shared, val, syn_hit, s_r in yedek]
+        extra.sort(key=lambda h: (-h.score, _neg(h.created), h.id))
+        extra = extra[:C.get("yedek_en_cok")]
+    else:
+        extra = []
+    # Yedek isabetler her zaman asıl isabetlerin ARKASINDA durur (skorları ne olursa olsun).
     passed.sort(key=lambda h: (-h.score, _neg(h.created), h.id))
+    passed += extra
     return _Lex(qterms, passed, [r["id"] for r in rows], deduped, "below_threshold")
+
+
+def _hit(r, vset, shared, val, syn_hit, s_r, qterms, need, disc, today, explain, yedek: float = 0.0) -> Hit:
+    """Kapıdan geçen (ya da yedek, S-138) kaydın skoru ve isabeti. yedek > 0: skor bu katla çarpılır."""
+    title_terms = textnorm.term_set(r["text"])
+    s_title = sum(val[t] for t in shared if t in title_terms or (t in syn_hit and all(x in title_terms for x in syn_hit[t])))
+    weight = (s_r + C.get("title_weight") * s_title) / math.log(10 + len(vset))
+    score = weight * status_mult(r["source_status"]) * kind_mult(r["kind"], r["authored_by"])
+    # İsim = yapısal ad alanları (entity/attribute/skill). id slug'ı metinden türediği
+    # için DAHİL DEĞİL: dahil edilirse her eşleşen kayıt aynı boost'u alır (ölü boost).
+    name_terms = textnorm.term_set(" ".join(filter(None, [r["entity"], r["attribute"], r["skill_name"]])))
+    name_score = len(set(qterms) & name_terms) / len(qterms)
+    unit = C.get("boost_unit")
+    boost = C.get("boost_name") * unit * name_score
+    if r["kind"] == "task":
+        if r["task_state"] in ("done", "cancelled"):
+            boost += C.get("boost_done_task") * unit
+        elif r["due"] and r["due"][:10] <= today:
+            boost += C.get("boost_due_task") * unit
+    score += boost
+    bq = [syn_hit[t][0] if t in syn_hit else t for t in qterms] if syn_hit else qterms
+    heading, block, _ = best_block(r["body"], r["text"], bq)
+    ex = {}
+    if explain:
+        ex = {"shared": shared, "r_idf": {t: round(val[t], 4) for t in shared}, "sum_r_idf": round(s_r, 4),
+              "len_V": len(vset), "weight": round(weight, 4), "status_mult": status_mult(r["source_status"]),
+              "kind_mult": kind_mult(r["kind"], r["authored_by"]),
+              "boost": round(boost, 4), "gate": "single" if len(qterms) == 1 else f"multi(min_shared={need})", "discriminative": sorted(disc)}
+        if syn_hit:
+            ex["yakin_anlam"] = {t: list(a) for t, a in syn_hit.items()}
+    if yedek:
+        score *= yedek
+        if explain:
+            ex["yedek"] = yedek
+    return Hit(r["id"], r["kind"], r["scope"], r["text"], score,
+                      confidence(r["source_type"], r["source_status"]), r["source_status"],
+                      r["created"], block, heading, ex, r["authored_by"])
 
 
 def _neg(created: str) -> tuple:
