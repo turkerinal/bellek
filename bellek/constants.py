@@ -247,6 +247,9 @@ CONSTANTS: dict[str, dict] = {
     # dikkat satırı (kısa ağ kesintisi gürültü yapmaz; yedeğin saatlerce geride kalması sessiz geçmez).
     "senkron_kritik_saat": {"value": 6, "class": "VARSAYILAN", "ref": "test:test_otosenkron.Durum"},
     # Çalışan otomatik senkron işaretçisi (pid) bu yaştan eskiyse bayat sayılır ve yeni tetiklemeyi engellemez.
+    # Aynı araç çağrısını işleyen ikinci kanca kopyasının (küresel köprü + kasanın kendi kancası) aynı günlük/sayaç
+    # satırını yazmadığı pencere (sn). Kopyalar ~0,2-1 sn arayla koşar (ölçüm: kasa günlüğü 2026-12-12).
+    "kanca_tekil_sn": {"value": 10, "class": "VARSAYILAN", "ref": "test:test_kanca_tekil.KancaTekil"},
     "senkron_kilit_bayat_sn": {"value": 1800, "class": "VARSAYILAN", "ref": "test:test_otosenkron.Kanca"},
     # --- fixture tabanı (Faz 0') ---
     "fixture_recall5_floor": {"value": 0.90, "class": "BASLANGIC", "ref": "fixture:tr32"},

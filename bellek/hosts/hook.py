@@ -257,7 +257,8 @@ def _agy_early(root: Path, payload: dict, event: str | None) -> str | None:
     elif event in ("PostInvocation", "SessionEnd", "PreCompact"):
         return _emit("agy", event)
     # PreToolUse hiçbir zaman susturulmaz: vault alt dizininde agy'nin vault kancasını yükleyip yüklemediği doğrulanmadı,
-    # kapıyı iki kez çalıştırmak zararsız, atlamak açıktır.
+    # kapıyı iki kez çalıştırmak zararsız, atlamak açıktır. İki kopyanın aynı günlük/sayaç satırını iki kez yazmasını
+    # `handle` içindeki `audit.tekil_cagri` önler (kanca çift koşması, 2026-12-13).
     if event != "PreToolUse" and payload.get("_bridge") and _agy_local_hooks(root, payload.get("cwd")):
         return _emit("agy", event or "")  # küresel köprü: vault'un kendi kancası zaten aynı olayı işliyor
     return None
@@ -387,7 +388,11 @@ def handle(host: str, root: Path, payload: dict, event: str | None, now: str) ->
         event = _agy_event(event, payload)
     ev = event or payload.get("hook_event_name")
     if ev == "PreToolUse":
-        return _pre_tool(host, root, _clean(payload), now)
+        payload = _clean(payload)
+        # Küresel köprü + kasanın kendi kancası aynı çağrıyı iki kez getirir: kapı İKİ kopyada da karar verir
+        # (hangisinin yüklendiği doğrulanamaz), ama aynı günlük/sayaç satırı yalnız bir kez yazılır.
+        with audit.tekil_cagri(_cagri_izi(host, payload)):
+            return _pre_tool(host, root, payload, now)
     if _kanca_sessiz() or _tasinmis(root):
         return ""
     from .. import constants as C
@@ -406,6 +411,26 @@ def handle(host: str, root: Path, payload: dict, event: str | None, now: str) ->
             return _handle(host, root, payload, event, now)
         finally:
             lock.__exit__(None, None, None)
+
+
+_CAGRI_KIMLIK = ("tool_use_id", "toolCallId", "tool_call_id", "callID", "call_id")
+
+
+def _cagri_izi(host: str, payload: dict) -> str | None:
+    """Araç çağrısının kopyalar arasında aynı kalan parmak izi: host, oturum, araç adı, araç girdisi ve host'un verdiği
+    çağrı kimliği (Claude `tool_use_id`, agy `toolCall.id`, OpenCode `callID`). Köprünün eklediği `_bridge` ve kancanın
+    kendi alanları dışarıda kalır. Kimlik yoksa aynı girdili iki çağrı `kanca_tekil_sn` içinde tek sayılır."""
+    try:
+        kimlik = [payload.get(k) for k in _CAGRI_KIMLIK if payload.get(k) not in (None, "")]
+        tc = payload.get("toolCall")
+        if isinstance(tc, dict) and tc.get("id") not in (None, ""):
+            kimlik.append(tc.get("id"))
+        iz = {"host": host, "session": str(payload.get("session_id") or payload.get("conversationId") or ""),
+              "tool": str(payload.get("tool_name") or ""), "input": payload.get("tool_input"), "id": kimlik}
+        return hashlib.sha256(json.dumps(iz, ensure_ascii=False, sort_keys=True, default=str)
+                              .encode("utf-8")).hexdigest()
+    except (TypeError, ValueError):
+        return None
 
 
 def _clean(v):
