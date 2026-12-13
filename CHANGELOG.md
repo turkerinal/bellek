@@ -6,7 +6,7 @@
   and cut to 64 KB only afterwards, so a command that writes without stopping (up to the 10-minute timeout) could
   use up the target device's memory. Output is now read as it comes and only its first and last 32 KB are kept; the
   saved `cikti.txt` is the same as before. A leftover child process that keeps the output open no longer makes the
-  run wait forever after the timeout.
+  run wait forever after the timeout. `bellek is bitir --cikti-dosyasi` likewise reads only the file's last 64 KB.
 - **Long supersede chains can be shortened, and the doctor names the record to fix.** A lesson corrected step by
   step builds a chain of `--supersedes` links; a real vault had six chains of five or more links, the longest 13.
   The doctor's "supersede chain ≥5" warning listed the oldest links in alphabetical order, so the record to look at
