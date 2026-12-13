@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **The nightly card maintenance no longer moves a lesson into the project it is already in.** When a lesson moved
+  to a project still did not fit that project's card, the model could name the same project again, and each move
+  added another `[project]` prefix and another link to the supersede chain (`[bellek] [bellek] [bellek] [bellek] …`
+  in a real vault, and the doctor's "supersede chain ≥5" warning). A lesson already in that project is now kept,
+  and a move replaces an earlier prefix instead of stacking it.
+
 ## 0.86.0 — 2026-12-13
 
 - **The lead's merge timer interval is yours to pick (S-136).** `bellek sync --zamanlayici kur --aralik 5` sets up

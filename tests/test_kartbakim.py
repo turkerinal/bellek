@@ -121,6 +121,24 @@ class KartBakim(VaultCase):
             conn.close()
         self.assertEqual(n, len(moved))
 
+    def test_ayni_projedeki_ders_yeniden_tasinmaz(self):
+        """Taşınan ders o projenin kartında yine sığmayınca model aynı projeyi derse "[p] [p] …" öneki ve süpersede
+        zinciri büyür (kasada "[bellek] [bellek] [bellek] [bellek] Kurulum sınamasında …"); zaten oradaysa tutulur."""
+        self.run_card(fake(karar="proje", hedef="bellek"))
+        conn = index.connect(self.root)
+        try:
+            row = conn.execute("SELECT * FROM notes_meta WHERE scope='bellek' AND kind='lesson'").fetchone()
+        finally:
+            conn.close()
+        self.assertTrue(row["text"].startswith("[bellek] ") and not row["text"].startswith("[bellek] [bellek]"))
+        d = kartbakim.decide(llm.Config(fetch=fake(karar="proje", hedef="bellek")), row, [], set(), PROJ)
+        self.assertEqual(d["karar"], "tut")
+
+    def test_tasima_oneki_yigilmaz(self):
+        self.assertEqual(kartbakim.strip_scope_prefix("[bellek] [bellek] [bellek] Kural."), "Kural.")
+        self.assertEqual(kartbakim.strip_scope_prefix("[raw-sr-project] [raw-sr] Ağır işler sıraya."), "Ağır işler sıraya.")
+        self.assertEqual(kartbakim.strip_scope_prefix("Kural [bellek] içinde."), "Kural [bellek] içinde.")
+
     def test_gece_basina_ust_sinir(self):
         s = self.run_card(fake(karar="proje", hedef="bellek"), max_actions=1)
         self.assertLessEqual(len(s["rescoped"]) + len(s["archived"]), 1)
