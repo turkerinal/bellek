@@ -1021,7 +1021,7 @@ class SocketPathLimit(unittest.TestCase):
         d = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, d, True)
         mid = d / ("x" * max(1, 70 - len(str(d))))  # yol ≈ 70 + 1 + 37 = 108 bayt: macOS'ta aşar, Linux'ta sığar mı bakılır
-        mid.mkdir()
+        mid.mkdir(mode=0o700)  # gerçek XDG_RUNTIME_DIR 0700; başkasına açık dizin soket için kullanılmaz
         mac = self._sp(mid, "darwin")
         self.assertLessEqual(len(os.fsencode(str(mac))), 103)
         self.assertEqual(mac.parent, Path("/tmp") / f"bellek-{os.getuid()}")

@@ -388,3 +388,21 @@ class LeftoverDoesNotBlock(SyncCase):
                 self.sync(self.a, push=True)
         self.assertIn("commit dışı", str(ctx.exception))
         self.assertEqual(q.read_text(encoding="utf-8"), "A\n")
+
+
+@unittest.skipUnless(os.name == "posix", "sembolik bağlantı POSIX'te sınanır")
+class GelenBaglanti(SyncCase):
+    """Uzaktan gelen yeni sembolik bağlantı birleştirilmez: sonraki yazımlar onu izleyip kasa dışına yazardı."""
+
+    def test_gelen_sembolik_baglanti_birlestirilmez(self):
+        dis = self.tmp / "kasa-disi"
+        dis.mkdir()
+        os.symlink(dis, self.b / "notes-2027")
+        git(self.b, "add", "-A")
+        self.assertEqual(git(self.b, "commit", "-q", "-m", "bağlantı").returncode, 0)
+        self.assertEqual(git(self.b, "push", "-q", "origin", self.branch).returncode, 0)
+        with self.assertRaises(senkron.SyncError) as cm:
+            self.sync(self.a, push=False)
+        self.assertIn("sembolik bağlantı", str(cm.exception))
+        self.assertFalse((self.a / "notes-2027").is_symlink())
+        self.assertEqual(git(self.a, "status", "--porcelain").stdout.strip(), "")

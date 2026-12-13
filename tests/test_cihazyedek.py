@@ -323,3 +323,33 @@ class Cli(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PaketSecenekEnjeksiyonu(unittest.TestCase):
+    """Kasadaki paket başka cihazdan gelir: uzak adresi ya da dal `-` ile başlarsa git'e seçenek olarak geçmez."""
+
+    def test_tire_ile_baslayan_uzak_ya_da_dal_klonlanmaz(self):
+        from bellek import cihazyedek
+        td = Path(tempfile.mkdtemp(prefix="bellek-cy-enj-"))
+        self.addCleanup(shutil.rmtree, td, ignore_errors=True)
+        for bilgi in ({"uzak": f"--upload-pack=touch {td / 'X'}; git-upload-pack"},
+                      {"uzak": "https://ornek.invalid/a.git", "dal": "--orphan=x"}):
+            with self.subTest(bilgi), mock.patch.object(cihazyedek.subprocess, "run") as run:
+                sat = cihazyedek._proje_geri("p", {}, bilgi, td / "projeler", False)
+                self.assertFalse(run.called, "git klonu çağrılmamalı")
+                self.assertIn("geçersiz", " ".join(sat))
+        self.assertFalse((td / "X").exists())
+
+    @unittest.skipUnless(POSIX, "sembolik bağlantı")
+    def test_izlenmeyen_dosya_baglanti_ile_proje_disina_yazilmaz(self):
+        from bellek import cihazyedek
+        td = Path(tempfile.mkdtemp(prefix="bellek-cy-bag-"))
+        self.addCleanup(shutil.rmtree, td, ignore_errors=True)
+        hedef, dis = td / "projeler" / "p", td / "dis"
+        hedef.mkdir(parents=True)
+        dis.mkdir()
+        (hedef / ".git").mkdir()
+        os.symlink(dis, hedef / "bag")
+        sat = cihazyedek._proje_geri("p", {"izlenmeyen/bag/anahtar": b"x"}, {}, td / "projeler", False)
+        self.assertFalse((dis / "anahtar").exists(), sat)
+        self.assertIn("dışını", " ".join(sat))

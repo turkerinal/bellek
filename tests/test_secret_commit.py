@@ -59,6 +59,30 @@ class FileRules(VcsCase):
         self.assertIn("aws_access_key", filescan.reason("a.txt", b"x\n" + AWS.encode() + b"\n", new=False, base=b"x\n"))
 
 
+class Utf16(VcsCase):
+    """Windows PowerShell'in varsayılan UTF-16 çıktısı NUL taşır: ikili sayılıp taranmadan geçmemeli."""
+
+    def test_utf16_belirtec_yakalanir(self):
+        for veri in ((f"token {GH}\r\n").encode("utf-16"),          # BOM'lu (Out-File, `>`)
+                     (f"token {GH}\r\n").encode("utf-16-le"),       # BOM'suz
+                     (f"token {GH}\r\n").encode("utf-16-be")):
+            with self.subTest(veri[:4]):
+                self.assertIn("github_token", filescan.reason("notlar/cikti.txt", veri, new=True) or "")
+        base = "eski satir\r\n".encode("utf-16")
+        self.assertIsNone(filescan.reason("a.txt", base + "yeni\r\n".encode("utf-16-le"), new=False, base=base))
+        self.assertIn("github_token", filescan.reason("a.txt", base + f"{GH}\r\n".encode("utf-16-le"),
+                                                      new=False, base=base) or "")
+
+    def test_gercek_ikili_hala_taranmaz(self):
+        self.assertIsNone(filescan.reason("img/a.png", b"\x89PNG\r\n\x1a\n\x00\x00" + bytes(range(256)) * 4, new=True))
+        self.assertIsNone(filescan.utf16_text(b"\x89PNG\r\n\x1a\n\x00\x00" + bytes(range(256)) * 4))
+
+    def test_utf16_dosya_commit_edilmez(self):
+        put(self.root, "notlar/ps.txt", (f"$env:TOKEN = {GH}\r\n").encode("utf-16"))
+        stop(self.root)
+        self.assertNotIn("notlar/ps.txt", tracked(self.root))
+
+
 class SecretCommit(VcsCase):
     def setUp(self):
         super().setUp()
