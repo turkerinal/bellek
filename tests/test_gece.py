@@ -601,6 +601,22 @@ class GeceCliAutoDetectTest(VaultCase):
         self.assertIn("1. opencode/turker/m", d_out)
         self.assertIn("3. claude/sonnet", d_out)
 
+    @SYSTEMD_ONLY
+    def test_chain_install_with_timeout_writes_env_and_rejects_invalid(self):
+        _make_fake_systemctl(self.bindir, self.ctl_log, available=True)
+        _make_fake_opencode(self.bindir, self.cli_log)
+        rc, out, err = self.run_cli("gece", "kur", "--zincir", "opencode:turker/m",
+                                    "--timeout", "300", "--vault", str(self.root))
+        self.assertEqual(rc, 0, f"out={out}\nerr={err}")
+        env_txt = (self.cfg / "bellek" / "gece.env").read_text(encoding="utf-8")
+        self.assertIn("BELLEK_LLM_TIMEOUT=300", env_txt)
+        cfg = json.loads((self.cfg / "bellek" / "gece.json").read_text(encoding="utf-8"))
+        self.assertEqual(cfg.get("timeout"), 300)
+        rc_bad, out_bad, err_bad = self.run_cli("gece", "kur", "--zincir", "opencode:turker/m",
+                                                "--timeout", "0", "--vault", str(self.root))
+        self.assertNotEqual(rc_bad, 0)
+        self.assertIn("--timeout", out_bad + err_bad)
+
     def test_chain_install_refuses_when_no_link_works(self):
         _make_fake_systemctl(self.bindir, self.ctl_log, available=True)
         _make_fake_opencode(self.bindir, self.cli_log, run_error="quota exceeded")

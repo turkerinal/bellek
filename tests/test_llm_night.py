@@ -680,4 +680,23 @@ class CLIBackend(VaultCase):
         self.assertEqual(rc2, 0)
         self.assertLessEqual(len(self.calls()), 2, "run_llm + run_card toplam CLI çağrısı tavanı aşmamalı")
 
+    def test_cli_timeout_from_env_used_in_subprocess(self):
+        seen_timeouts: list[float] = []
+        real_run = llm._run_cli_proc
+
+        def spy(cmd, cwd, env, timeout):
+            seen_timeouts.append(timeout)
+            return real_run(cmd, cwd, env, timeout)
+
+        env = {**self.env, "BELLEK_LLM_ZINCIR": "opencode:turker/m, claude:sonnet",
+               "BELLEK_LLM_TIMEOUT": "300",
+               "FAKE_CLI_REPLY": json.dumps({"etiket": "farkli", "guven": 0.9})}
+        with mock.patch.dict(os.environ, env, clear=False), \
+                mock.patch.object(llm, "_run_cli_proc", side_effect=spy):
+            cfg = llm.load_config()
+            self.assertTrue(cfg.cli)
+            self.assertEqual(cfg.timeout, 300.0)
+            llm.judge(cfg, A, B)
+        self.assertEqual(seen_timeouts, [300.0])
+
 
