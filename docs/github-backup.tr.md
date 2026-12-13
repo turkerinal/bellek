@@ -26,7 +26,8 @@ verirseniz) onay penceresi ayrı bir süreçte **süresiz** açılır; komut hem
 Kendi terminalinizden `./bellek github kur` çalıştırırsanız anında onaylarsınız.
 
 Otomatik senkron: her oturum başında ve tur sonunda (commit'ten sonra) ayrık ve sessiz bir
-`bellek sync --otomatik` çalışır; en çok `senkron_min_aralik_sn` (120 sn) aralıkla, üst üste binmeden.
+`bellek sync --otomatik` çalışır; en çok `senkron_min_aralik_sn` (300 sn = 5 dakika) aralıkla, üst üste binmeden.
+Oturum sonu da bu tabanı atlamaz: aralık içindeki tetik kuyruğa girer, aralık dolunca çalışır; tetik kaybolmaz.
 Her gönderimden önce deponun private olduğu yeniden doğrulanır (1 saat önbellek, S-115; doğrulanamıyorsa son
 başarılı doğrulama 7 günden yeniyse gönderilir). Depo public çıkarsa gönderim durur, otomatik senkron
 kapanır ve `bellek doctor` HATA verir. Doğrulama platformdan bağımsızdır (elle `bellek sync` dahil): GitHub'da

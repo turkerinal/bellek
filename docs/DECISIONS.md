@@ -567,8 +567,10 @@ tahmin edilmez) → depo doluysa bu vault'la ORTAK GEÇMİŞ aranır; ilgisizse 
 
 **Otomatik senkron.** Kanca: `SessionStart` ve `Stop`ta (tur sonu commit'inden SONRA) onaylıysa ve uzak
 varsa ayrık bir `bellek sync --otomatik` başlatılır (`start_new_session`, stdio devnull). TETİKLEME ASLA
-BLOKLAMAZ; aralık `senkron_min_aralik_sn` (120) ve `.locks/senkron.json` pid işaretçisiyle debounce edilir
-(bayat pid `senkron_kilit_bayat_sn` sonrası yok sayılır). Kanca arızası turu düşürmez (fail-open, sayılır).
+BLOKLAMAZ; aralık `senkron_min_aralik_sn` (300) ve `.locks/senkron.json` pid işaretçisiyle debounce edilir
+(bayat pid `senkron_kilit_bayat_sn` sonrası yok sayılır). 2026-12-13 (kullanıcı kuralı): kasa 5 dakikada
+birden sık senkronlanmaz — oturum sonu (SessionEnd/SessionIdle) da aralığı ATLAMAZ; o andaki tetik
+kaybolmaz, aralık dolunca çalışan gecikmeli süreçle gider. Kanca arızası turu düşürmez (fail-open, sayılır).
 `bellek sync --otomatik`: TTY şartı YOKTUR çünkü onay insandan alınmıştır; her push ÖNCESİ uzak deponun
 private olduğu `github.repo_is_private` ile doğrulanır ve doğrulama `senkron_gizlilik_cache_saat` (24) saat
 önbelleğe yazılır. Depo PUBLIC ise gönderim yapılmaz ve otomatik senkron KAPATILIR (doctor HATA verir).

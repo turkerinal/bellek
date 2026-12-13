@@ -229,7 +229,9 @@ CONSTANTS: dict[str, dict] = {
     # --- otomatik senkron (S-61) ---
     # Kancanın art arda tetiklediği otomatik senkronlar arasındaki en kısa aralık (sn): her Stop/SessionStart
     # ağa çıkmasın; insan onaylı kurulumdan sonra cihazlar kendiliğinden eşitlenir.
-    "senkron_min_aralik_sn": {"value": 120, "class": "VARSAYILAN", "ref": "test:test_otosenkron.Kanca"},
+    # 2026-12-13 (kullanıcı kuralı): kasa senkronu 5 dakikada bir olsun, daha sık çalışmasın. Oturum sonu da
+    # (SessionEnd/SessionIdle) aralığa UYAR; tetik kaybolmaz, aralık dolunca gecikmeli süreçle gider (S-69).
+    "senkron_min_aralik_sn": {"value": 300, "class": "VARSAYILAN", "ref": "test:test_otosenkron.Kanca"},
     # S-69: oturum başında kart kurulmadan önce yapılan SINIRLI çekim (fetch) bütçesi (sn) ve ardışık oturum açılışları
     # arasındaki en kısa aralık. Kanca host zaman aşımı 5 sn: fetch en çok bu kadar bekler, yetmezse arka plana bırakılır.
     "senkron_baslangic_cekim_sn": {"value": 2.0, "class": "VARSAYILAN", "ref": "test:test_otosenkron.Gecis"},

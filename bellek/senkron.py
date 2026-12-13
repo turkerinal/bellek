@@ -1295,13 +1295,14 @@ def baslangic_cek(root: Path, now: str) -> dict:
         return {"cekildi": False, "neden": "hata"}
 
 
-def spawn_auto(root: Path, now: str, popen=None, zorla: bool = False) -> dict:
+def spawn_auto(root: Path, now: str, popen=None) -> dict:
     """Kancadan ayrık, sessiz bir `bellek sync --otomatik` başlatır. ASLA beklemez/bloklamaz.
 
     Atlama nedenleri: otomatik kapalı, uzak yok, bir senkron çalışıyor. Son tetiklemeden bu yana
-    `senkron_min_aralik_sn` geçmediyse (S-69) tetik KAYBOLMAZ: aralığın dolacağı ana kadar bekleyen tek bir
-    ayrık "gecikmeli" süreç başlatılır (kuyruk ucu); o ana dek gelen tüm commit'ler onunla gider.
-    `zorla` (SessionEnd/SessionIdle): aralığı yok sayar. Dönüş: {"tetiklendi": bool, "neden"?, "pid"?}."""
+    `senkron_min_aralik_sn` (300) geçmediyse (S-69) tetik KAYBOLMAZ: aralığın dolacağı ana kadar bekleyen tek
+    bir ayrık "gecikmeli" süreç başlatılır (kuyruk ucu); o ana dek gelen tüm commit'ler onunla gider.
+    Oturum sonu (SessionEnd/SessionIdle) de aralığa UYAR: kasa 5 dakikada birden sık senkronlanmaz.
+    Dönüş: {"tetiklendi": bool, "neden"?, "pid"?}."""
     root = Path(root)
     if not otomatik_etkin(root):
         return {"tetiklendi": False, "neden": "kapalı"}
@@ -1317,7 +1318,7 @@ def spawn_auto(root: Path, now: str, popen=None, zorla: bool = False) -> dict:
     if kilit_durum(root, now)["calisiyor"]:
         return {"tetiklendi": False, "neden": "çalışıyor"}
     gecikme = 0
-    if not zorla and gecen < aralik:
+    if gecen < aralik:
         gecikme = max(1, int(aralik - gecen) + 1)
     cmd = [*_launcher(), "sync", "--otomatik", "--vault", str(root)]
     if gecikme:
