@@ -46,7 +46,7 @@ class Temizle(VaultCase):
             "\\\\wsl.localhost\\Ubuntu\\home\\ayse\\v\\a.md": "~\\v\\a.md",
             "//wsl$/Ubuntu/home/ayse/v": "~/v",
             "/var/home/ayse/v/a.md": "~/v/a.md",
-            "/Users/Ayse Kaya/v/a.md": "~/v/a.md",
+            "/Users/user Kaya/v/a.md": "~/v/a.md",
             "C:\\Users\\Ayse Nur Kaya\\v\\a.md": "~\\v\\a.md",
             "'C:\\\\Users\\\\Ayse Kaya\\\\v'": "'~\\\\v'",
         }
@@ -54,7 +54,7 @@ class Temizle(VaultCase):
             with self.subTest(girdi=girdi):
                 self.assertEqual(hatarapor.temizle(girdi), beklenen)
         # Ad sonrası düz metin silinmez; göreli `home/` yolu ev sayılmaz.
-        self.assertEqual(hatarapor.temizle("/Users/Ayse and /tmp/x"), "~ and /tmp/x")
+        self.assertEqual(hatarapor.temizle("/Users/user and /tmp/x"), "~ and /tmp/x")
         self.assertEqual(hatarapor.temizle("src/home/sayfa.py"), "src/home/sayfa.py")
 
     def test_kullanici_ve_makine_adi(self):

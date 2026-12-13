@@ -22,7 +22,7 @@ class OturumDosyaListesi(VaultCase):
         self.assertIn("    # Etkin birim yeniden başlatılır.", hook.edit_targets(ti))
 
     def test_yol_benzeri(self):
-        self.assertTrue(hook._plausible_path("/home/a/proje/x y.md"))
+        self.assertTrue(hook._plausible_path("/home/user/proje/x y.md"))
         self.assertTrue(hook._plausible_path("notes/2026/12/a.md"))
         for bad in ("", "    x = 1", "a\nb", "x.py ", "a\r"):
             self.assertFalse(hook._plausible_path(bad), bad)

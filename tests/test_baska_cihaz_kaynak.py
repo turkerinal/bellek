@@ -51,13 +51,13 @@ class BaskaCihazKaynak(VaultCase):
         uzak = self.tmp / "ev" / "laptop" / "notlar" / "tanisma.md"
         path = uzak
         path.parent.mkdir(parents=True)
-        path.write_text("Hitap: efendim.\n", encoding="utf-8", newline="")
-        (r,) = self.w(draft("Hitap: kullanıcıya efendim de.", kind="preference",
-                            source={"type": "file", "ref": str(path), "quote": "Hitap: efendim."}))
+        path.write_text("Selamlama: günaydın.\n", encoding="utf-8", newline="")
+        (r,) = self.w(draft("Selamlama: kullanıcıya günaydın de.", kind="preference",
+                            source={"type": "file", "ref": str(path), "quote": "Selamlama: günaydın."}))
         import shutil
         shutil.rmtree(self.tmp / "ev" / "laptop")
         index.catch_up(self.root, NOW)
         text = inject.build_card(self.root, "global", now=NOW, record_omitted=False).text
-        line = next(ln for ln in text.splitlines() if "efendim de" in ln)
+        line = next(ln for ln in text.splitlines() if "günaydın de" in ln)
         self.assertIn("(source: on another device)", line)
         self.assertNotIn("source: missing", line)
