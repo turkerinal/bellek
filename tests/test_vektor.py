@@ -706,3 +706,23 @@ class SetupVektorTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ServeElle(VaultCase):
+    """`bellek vektor serve` sistem Python'unda elle çalıştırılınca iç hata kaydı değil yol gösteren ileti."""
+
+    def test_gomme_paketi_yoksa_ileti_ve_kayit_yok(self):
+        import contextlib
+        import importlib.util
+        from bellek import cli
+        gercek = importlib.util.find_spec
+        err = io.StringIO()
+        with mock.patch.object(importlib.util, "find_spec",
+                               side_effect=lambda ad, *a, **k: None if ad == "fastembed" else gercek(ad, *a, **k)), \
+                mock.patch("bellek.vektor_sunucu.serve") as srv, contextlib.redirect_stderr(err):
+            rc = cli.main(["vektor", "serve", "--vault", str(self.root)])
+        self.assertEqual(rc, 1)
+        srv.assert_not_called()
+        self.assertIn("fastembed", err.getvalue())
+        self.assertIn("bellek vektor kur", err.getvalue())
+        self.assertFalse((self.root / ".index" / "hatalar.json").exists())
