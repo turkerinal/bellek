@@ -273,11 +273,22 @@ def _changed(root: Path, base: str, rev: str) -> list[str]:
 
 
 def _index_catch_up(root: Path, now: str) -> dict:
+    _izinleri_sikilastir(root)
     try:
         index.ensure(root, now)
         return index.catch_up(root, now)
     except Exception as e:  # noqa: BLE001 — indeks türevdir: eşitleme başarısını düşürmez ama görünür olmalı
         return {"hata": f"{type(e).__name__}: {e}"}
+
+
+def _izinleri_sikilastir(root: Path) -> list[str]:
+    """Git dosya kipini taşımaz: öbür cihazdan gelen günlük (`log/*.jsonl`) burada umask'la (çoğu zaman 0644) açılır.
+    Birleşmeden sonra hassas yolların grup/diğer bitleri kalkar (`doctor --fix-safe` ile aynı iş; içerik değişmez)."""
+    try:
+        from . import bakim
+        return bakim.tighten(root)
+    except Exception:  # noqa: BLE001 — izin düzeltmesi senkronu düşürmez; kalan gevşeklik doctor'da görünür
+        return []
 
 
 def run(root: Path, now: str, *, kontrol: bool = False, push: bool = False, remote: str | None = None) -> dict:

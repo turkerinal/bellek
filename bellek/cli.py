@@ -1866,8 +1866,13 @@ def cmd_setup(args) -> int:
         git_line = f"  git: takip açık ({'yeni depo' if g['created'] else 'mevcut depo'}); yazımlar yerel commit olur, push yok"
     elif args.no_git:
         git_line = "  git: --no-git ile kapalı (`bellek git init` ile açılır)"
+    # Git dosya kipini taşımaz: klonlanmış kasada günlük ve benzeri hassas dosyalar umask'la (0644) gelir.
+    from . import bakim
+    sikilasan = bakim.tighten(root)
     print(f"taşınabilir vault hazır: {root}")
     print(git_line)
+    if sikilasan:
+        print(f"  izinler: {len(sikilasan)} hassas dosya/dizin yalnız sahibine açıldı (git dosya kipini taşımaz)")
     if not args.no_projects:
         print(f"  projeler: {_setup_projects(root, args.projects)} (varsayılan proje çalışma klasörü)")
     if not getattr(args, "no_cihaz_parcalari", False):
