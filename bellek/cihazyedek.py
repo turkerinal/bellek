@@ -292,7 +292,9 @@ def topla(root: Path) -> dict:
     """Paketin düz içeriği. {"uyeler": {arcname: (bytes, mode)}, "icerik": {...}, "projeler": [...]}"""
     from .projects import projects_dir
     root = Path(root)
-    haric = {durum_dosyasi().resolve()}
+    from .isler import izin_yolu
+    # S-135: cihazlar arası komut izni yerel kalır; kasadaki kopyası yeni kurulumda geri konup izni genişletemesin.
+    haric = {durum_dosyasi().resolve(), izin_yolu().resolve()}
     uyeler: dict[str, tuple[bytes, int]] = {}
     ogeler, atlanan, baglar, metinler = [], [], [], []
     toplam = 0

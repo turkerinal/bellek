@@ -1286,3 +1286,28 @@ setup` yeni klonda geri kurar (`kurulumda_geri`). Setup yalnız tanıtılmamış
 kendiliğinden kurar; öbür durumlar `setup --cihazdan <id>` ister. Kurulu cihazda kendiliğinden kurmaz: kullanıcının
 sildiği parça kasadan geri gelmesin. **Reddedilen seçenekler:** ayrı gizli yedek deposu (kullanıcı tek depo istedi);
 parçaları her cihazda elle kurmak (kullanıcı klonla gelmesini seçti); `bellek cihaz-yedek` komutu (kullanıcı istemedi). *Öldürücü:* `tests/test_cihazyedek.py`.
+
+**S-135: cihazdan cihaza iş; bulut oturumu kendiliğinden misafir (2026-12-13, 0.85.0).** Proje sahibi isteği:
+"beyin ortak, beden çok cihazda": cihazlar senkron dosyalar üzerinden birbirine iş versin, karşı tarafta komut
+çalıştırsın, her cihaz kendi kimliği ve dalıyla, anlaşılır adlarla ilerlesin. Kararlar: (1) İş kasada
+`isler/<is-id>/` altındadır; `is.json`u yalnız veren, `sonuc.json` ve `cikti.txt`yi yalnız hedef yazar (tek yazar:
+dallı modda çakışma yok). İş kimliği ve commit iletileri okunurdur (tarih-saat-hedef-başlık; "X iş verdi → Y",
+"Y işi bitirdi ← X"); iletiler `Bellek-Is` ve `Bellek-Cihaz` izini taşır. (2) İki tür: `komut` (argv, kabuk yok,
+kasa kökünde, zaman aşımı, çıktı 64 KB ve sırlar maskeli) ve `not` (ajana yazılı iş; hiçbir şey çalışmaz). (3)
+Komut işinin asıl sınırı hedef cihazın YEREL iznidir (`~/.config/bellek/isler.json`, kasaya ve cihaz yedeğine
+girmez; kasaya yazabilen biri izni genişletemesin): `kapali` varsayılan, `onayli` her komutta insan onayı
+(etkileşimli terminal + onay penceresi), `bellek` izinli gönderenden salt bakım komutları sorusuz, `serbest`
+izinli gönderenden her şey sorusuz; gevşetmek insan onayıdır. (4) Köken denetimi: gönderen kayıtlı ve çıkarılmamış
+olmalı, iş dosyasını ekleyen ve değiştiren her commit gönderenin izini taşımalı; süresi geçen (varsayılan 24 saat)
+ya da sonucu olan iş çalışmaz. Bu imza değildir: depoya yazabilen biri izi taklit edebilir; bu yüzden sorusuz
+çalıştırma yalnız açıkça izinli gönderene ve yerel izinle açılır. (5) Misafir (bulut) cihazda yerel izin kalıcı
+değildir; orada komut yalnız iş kimliği ve `--onayla` ile, ajanın kendi kararıyla çalışır, sonuçta
+`onay: misafir-ajan` yazar. (6) Claude Code bulut oturumu (`CLAUDE_CODE_REMOTE=true`, ortam türü `cloud…`)
+`BELLEK_CIHAZ` verilmese de misafir `duet-web`tir (dal `cihaz/duet-web`), eski makine damgası `eski` olarak kalır:
+önceden makine adı her bulut makinesinde aynı olduğundan tanıtılmamış ama misafir olmayan bir cihaz sayılıyor,
+özel kayıt varsayılanı açık kalıyordu. **Reddedilen:** iş dosyasını imzalamak (stdlib'de açık anahtar imzası yok;
+paylaşılan gizli anahtar kasa ve cihaz yedeği üzerinden sızar); kasadaki bir ayarla sorusuz çalıştırmayı açmak
+(kasaya yazabilen her şey açabilirdi); kabuk dizesi (argv daha az şaşırtır, boru gerekirse açıkça `bash -c`).
+(7) `cihaz.bul` önce tam kimliği, sonra etkin kaydı, en son çıkarılmış kaydı döndürür: aynı adlı eski bir kayıt
+bugünkü cihazın önüne geçmesin.
+*Öldürücü:* `tests/test_isler.py`.

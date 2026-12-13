@@ -255,6 +255,9 @@ each device, `bellek cihaz yonetici-ol` (your approval in your own terminal) mak
 from then on the nightly LLM review, upkeep and engine updates run only there. `bellek cihaz mod dalli` moves
 the other devices to their own `cihaz/<id>` branches, which the lead merges. Until you choose a lead, nothing
 changes. `bellek task add --cihaz <name>` leaves a task for one device.
+`bellek is ver <device> --baslik "…" -- <command>` hands another device a job through the vault and the result
+comes back the same way (S-135); a device runs command jobs only as far as you allow with `bellek is izin`
+(default: off).
 
 ## Architecture
 

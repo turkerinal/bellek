@@ -716,6 +716,14 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
             live = ""
         if live and len(head) + len(live) + 200 <= budget:
             head += "\n" + live
+        # S-135: bu cihaza başka cihazdan bırakılmış bekleyen iş varsa ajan oturum başında görsün.
+        try:
+            from . import isler
+            jobs = isler.kart_satiri(root, ts)
+        except Exception:  # noqa: BLE001 — kart her koşulda kurulur (fail-open)
+            jobs = ""
+        if jobs and len(head) + len(jobs) + 200 <= budget:
+            head += "\n" + jobs
         if not buckets["Kullanıcı ve tercihler"] and not buckets["Sabit notlar"]:
             head += "\n" + onboarding(session_key)
         used = len(head) + 1 + (len(tline) + 2 if tline else 0)
