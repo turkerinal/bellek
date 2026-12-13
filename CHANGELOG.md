@@ -57,6 +57,8 @@
   ahead. Query side only, so the index is not rebuilt. On a real vault (lexical, top 5): 19 → 23 of 25 questions;
   the frozen second set stays 15/15 (MRR 0.956) and unanswerable questions return nothing more than before.
   The fixture stays green and holdouts 1–5 do not drop (holdout 2 paraphrase 0.07 → 0.10).
+- **`--aralik` alone no longer runs a full sync.** `bellek sync --aralik 5` without `--zamanlayici kur` (or with
+  `--zamanlayici durum`) silently ignored the interval and ran a normal sync; it now stops with an error and does nothing.
 
 - **Hashes and order numbers no longer read as card or ID numbers.** The secret scan that guards every record
   rejected a record when a run of digits inside a hex digest happened to pass the card (Luhn) or T.C. ID check:
