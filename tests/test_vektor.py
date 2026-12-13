@@ -726,3 +726,62 @@ class ServeElle(VaultCase):
         self.assertIn("fastembed", err.getvalue())
         self.assertIn("bellek vektor kur", err.getvalue())
         self.assertFalse((self.root / ".index" / "hatalar.json").exists())
+
+
+@unittest.skipUnless(hasattr(os, "getuid") and hasattr(socket, "AF_UNIX"), "POSIX dizin sahipliği")
+class CalismaDiziniTest(unittest.TestCase):
+    """Soket dizini başkasının yazabildiği (ya da bağlantı olan) yerdeyse istemci bağlanmaz, sunucu kurulmaz."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="bellek-vcd-"))
+        self.root = self.tmp / "v"
+        self.root.mkdir()
+        self.d = self.tmp / "run"
+        self.d.mkdir()
+        self.sock = self.d / "s.sock"
+        self.gercek_socket_path = vektor.socket_path
+        p = mock.patch.object(vektor, "socket_path", lambda root: self.sock)
+        p.start()
+        self.addCleanup(p.stop)
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
+
+    def _dinle(self):
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.bind(str(self.sock))
+        s.listen(1)
+        self.addCleanup(s.close)
+
+    def test_herkesin_yazdigi_dizine_baglanmaz(self):
+        os.chmod(self.d, 0o777)
+        self._dinle()
+        with mock.patch.dict(os.environ, {"BELLEK_VEKTOR_TCP": ""}):
+            got = vektor.connect(self.root, 0.5)
+        if got:
+            got[0].close()
+        self.assertIsNone(got, "başka kullanıcının kurabileceği sokete sorgu gönderilmemeli")
+        self.assertFalse(vektor.spawn(self.root, {}))
+        out = io.StringIO()
+        from bellek import vektor_sunucu as S
+        self.assertEqual(S.serve(self.root, idle_s=1, embed=(lambda *a: [], lambda *a: []), sock=self.sock, out=out), 1)
+        self.assertIn("özel değil", out.getvalue())
+
+    def test_baglanti_dizin_reddedilir_ozel_dizin_kabul(self):
+        gercek = self.tmp / "gercek"
+        gercek.mkdir(mode=0o700)
+        os.symlink(gercek, self.tmp / "bag")
+        self.assertFalse(vektor.calisma_dizini_guvenli(self.tmp / "bag"))
+        os.chmod(self.d, 0o700)
+        self.assertTrue(vektor.calisma_dizini_guvenli(self.d))
+        self.assertTrue(vektor.calisma_dizini_guvenli(self.tmp / "yok"))
+        self._dinle()
+        with mock.patch.dict(os.environ, {"BELLEK_VEKTOR_TCP": ""}):
+            got = vektor.connect(self.root, 0.5)
+        self.assertIsNotNone(got)
+        got[0].close()
+
+    def test_herkesin_yazdigi_xdg_runtime_kullanilmaz(self):
+        os.chmod(self.d, 0o777)
+        with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(self.d)}):
+            yol = self.gercek_socket_path(self.root)
+        self.assertNotEqual(yol.parent, self.d)
+        self.assertEqual(yol.parent.name, f"bellek-{os.getuid()}")
