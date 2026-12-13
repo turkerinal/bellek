@@ -231,7 +231,7 @@ class Tarayici(VaultCase):
 
 
 class SayiYanlisAlarm(VaultCase):
-    """S-136: özet/UUID/base64 içindeki rastlantısal rakam dizisi ve sipariş numarası kart ya da kimlik sayılmaz;
+    """Özet/UUID/base64 içindeki rastlantısal rakam dizisi ve sipariş numarası kart ya da kimlik sayılmaz;
     gerçek kart yazımları yakalanmaya devam eder. Eskiden kaydın `source.hash` değeri binde bir reddediliyordu."""
 
     def test_belirtec_icindeki_rakam_dizisi_yakalanmaz(self):

@@ -76,7 +76,7 @@ def _luhn_ok(d: str) -> bool:
 
 
 # Kart ağları: (önek aralığı, uzunluklar). Rastgele Luhn tutan bir sayının hem bir ağın önekine hem o ağın
-# uzunluğuna uyması gerekir: 15-19 hanelik her Luhn sayısını kart saymak yanlış alarm üretiyordu (S-136).
+# uzunluğuna uyması gerekir: 15-19 hanelik her Luhn sayısını kart saymak yanlış alarm üretiyordu.
 _CARD_NETS = (
     ((4, 4), (16, 19)),                          # Visa
     ((51, 55), (16,)), ((2221, 2720), (16,)),    # Mastercard
@@ -115,7 +115,7 @@ def _card_ok(s: str) -> bool:
 
 # Bağlam: ayraçsız yazılmış uzun sayının hemen önünde (aynı satırda, en çok 40 karakter) sipariş/takip/fatura/
 # referans gibi bir kimlik sözcüğü varsa ve kart sözcüğü yoksa sayı kart değil o belgenin numarasıdır. Gruplu yazım
-# (`4111 1111 1111 1111`) bağlamdan bağımsız yakalanır; kart sözcüğü her zaman kazanır (S-136).
+# (`4111 1111 1111 1111`) bağlamdan bağımsız yakalanır; kart sözcüğü her zaman kazanır.
 _CARD_WORDS = re.compile(r"(?i)(?<![\w])(?:kart|kredi|banka|card|visa|master\s?card|amex|troy|cvv|cvc|son kullanma|expir)")
 _ID_WORDS = re.compile(r"(?i)(?<![\w])(?:sipariş|siparis|takip|kargo|gönderi|gonderi|fatura|referans|ref|order|tracking|"
                        r"invoice|shipment|parcel|abone|müşteri|musteri|dosya|başvuru|basvuru|id)(?![\w])")
@@ -131,7 +131,7 @@ def _card_context_veto(text: str, m: "re.Match[str]") -> bool:
 
 # Sayı adayı harf/rakamdan oluşan bir belirtecin parçası olamaz: özet (sha256 onaltılık), commit kimliği, base64
 # içindeki rakam dizisi kimlik ya da kart değildir. Eskiden yalnız rakam sınırı vardı ve kaydın `source.hash`
-# değerindeki rastlantısal dizi kart/TCKN sayılıp kayıt reddediliyordu (yaklaşık binde bir özet) (S-136).
+# değerindeki rastlantısal dizi kart/TCKN sayılıp kayıt reddediliyordu (yaklaşık binde bir özet).
 _NUM_START = r"(?<![\w.,/+])(?<!\w-)"
 _NUM_END = r"(?![\w/+=])(?!-[^\W\d_])"
 
