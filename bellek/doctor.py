@@ -457,6 +457,29 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
         report["info"]["failopen_eski"] = eski
         if yeni:
             report["warnings"].append(f"fail-open olayı (son 7 gün): {yeni} — son: {son_yer} (log/counters.jsonl)")
+    # Vault commit'i başarısız olunca iş durmaz (D8), yalnız sayılır; sayaç hiçbir yerde görünmeyince kayıtlar
+    # sessizce commit'siz kalıyordu (kasada bir haftada 21 `git_fail`). Son 7 gün uyarı olur, nedeniyle.
+    from datetime import datetime, timedelta, timezone
+    try:
+        git_sinir = datetime.strptime(now, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) - timedelta(days=7)
+    except ValueError:
+        git_sinir = None
+    git_yeni, git_son = 0, ""
+    for c in audit.read_counters(root):
+        if not (isinstance(c, dict) and c.get("name") == "git_fail"):
+            continue
+        try:
+            t = datetime.strptime(str(c.get("ts")), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        except (TypeError, ValueError):
+            t = None
+        if git_sinir is not None and t is not None and t < git_sinir:
+            continue
+        git_yeni += 1
+        lb = c.get("labels") if isinstance(c.get("labels"), dict) else {}
+        git_son = str(lb.get("neden") or lb.get("error") or "")[:120]
+    if git_yeni:
+        report["warnings"].append(f"vault git commit'i başarısız (son 7 gün): {git_yeni} — son: {git_son or '?'} "
+                                  "(iş durmadı; `bellek git status`)")
     # 9b. S-100: kayıtlı iç hatalar (yerel, git dışı); açık olan bildirilebilir
     from . import hatarapor
     acik = [r["id"] for r in hatarapor.liste(root) if r.get("durum") == "acik" and r.get("id")]
