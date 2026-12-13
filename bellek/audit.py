@@ -9,9 +9,13 @@ Bu modül YAPMAZ: kayıt doğrulamaz, indekse dokunmaz.
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
+import hashlib
 import json
 import os
 import sys
+import time
 from pathlib import Path
 from . import _io
 
@@ -115,6 +119,8 @@ def _append_line(path: Path, obj: dict) -> None:
     if hedef is None:
         return
     path = hedef
+    if not _ilk_kopya_mi(path, obj):
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     line = (json.dumps(obj, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8")
     if not _NT:
@@ -138,6 +144,73 @@ def _append_bytes(path: Path, line: bytes) -> None:
         os.fsync(fd)
     finally:
         os.close(fd)
+
+
+# Kanca tekilleştirmesi (aynı araç çağrısı iki kez). Aynı kasaya iki kanca kaydı bağlı olabilir: küresel köprü
+# (`~/.claude/settings.json`, `~/.gemini/config/hooks.json`, `~/.config/opencode/plugins/bellek.js`) ve kasanın kendi
+# kancası (çalışma dizini kasa içindeyken). İkisi de PreToolUse kapısını çalıştırır, bu bilerek böyledir: hangisinin
+# yüklendiği doğrulanamaz, kapıyı atlamak açıktır. Ama ikisi aynı satırı yazınca kapı ve gölge sayımları iki katına
+# çıkıyordu (kasa günlüğü 2026-12-09..13). Çağrının parmak izi ayarlıyken bir günlük/sayaç satırı yalnız ilk yazan
+# kopyada yazılır: satırın (ts ve turn_id dışında) içeriği + çağrı izi `.locks/kanca-tekil/` altında O_EXCL ile
+# sahiplenilir. İçeriği farklı satır (biri İZİN, öteki RET) iki kez de yazılır; karar hiçbir koşulda değişmez.
+_CAGRI_IZI: contextvars.ContextVar[str | None] = contextvars.ContextVar("bellek_cagri_izi", default=None)
+_TEKIL_DIZIN = "kanca-tekil"
+
+
+@contextlib.contextmanager
+def tekil_cagri(iz: str | None):
+    """Blok içinde yazılan günlük/sayaç satırları `iz` (araç çağrısının parmak izi) ile tekilleştirilir."""
+    tok = _CAGRI_IZI.set(iz or None)
+    try:
+        yield
+    finally:
+        _CAGRI_IZI.reset(tok)
+
+
+def _ilk_kopya_mi(path: Path, obj: dict) -> bool:
+    """Bu satırı bu çağrı için ilk yazan kopya mı? Çağrı izi yoksa hep evet. Arızada evet (satır düşmesin)."""
+    iz = _CAGRI_IZI.get()
+    if not iz:
+        return True
+    try:
+        from . import constants as C
+        pencere = float(C.get("kanca_tekil_sn"))
+        govde = {k: v for k, v in obj.items() if k not in ("ts", "turn_id")}
+        anahtar = hashlib.sha256(json.dumps([iz, path.name, govde], ensure_ascii=False, sort_keys=True,
+                                            default=str).encode("utf-8")).hexdigest()[:32]
+        d = path.parent.parent / ".locks" / _TEKIL_DIZIN
+        d.mkdir(parents=True, exist_ok=True)
+        isaret = d / anahtar
+        simdi = time.time()
+        for _ in range(2):
+            try:
+                os.close(os.open(isaret, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+            except FileExistsError:
+                try:
+                    if simdi - isaret.stat().st_mtime < pencere:
+                        return False  # öteki kopya aynı satırı az önce yazdı
+                    isaret.unlink()  # bayat işaret: aynı çağrı değil, yeniden sahiplen
+                except FileNotFoundError:
+                    pass
+                continue
+            _tekil_temizle(d, simdi, pencere)
+            return True
+        return False  # iki kez yarışı kaybetti: öteki kopya yazıyor
+    except OSError:
+        return True
+
+
+def _tekil_temizle(d: Path, simdi: float, pencere: float) -> None:
+    """Pencereden çok eski işaretler silinir (klasör küçük kalır; işaret yalnız birkaç sn anlamlıdır)."""
+    try:
+        for e in os.scandir(d):
+            try:
+                if simdi - e.stat().st_mtime > max(60.0, pencere * 6):
+                    os.unlink(e.path)
+            except OSError:
+                pass
+    except OSError:
+        pass
 
 
 def log_event(vault: Path, ts: str, record: dict) -> None:
