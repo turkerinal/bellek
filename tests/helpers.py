@@ -9,6 +9,10 @@ from pathlib import Path
 from bellek import vault
 
 NOW = "2026-11-12T12:00:00Z"
+# Öneri onayı (`cmd_proposals`) kapıyı `cli.utcnow()` ile denetler. Testler öneriyi sabit tarihte (gece koşusu
+# 2026-11-12T14:00Z) üretir; gerçek saat kullanılırsa öneri 30 günlük süresi dolunca (2026-12-12T14:00Z) "expired"
+# ile reddedilir ve test takvime bağlı kırmızıya döner. Onay anı bu sabite sabitlenir.
+ONAY_ANI = "2026-11-12T16:00:00Z"
 
 
 def src(ref="test:ref"):
