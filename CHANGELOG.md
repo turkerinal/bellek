@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **Windows and macOS fixes from a platform review.**
+  - The sudo gate now sees code piped to `fish` (`echo '…' | fish`) and to `busybox sh`. Before, the quoted text
+    was cleared as plain data and a `sudo` inside it passed unseen. `busybox rm policy.json` and other busybox
+    applets are now checked as the command they run.
+  - On macOS the file system treats the NFC and NFD spellings of a name (`Çalışma`) as the same folder. A
+    target path given in NFD spelling was judged outside the vault, so a protected file such as `policy.json`
+    could be written. Paths and protected patterns are now compared in NFC; on Linux and Windows, where the two
+    spellings are different names, the outside-vault decision is unchanged.
+  - The Windows Task Scheduler command line for `gece kur` and the manager sync task now doubles the backslashes
+    before a closing quote. A vault at a drive root (`D:\`) used to swallow the arguments that followed it.
+  - On Windows, replacing a file that another process holds open for a moment (a parallel hook, antivirus) failed
+    with `PermissionError`. Session state, approval state and note writes now retry briefly there; on Linux and
+    macOS the call is unchanged.
+  - The source repository now has a `.gitattributes` that checks every text file out with LF. With Git for
+    Windows' default `core.autocrlf=true`, the test fixtures failed their SHA-256 manifest and the engine copy
+    put into a vault carried CRLF line ends to the user's other devices.
+
 - **`bellek setup` warns when `BELLEK_VAULT` points elsewhere.** Setup chooses its folder from the path given, the
   current vault, the config or `~/bellek-vault`; it does not read `BELLEK_VAULT`. Every other command looks at
   `BELLEK_VAULT` first, so with that variable set to another folder, the new vault was "not found" right after

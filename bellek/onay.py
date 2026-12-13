@@ -18,7 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import audit, vcs
+from . import _io, audit, vcs
 
 STATE = ".locks/onay.json"
 LOCK = ".locks/onay-yaz.lock"
@@ -49,7 +49,7 @@ def save(root: Path, st: dict) -> None:
     p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(st, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8", newline="")
-    os.replace(tmp, p)
+    _io.replace(tmp, p)
 
 
 def _pid_alive(pid) -> bool:
