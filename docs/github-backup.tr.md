@@ -103,3 +103,16 @@ o zaman yalnız orada çalışır.
 
 Başka bir cihazın `bellek is ver` ile bıraktığı işin cihaza ulaşması ve sonucun dönmesi de bu aralıkla olur. Bir cihaz
 komut işini yalnız `bellek is izin` ile verdiğin ölçüde çalıştırır (varsayılan: kapalı).
+
+Öbür cihaz komutları:
+
+- `bellek cihaz` (`cihaz durum` ile aynı) bu cihazı, rolünü ve modu gösterir; `bellek cihaz liste` kayıtlı her
+  cihazı motor sürümü ve son görülme zamanıyla listeler.
+- `bellek cihaz ad <ad>` bu cihazın adını değiştirir; `bellek cihaz cikar <ad|kimlik>` (senin onayınla) bir cihazı
+  çıkarılmış sayar, bıraktığı işler artık çalışmaz. Asıl kesme o cihazdaki GitHub belirtecini iptal etmektir.
+- `bellek cihaz ozel ac|kapat` bu cihazın `private` ve kişisel kayıtları indeksleyip gösterip göstermeyeceğini
+  belirler (`ac` senin onayını ister).
+- `bellek is` (`is liste` ile aynı) işleri ve bu cihazın iznini listeler, `bellek is goster <kimlik>` bir işi
+  sonucu ve çıktısıyla gösterir, `bellek is calistir [<kimlik>]` bu cihazı bekleyen işleri çalıştırır.
+- Not işi (komutsuz) `bellek is bitir <kimlik>` ile kapanır (başarısızsa `--hata`); `bellek is reddet <kimlik>` işi
+  çalıştırmadan geri çevirir.
