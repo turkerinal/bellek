@@ -46,6 +46,21 @@
   commit's content. Such findings left open by an older engine close on the next sync. `policy.json` is not
   covered, secret findings never drop, and a change stamped by any other device still stays a finding.
 
+- **Every `bellek` command in the documents is checked against the real command line.** A new test reads every
+  code example in the READMEs, `INSTALL.md`, `CONTRIBUTING.md` and `docs/`, parses each `bellek …` call with the
+  engine's own parser (nothing is run) and fails on an unknown command, action or option, a shortened option name or
+  a missing argument. It also checks that the English and Turkish copies show the same commands and options, that
+  every command and action is documented somewhere (or listed as internal with a reason), and that `bellek --help`
+  names every action. The first run found `bellek commit --geri-al` without the path it needs in
+  `docs/skill-audit.md` (now `bellek commit --geri-al .bellek/skill-baseline.json`).
+- **Undocumented commands are now in the documents.** `bellek zincir` and `bellek zincir birlestir <head> [--uygula]`
+  are in the README's daily-use list. `docs/github-backup.md` (and the Turkish copy) lists the other device and job
+  commands: `cihaz liste|ad|cikar|ozel` and `is liste|goster|calistir|bitir|reddet`. `bellek --help` now names the
+  actions of `index`, `proposals`, `projects`, `yetki` and `zincir`.
+- **`bellek export | head` ends quietly.** When the reading side of a pipe closed early, the command printed
+  `BrokenPipeError` and exited with 1. It now stops without a message and exits with 141, as other command-line tools
+  do.
+
 - **A record's source is found on another device under more home-folder forms.** When a vault is opened on another
   machine, a source path under the writing machine's home folder is looked up under this machine's home folder.
   This now also covers WSL's view of the Windows disk (`/mnt/c/Users/<name>/…`), Fedora Silverblue
