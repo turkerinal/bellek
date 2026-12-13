@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Restoring a device backup stays inside the home folder.** A device package comes from another device through
+  the shared vault. Its list of symbolic links to recreate was followed as written, so a package could place a
+  link outside the home folder (an absolute path or one climbing out with `..`). Such links are now skipped and
+  listed. A project file at the wrong depth in the package no longer stops the restore half way.
+
 - **GitHub error messages hide both tokens even when one contains the other.** When `GITHUB_TOKEN` and `GH_TOKEN`
   held different values and the shorter was part of the longer, removing the shorter first left the rest of the
   longer token in the message. The longer value is now removed first. A GitHub remote whose owner or repository
