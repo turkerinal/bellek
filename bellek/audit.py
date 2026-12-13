@@ -184,7 +184,7 @@ def _ilk_kopya_mi(path: Path, obj: dict) -> bool:
         simdi = time.time()
         for _ in range(2):
             try:
-                os.close(os.open(isaret, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+                os.close(os.open(isaret, os.O_CREAT | os.O_EXCL | os.O_WRONLY | _io.O_BINARY, 0o600))
             except FileExistsError:
                 try:
                     if simdi - isaret.stat().st_mtime < pencere:
