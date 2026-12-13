@@ -41,7 +41,20 @@ def _ortak_gecmis(root: Path, url: str, branch: str) -> bool | None:
         ls = vcs._git(root, "ls-remote", url, timeout=senkron.NETWORK_TIMEOUT, net=True)
         if ls.returncode == 0 and not (ls.stdout or "").strip():
             return None
-        r = vcs._git(root, "fetch", "--no-tags", url, timeout=senkron.NETWORK_TIMEOUT, net=True)
+        # Karşılaştırma GÖNDERİLECEK dalla yapılır: uzağın varsayılan dalı (HEAD) başka bir dal olabilir ya da
+        # var olmayan bir dalı gösterebilir. Dal uzakta varsa o çekilir; yoksa HEAD; ikisi de yoksa ortak
+        # geçmiş bilinemez ve dolu depoya yabancı geçmiş itilmez (False).
+        refs = {ln.split("\t", 1)[1].strip() for ln in (ls.stdout or "").splitlines() if "\t" in ln}
+        if ls.returncode != 0:
+            hedef = None
+        elif f"refs/heads/{branch}" in refs:
+            hedef = f"refs/heads/{branch}"
+        elif "HEAD" in refs:
+            hedef = "HEAD"
+        else:
+            return False
+        argv = ["fetch", "--no-tags", url] + ([hedef] if hedef else [])
+        r = vcs._git(root, *argv, timeout=senkron.NETWORK_TIMEOUT, net=True)
     except Exception as e:  # noqa: BLE001 — ön kontrol: ağ arızasını RET'e çevir (sessiz devam yok)
         raise KurError(f"uzak depo okunamadı: {type(e).__name__} — senkron çalıştırılamaz") from None
     if r.returncode != 0:
