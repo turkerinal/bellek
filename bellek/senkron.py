@@ -542,9 +542,11 @@ def _yolu_geri_al(root: Path, rel: str, pre: str) -> None:
         raise SyncError(f"yöneticiye ait yol geri alınamadı ({rel}): {_out(r)}")
 
 
-def _birlestir(root: Path, rem: str, hedef: dict, *, yonetici_yollari_tut: bool) -> dict:
+def _birlestir(root: Path, rem: str, hedef: dict, *, yonetici_yollari_tut: bool,
+               korunabilir: frozenset[str] = frozenset()) -> dict:
     """Tek bir uzak ucu yerel dala birleştirir (git kilidi altında çağrılır). Dönüş: {pre, post, mb, merge,
-    tutulan}. `yonetici_yollari_tut`: uçtan gelen yöneticiye ait yol değişikliği alınmaz (bulgu)."""
+    tutulan, korunan}. `yonetici_yollari_tut`: uçtan gelen yöneticiye ait yol değişikliği alınmaz (bulgu).
+    `korunabilir`: çakışırsa bizim sürümle çözülecek yollar (`_korunabilir_yollar`); çözülenler `korunan`."""
     tip = hedef["uc"]
     pre = _head(root)
     mb = merge_base(root, pre, tip) if pre else None
@@ -555,7 +557,8 @@ def _birlestir(root: Path, rem: str, hedef: dict, *, yonetici_yollari_tut: bool)
         r = vcs._git(root, "merge", "--ff-only", "-q", tip)
         if r.returncode != 0:
             raise SyncError(f"ileri sarım başarısız ({rem}/{hedef['dal']}): {_out(r)}")
-        return {"pre": pre, "post": _head(root), "mb": mb, "merge": False, "tutulan": []}
+        return {"pre": pre, "post": _head(root), "mb": mb, "merge": False, "tutulan": [], "korunan": []}
+    korunan: list[str] = []
     r = vcs._git(root, "merge", "--no-commit", "--no-ff", "--no-edit", tip, ident=True)
     if r.returncode != 0:
         bad = _unmerged(root)
@@ -563,10 +566,13 @@ def _birlestir(root: Path, rem: str, hedef: dict, *, yonetici_yollari_tut: bool)
             raise SyncError(f"birleştirme başarısız ({rem}/{hedef['dal']}): {_out(r)}{_abort_merge(root)}")
         # Cihaz dalındaki yöneticiye ait yol çakışması bizim sürümle çözülür (zaten alınmayacak). Ana daldan
         # gelen çakışma (iki cihaz aynı anda yönetici olmaya çalıştı) birleştirmeyi iptal eder.
-        rest = [p for p in bad if p not in tutulan]
+        # Uyduda, yöneticinin almadığı yolda ana dalın yalnız "geri dönüşü" ile uydunun yeni değişikliği çakışırsa
+        # (yönetici yolu değiştirmedi) bu iki yönetici değildir: uydunun sürümü korunur (S-128).
+        korunan = sorted(p for p in bad if p in korunabilir and p not in tutulan)
+        rest = [p for p in bad if p not in tutulan and p not in korunan]
         try:
             for p in bad:
-                if p in tutulan:
+                if p in tutulan or p in korunan:
                     _yolu_geri_al(root, p, pre)
             _resolve_logs(root, rest)
         except SyncError as e:
@@ -583,7 +589,8 @@ def _birlestir(root: Path, rem: str, hedef: dict, *, yonetici_yollari_tut: bool)
     if _merge_in_progress(root):
         _commit_merge(root, f"bellek: senkron {rem}/{hedef['dal']}")
         merged = True
-    return {"pre": pre, "post": _head(root), "mb": mb, "merge": merged, "tutulan": tutulan}
+    return {"pre": pre, "post": _head(root), "mb": mb, "merge": merged, "tutulan": tutulan,
+            "korunan": korunan}
 
 
 def _policy_at(root: Path, rev: str) -> dict | None:
@@ -642,6 +649,22 @@ def _alinmayan_geri_donusler(root: Path, local: str, tip: str, found: list[dict]
     gizli = {f["path"] for f in found if f.get("kind") == "gizli"}
     geri = [p for p in geri if p not in gizli]
     return [f for f in found if f["path"] not in geri], geri
+
+
+def _korunabilir_yollar(root: Path, local: str, tip: str) -> frozenset[str]:
+    """Uydu, ana dalı alırken: ana dalın `local`den bu yana değiştirdiği, ama uydunun ondan en son aldığı hâle göre
+    DEĞİŞTİRMEDİĞİ yönetici yolları. Bu fark yalnız yöneticinin uydunun önceki değişikliğini almamasıdır (yeni
+    içerik yok). Uydu bu yolu bir kez daha değiştirdiyse birleşmede çakışır; o zaman uydunun sürümü korunur ve cihaz
+    dalıyla yine öneri olarak gider (yönetici almaz, kaydını tutar). Yönetici yolu gerçekten değiştirdiyse yol
+    listede yoktur: çakışma bugünkü gibi birleştirmeyi iptal eder. Uydunun hiç commit etmediği yollar
+    (`current/`, `pinned/`) ve doğrulanamayan durum listeye girmez (kapalı başarısızlık)."""
+    onceki = _ana_dalin_onceki_ucu(root, local, tip)
+    mb = merge_base(root, local, tip)
+    if not onceki or not mb:
+        return frozenset()
+    return frozenset(p for p in _changed(root, mb, tip)
+                     if vcs.yonetici_yolu(p) and not vcs.uydu_tutar(p)
+                     and _blob(root, tip, p) == _blob(root, onceki, p))
 
 
 def _yerel_gorunumleri_birak(root: Path, gelen: set[str]) -> list[str]:
@@ -707,6 +730,7 @@ def _run_dalli(root: Path, now: str, res: dict, cd: dict, *, kontrol: bool, push
     yabanci: list[str] = []
     birlesen: list[str] = []
     geri_donen: list[str] = []
+    korunan: list[str] = []
     inspect_exc: BaseException | None = None
     with WriteLock(root / ".locks" / "write.lock"):
         kayit = vcs.cihaz_kaydi_tazele(root, now)
@@ -734,11 +758,15 @@ def _run_dalli(root: Path, now: str, res: dict, cd: dict, *, kontrol: bool, push
             with WaitLock(root / ".locks" / "git.lock", timeout=vcs._lock_wait()):
                 if _is_ancestor(root, h["uc"], _head(root) or ""):
                     continue  # önceki birleşme bu ucu zaten getirdi
-                b = _birlestir(root, rem, h, yonetici_yollari_tut=not h["ana"])
+                koru = _korunabilir_yollar(root, _head(root) or "", h["uc"]) \
+                    if h["ana"] and not yonetici else frozenset()
+                b = _birlestir(root, rem, h, yonetici_yollari_tut=not h["ana"], korunabilir=koru)
+                korunan += b["korunan"]
                 found: list[dict] = []
                 if b["post"] != b["pre"]:
                     try:
-                        found = vcs.inspect_range(root, b["mb"], h["uc"], skip=b["tutulan"])
+                        # Korunan yolun gelen sürümü alınmadı: denetlenecek yeni içerik değildir (tutulan gibi).
+                        found = vcs.inspect_range(root, b["mb"], h["uc"], skip=b["tutulan"] + b["korunan"])
                         if h["ana"] and any(f["path"] == vcs.POLICY_FILE for f in found) \
                                 and _yalniz_cihazlar(root, b["mb"], h["uc"]):
                             found = [f for f in found if f["path"] != vcs.POLICY_FILE]
@@ -773,6 +801,8 @@ def _run_dalli(root: Path, now: str, res: dict, cd: dict, *, kontrol: bool, push
             res["tutulan_yollar"] = tutulan[:20]
         if geri_donen:
             res["geri_donen_yollar"] = sorted(set(geri_donen))
+        if korunan:
+            res["korunan_yollar"] = sorted(set(korunan))
         _dal_kaydet(root, now, yonetici, birlesen, tutulan, [y for y in yabanci if y != cd["id"]])
 
     hedef = f"refs/heads/{branch}" if yonetici else f"refs/heads/{own}"

@@ -378,6 +378,59 @@ class Yonetici(DalliCase):
         self.assertFalse(res["push"], res)
         self.assertNotIn("geri_donen_yollar", res)
 
+    def test_uydu_politikayi_ikinci_kez_degistirince_durmaz(self):
+        # Yönetici B'nin ilk politika değişikliğini almadı; B ana dalı almadan politikayı bir kez daha değiştirir.
+        # Ana dalın "geri dönüşü" ile B'nin yeni değişikliği çakışır: bu iki yönetici değil (yönetici yolu
+        # değiştirmedi). B'nin yeni sürümü korunur, açıkça bildirilir, gönderim sürer; yönetici yine almaz.
+        before = (self.a / "policy.json").read_text(encoding="utf-8")
+        with self.on(B):
+            self.set_policy(self.b, ornek_anahtar="ilk")
+        self.write(B, "B ilk politika denemesi.")
+        self.sync(B)
+        self.assertEqual(self.sync(A)["tutulan_yollar"][0]["yol"], "policy.json")
+        with self.on(B):
+            self.set_policy(self.b, ornek_anahtar="ikinci")
+        rb = self.write(B, "B ikinci politikadan sonraki not.")
+        res = self.sync(B)
+        self.assertTrue(res["ok"] and res["push"], res)
+        self.assertTrue(res["merge"], res)
+        self.assertEqual((res["bulgu_sayisi"], res["korunan_yollar"]), (0, ["policy.json"]))
+        self.assertNotIn("geri_donen_yollar", res)
+        self.assertEqual(json.loads((self.b / "policy.json").read_text(encoding="utf-8"))["ornek_anahtar"], "ikinci")
+        self.assertEqual(self.tip(f"cihaz/{B}"), self.head(self.b))
+        self.assertEqual(git(self.b, "status", "--porcelain").stdout.strip(), "")
+        # Yönetici yeni değişikliği de almaz, kaydını tutar; notu alır.
+        ra = self.sync(A)
+        self.assertTrue(ra["ok"], ra)
+        self.assertEqual([e["yol"] for e in ra["tutulan_yollar"]], ["policy.json"])
+        self.assertEqual((self.a / "policy.json").read_text(encoding="utf-8"), before)
+        self.assertTrue(self.has_note(self.a, rb))
+        self.assertTrue(self._doktor_tutulan(A)["warnings"])
+        # B ana dalı alınca yöneticinin sürümüne döner (S-128 ilk düzeltmesi), döngü yok, uyarı kapanır.
+        res = self.sync(B)
+        self.assertTrue(res["ok"] and res["push"], res)
+        self.assertEqual(res["geri_donen_yollar"], ["policy.json"])
+        self.assertEqual((self.b / "policy.json").read_text(encoding="utf-8"), before)
+        self.assertTrue(self.sync(A)["ok"])
+        self.assertEqual(self._doktor_tutulan(A)["warnings"], [])
+
+    def test_uydu_ikinci_politika_yonetici_de_degistirdiyse_durur(self):
+        # Yönetici politikayı gerçekten değiştirdiyse çakışma gerçek: birleştirme bugünkü gibi iptal edilir.
+        with self.on(B):
+            self.set_policy(self.b, ornek_anahtar="ilk")
+        self.sync(B)
+        self.sync(A)
+        with self.on(A):
+            self.set_policy(self.a, ornek_anahtar="yonetici")
+        self.sync(A)
+        with self.on(B):
+            self.set_policy(self.b, ornek_anahtar="ikinci")
+        with self.assertRaises(senkron.SyncError) as ctx:
+            self.sync(B)
+        self.assertIn("policy.json", str(ctx.exception))
+        self.assertNotEqual(git(self.b, "rev-parse", "-q", "--verify", "MERGE_HEAD").returncode, 0)
+        self.assertEqual(json.loads((self.b / "policy.json").read_text(encoding="utf-8"))["ornek_anahtar"], "ikinci")
+
     def test_doctor_tutulan_kayit_yoksa_sessiz(self):
         rep = self._doktor_tutulan(A)
         self.assertEqual((rep["warnings"], rep["info"]["cihazlar"]), ([], {}))

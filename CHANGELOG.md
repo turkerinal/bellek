@@ -100,6 +100,13 @@
   took it, the return is not a finding: `bellek sync` says the manager did not take the change
   (`geri_donen_yollar`) and sends as usual. If the manager really changed the path, the finding stays and the
   policy still needs your approval in your terminal. Secret findings are never dropped.
+- **A satellite that changes the policy a second time no longer stops with a "two managers" error (S-128).** When the
+  manager had not taken a satellite's earlier change to `policy.json` (or another manager path) and the satellite
+  changed the same file again before taking the main branch, the merge conflicted and `bellek sync` stopped, saying
+  two devices might be trying to be manager. Now, if the manager did not change that path since the satellite last
+  took the main branch, the satellite keeps its own new version, `bellek sync` says so (`korunan_yollar`) and sends
+  its branch; the manager still does not take it and lists it as before. If the manager really changed the path, the
+  merge is still cancelled as before.
 
 - **Hashes and order numbers no longer read as card or ID numbers.** The secret scan that guards every record
   rejected a record when a run of digits inside a hex digest happened to pass the card (Luhn) or T.C. ID check:
