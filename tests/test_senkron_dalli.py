@@ -438,6 +438,20 @@ class Zamanli(DalliCase):
             self.assertEqual(self._cli(self.a, "--zamanlayici", "kur"), 1)
         inst.assert_not_called()
 
+    def test_zamanlayici_kur_aralik_gecer_ve_sinirli(self):
+        # S-136: `--aralik 5` kurulan göreve geçer; sınır dışı aralık hiçbir şey kurmadan reddedilir.
+        from bellek import cli
+        with self.on(A), mock.patch.object(cli, "_interactive_human", return_value=True), \
+                mock.patch("bellek.zamanlayici.install_sync",
+                           return_value={"zamanlayici": "systemd", "aralik_dk": 5, "uyarilar": []}) as inst:
+            self.assertEqual(self._cli(self.a, "--zamanlayici", "kur", "--aralik", "5"), 0)
+        inst.assert_called_once()
+        self.assertEqual(inst.call_args.args[1], 5)
+        with self.on(A), mock.patch.object(cli, "_interactive_human", return_value=True), \
+                mock.patch("bellek.zamanlayici._run") as run:
+            self.assertEqual(self._cli(self.a, "--zamanlayici", "kur", "--aralik", "2"), 2)
+        run.assert_not_called()
+
     def test_zamanlayici_kur_uyduda_reddedilir(self):
         from bellek import cli
         with self.on(B), mock.patch.object(cli, "_interactive_human", return_value=True), \
@@ -519,6 +533,32 @@ class YoneticiZamanlayicisi(unittest.TestCase):
             self.assertIn(["/usr/bin/systemctl", "--user", "enable", "--now", self.z.SYNC_TIMER], self.calls)
             self.assertEqual(len(self.z.uninstall_sync()), 2)
             self.assertFalse(self.z.sync_installed())
+
+    def test_aralik_her_platformda(self):
+        # S-136: 5 dakikalık görev üç platformda da 5 dakikaya kurulur; kurulu aralık geri okunur.
+        import plistlib
+        import xml.etree.ElementTree as ET
+        with self.on("win32"):
+            self.assertEqual(self.z.install_sync(self.vault, 5)["aralik_dk"], 5)
+        ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
+        self.assertEqual(ET.fromstring(self.xml.decode("utf-16")).find(".//t:Repetition/t:Interval", ns).text, "PT5M")
+        with self.on("darwin"):
+            self.z.install_sync(self.vault, 5)
+            self.assertEqual(plistlib.loads(self.z.sync_plist_path().read_bytes())["StartInterval"], 300)
+            self.assertEqual(self.z.sync_aralik_kurulu(), 5)
+        with self.on("linux"), mock.patch.object(self.gece, "systemd_available", return_value="/usr/bin/systemctl"):
+            self.assertIsNone(self.z.sync_aralik_kurulu())
+            self.z.install_sync(self.vault, 5)
+            self.assertIn("OnUnitActiveSec=5min", (self.z.sync_unit_dir() / self.z.SYNC_TIMER).read_text(encoding="utf-8"))
+            self.assertEqual(self.z.sync_aralik_kurulu(), 5)
+            self.z.install_sync(self.vault)
+            self.assertEqual(self.z.sync_aralik_kurulu(), 10, "yeniden kurmak aralığı değiştirir")
+
+    def test_aralik_siniri(self):
+        for dk in (0, 4, 61, -5, "5", 5.0, True):
+            with self.subTest(dk=dk), self.on("linux"), self.assertRaises(self.gece.GeceError):
+                self.z.install_sync(self.vault, dk)
+        self.assertEqual(self.calls, [], "sınır dışı aralıkta hiçbir şey kurulmaz")
 
     def test_linux_systemd_yoksa_uyarir(self):
         with self.on("linux"), mock.patch.object(self.gece, "systemd_available", return_value=None):

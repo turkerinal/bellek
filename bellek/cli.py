@@ -2886,7 +2886,7 @@ def cmd_sync(args) -> int:
 
 
 def _sync_zamanlayici(args, root, human: bool) -> int:
-    """`bellek sync --zamanlayici kur|kaldir|durum`: yöneticinin 10 dakikalık birleştirme zamanlayıcısı (S-128).
+    """`bellek sync --zamanlayici kur|kaldir|durum`: yöneticinin birleştirme zamanlayıcısı (S-128; aralık S-136).
     Kurmak bu makinede kalıcı bir görev açar: yalnız kullanıcının etkileşimli terminalinden."""
     from . import vcs as _vcs, zamanlayici
     op = args.zamanlayici
@@ -2895,8 +2895,9 @@ def _sync_zamanlayici(args, root, human: bool) -> int:
         return 0
     cd = _vcs.cihaz_durumu(root)
     if op == "durum":
-        _out(args, {"kurulu": zamanlayici.sync_installed(), "mod": cd["mod"], "rol": cd["rol"],
-                    "aralik_dk": zamanlayici.SYNC_ARALIK_DK})
+        kurulu = zamanlayici.sync_installed()
+        _out(args, {"kurulu": kurulu, "mod": cd["mod"], "rol": cd["rol"],
+                    "aralik_dk": zamanlayici.sync_aralik_kurulu() if kurulu else None})
         return 0
     if not human:
         print("bellek sync --zamanlayici kur: yalnız kullanıcının etkileşimli terminalinden kurulur", file=sys.stderr)
@@ -2905,7 +2906,12 @@ def _sync_zamanlayici(args, root, human: bool) -> int:
         print("bellek sync --zamanlayici kur: yalnız dallı modda ve yönetici cihazda kurulur "
               f"(mod {cd['mod']}, rol {cd['rol']})", file=sys.stderr)
         return 1
-    res = zamanlayici.install_sync(root)
+    from .gece import GeceError
+    try:
+        res = zamanlayici.install_sync(root, getattr(args, "aralik", None))
+    except GeceError as e:
+        print(f"bellek sync --zamanlayici kur: {e}", file=sys.stderr)
+        return 2
     _out(args, res, f"yönetici senkronu: {res['zamanlayici']} (her {res['aralik_dk']} dakikada)"
                     + "".join(f"\nUYARI: {w}" for w in res["uyarilar"]))
     return 0 if res["zamanlayici"] != "yok" else 1
@@ -4453,7 +4459,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--zamanli", action="store_true",
                    help="yönetici zamanlayıcısı için: yalnız dallı modda yönetici cihazda --otomatik çalışır, başka yerde sessiz çıkar")
     s.add_argument("--zamanlayici", choices=("kur", "kaldir", "durum"),
-                   help="yöneticinin 10 dakikalık birleştirme zamanlayıcısı (kur: yalnız terminalden, dallı mod + yönetici)")
+                   help="yöneticinin birleştirme zamanlayıcısı (kur: yalnız terminalden, dallı mod + yönetici)")
+    s.add_argument("--aralik", type=int, metavar="DK",
+                   help="--zamanlayici kur ile: kaç dakikada bir (5-60, varsayılan 10); yeniden kurmak aralığı değiştirir")
     s = p("guncelleme", cmd_guncelleme,
           "yeni sürüm bildirimi: durum | kontrol | ac | kapat [--depo URL] | uygula (onaydan sonra pull + update + doctor)")
     s.add_argument("op", nargs="?", default="durum", choices=("durum", "kontrol", "ac", "kapat", "uygula"))

@@ -1311,3 +1311,11 @@ paylaşılan gizli anahtar kasa ve cihaz yedeği üzerinden sızar); kasadaki bi
 (7) `cihaz.bul` önce tam kimliği, sonra etkin kaydı, en son çıkarılmış kaydı döndürür: aynı adlı eski bir kayıt
 bugünkü cihazın önüne geçmesin.
 *Öldürücü:* `tests/test_isler.py`.
+
+**S-136: yönetici birleştirme zamanlayıcısının aralığı seçilir (2026-12-13, 0.86.0).** Proje sahibi isteği: laptop
+(yönetici) cihaz dallarını ve öbür cihazlardan gelen işleri 5 dakikada bir alsın. Karar: `bellek sync --zamanlayici
+kur --aralik <dk>` (5–60, varsayılan 10); yeniden kurmak aralığı değiştirir, `durum` kurulu aralığı okur. Kurmak
+yine yalnız kullanıcının terminalinden. **Reddedilen:** 5 dakikanın altı (kanca aralığı 120 sn, oturum açıkken
+zaten daha sık birleşir; daha sık zamanlayıcı yalnız ağ ve pil yer); aralığı kasadaki bir ayarda tutmak (aralık
+o makinenin görevidir, kasaya yazabilen her şey değiştirmesin). *Öldürücü:* `tests/test_senkron_dalli.py`
+(`test_aralik_her_platformda`, `test_aralik_siniri`, `test_zamanlayici_kur_aralik_gecer_ve_sinirli`).
