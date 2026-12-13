@@ -3,7 +3,7 @@
 from pathlib import Path
 from unittest import mock
 
-from bellek import doctor, doktorbakim, index
+from bellek import doctor, doktorbakim, index, inject
 
 from .helpers import NOW, VaultCase, draft
 
@@ -46,3 +46,18 @@ class BaskaCihazKaynak(VaultCase):
         rep = doctor.check(self.root, NOW)
         self.assertEqual(rep["info"]["source_status"].get("baska_cihaz"), 1)
         self.assertEqual(rep["info"]["stale_ratio"], 1.0)
+
+    def test_kartta_baska_cihaz_kaynagi_missing_denmez(self):
+        uzak = self.tmp / "ev" / "laptop" / "notlar" / "tanisma.md"
+        path = uzak
+        path.parent.mkdir(parents=True)
+        path.write_text("Hitap: efendim.\n", encoding="utf-8", newline="")
+        (r,) = self.w(draft("Hitap: kullanıcıya efendim de.", kind="preference",
+                            source={"type": "file", "ref": str(path), "quote": "Hitap: efendim."}))
+        import shutil
+        shutil.rmtree(self.tmp / "ev" / "laptop")
+        index.catch_up(self.root, NOW)
+        text = inject.build_card(self.root, "global", now=NOW, record_omitted=False).text
+        line = next(ln for ln in text.splitlines() if "efendim de" in ln)
+        self.assertIn("(source: on another device)", line)
+        self.assertNotIn("source: missing", line)
