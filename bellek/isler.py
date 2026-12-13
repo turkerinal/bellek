@@ -496,6 +496,13 @@ def ozet_satiri(r: dict) -> str:
             f"{r['baslik']} — {ne}")
 
 
+def _tek_satir(v, n: int) -> str:
+    """Denetim karakterleri ve satır sonları boşluğa, art arda boşluk teke; `n` karakterden uzunsa `…` ile kesilir."""
+    t = " ".join("".join(" " if (ord(c) < 32 or 0x7f <= ord(c) < 0xa0 or c in "\u2028\u2029") else c
+                         for c in str(v or "")).split())
+    return t if len(t) <= n else t[:n - 1].rstrip() + "…"
+
+
 def kart_satiri(root: Path, now: str) -> str:
     """Oturum kartı için tek satır (İngilizce, kartın dili): bu cihaza bekleyen iş varsa."""
     try:
@@ -504,7 +511,10 @@ def kart_satiri(root: Path, now: str) -> str:
         return ""
     if not b:
         return ""
-    adlar = "; ".join(f"{r['baslik']} ({r['tur']}, from {r.get('kimden_ad')})" for r in b[:3])
+    # Başlık ve ad kasaya yazabilen herkesin metnidir: kart her oturumun bağlamına girer, tek satır ve kısa kalsın
+    # (elle yazılmış kayıtta `ver`in 120 karakter, tek satır sınırı yoktur).
+    adlar = "; ".join(f"{_tek_satir(r['baslik'], BASLIK_AZAMI)} ({r['tur']}, from "
+                      f"{_tek_satir(r.get('kimden_ad') or r.get('kimden'), 40)})" for r in b[:3])
     more = f" +{len(b) - 3}" if len(b) > 3 else ""
     return (f"device jobs waiting for this device: {len(b)} — {adlar}{more}. "
             "See `bellek is liste`; run with `bellek is calistir`, close a note job with `bellek is bitir <id>`.")
