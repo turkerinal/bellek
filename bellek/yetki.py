@@ -25,6 +25,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from . import _io
 
@@ -693,6 +694,7 @@ def ask_user(name: str, neden: str, timeout: int = ONAY_TIMEOUT, extra: list[str
                   f"Geri alınabilir mi: {e.get('geri', 'bilinmiyor')}\n{kurulacak}\nAjanın gerekçesi:\n{neden}\n\n"
                   f"{_SORU.format(timeout=timeout)}")
     return ask_consent("bellek yetki — root onayı", text, timeout=timeout,
+                       baglam={"tur": "yetki", "eylem": name, "komut": " ".join([*e["argv"], *(extra or [])])},
                        yok_mesaji="onay alınamadı: masaüstü penceresi açılamadı ve etkileşimli terminal yok. "
                                   f"Kullanıcı kendisi çalıştırabilir: ./bellek yetki calistir {name} --neden \"…\"")
 
@@ -709,51 +711,129 @@ def dialog_var() -> bool:
 
 
 def ask_consent(baslik: str, metin: str, timeout: int | None = ONAY_TIMEOUT, *,
-                yok_mesaji: str | None = None) -> bool:
+                yok_mesaji: str | None = None, baglam: dict | None = None, root=None) -> bool:
     """Modelin cevaplayamayacağı kanaldan evet/hayır sorar: masaüstü penceresi (kdialog/zenity, MUTLAK yol;
     PATH'e konan sahte araç çağrılmaz), yoksa ajan dışı etkileşimli terminal. Zaman aşımı ve her belirsizlik
     RET'tir. `timeout=None`: pencere KAPANANA kadar bekler (kullanıcı telefonundan dönene kadar onay
     kaybolmaz; yalnız ayrık süreçte kullanılır). Ne masaüstü penceresi ne terminal varsa `YetkiError`:
-    çağıran komut kullanıcıya terminalde çalıştıracağı komutu söyler (ajan kendine onay veremez)."""
+    çağıran komut kullanıcıya terminalde çalıştıracağı komutu söyler (ajan kendine onay veremez).
+
+    S-139: kullanıcı `bellek uzak-onay kur` ile uzak onayı açtıysa aynı soru Telegram'dan da (düğme + PIN)
+    yanıtlanabilir; masaüstü/terminal ile aynı anda sorulur, İLK GELEN KAZANIR. İkisi de yoksa yalnız uzak kanal
+    sorar (kiralık uzak PC); uzak isteğin ömrü dolunca RET."""
     text = _plain(metin)
-    if os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"):
-        for tool in _DIALOGS:
-            if not os.access(tool, os.X_OK):
-                continue
-            if tool.endswith("kdialog"):
-                cmd = [tool, "--title", baslik, "--warningyesno", text, "--yes-label", "Onayla", "--no-label", "Reddet"]
-            else:
-                cmd = [tool, "--question", "--title", baslik, "--text", text, "--ok-label", "Onayla",
-                       "--cancel-label", "Reddet", "--width", "560", "--no-markup"]
-                if timeout is not None:
-                    cmd.append(f"--timeout={timeout}")
+    uzak = _uzak_istek(baslik, text, baglam, root)
+    try:
+        if os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"):
+            for tool in _DIALOGS:
+                if not os.access(tool, os.X_OK):
+                    continue
+                if tool.endswith("kdialog"):
+                    cmd = [tool, "--title", baslik, "--warningyesno", text, "--yes-label", "Onayla", "--no-label",
+                           "Reddet"]
+                else:
+                    cmd = [tool, "--question", "--title", baslik, "--text", text, "--ok-label", "Onayla",
+                           "--cancel-label", "Reddet", "--width", "560", "--no-markup"]
+                    if timeout is not None:
+                        cmd.append(f"--timeout={timeout}")
+                if uzak is None:
+                    try:
+                        r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True,
+                                           timeout=None if timeout is None else timeout + 5)
+                    except subprocess.TimeoutExpired:
+                        return False
+                    except OSError:
+                        continue
+                    return r.returncode == 0
+                try:
+                    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                            stderr=subprocess.DEVNULL)
+                except OSError:
+                    continue
+                return _ilk_gelen_pencere(proc, uzak, timeout)
+        if _human_tty():
+            prompt = text.replace("Onaylıyor musunuz?", "Onaylıyorsanız 'evet' yazın:") + " "
+            if uzak is not None:
+                return _ilk_gelen_terminal(prompt, uzak, timeout)
             try:
-                r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True,
-                                   timeout=None if timeout is None else timeout + 5)
-            except subprocess.TimeoutExpired:
+                if timeout is not None and sys.stdin.isatty():
+                    # Soru "N sn içinde cevap gelmezse reddedilir" der: terminal yolunda da süre uygulanır.
+                    import select
+                    sys.stdout.write(prompt)
+                    sys.stdout.flush()
+                    if not select.select([sys.stdin], [], [], timeout)[0]:
+                        return False
+                    ans = sys.stdin.readline()
+                    if not ans:
+                        return False
+                else:
+                    ans = input(prompt)
+            except EOFError:
                 return False
-            except OSError:
-                continue
-            return r.returncode == 0
-    if _human_tty():
-        prompt = text.replace("Onaylıyor musunuz?", "Onaylıyorsanız 'evet' yazın:") + " "
-        try:
-            if timeout is not None and sys.stdin.isatty():
-                # Soru "N sn içinde cevap gelmezse reddedilir" der: terminal yolunda da süre uygulanır.
-                import select
-                sys.stdout.write(prompt)
-                sys.stdout.flush()
-                if not select.select([sys.stdin], [], [], timeout)[0]:
-                    return False
-                ans = sys.stdin.readline()
-                if not ans:
-                    return False
-            else:
-                ans = input(prompt)
-        except EOFError:
+            return ans.strip().lower() == "evet"
+        if uzak is not None:
+            # Masaüstü de terminal de yok (kiralık uzak PC, ajan oturumu): yalnız Telegram (düğme + PIN).
+            sure = None if timeout is None else max(timeout, ONAY_TIMEOUT)
+            return uzak.bekle(sure) is True
+        raise YetkiError(yok_mesaji or "onay alınamadı: masaüstü penceresi açılamadı ve etkileşimli terminal yok")
+    finally:
+        if uzak is not None:
+            uzak.kapat("ekrandan_yanitlandi" if uzak.karar is None and not uzak.kapali else None)
+
+
+def _uzak_istek(baslik: str, text: str, baglam: dict | None, root):
+    """Uzak onay etkinse bu soru için tek kullanımlık istek açar; değilse (ya da açılamazsa) None."""
+    from . import uzakonay
+    if not uzakonay.etkin():
+        return None
+    try:
+        return uzakonay.Istek(baslik, text, baglam, root=root)
+    except (uzakonay.UzakOnayError, OSError) as e:
+        print(f"bellek: uzak onay isteği açılamadı ({type(e).__name__}); yalnız ekrandan sorulacak", file=sys.stderr)
+        return None
+
+
+def _ilk_gelen_pencere(proc, uzak, timeout) -> bool:
+    """Pencere ve uzak istek birlikte bekler; ilk gelen karar geçerlidir, öteki kapatılır."""
+    son = None if timeout is None else time.monotonic() + timeout + 5
+    try:
+        while True:
+            rc = proc.poll()
+            if rc is not None:
+                return rc == 0
+            k = uzak.isle(0.2) if not uzak.kapali else None
+            if k is not None:
+                return k
+            if uzak.kapali:
+                time.sleep(0.2)
+            if son is not None and time.monotonic() >= son:
+                return False
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+
+def _ilk_gelen_terminal(prompt: str, uzak, timeout) -> bool:
+    import select
+    sys.stdout.write(prompt + "(Telegram'dan da yanıtlanabilir) ")
+    sys.stdout.flush()
+    son = None if timeout is None else time.monotonic() + timeout
+    while True:
+        if son is not None and time.monotonic() >= son:
             return False
-        return ans.strip().lower() == "evet"
-    raise YetkiError(yok_mesaji or "onay alınamadı: masaüstü penceresi açılamadı ve etkileşimli terminal yok")
+        okunan = select.select([sys.stdin], [], [], 0.2)[0]
+        if okunan:
+            ans = sys.stdin.readline()
+            return bool(ans) and ans.strip().lower() == "evet"
+        if not uzak.kapali:
+            k = uzak.isle(0.0)
+            if k is not None:
+                sys.stdout.write("\n(Telegram'dan yanıtlandı)\n")
+                return k
 
 
 def _human_tty() -> bool:

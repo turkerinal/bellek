@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **On-screen approvals can be given from Telegram in two steps (S-139).** `bellek uzak-onay kur`, run by the user
+  in their own terminal, turns it on (off by default). Every question the desktop dialog or terminal asks (sudo
+  actions, GitHub backup, auto-sync, device roles) and a Telegram-button `commit --onayla` then also reaches
+  Telegram: a button with the request summary, then a PIN that bellek verifies (scrypt; never stored in plain text).
+  First answer wins. Requests are single-use, short-lived and bound to a digest of their content; wrong PINs are
+  limited and audited. Without a desktop or terminal, Telegram alone asks. Needs telegram-yonlendirici 0.7.0.
+  See `docs/uzak-onay.tr.md`.
+
 - **A record's source is found on another device under more home-folder forms.** When a vault is opened on another
   machine, a source path under the writing machine's home folder is looked up under this machine's home folder.
   This now also covers WSL's view of the Windows disk (`/mnt/c/Users/<name>/…`), Fedora Silverblue

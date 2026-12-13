@@ -78,7 +78,7 @@ class Static(unittest.TestCase):
     # Yerel süreçler arası iletişim (S-79): POSIX'te unix soketi; Windows'ta (AF_UNIX yok) yalnız geri döngü TCP
     # (0.57.0). Ağ yasak: her TCP bind/connect `vektor.LOOPBACK` (127.0.0.1) sabitine gider; ad çözme, tüm
     # arayüzler ve URL açma yoktur.
-    LOCAL_IPC_MODULES = {"vektor.py", "vektor_sunucu.py"}
+    LOCAL_IPC_MODULES = {"vektor.py", "vektor_sunucu.py", "uzakonay.py"}  # S-139: yalnız AF_UNIX
 
     def test_local_ipc_is_loopback_only(self):  # D2: soket var ama ağ yok
         import re as _re
