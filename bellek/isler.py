@@ -129,8 +129,10 @@ def izin_yaz(seviye: str, gonderenler: list[str]) -> dict:
 
 
 def _parse(ts: str | None) -> datetime | None:
+    if not isinstance(ts, str):
+        return None
     try:
-        return datetime.strptime(ts or "", "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
     except ValueError:
         return None
 
@@ -262,10 +264,24 @@ def commit_iletisi(baslik: str, is_id: str, *, govde: str = "") -> str:
 # ---------------------------------------------------------------- okuma ve doğrulama
 
 
+def bicim_gecerli(rec: dict) -> bool:
+    """İş kaydının biçimi (listeleme ve kart onu okuyabilsin): elle ya da bozuk yazılmış kayıt düşer.
+    Köken, süre ve izin denetimleri `dogrula`dadır; bu yalnız şekil denetimidir."""
+    if not all(isinstance(rec.get(k), str) and rec[k] for k in ("id", "baslik", "kimden", "kime")):
+        return False
+    if rec.get("tur") == "komut":
+        return isinstance(rec.get("komut"), list) and bool(rec["komut"]) \
+            and all(isinstance(a, str) and a for a in rec["komut"])
+    if rec.get("tur") == "not":
+        return isinstance(rec.get("metin"), str) and bool(rec["metin"].strip())
+    return False
+
+
 def oku(root: Path, is_id: str) -> dict | None:
+    """İş kaydı ve (varsa) sonucu. Biçimi bozuk kayıt None döner: tek bozuk dosya bütün listeyi düşürmesin."""
     d = is_dizini(root, is_id)
     rec = _oku_json(d / IS_DOSYA)
-    if not rec or rec.get("id") != is_id:
+    if not rec or rec.get("id") != is_id or not bicim_gecerli(rec):
         return None
     son = _oku_json(d / SONUC_DOSYA)
     return {**rec, "sonuc": son if son and son.get("id") == is_id else None}
@@ -344,11 +360,14 @@ def dogrula(root: Path, rec: dict, now: str) -> list[str]:
                      f"(izler: {', '.join(sorted(set(izler))) or 'izsiz'})")
     if durum_of(rec, now) != BEKLIYOR:
         sorun.append(f"iş bekleyen değil ({durum_of(rec, now)})")
-    try:
-        if int(rec.get("zaman_asimi") or 0) < 1:
-            sorun.append("zaman aşımı geçersiz")
-    except (TypeError, ValueError):
-        sorun.append("zaman aşımı geçersiz")
+    # Süre: `ver` en çok AZAMI_SURE_SAAT verir. Elle yazılmış kayıtta son tarih yoksa ya da okunamıyorsa iş hiç
+    # "süresi geçmiş" sayılmazdı; aşırı uzak bir son tarih de 24 saat sınırını boşa çıkarırdı.
+    bas, son = _parse(rec.get("olusturma")), _parse(rec.get("son"))
+    if bas is None or son is None or not timedelta(hours=1) <= son - bas <= timedelta(hours=AZAMI_SURE_SAAT):
+        sorun.append(f"süre geçersiz (oluşturma ile son arası 1 saat - {AZAMI_SURE_SAAT // 24} gün olmalı)")
+    za = rec.get("zaman_asimi")
+    if isinstance(za, bool) or not isinstance(za, int) or not 1 <= za <= AZAMI_ZAMAN_ASIMI:
+        sorun.append(f"zaman aşımı geçersiz (1-{AZAMI_ZAMAN_ASIMI} sn)")
     return sorun
 
 
