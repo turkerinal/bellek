@@ -9,6 +9,15 @@
   current vault, the config or `~/bellek-vault`; it does not read `BELLEK_VAULT`. Every other command looks at
   `BELLEK_VAULT` first, so with that variable set to another folder, the new vault was "not found" right after
   setup. Setup now says so and names the variable to change. Where setup puts the vault is unchanged.
+- **A satellite takes the lead device's engine update without an alarm.** With several devices in branch mode,
+  only the lead device updates the engine and the other devices receive it with `bellek sync`. Tried on a copy
+  going from 0.85.0 to today's engine: after the lead's `bellek update`, the satellite's sync flagged all 31
+  engine, host and skill files as changed outside a bellek command, its `bellek doctor` reported an error, and a
+  cloud satellite with no interactive terminal could not clear it with `bellek commit --onayla`. A change to those
+  paths that came from the main branch is now accepted when every commit that touched the path is a `bellek: `
+  commit stamped by the lead device named in `policy.json` at both ends of the range, and the file still has that
+  commit's content. Such findings left open by an older engine close on the next sync. `policy.json` is not
+  covered, secret findings never drop, and a change stamped by any other device still stays a finding.
 
 - **A record's source is found on another device under more home-folder forms.** When a vault is opened on another
   machine, a source path under the writing machine's home folder is looked up under this machine's home folder.

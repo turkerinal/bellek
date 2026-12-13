@@ -651,6 +651,94 @@ def _alinmayan_geri_donusler(root: Path, local: str, tip: str, found: list[dict]
     return [f for f in found if f["path"] not in geri], geri
 
 
+_MOTOR_YAZIMI = tuple(p for p in vcs.ENGINE_WRITES if p != vcs.POLICY_FILE)
+
+
+def _motor_yazimi(rel: str) -> bool:
+    """Yöneticinin motor komutlarının (`update`, `install --refresh`) yazdığı yol; `policy.json` dışarıda kalır."""
+    return any(rel == p or (p.endswith("/") and rel.startswith(p)) for p in _MOTOR_YAZIMI)
+
+
+def _politika_yonetici(root: Path, rev: str) -> str | None:
+    r = vcs._git(root, "show", f"{rev}:{vcs.POLICY_FILE}")
+    if r.returncode != 0:
+        return None
+    try:
+        v = (json.loads(r.stdout) or {}).get("cihazlar")
+    except ValueError:
+        return None
+    y = v.get("yonetici") if isinstance(v, dict) else None
+    return y if isinstance(y, str) and y else None
+
+
+def _yalniz_yonetici_motoru(root: Path, base: str, tip: str, rel: str, yid: str) -> bool:
+    """`base..tip` arasında `rel`e dokunan her commit yöneticinin motor commit'i mi (konu `bellek: `, cihaz damgası
+    yalnız yönetici) ve `tip`teki içerik o commit'lerin sonuncusununki mi (birleşme commit'i yolu sonradan
+    değiştirmedi)? Doğrulanamayan her durum False (bulgu kalır)."""
+    r = vcs._git(root, "log", "--no-merges", f"--format=%H%x00%s%x00{_TRAILER_FMT}%x1e", f"{base}..{tip}",
+                 "--", f":(literal){rel}")
+    if r.returncode != 0:
+        return False
+    kayitlar = [k.strip("\n") for k in r.stdout.split("\x1e") if k.strip()]
+    if not kayitlar:
+        return False
+    for k in kayitlar:
+        parca = k.split("\x00")
+        if len(parca) != 3 or not parca[1].startswith("bellek: "):
+            return False
+        damga = [x.strip() for x in parca[2].split(",") if x.strip()]
+        if damga != [yid]:
+            return False
+    son = kayitlar[0].split("\x00")[0].strip()
+    return _blob(root, tip, rel) == _blob(root, son, rel)
+
+
+def _yonetici_motor_guncellemesi(root: Path, base: str, tip: str, found: list[dict]) -> tuple[list[dict], list[str]]:
+    """Uydu, ana dalı alırken: yöneticinin kendi motor komutuyla yazdığı motor, başlatıcı, host ve skill dosyası
+    değişikliği (P3: motoru yalnız yönetici günceller, uyduya senkronla gelir) motor dışı değişiklik bulgusu
+    sayılmaz; aksi hâlde her motor güncellemesi her uyduda doctor HATA'sı bırakır, uydu (çoğu zaman etkileşimli
+    terminali olmayan bulut cihazı) onu `commit --onayla` ile kapatamaz. Şartlar: yönetici aralığın iki ucunda aynı
+    cihaz, yola dokunan her commit onun `bellek: ` commit'i, gizli bilgi bulgusu hiç düşmez, `policy.json` kapsam
+    dışı. Dönüş: (kalan bulgular, kabul edilen yollar)."""
+    aday = sorted({f["path"] for f in found if f.get("kind") != "gizli" and _motor_yazimi(f.get("path") or "")})
+    if not aday:
+        return found, []
+    yid = _politika_yonetici(root, tip)
+    if not yid or _politika_yonetici(root, base) != yid:
+        return found, []
+    gizli = {f["path"] for f in found if f.get("kind") == "gizli"}
+    kabul = [p for p in aday if p not in gizli and _yalniz_yonetici_motoru(root, base, tip, p, yid)]
+    return [f for f in found if f["path"] not in kabul], kabul
+
+
+def _acik_motor_bulgularini_kapat(root: Path, tip: str) -> list[str]:
+    """Uydu: eski motorun (yönetici kuralı yokken) açık bıraktığı, yöneticinin motor commit'inden gelen bulguları
+    aynı şartla kapatır. Dönüş: kapatılan yollar."""
+    from .locking import WaitLock
+    if not tip:
+        return []
+    with WaitLock(Path(root) / ".locks" / "git.lock", timeout=vcs._lock_wait()):
+        st = vcs._load_state(root)
+        acik = st.get("open") or [] if st else []
+        if not acik:
+            return []
+        kapat: list[dict] = []
+        for e in acik:
+            if e.get("kind") == "gizli" or not _motor_yazimi(e.get("path") or "") or not e.get("base"):
+                continue
+            yid = _politika_yonetici(root, tip)
+            if not yid or _politika_yonetici(root, e["base"]) != yid:
+                continue
+            if _yalniz_yonetici_motoru(root, e["base"], tip, e["path"], yid) \
+                    and _blob(root, "HEAD", e["path"]) == _blob(root, tip, e["path"]):
+                kapat.append(e)
+        if not kapat:
+            return []
+        st["open"] = [e for e in acik if e not in kapat]
+        vcs._save_state(root, st)
+    return sorted({e["path"] for e in kapat})
+
+
 def _korunabilir_yollar(root: Path, local: str, tip: str) -> frozenset[str]:
     """Uydu, ana dalı alırken: ana dalın `local`den bu yana değiştirdiği, ama uydunun ondan en son aldığı hâle göre
     DEĞİŞTİRMEDİĞİ yönetici yolları. Bu fark yalnız yöneticinin uydunun önceki değişikliğini almamasıdır (yeni
@@ -731,6 +819,7 @@ def _run_dalli(root: Path, now: str, res: dict, cd: dict, *, kontrol: bool, push
     birlesen: list[str] = []
     geri_donen: list[str] = []
     korunan: list[str] = []
+    motor_kabul: list[str] = []
     inspect_exc: BaseException | None = None
     with WriteLock(root / ".locks" / "write.lock"):
         kayit = vcs.cihaz_kaydi_tazele(root, now)
@@ -773,6 +862,8 @@ def _run_dalli(root: Path, now: str, res: dict, cd: dict, *, kontrol: bool, push
                         if h["ana"] and not yonetici and found:
                             found, geri = _alinmayan_geri_donusler(root, b["pre"], h["uc"], found)
                             geri_donen += geri
+                            found, motor = _yonetici_motor_guncellemesi(root, b["mb"], h["uc"], found)
+                            motor_kabul += motor
                     except BaseException as e:  # noqa: BLE001 — birleşme yine de kaydedilir (B-8)
                         inspect_exc = e
             if b["post"] != b["pre"]:
@@ -803,6 +894,10 @@ def _run_dalli(root: Path, now: str, res: dict, cd: dict, *, kontrol: bool, push
             res["geri_donen_yollar"] = sorted(set(geri_donen))
         if korunan:
             res["korunan_yollar"] = sorted(set(korunan))
+        if not yonetici:
+            motor_kabul += _acik_motor_bulgularini_kapat(root, _rev(root, f"refs/remotes/{rem}/{branch}") or "")
+        if motor_kabul:
+            res["yonetici_motor_yollari"] = sorted(set(motor_kabul))
         _dal_kaydet(root, now, yonetici, birlesen, tutulan, [y for y in yabanci if y != cd["id"]])
 
     hedef = f"refs/heads/{branch}" if yonetici else f"refs/heads/{own}"
