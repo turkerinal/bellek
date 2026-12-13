@@ -11,7 +11,7 @@
   (`.locks/kanca-tekil/`, O_EXCL marker, `kanca_tekil_sn` = 10 s). Both copies still decide; a line whose content
   differs (one allows, the other denies) is still written twice; if the marker cannot be written the line is written
   anyway. Without a host call id, the same command repeated within 10 s in one session counts once. Lines already in
-  the vault log are not rewritten; `bellek gate --golge` keeps counting by command. A second, older vault folder with
+  the vault log are not rewritten, so `bellek gate --golge` still shows the doubled counts of those days. A second, older vault folder with
   its own embedded engine (seen once on 2026-12-12) is not covered: its lines come in through git and only removing
   that folder's hooks stops them.
 
