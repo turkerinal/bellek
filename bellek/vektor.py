@@ -146,6 +146,22 @@ def idle_for(root: Path) -> float:
     return float(C.get("vektor_idle_s"))
 
 
+def ozel_dizin(d: Path) -> bool:
+    """Soket dizinini 0700 kurar ve gerçekten bize ait, başkasına kapalı olduğunu doğrular. `XDG_RUNTIME_DIR` yoksa
+    (macOS her zaman, bazı Linux oturumları) dizin herkesin yazabildiği `/tmp` altındadır: başka bir yerel kullanıcı
+    `/tmp/bellek-<uid>`'yi önceden açarsa `exist_ok` onu kabul ederdi; soketi değiştirip arama sonucunu (ajan
+    bağlamına giren metin) o verirdi. Sembolik bağ, başkasının dizini ya da grup/diğer izni varsa False."""
+    try:
+        d.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if not hasattr(os, "getuid"):
+            return d.is_dir()
+        import stat
+        st = os.lstat(d)
+        return stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and not (st.st_mode & 0o077)
+    except OSError:
+        return False
+
+
 def socket_path(root: Path) -> Path:
     """Vault başına bir soket; kullanıcıya özel çalışma dizininde (unix soket yolu ≤108 karakter)."""
     run = os.environ.get("XDG_RUNTIME_DIR", "")
@@ -239,6 +255,8 @@ def connect(root: Path, timeout: float) -> tuple[socket.socket, str | None] | No
             return None
         s.settimeout(timeout)
         return s, ep["token"]
+    if not ozel_dizin(socket_path(root).parent):
+        return None
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.settimeout(timeout)
     try:
@@ -287,7 +305,8 @@ def spawn(root: Path, cfg: dict) -> bool:
     """Sunucuyu arka planda başlatır. Son 60 sn içinde başlatma denendiyse tekrar denemez (kanca fırtınası olmasın)."""
     lock = _spawn_lock(root)
     try:
-        lock.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if not ozel_dizin(lock.parent):
+            return False
         if lock.exists() and time.time() - lock.stat().st_mtime < 60:
             return False
         lock.write_text(str(os.getpid()), encoding="utf-8", newline="")
