@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The lead's merge timer is documented.** `bellek sync --zamanlayici kur|durum|kaldir` and `--aralik` were only in
+  this changelog; `docs/github-backup.md` (and the Turkish copy) now has a "Several devices, one lead" section with
+  the four steps, and the README points to it.
 - **`bellek sync --zamanlayici durum` sees the merge timer on Windows.** On Windows the timer is a Task Scheduler task
   with no file of its own, so `durum` always said it was not installed. It now asks Task Scheduler
   (`schtasks /Query`) and shows the installed interval too.

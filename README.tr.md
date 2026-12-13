@@ -253,7 +253,9 @@ Birden çok cihaz tek bir yönetici cihazla aynı vault'u paylaşabilir (S-128):
 cihaza ad verir, `bellek cihaz yonetici-ol` (kendi terminalinde onayınla) sürekli açık cihazı yönetici yapar ve o
 andan sonra gece LLM denetimi, bakım ve motor güncellemesi yalnız orada çalışır. `bellek cihaz mod dalli` öbür
 cihazları yöneticinin birleştirdiği kendi `cihaz/<id>` dallarına geçirir. Yönetici seçene kadar hiçbir şey
-değişmez. `bellek task add --cihaz <ad>` bir cihaza iş bırakır.
+değişmez. Yöneticide `bellek sync --zamanlayici kur [--aralik 5]` birleştirme zamanlayıcısını kurar (varsayılan her
+10 dakikada); bkz. [docs/github-backup.tr.md](docs/github-backup.tr.md#birden-çok-cihaz-bir-yönetici).
+`bellek task add --cihaz <ad>` bir cihaza iş bırakır.
 `bellek is ver <cihaz> --baslik "…" -- <komut>` kasa üzerinden başka bir cihaza iş verir, sonuç aynı yoldan döner
 (S-135); bir cihaz komut işini yalnız `bellek is izin` ile verdiğin ölçüde çalıştırır (varsayılan: kapalı).
 
