@@ -150,6 +150,89 @@ class Failure(VcsCase):
         self.assertEqual(vcs._fail_reason(e), "fatal: ~/kasa/.git/index.lock: File exists.")
 
 
+# Kasadaki 21 `git_fail`in 21'i: agy başsız (print) kipi terminal sandbox'ı `.git`'i salt okunur bağlıyor; CLI
+# yazımı notu yazıyor, commit "Read-only file system" ile düşüyordu. Değişiklik kaybolmaz, sandbox dışındaki ilk
+# commit (tur sonu kancası, senkron) onu alır: bu bir hata değil, ertelemedir (2026-12-13).
+class ReadOnlyGit(VcsCase):
+    EROFS = "fatal: Unable to create '{}/.git/index.lock': Read-only file system"
+
+    def _dirty(self, name="k.md"):
+        (self.root / "pinned").mkdir(exist_ok=True)
+        (self.root / "pinned" / name).write_text(f"# {name}\n", encoding="utf-8", newline="")
+
+    def _names(self):
+        return [c["name"] for c in audit.read_counters(self.root) if c["name"] in ("git_fail", "commit_deferred")]
+
+    def test_erofs_from_git_is_deferred_not_failure(self):
+        vcs.init(self.root, NOW)
+        self._dirty()
+        real = vcs._git
+
+        def fake(root, *args, **kw):
+            if args and args[0] == "add":
+                return subprocess.CompletedProcess(args, 128, "", self.EROFS.format(root))
+            return real(root, *args, **kw)
+        with mock.patch.object(vcs, "_git", side_effect=fake), mock.patch("sys.stderr"):
+            res = vcs.commit(self.root, NOW, "x")
+        self.assertEqual(res, {"committed": False, "reason": "deferred"})
+        self.assertEqual(self._names(), ["commit_deferred"])
+        (c,) = [c for c in audit.read_counters(self.root) if c["name"] == "commit_deferred"]
+        self.assertEqual(c["labels"].get("reason"), "git_salt_okunur")
+        self.assertTrue(vcs.commit(self.root, NOW, "y")["committed"])  # sandbox dışında aynı değişiklik işlenir
+        self.assertIn("pinned/k.md", git(self.root, "show", "--name-only", "--format=", "HEAD"))
+        with mock.patch("sys.stderr"):
+            rep = doctor.check(self.root, NOW)
+        self.assertFalse(any("commit'i başarısız" in w for w in rep["warnings"]), rep["warnings"])
+
+    def test_readonly_mount_detected_before_git_runs(self):
+        vcs.init(self.root, NOW)
+        self._dirty()
+        with mock.patch.object(vcs, "_git_salt_okunur", return_value=True), \
+                mock.patch.object(vcs, "_git", side_effect=AssertionError("git çağrılmamalı")), \
+                mock.patch("sys.stderr"):
+            res = vcs.commit(self.root, NOW, "x")
+        self.assertEqual(res["reason"], "deferred")
+        self.assertEqual(self._names(), ["commit_deferred"])
+
+    def test_salt_okunur_probe_false_on_writable(self):
+        vcs.init(self.root, NOW)
+        self.assertFalse(vcs._git_salt_okunur(self.root))
+
+    def test_other_git_errors_still_fail(self):
+        vcs.init(self.root, NOW)
+        self._dirty()
+        real = vcs._git
+
+        def fake(root, *args, **kw):
+            if args and args[0] == "add":
+                return subprocess.CompletedProcess(args, 128, "", "fatal: Permission denied")
+            return real(root, *args, **kw)
+        with mock.patch.object(vcs, "_git", side_effect=fake), mock.patch("sys.stderr"):
+            res = vcs.commit(self.root, NOW, "x")
+        self.assertTrue(res["reason"].startswith("error:"), res)
+        self.assertEqual(self._names(), ["git_fail"])
+
+    @unittest.skipUnless(sys.platform.startswith("linux") and __import__("shutil").which("bwrap"), "bwrap yok")
+    def test_real_readonly_bind_mount_end_to_end(self):
+        """Gerçek ortam: `.git` bwrap ile salt okunur bağlanır (agy sandbox'ının yaptığı), gerçek git çalışır."""
+        vcs.init(self.root, NOW)
+        self._dirty()
+        probe = subprocess.run(["bwrap", "--dev-bind", "/", "/", "true"], capture_output=True)
+        if probe.returncode != 0:
+            self.skipTest("bwrap ad alanı açamıyor")
+        code = ("import sys, json; from pathlib import Path; from bellek import vcs; "
+                f"print(json.dumps(vcs.commit(Path({str(self.root)!r}), {NOW!r}, 'x')))")
+        g = str(self.root / ".git")
+        r = subprocess.run(["bwrap", "--dev-bind", "/", "/", "--ro-bind", g, g, sys.executable, "-c", code],
+                           capture_output=True, text=True, cwd=str(Path(__file__).resolve().parents[1]),
+                           env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout.strip().splitlines()[-1])["reason"], "deferred", r.stderr)
+        self.assertNotIn("başarısız", r.stderr)
+        self.assertEqual(self._names(), ["commit_deferred"])
+        self.assertTrue(vcs.commit(self.root, NOW, "y")["committed"])
+
+
 class Doctor(VcsCase):
     def test_reports_pending_and_disabled(self):
         rep = doctor.check(self.root, NOW)

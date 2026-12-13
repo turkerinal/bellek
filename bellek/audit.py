@@ -56,7 +56,7 @@ COUNTERS = {
     "tamper_detected": "authored kayıt ya da korumalı yapılandırma kapı dışından değişmiş; commit'e alınmadı",
     "secret_blocked": "gizli bilgi taşıyan ya da taranamayan dosya tur sonu commit'ine alınmadı",
     "lock_timeout": "oturum kilidi süresinde alınamadı; kanca kilitsiz çalıştı (durum kaydedilmedi)",
-    "commit_deferred": "kanca bütçesi commit'e yetmedi; sonraki tura/SessionEnd'e ertelendi",
+    "commit_deferred": "commit ertelendi (kanca bütçesi yetmedi ya da .git salt okunur: sandbox); sonraki tura kaldı",
     "auto_sync_spawn": "otomatik senkron için ayrık süreç başlatıldı (S-61)",
     "baslangic_cekim": "oturum başında uzak değişiklikler kart kurulmadan çekildi (S-69; etiket: sonuç)",
     "github_kur": "GitHub kurulumu/otomatik senkron onayı sonucu (onaylandı/reddedildi/hata)",
