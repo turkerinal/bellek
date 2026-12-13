@@ -2290,6 +2290,14 @@ def cmd_vektor(args) -> int:
     from . import vektor
     root = find_vault(args.vault)
     if args.op == "serve":
+        import importlib.util
+        # Sunucuyu motor, `vektor kur`un sanal ortam Python'uyla başlatır; sistem Python'unda gömme paketleri yoktur.
+        # Elle çalıştırılınca iç hata kaydı değil, yol gösteren ileti.
+        eksik = [m for m in ("numpy", "fastembed") if importlib.util.find_spec(m) is None]
+        if eksik:
+            print(f"bellek vektor serve: {', '.join(eksik)} bu Python'da yok. Sunucuyu arama kendiliğinden açar; "
+                  "kurulu değilse önce `bellek vektor kur`, durum için `bellek vektor durum`", file=sys.stderr)
+            return 1
         from . import vektor_sunucu
         index.catch_up(root, utcnow(), refresh_sources=False)
         return vektor_sunucu.serve(root, idle_s=vektor.idle_for(root), device=vektor.device_of(vektor.load_config()))

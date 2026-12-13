@@ -9,6 +9,12 @@
   `test_no_pile_up_when_gate_blocks` failed about once in a thousand runs because the old secret scan read digits in
   the random temp-path source hash as an ID or card number and rejected both writes; that scan was fixed earlier
   today, and the test now checks that its writes succeed and pins three such paths as a regression.
+
+- **`bellek vektor serve` run by hand explains itself.** The engine starts the vector server with the Python of the
+  environment that `bellek vektor kur` makes. Run with the system Python, the command stopped with an internal
+  error and filed an error record. It now says which package is missing and points to `bellek vektor kur` and
+  `bellek vektor durum`.
+
 - **Error reports remove more forms of the home folder.** `bellek hata bildir` builds a GitHub issue draft with
   personal details removed. The user name still showed in paths from WSL to the Windows disk (`/mnt/c/Users/…`),
   from Windows into WSL (`\\wsl.localhost\…\home\…`), on Fedora Silverblue (`/var/home/…`), and as the
