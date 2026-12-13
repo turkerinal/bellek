@@ -369,7 +369,7 @@ def _build(root: Path, dr: Draft, now: str, turn_id: str) -> tuple[dict, str]:
         if v:
             meta[k] = v
     for k, v in _one_line_extra(dr.extra).items():
-        if k in ("valid_from", "_user_verified", "_user_unverified_reason"):
+        if k in ("valid_from", "_user_verified", "_user_unverified_reason", "_zincir_birlestir"):
             continue
         if v not in (None, "", []):
             meta[k] = v
@@ -471,6 +471,11 @@ def _write_one(root, conn, dr: Draft, now, turn_id, session, pol_hash, echo_hash
         body = meta["text"]
     chash = schema.content_hash(meta, body)
     dup = index.find_content_hash(conn, chash)
+    # S-137: zincir birleştirme başı AYNI içerikle yeniden yazar ve onu (ve bütün eski halkaları) açıkça
+    # geçersiz kılar; aynı içerik bu durumda yinelenme değil tek tarihçe kenarıdır. Yalnız iç bayrakla ve
+    # yinelenen kayıt geçersiz kılınanlar arasındaysa geçer; başka her yazım eskisi gibi no-op'tur.
+    if dup and dr.extra.get("_zincir_birlestir") and dup in (dr.supersedes or []):
+        dup = None
     if dup:
         audit.count(root, now, "write_noop")
         return WriteResult("noop", id=dup, reason="aynı içerik zaten var")

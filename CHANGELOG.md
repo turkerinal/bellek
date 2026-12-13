@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Long supersede chains can be shortened, and the doctor names the record to fix.** A lesson corrected step by
+  step builds a chain of `--supersedes` links; a real vault had six chains of five or more links, the longest 13.
+  The doctor's "supersede chain ≥5" warning listed the oldest links in alphabetical order, so the record to look at
+  did not appear. It now names each chain's head (the newest record) with its length. The threshold and the checks
+  are unchanged. `bellek zincir` lists the chains (read only). `bellek zincir birlestir <head>` shows how the chain
+  would be reduced to one history edge: the head is written again with the same text, source and author, and the
+  new record supersedes every older link directly. Nothing is written without `--uygula`, and no old record file is
+  changed or deleted. A chain that grows again afterwards is counted again. `bellek show <old-id>` now also lists
+  the record at the end of the chain under `latest`.
 - **A record whose source file is on another device no longer counts as a stale source.** The vault syncs between
   devices, but a record's source file stays on the device that wrote it. On a second or cloud device nearly every
   file source was "missing", so `bellek doctor` reported a 98% stale-source ratio and the night maintenance could
