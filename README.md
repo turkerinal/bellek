@@ -195,6 +195,8 @@ bellek task add "Build holdout v2" --due 2026-11-20
 bellek task done <id>
 bellek show <id> [@short ...]                        # at most 10 IDs per call; in the given order, duplicates once (S-89)
 bellek dispute <id> --reason "wrong measurement"     # the file doesn't change, a decision record is written
+bellek zincir [--esik 5]                              # supersede chains of 5+ links, by head record (read-only)
+bellek zincir birlestir <head> [--uygula]             # write the head again as one record that supersedes every older link (dry run without --uygula)
 bellek card                                           # see the session card
 bellek card --breakdown [--short-ids off]             # character breakdown of the card: prefix/ID/text share (S-88/S-107)
 bellek receipt --summary "Result" --ref src/x.py --learned "One-sentence lesson"
