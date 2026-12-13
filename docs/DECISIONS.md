@@ -1348,3 +1348,18 @@ seçildi; bağımsız kanıt yalnız holdout'lar ve ikinci settir. Kalan kaçır
 ortak tek kavram var, kapı iki ister. **Reddedilen:** eşanlamı ayrı terim saymak (kapıyı şişirir, S-07 dolgu
 sorunu); kök budayıcıya -lAmA eki eklemek (indeks terimleri değişir, tüm kasalar yeniden kurulur; "kıyaslama" grupla
 karşılandı). *Öldürücü:* `tests/test_recall_yakin_anlam.py`.
+
+**S-138: tek ortak kavramlı yedek eşleşme (2026-12-13, DENEY — `arama-tek-kavram-yedek` dalında, main'e alınmadı).**
+S-137'den kalan "geçici dosyalar" kaçırması için: çok terimli sorguda asıl isabet sayısı `yedek_az_esik`'in altındaysa,
+tek ayırt edici kavramı (değeri ≥ `yedek_terim_r_idf`, yakın anlamda 0,8 katı dahil) paylaşan kayıt en çok
+`yedek_en_cok` tane, skoru `yedek_agirlik` ile çarpılıp asıl isabetlerin arkasına eklenir; yalnız açık sorgu (CLI).
+Ölçüm (vektörsüz, main fefc3b6 → dal): gerçek set 23 → 23, ikinci set 15/15 MRR 0,956 aynı, fixture ve kanca
+holdout'ları aynı; ama kayıtta cevabı olmayan 10 soruda sonuç dönen CLI 2 → 3 ("annemin telefon numarası" üç
+OpenChamber telefon eşleştirme kaydını getiriyor). Tarama: eşik 0,60/0,70/0,80/0,85, az eşiği 1–2, kanca modu dahil;
+her ayarda cevapsız sette yanlış sonuç 2 → 3..8, holdout 2 CLI abstention 1,0 → 0,9, holdout 4 0,7 → 0,6; kanca
+modunda holdout 5 abstention 0,9 → 0,0. Hedef kayıt hiçbir ayarda ilk 5'e girmiyor: soru zaten 25 asıl isabet
+döndürüyor (yedek hiç devreye girmiyor) ve kayıtla tek ortak kavram "tmp" yaygın bir terim (değeri 0,45; en gevşek
+ayarda bile 28. sıra). Sonuç: yapı doğru çalışıyor ama kazanç yok, yanlış sonuç artıyor; S-112'nin 0,60 → 0,90
+kararıyla aynı yönde. Kaçırmanın kökü sözcük düzeyinde değil ("geçici dosyaları nereye" ↔ "kalıcı iş /tmp yerine
+proje klasöründe"); vektör katmanı ya da kayda yazma anı etiketi ("geçici dosya") daha uygun yol.
+*Öldürücü:* `tests/test_recall_yedek.py`.
