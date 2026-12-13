@@ -1,4 +1,4 @@
 # Kaynak deposu her platformda LF ile çıkar. Windows'ta Git'in varsayılanı core.autocrlf=true: CRLF çıkışı
 # tests/fixtures/MANIFEST.sha256 bayt özetlerini bozar, motor kopyası (bin/bellek, eklenti dosyaları) CRLF
-# ile vault'a girip senkronla macOS/Linux cihazlarına gider (shebang satırı "python3\\r" olur).
+# ile vault'a girip senkronla macOS/Linux cihazlarına gider (shebang satırı "python3\r" olur).
 * text=auto eol=lf
