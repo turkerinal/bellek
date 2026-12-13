@@ -1392,3 +1392,21 @@ açma/kapatma yalnız insan terminali; istek tek kullanımlık, 10 dk, içerik �
 yanlış PIN sınırı; her olay denetimde. Uzak onay kurulu değilken Telegram'ın eski tek düğmeli `commit --onayla`
 kanalı geri uyumluluk için aynen çalışır. Kalan risk (aynı kullanıcıyla keyfi kod çalıştıran süreç ayarı yeniden
 yazabilir) belgede; savunması kabuk kapısının sır okuma sınıfıdır (kapının kipi değiştirilmedi).
+
+**S-140: motor dışı commit'in bulgusunu ajan da geri alır, kapı gevşemeden (2026-12-13).** Bulgu (laptop): görev
+notu motorun commit'iyle yazıldı, bir dakika sonra motor dışı bir commit notu elle değiştirdi; doctor "motor dışı
+commit" ve D14 HATA verdi. Stop ve doctor ajana `git revert` / `git checkout <taban> -- <yol>` öneriyordu, kabuk
+kapısı ikisini de (`.git/` yazımı) engelledi; `commit --geri-al` yalnız commit'lenmemiş değişikliği tanıyordu,
+`--onayla` notları bilerek kapsamaz (D14). İş kullanıcının terminaline kaldı. Karar: `bellek commit --geri-al <yol>`
+commit'lenmiş bulguyu da kapatır. Plan yalnız açık motor dışı commit kaydındaki yollardan ve HEAD sürümü köken
+satırıyla tutmayan nottan (tam yol) kurulur; hedef yalnız güvenilen içeriktir: not için HEAD günlüğündeki son köken
+satırının (write/adopt) özetiyle tutan en yeni sürüm (commit'lenmemiş günlük satırı hedef seçtiremez), korumalı/gizli
+yol için güvenilen taban. Tabandan sonra yola birden çok commit dokunduysa reddedilir (araya giren değişikliği de
+silerdi). Günlük ve `taban` kaydı geri alınmaz. Değişiklik motorun kendi commit'iyle işlenir, günlüğe `geri_al`
+satırı düşer; sonuç HEAD'de doğrulanır (açık kaydın kapanması tek başına yetmez). Geçmiş yeniden yazılmaz: motor dışı
+commit geçmişte kalır, istenirse yeniden uygulanır. Yarım kalmış `git revert` yalnız revert ettiği commit'in bütün
+yolları bulguluysa `git revert --abort` ile bırakılır; başka bir yarım revert'e dokunulmaz, doctor ikisini de HATA
+olarak gösterir. Onay istenmez: geri alma yalnız motorun doğruladığı içeriğe döner ve geri alınabilir; onay
+(terminal ya da Telegram iki aşamalı uzak onay) şüpheli içeriği KABUL etmek içindir ve `--onayla`da kalır. Kabuk
+kapısının izin kümesi değişmedi (kapı `bellek` komutlarını zaten geçirir); kapı `git revert`'i reddederken artık bu
+komutu gösterir. `--onayla` not reddinde `--geri-al`ı gösterir ([@z6fk]).

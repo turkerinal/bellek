@@ -53,8 +53,9 @@ class History(VcsCase):
         self.assertTrue(blocked(out), out)
         self.assertIn('"policy.json"', out["reason"])
         self.assertIn(f"commit {bad[:12]}", out["reason"])
-        self.assertIn(f"revert {bad[:12]}", out["reason"])
-        self.assertIn(f"checkout {self.base[:12]} -- policy.json", out["reason"])
+        # S-140: kapının engellediği `git revert`/`git checkout` değil, ajanın çalıştırabildiği motor komutu önerilir.
+        self.assertIn("./bellek commit --geri-al policy.json", out["reason"])
+        self.assertNotIn(f"revert {bad[:12]}", out["reason"])
         self.assertIn("--onayla", out["reason"])
         self.assertFalse(blocked(stop(self.root)), "oturumda bir kez")
         self.assertTrue(blocked(stop(self.root, sid="baska")), "her oturumda bir kez, onaylanana/geri alınana dek")

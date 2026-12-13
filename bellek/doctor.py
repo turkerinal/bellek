@@ -149,7 +149,8 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
     report["info"]["tampered"] = tampered
     if tampered:
         report["errors"].append(f"authored kayıt yazımdan sonra değişmiş (D14): {tampered[:5]} — "
-                                "`bellek commit --geri-al <yol>` ile geri al; düzeltme yeni kayıtla (`--supersedes`) yapılır")
+                                "`bellek commit --geri-al <yol>` ile geri al (commit'lenmiş olsa da; ajan da "
+                                "çalıştırabilir); düzeltme yeni kayıtla (`--supersedes`) yapılır")
     # `_atomic_write_new` artıkları yalnız notes/'ta değil, öneri ve reddedilen skill dizinlerinde de kalır.
     tmps = sorted(p.relative_to(root).as_posix() for sub in ("notes", "proposals", "skills") if (root / sub).is_dir()
                   for p in (root / sub).rglob(".*.tmp"))
@@ -1116,8 +1117,26 @@ def _git_history(root: Path, report: dict) -> None:
         report["errors"].append(
             "motor dışı commit korumalı yola/nota dokundu ya da gizli bilgi taşıyor: "
             f"{[e['path'] + ' (commit ' + e['commit'][:12] + ': ' + e['reason'] + ')' for e in rows[:5]]} — "
-            f"`git revert <commit>` ya da `git checkout {rows[0]['base'][:12]} -- <yol>`; bilerek yaptıysan "
-            "terminalden `bellek commit --onayla <yol>`")
+            "`bellek commit --geri-al <yol>` ile geri al (ajan da çalıştırabilir; yol güvenilen içeriğe döner, motor "
+            "commit'ler); bilerek yaptıysan terminalden `bellek commit --onayla <yol>`"
+            + ("; gizli bilgi geri alındıktan sonra da geçmişte kalır: anahtarı iptal et, push etmeden geçmişi temizle"
+               if any(e["kind"] == "gizli" for e in rows) else ""))
+    try:
+        rv = vcs.revert_in_progress(root)
+    except (OSError, subprocess.SubprocessError):
+        rv = None
+    report["info"]["revert_in_progress"] = rv
+    if rv:
+        # Yarım revert'te motorun commit'i ya çakışmaya takılır ya da revert'in yarısını sessizce yutar.
+        flagged = {e["path"] for e in rows}
+        try:
+            ours = bool(flagged) and set(vcs.commit_paths(root, rv)) <= flagged
+        except RuntimeError:
+            ours = False
+        report["errors"].append(
+            f"yarım kalmış `git revert {rv[:12]}` (REVERT_HEAD): motorun commit'leri ya düşer ya da yarım değişikliği "
+            "yutar — " + ("bulgulu commit'in revert'i: `bellek commit --geri-al <yol>` bırakıp toparlar"
+                          if ours else "kullanıcı terminalde `git revert --continue` ya da `git revert --abort` ile bitirir"))
     for e in hist:
         if e["kind"] == vcs.TABAN:
             report["warnings"].append(f"{e['reason']} — beklediğin bir eşitlemeyse terminalden "

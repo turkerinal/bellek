@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Agents can undo a commit made outside the engine without loosening the shell gate (S-140).** When a note or a
+  protected file was changed in a `git commit` made outside the engine, doctor reported "motor dışı commit" and D14,
+  and the Stop hook and doctor told the agent to run `git revert` or `git checkout`, which the shell gate blocks.
+  `bellek commit --geri-al <path>` now also handles a committed change: the path goes back to its trusted content (a
+  note to the version that matches its logged hash, a protected file to the trusted base), a `geri_al` line is added
+  to the log and the engine commits it. History is not rewritten. Only paths doctor flags are touched; the log, the
+  `taban` record and paths changed by more than one commit since the trusted base are refused. A half-finished
+  `git revert` of the flagged commit is aborted first; any other one is left alone. Doctor now reports a
+  half-finished revert, and the gate's refusal of `git revert` and `--onayla` on a note point to `--geri-al`.
+
 ## 0.87.0 — 2026-12-13
 
 Fixes from a security audit (symbolic links from other devices, sync remotes, secret masking, the vector socket

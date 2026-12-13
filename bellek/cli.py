@@ -2696,46 +2696,99 @@ def _excluded_text(res: dict) -> str:
 
 
 def _commit_restore(args, root: Path) -> int:
-    """Motor komutu dışında değişen korumalı yolu ya da elle değişmiş authored notu HEAD'deki hâline döndürür
-    (HEAD'de yoksa siler). Geri almak güvenlidir (yalnız commit'lenmiş duruma döner): ajan da çalıştırabilir;
-    önceden önerilen `git checkout -- <yol>` kabuk kapısında engelliydi, ajan kendi hatasını geri alamıyordu.
+    """Doctor'un ya da Stop'un gösterdiği şüpheliyi geri alır; ajan da çalıştırabilir (geri almak güvenlidir: yol
+    yalnız güvenilen içeriğe döner, geçmiş silinmez). Önceden önerilen `git checkout`/`git revert` kabuk kapısında
+    engelliydi, ajan kendi hatasını geri alamıyordu.
+    - Commit'lenmemiş değişiklik: korumalı yol ya da elle değişmiş not HEAD'deki hâline döner (HEAD'de yoksa silinir).
+    - Commit'lenmiş bulgu (S-140): açık motor dışı commit kaydındaki yol ya da HEAD'de köken satırıyla tutmayan not
+      (D14) güvenilen içeriğe döner (not: köken satırıyla tutan sürüm; korumalı/gizli yol: güvenilen taban), günlüğe
+      `geri_al` satırı düşer ve motorun kendi commit'iyle işlenir. Bulgulu commit'in yarım kalmış revert'i önce
+      bırakılır; başka bir yarım revert varsa hiçbir şeye dokunulmaz.
     Günlük geri alınmaz: işlenmemiş meşru satırları da silerdi (`git diff` ile incelenir)."""
+    import subprocess
     from . import vcs
     from .locking import WaitLock, WriteLock
     want = [x.strip().strip("/") for x in args.geri_al]
+    now = utcnow()
     try:
-        sus = vcs.working_suspects(root)
-    except RuntimeError as e:
+        hist = vcs.history_check(root)
+        plan, refused_c = vcs.restore_plan(root, want, hist)
+        rv = vcs.revert_in_progress(root)
+        if rv:
+            flagged = {e["path"] for e in hist if e["kind"] != vcs.TABAN} | {it["path"] for it in plan}
+            touched = set(vcs.commit_paths(root, rv))
+            if not touched or not touched <= flagged:
+                print(f"bellek: yarım kalmış `git revert {rv[:12]}` bulgulu bir commit'in revert'i değil; hiçbir şeye "
+                      "dokunulmadı. Kullanıcı terminalde `git revert --continue` ya da `git revert --abort` ile bitirir",
+                      file=sys.stderr)
+                return 1
+    except (RuntimeError, OSError, subprocess.SubprocessError) as e:
         print(f"bellek: {e}", file=sys.stderr)
         return 1
-    cand = [*(p for p, _ in sus["guarded"]), *sus["modified"]]
-    done, refused = [], []
+    planned = [it["path"] for it in plan]
+    skip = set(planned) | {p for p, _ in refused_c}
+    done, refused, res, still = [], [], None, []
     try:
-        with WriteLock(root / ".locks" / "write.lock"), WaitLock(root / ".locks" / "git.lock",
-                                                                   timeout=vcs._lock_wait()):
-            for w in want:
-                hit = [p for p in cand if (p == w or p.startswith(w + "/")) and vcs.guard_class(p) != "log"]
-                if not hit:
-                    refused.append(w)
-                    continue
-                for p in hit:
-                    if vcs._git(root, "cat-file", "-e", f"HEAD:{p}").returncode == 0:
-                        r = vcs._git(root, "checkout", "HEAD", "--", p)
-                        if r.returncode != 0:
-                            print(f"bellek: {p} geri alınamadı: {(r.stderr or r.stdout).strip()[:200]}",
-                                  file=sys.stderr)
-                            refused.append(p)
-                            continue
-                    else:
-                        (root / p).unlink(missing_ok=True)
-                    done.append(p)
+        with WriteLock(root / ".locks" / "write.lock"):
+            if rv:
+                vcs.abort_revert(root)
+            sus = vcs.working_suspects(root)
+            cand = [p for p in (*(p for p, _ in sus["guarded"]), *sus["modified"]) if p not in skip]
+            with WaitLock(root / ".locks" / "git.lock", timeout=vcs._lock_wait()):
+                for w in want:
+                    match = (lambda p: p == w or p.startswith(w + "/"))
+                    hit = [p for p in cand if match(p) and vcs.guard_class(p) != "log"]
+                    if not hit:
+                        if not any(match(p) for p in skip):
+                            refused.append(w)
+                        continue
+                    for p in hit:
+                        if vcs._git(root, "cat-file", "-e", f"HEAD:{p}").returncode == 0:
+                            r = vcs._git(root, "checkout", "HEAD", "--", p)
+                            if r.returncode != 0:
+                                print(f"bellek: {p} geri alınamadı: {(r.stderr or r.stdout).strip()[:200]}",
+                                      file=sys.stderr)
+                                refused.append(p)
+                                continue
+                        else:
+                            (root / p).unlink(missing_ok=True)
+                        done.append(p)
+            if plan:
+                vcs.apply_restore(root, plan)
+                try:
+                    pol_hash = gate.policy_sha256(root)
+                except (OSError, ValueError):
+                    pol_hash = "unavailable"
+                for it in plan:
+                    audit.log_event(root, now, {"turn_id": f"geri-al-{now}", "op": "geri_al", "id": f"geri_al:{it['path']}",
+                                                "path": it["path"], "content_hash": "-", "policy_sha256": pol_hash,
+                                                "reason": f"commit {it['commit'][:12]}: {it['reason']}"})
+                audit.count(root, now, "manual_interventions", kind="geri_al", value=len(plan))
+                res = vcs.commit(root, now, args.message or f"bellek: motor dışı değişikliği geri al {' '.join(planned)}",
+                                 restored=tuple(it["path"] for it in plan if it["rev"] and it["path"].startswith(
+                                     vcs.IMMUTABLE_DIRS)),
+                                 deleted=tuple(it["path"] for it in plan if not it["rev"]))
     except LockBusy:
         return EXIT_LOCK
-    _out(args, {"restored": done, "refused": refused},
-         (f"geri alındı: {' '.join(done)}" if done else "geri alınan yok")
-         + (f"\nşüpheli değil ya da geri alınamaz (günlük: `git diff` ile incele), atlandı: {' '.join(refused)}"
-            if refused else ""))
-    return 0 if done and not refused else 1
+    except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+        print(f"bellek: geri alınamadı: {e}", file=sys.stderr)
+        return 1
+    if plan:
+        open_now = {e["path"] for e in vcs.history_check(root) if e["kind"] != vcs.TABAN}
+        still = [it["path"] for it in plan if it["path"] in open_now or not vcs.restore_landed(root, it)]
+    ok = (not plan or (res or {}).get("committed")) and not still
+    refused_all = [*refused, *(p for p, _ in refused_c)]
+    lines = [f"geri alındı: {' '.join(done + planned)}" if done or planned else "geri alınan yok"]
+    if res:
+        lines.append(f"commit: {res.get('commit') or res.get('reason')}" + _excluded_text(res))
+    if still:
+        lines.append(f"hâlâ açık: {' '.join(still)}")
+    lines += [f"atlandı: {p} ({why})" for p, why in refused_c]
+    if refused:
+        lines.append(f"şüpheli değil ya da geri alınamaz (günlük: `git diff` ile incele), atlandı: {' '.join(refused)}")
+    _out(args, {"restored": done + planned, "refused": refused_all, "commit": (res or {}).get("commit"),
+                "revert_aborted": rv, "open": still}, "\n".join(lines))
+    return 0 if (done or planned) and ok and not refused_all else 1
 
 
 def _commit_uzak_onay(root: Path, now: str, ok: list, sus: dict, past: list, kimlik) -> bool:
@@ -2810,6 +2863,11 @@ def _commit_approve(args, root: Path, now: str) -> int:
         (ok if hit or old else refused).append(w)
         trusted += [p for p in hit if p not in trusted]
         past += [e for e in old if e not in past]
+    notes = [w for w in refused if w.startswith(vcs.IMMUTABLE_DIRS) or w + "/" == vcs.IMMUTABLE_DIRS[0]]
+    if notes:
+        # [@z6fk]: notlar onaylanmaz (D14, değişmezlik); değişen not geri alınır, düzeltme yeni kayıtla yapılır.
+        print(f"bellek: notlar onaylanmaz (D14): {notes} — değişen notu `bellek commit --geri-al <yol>` geri alır "
+              "(commit'lenmiş olsa da); düzeltme `bellek write --supersedes <id>` ile yeni kayıttır", file=sys.stderr)
     if not ok:
         print(f"bellek: onaylanacak şüpheli yol yok: {refused}", file=sys.stderr)
         return 1
@@ -4646,8 +4704,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="--onayla: etkileşimsiz insan kanalı (Telegram düğmesi); ajan ortamında RET")
     s.add_argument("--kimlik", help="--kanal ile: onayı veren kullanıcının kanal kimliği (sayısal)")
     s.add_argument("--geri-al", nargs="+", metavar="YOL",
-                   help="motor komutu dışında değişen korumalı yolu ya da elle değişmiş notu HEAD'deki hâline döndür "
-                        "(HEAD'de yoksa sil); ajan da çalıştırabilir, günlük geri alınmaz")
+                   help="motor komutu dışında değişen korumalı yolu ya da elle değişmiş notu geri al: commit'lenmemişse "
+                        "HEAD'deki hâline, doctor'un gösterdiği motor dışı commit/D14 bulgusuysa güvenilen içeriğe "
+                        "döndürüp motorla commit'le; ajan da çalıştırabilir, günlük geri alınmaz")
     s = p("devret", cmd_devret, "işi öteki CLI'ye ver (claude ↔ opencode ↔ agy); sonuç döner, devir hafızaya yazılır")
     s.add_argument("--to", required=True, choices=("claude", "opencode", "agy"))
     s.add_argument("gorev", nargs="*", help="görev metni (gereken bağlamı içersin); --review'da tanım (spec)")
