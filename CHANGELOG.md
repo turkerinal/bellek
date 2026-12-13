@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **`bellek github kur` compares the remote with the branch it will push.** The check that refuses to push a
+  vault into a non-empty repository with unrelated history fetched the remote's default branch, not the vault's
+  own branch. When the remote's default pointed at a branch that does not exist, setup stopped with "remote could
+  not be read"; when the default was an unrelated branch, a device that shared history on its own branch was told
+  to clone first. The check now fetches the vault's branch when the remote has it, falls back to the default, and
+  still refuses when neither exists.
+
 - **Long supersede chains can be shortened, and the doctor names the record to fix.** A lesson corrected step by
   step builds a chain of `--supersedes` links; a real vault had six chains of five or more links, the longest 13.
   The doctor's "supersede chain ≥5" warning listed the oldest links in alphabetical order, so the record to look at
