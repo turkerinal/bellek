@@ -4582,8 +4582,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("id", nargs="?")
     s.add_argument("--path", action="append")
     s.add_argument("--title")
-    s = p("uzak-onay", cmd_uzak_onay, "ekrandaki onayları Telegram'dan iki aşamalı (düğme + PIN) vermek; "
-                                       "varsayılan kapalı, yalnız kullanıcı terminalinden açılır")
+    s = p("uzak-onay", cmd_uzak_onay, "ekrandaki onayları Telegram'dan iki aşamalı (düğme + PIN) vermek: "
+                                       "durum | kur | kapat | bekleyenler; varsayılan kapalı, yalnız kullanıcı "
+                                       "terminalinden açılır")
     s.add_argument("op", choices=("durum", "kur", "kapat", "bekleyenler"))
     s.add_argument("--sohbet", action="append", help="kur: izinli Telegram sohbet kimliği (tekrarlanabilir)")
     s.add_argument("--omur", type=int, help="kur: istek ömrü, saniye (60–1800, varsayılan 600)")
