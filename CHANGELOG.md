@@ -36,6 +36,14 @@
   `senkron-durum.json`; until now nothing read that record. On the manager, in branched mode, doctor now warns
   while the device branch still carries a different version of that path, and the warning clears by itself once
   the device takes the main branch (or the manager makes the change itself). Read-only: sync behaviour is unchanged.
+- **A satellite keeps sending after the manager declines its policy change (S-128).** In branched mode, when a
+  satellite changed `policy.json` (or another manager path) outside the `cihazlar` key, the manager kept its own
+  version; when the satellite then took the main branch, its file went back to the manager's version, and that
+  return was counted as a policy change needing approval, so the satellite stopped sending its own branch until
+  `bellek commit --onayla policy.json`. Now, if the path on the main branch is unchanged since the satellite last
+  took it, the return is not a finding: `bellek sync` says the manager did not take the change
+  (`geri_donen_yollar`) and sends as usual. If the manager really changed the path, the finding stays and the
+  policy still needs your approval in your terminal. Secret findings are never dropped.
 
 - **Hashes and order numbers no longer read as card or ID numbers.** The secret scan that guards every record
   rejected a record when a run of digits inside a hex digest happened to pass the card (Luhn) or T.C. ID check:

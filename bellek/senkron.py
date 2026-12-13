@@ -596,6 +596,43 @@ def _yalniz_cihazlar(root: Path, a: str, b: str) -> bool:
     return x == y
 
 
+def _ana_dalin_onceki_ucu(root: Path, local: str, tip: str) -> str | None:
+    """Ana dalın (`tip`) ilk ebeveyn zincirinde bu cihazın zaten bildiği (`local`in geçmişindeki) ilk commit:
+    uydunun ana daldan en son aldığı hâl. Bulunamazsa ya da doğrulanamazsa None (çağıran bulguyu bırakır)."""
+    r = vcs._git(root, "rev-list", "--first-parent", tip, f"^{local}")
+    if r.returncode != 0:
+        return None
+    yeni = r.stdout.split()
+    if not yeni:
+        return None
+    p = vcs._git(root, "rev-parse", "-q", "--verify", f"{yeni[-1]}^1")
+    onceki = p.stdout.strip() if p.returncode == 0 else ""
+    return onceki if onceki and _is_ancestor(root, onceki, local) else None
+
+
+def _blob(root: Path, rev: str, rel: str) -> str:
+    r = vcs._git(root, "rev-parse", "-q", "--verify", f"{rev}:{rel}")
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def _alinmayan_geri_donusler(root: Path, local: str, tip: str, found: list[dict]) -> tuple[list[dict], list[str]]:
+    """Uydu, ana dalı alırken: yöneticinin ALMADIĞI kendi yönetici yolu değişikliği (S-128 P2) ana dalla geri
+    döner; bu yeni bir içerik değil, ana dalda zaten var olan sürümdür. Yol ana dalda, uydunun ondan en son aldığı
+    hâlden beri değişmediyse (aynı blob ya da ikisinde de yok) bulgu sayılmaz, ayrıca bildirilir: aksi hâlde uydu
+    kendi dalını göndermeyi `commit --onayla` gelene dek durdururdu. Ana dalda yolu yönetici GERÇEKTEN değiştirdiyse
+    (yeni içerik) bulgu aynen kalır; gizli bilgi bulgusu hiç düşmez. Dönüş: (kalan bulgular, geri dönen yollar)."""
+    aday = [f for f in found if f.get("kind") != "gizli" and vcs.yonetici_yolu(f.get("path") or "")]
+    if not aday:
+        return found, []
+    onceki = _ana_dalin_onceki_ucu(root, local, tip)
+    if not onceki:
+        return found, []
+    geri = sorted({f["path"] for f in aday if _blob(root, tip, f["path"]) == _blob(root, onceki, f["path"])})
+    gizli = {f["path"] for f in found if f.get("kind") == "gizli"}
+    geri = [p for p in geri if p not in gizli]
+    return [f for f in found if f["path"] not in geri], geri
+
+
 def _yerel_gorunumleri_birak(root: Path, gelen: set[str]) -> list[str]:
     """Uydu: gelen değişikliğin değdiği yerel `current/` görünümlerini bırakır (türetilmiştir, yeniden üretilir).
     Elle yazılan `pinned/` bırakılmaz: çakışırsa senkron durur."""
@@ -658,6 +695,7 @@ def _run_dalli(root: Path, now: str, res: dict, cd: dict, *, kontrol: bool, push
     tutulan: list[dict] = []
     yabanci: list[str] = []
     birlesen: list[str] = []
+    geri_donen: list[str] = []
     inspect_exc: BaseException | None = None
     with WriteLock(root / ".locks" / "write.lock"):
         kayit = vcs.cihaz_kaydi_tazele(root, now)
@@ -693,6 +731,9 @@ def _run_dalli(root: Path, now: str, res: dict, cd: dict, *, kontrol: bool, push
                         if h["ana"] and any(f["path"] == vcs.POLICY_FILE for f in found) \
                                 and _yalniz_cihazlar(root, b["mb"], h["uc"]):
                             found = [f for f in found if f["path"] != vcs.POLICY_FILE]
+                        if h["ana"] and not yonetici and found:
+                            found, geri = _alinmayan_geri_donusler(root, b["pre"], h["uc"], found)
+                            geri_donen += geri
                     except BaseException as e:  # noqa: BLE001 — birleşme yine de kaydedilir (B-8)
                         inspect_exc = e
             if b["post"] != b["pre"]:
@@ -719,6 +760,8 @@ def _run_dalli(root: Path, now: str, res: dict, cd: dict, *, kontrol: bool, push
         res["bulgu_sayisi"] = len(findings)
         if tutulan:
             res["tutulan_yollar"] = tutulan[:20]
+        if geri_donen:
+            res["geri_donen_yollar"] = sorted(set(geri_donen))
         _dal_kaydet(root, now, yonetici, birlesen, tutulan, [y for y in yabanci if y != cd["id"]])
 
     hedef = f"refs/heads/{branch}" if yonetici else f"refs/heads/{own}"

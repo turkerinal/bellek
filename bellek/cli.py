@@ -2867,6 +2867,10 @@ def cmd_sync(args) -> int:
         if res.get("tutulan_yollar"):
             lines.append("cihaz dallarından gelen yöneticiye ait değişiklik alınmadı: "
                          + "; ".join(f"{e['dal']}: {e['yol']}" for e in res["tutulan_yollar"][:5]))
+        if res.get("geri_donen_yollar"):
+            lines.append("yönetici bu cihazın değişikliğini ana dala almadı; ana dalın sürümüne dönüldü: "
+                         + ", ".join(res["geri_donen_yollar"][:5])
+                         + " — istiyorsan değişikliği yönetici cihazda yap (politika için insan onayıyla)")
     if res.get("bulgu_sayisi"):
         lines.append(f"gelen commit'lerde şüpheli {res['bulgu_sayisi']} kayıt: "
                      + "; ".join(f"{e['path']} ({e['reason']})" for e in res["bulgular"][:5])
