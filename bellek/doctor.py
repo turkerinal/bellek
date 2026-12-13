@@ -286,12 +286,15 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
         # 7. kaynak çürümesi
         # Yalnız aktif kayıtlar sayılır: geçersiz kılınmış/arşivlenmiş kaydın kaynağının
         # değişmesi çürüme değil tarihtir; düzeltilmiş bayat kayıt oranı düşürmelidir.
-        fs = conn.execute("SELECT id, source_status FROM notes_meta WHERE source_type='file' AND kind != 'doc' AND action IS NULL").fetchall()
+        fs = conn.execute("SELECT id, source_ref, source_status FROM notes_meta WHERE source_type='file' AND kind != 'doc' AND action IS NULL").fetchall()
         dist: dict[str, int] = {}
         for r in fs:
             if state.get(r["id"]) == "active":
-                dist[r["source_status"]] = dist.get(r["source_status"], 0) + 1
-        n_file = sum(dist.values())
+                st_ = r["source_status"]
+                if st_ == "missing" and index.source_elsewhere(r["source_ref"]):
+                    st_ = "baska_cihaz"  # başka cihazın dosyası: çürüme değil, bu makinede yok (orana girmez)
+                dist[st_] = dist.get(st_, 0) + 1
+        n_file = sum(v for k, v in dist.items() if k != "baska_cihaz")
         stale_ratio = (dist.get("stale", 0) + dist.get("missing", 0)) / n_file if n_file else None
         report["info"]["source_status"] = dist
         report["info"]["stale_ratio"] = None if stale_ratio is None else round(stale_ratio, 4)
