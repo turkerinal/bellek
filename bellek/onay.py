@@ -219,7 +219,8 @@ def run_child(root: Path, istek: dict, now: str) -> int:
             raise OnayError(f"bilinmeyen onay eylemi: {istek.get('eylem')!r}")
         baslik = "bellek — GitHub'a private yedek" if istek["eylem"] == "github" else "bellek — otomatik senkron onayı"
         onay = yetki.ask_consent(baslik, _onay_metin(istek), timeout=None,
-                                 yok_mesaji="masaüstü penceresi açılamadı")
+                                 yok_mesaji="masaüstü penceresi açılamadı", root=root,
+                                 baglam={"tur": "onay", "eylem": istek["eylem"], "depo": _slug(istek)})
     except Exception as e:  # noqa: BLE001 — onay alınamadı: hata olarak kaydet, ajana zarar verme
         _finish(root, now, "hata", istek, hata=f"onay alınamadı: {type(e).__name__}: {e}")
         return 1

@@ -1380,3 +1380,13 @@ kayıt(lar)ı gösterir (yalnız geçersiz kılınmış kayıtta; öbür çıkt�
 eski halkaların `supersedes` alanını yeniden yazmak (D13/D14: authored kayıt değişmez); yeni bir kayıt türü ya da
 durum kararı (kayıt biçimi değişirdi; mevcut `supersedes` alanı yeter); gece turunda kendiliğinden birleştirme
 (kasa kayıtlarını kendiliğinden yazmak). *Öldürücü:* `tests/test_zincir.py`.
+
+**S-139: ekrandaki onaylar Telegram'dan iki aşamalı verilebilir (2026-12-13, Unreleased).** Proje sahibi isteği:
+PC başında onay gerektiğinde uzaktaysa yalnız Telegram'dan onaylayabilmeli; kiralık uzak PC'de yalnız Telegram açılarak
+bellek takılmadan kullanılabilmeli. Karar: `yetki.ask_consent` (tek boğaz) ve Telegram kanallı `commit --onayla`
+kullanıcı `bellek uzak-onay kur` ile açtıysa isteği kuyruğa da yazar; yönlendirici düğme + PIN ile yanıtlar, PIN'i
+motor doğrular (scrypt). İlk gelen kazanır; masaüstü/terminal yoksa yalnız uzak kanal sorar. Varsayılan kapalı,
+açma/kapatma yalnız insan terminali; istek tek kullanımlık, 10 dk, içerik özetine bağlı; istek başına 3, 15 dk'da 5
+yanlış PIN sınırı; her olay denetimde. Uzak onay kurulu değilken Telegram'ın eski tek düğmeli `commit --onayla`
+kanalı geri uyumluluk için aynen çalışır. Kalan risk (aynı kullanıcıyla keyfi kod çalıştıran süreç ayarı yeniden
+yazabilir) belgede; savunması kabuk kapısının sır okuma sınıfıdır (kapının kipi değiştirilmedi).
