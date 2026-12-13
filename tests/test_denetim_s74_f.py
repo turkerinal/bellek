@@ -174,8 +174,10 @@ class DoctorFixes(VaultCase):
             prev = self.w(d, now=NOW.replace("12:00", f"12:0{i}"))[0].id
         warn = [w for w in doctor.check(self.root, NOW)["warnings"] if "süpersede zinciri" in w]
         self.assertEqual(len(warn), 1)
-        self.assertIn("sozcuk3x", warn[0])
-        self.assertNotIn("sozcuk4x", warn[0])
+        # S-138: uyarı zincirin başını (en yeni halka) uzunluğuyla adlandırır; eski ara halkalar listelenmez.
+        self.assertIn("sozcuk7x", warn[0])
+        self.assertIn("(8)", warn[0])
+        self.assertNotIn("sozcuk3x", warn[0])
 
 
 class SkillSymlink(VaultCase):

@@ -395,6 +395,69 @@ def _topic_rows(conn):
             if st.get(r["id"]) == "active"]
 
 
+def cmd_zincir(args) -> int:
+    """S-138 süpersede zincirleri: `zincir` ölçer (salt okunur), `zincir birlestir <baş>` başı aynı içerikle
+    yeniden yazıp bütün eski halkaları doğrudan geçersiz kılan planı gösterir; yalnız `--uygula` yazar.
+    Hiçbir eski kayıt dosyası değişmez ya da silinmez."""
+    from . import zincir
+    root = find_vault(args.vault)
+    conn = index.connect(root)
+    try:
+        if args.op != "birlestir":
+            res = zincir.chains(conn, threshold=args.esik)
+            lines = [f"zincir başı {res['heads']} · elle kenar {res['edges']} · uzunluk dağılımı "
+                     + ", ".join(f"{k}:{v}" for k, v in res["length_dist"].items())]
+            for d in res["deep"]:
+                lines.append(f"  {d['length']:>3}  {d['id']}  ({d['kind']}, {d['state']}, {d['members']} eski halka)")
+            if not res["deep"]:
+                lines.append(f"  eşik ({res['threshold']}) ve üstü zincir yok")
+            if res["collapsed"]:
+                lines.append(f"birleşik (tek tarihçe kenarı): {len(res['collapsed'])}")
+            if res["cycle"]:
+                lines.append(f"döngü: {', '.join(res['cycle'][:10])}")
+            if res["deep"]:
+                lines.append("tek tarihçe kenarına indirmek için: bellek zincir birlestir <baş> (kuru çalıştırma; --uygula yazar)")
+            _out(args, res, "\n".join(lines))
+            return 0
+        if not args.id:
+            print("bellek: kullanım: bellek zincir birlestir <baş-id> [--uygula]", file=sys.stderr)
+            return 2
+        try:
+            head = _resolve_one(root, args.id)
+        except Exception as e:  # noqa: BLE001 — kısa kimlik çözülemedi (belirsiz ya da yok): tahmin yok
+            print(f"bellek: kimlik çözülemedi: {e}", file=sys.stderr)
+            return 1
+        pl = zincir.plan(conn, head)
+    finally:
+        conn.close()
+    if "error" in pl:
+        if pl.get("already"):
+            _out(args, pl, f"değişiklik yok: {pl['error']}")
+            return 0
+        print(f"bellek: {pl['error']}", file=sys.stderr)
+        return 1
+    meta, body, _ = vault.read_note(root, head)
+    summary = (f"baş: {head} ({pl['kind']}) · uzunluk {pl['length']} → {pl['after']} · "
+               f"{len(pl['members'])} eski halka tek tarihçe kenarına iner\n"
+               f"yeni kayıt başın metnini, kaynağını ve yazarını birebir taşır; eski kayıt dosyaları değişmez, silinmez")
+    if not args.uygula:
+        _out(args, pl | {"dry_run": True}, summary + "\n" + "\n".join(f"  geçersiz kılınacak: {m}" for m in pl["supersedes"])
+             + "\nkuru çalıştırma: hiçbir şey yazılmadı (uygulamak için --uygula)")
+        return 0
+    src = {k: meta["source"][k] for k in ("type", "ref", "quote") if meta["source"].get(k)}
+    extra = {k: meta[k] for k in zincir.RESTATE_FIELDS if meta.get(k) not in (None, "", [])}
+    extra["valid_from"] = meta["valid_from"]
+    extra["_zincir_birlestir"] = True
+    if meta.get("authored_by") == "user":
+        extra["_user_verified"] = True  # metin ve alıntı birebir kopyadır, yeni iddia yoktur (S-98 `konu ata` gibi)
+    dr = vault.Draft(kind=meta["kind"], text=meta["text"], source=src, scope=meta["scope"], body=body,
+                     agent=meta.get("agent"), entity=meta.get("entity"), attribute=meta.get("attribute"),
+                     supersedes=pl["supersedes"], authored_by=meta.get("authored_by") or "agent", extra=extra)
+    if not args.json:
+        print(summary)
+    return _do_write(root, [dr], args)
+
+
 def cmd_konu(args) -> int:
     """S-98 konu katmanı: `konu` listeler, `konu oner` konusuz kayda konu önerir (yazmaz), `konu ata` atar."""
     from . import inject
@@ -918,6 +981,15 @@ def _show_payload(root: Path, nid: str) -> tuple[dict, str]:
     rel = p.relative_to(root).as_posix()
     derived = {"state": st, "source_status": row["source_status"], "confidence": recall.confidence(row["source_type"], row["source_status"]),
                "superseded_by": by, "decisions": decisions, "path": rel}
+    if by:
+        # S-138: okuma sırasında sona çözme — uzun zincirde doğrudan halefin de geçersiz kılınmış olabileceği
+        # için zincirin ucundaki (kimsenin geçersiz kılmadığı) kayıt(lar) ayrıca gösterilir.
+        from . import zincir
+        conn = index.connect(root)
+        try:
+            derived["latest"] = zincir.latest(conn, nid)
+        finally:
+            conn.close()
     return ({"meta": meta, "body": body, "derived": derived},
             f"{rel}\n{json.dumps(meta, ensure_ascii=False, indent=2)}\n\n{body}\n\n— türetilmiş —\n{json.dumps(derived, ensure_ascii=False, indent=2)}")
 
@@ -4249,6 +4321,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("op", nargs="?", choices=("oner", "ata"))
     s.add_argument("ids", nargs="*")
     s.add_argument("--konu")
+
+    s = p("zincir", cmd_zincir, "süpersede zincirleri: ölç (salt okunur) | birlestir <baş> (kuru çalıştırma; --uygula yazar) (S-138)")
+    s.add_argument("op", nargs="?", choices=("liste", "birlestir"))
+    s.add_argument("id", nargs="?")
+    s.add_argument("--esik", type=int, help="liste: bu uzunluk ve üstü (varsayılan chain_depth_warn)")
+    s.add_argument("--uygula", action="store_true", help="birlestir: planı yaz (yoksa yalnız gösterir)")
 
     s = p("extra", cmd_extra, "isteğe bağlı ek paketler: guncelle | liste | ara <sözcük...> | goster <ad> | kur <ad>")
     s.add_argument("op", choices=("guncelle", "liste", "ara", "goster", "kur"))
