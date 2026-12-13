@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **The nightly card maintenance no longer moves a lesson into the project it is already in.** When a lesson moved
+  to a project still did not fit that project's card, the model could name the same project again, and each move
+  added another `[project]` prefix and another link to the supersede chain (`[bellek] [bellek] [bellek] [bellek] …`
+  in a real vault, and the doctor's "supersede chain ≥5" warning). A lesson already in that project is now kept,
+  and a move replaces an earlier prefix instead of stacking it.
 - **The automatic session episode lists only files.** When an edit tool's chunks carried the old text under a
   generic key (agy's `Target`), lines of code were counted as changed files, and the episode read "9 files changed —
   ayar.py,     # Etkin …" with code in its file list. A value that spans lines or starts or ends with whitespace is no
