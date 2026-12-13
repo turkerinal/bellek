@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Search finds a note when you ask with the other common name for the same thing (S-137).** A short hand-picked
+  list of near-synonyms pairs Turkish words with their English or loanword equivalent (`virüs` ↔ `zararlı yazılım`,
+  `internet` ↔ `web`, `cevap` ↔ `yanıt`, `kıyaslama` ↔ `değerlendirme`/`benchmark`, `geçici` ↔ `tmp`, 55 groups).
+  A synonym counts as an alternative for the query word, not as an extra word: the gate still needs the same
+  number of shared words, a synonym match weighs 0.8 of the word itself, and a note with the exact word stays
+  ahead. Query side only, so the index is not rebuilt. On a real vault (lexical, top 5): 19 → 23 of 25 questions;
+  the frozen second set stays 15/15 (MRR 0.956) and unanswerable questions return nothing more than before.
+  The fixture stays green and holdouts 1–5 do not drop (holdout 2 paraphrase 0.07 → 0.10).
+
 ## 0.86.0 — 2026-12-13
 
 - **The lead's merge timer interval is yours to pick (S-136).** `bellek sync --zamanlayici kur --aralik 5` sets up
