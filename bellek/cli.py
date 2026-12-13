@@ -3864,11 +3864,12 @@ def cmd_is(args) -> int:
             if not args.hepsi:
                 rows = [r for r in rows if r["durum"] == isler.BEKLIYOR or r["kime"] == k["id"] or r["kimden"] == k["id"]]
                 rows = [r for r in rows if r["durum"] == isler.BEKLIYOR] or rows[-10:]
-            lines = [isler.ozet_satiri(r)
-                     + (" · KÖKEN DOĞRULANAMADI: " + "; ".join(isler.dogrula(root, r, now))
-                        if r["durum"] == isler.BEKLIYOR and r["kime"] == k["id"] and r["tur"] == "komut"
-                        and isler.dogrula(root, r, now) else "")
-                     for r in rows] or ["iş yok"]
+            def _koken(r) -> str:  # köken denetimi git geçmişi okur: satır başına bir kez
+                if not (r["durum"] == isler.BEKLIYOR and r["kime"] == k["id"] and r["tur"] == "komut"):
+                    return ""
+                sor = isler.dogrula(root, r, now)
+                return " · KÖKEN DOĞRULANAMADI: " + "; ".join(sor) if sor else ""
+            lines = [isler.ozet_satiri(r) + _koken(r) for r in rows] or ["iş yok"]
             iz = isler.izin_oku()
             lines.append(f"bu cihaz: {k.get('ad') or k['id']} · komut izni "
                          + ("misafir (yalnız `--onayla` ile, ajanın kararı)" if k["misafir"] else
