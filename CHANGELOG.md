@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Large vaults are faster, with the same results.** Measured on a synthetic vault of 5,000 records (see
+  `docs/OLCUM-BUYUK-KASA-2026-12-13.md` and `scripts/perf_buyuk_kasa.py`): search, the session card, the
+  session-start hook and a no-change sync take about half the time (0.45 s → 0.20-0.28 s), `doctor` 1.85 s →
+  1.59 s, and writing 5,000 records in one process 114 s → 57 s. The index scan that runs before every read no
+  longer resolves each note path separately, `doctor` takes relative paths by string prefix, and the
+  similar-record check at write time reads only the record's own scope, kind and agent and caches term sets.
+  Outputs, search ranking and index terms are unchanged; `tests/test_perf_esdegerlik.py` compares the fast
+  paths with the old code.
+
 - **`bellek is liste` checks each pending command job's origin once.** The origin check reads git history and ran
   twice per listed job; the output is unchanged.
 
