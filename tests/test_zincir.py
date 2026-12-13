@@ -166,6 +166,24 @@ class Zincir(VaultCase):
         out = self.cli("zincir", json_out=True)
         self.assertEqual(out["deep"], [])
 
+    def test_keyed_timeline_merge_says_why(self):
+        # 0.85→main denemesi: aynı entity/attribute ile açıkça --supersedes zinciri "hiçbir kaydı geçersiz
+        # kılmıyor" diyordu; kayıt eskiyi geçersiz kılıyor, yalnız sayılmıyor.
+        prev = None
+        for i in range(6):
+            d = draft(f"Kapı kodu {i} kodx{i}", entity="kapi", attribute="kod", source={"type": "tool", "ref": f"k:{i}"})
+            if prev:
+                d.supersedes = [prev]
+            (r,) = self.w(d, now=_t(i))
+            prev = r.id
+        env = {**os.environ, "BELLEK_VAULT": str(self.root)}
+        env.pop("CLAUDECODE", None)
+        r = subprocess.run([sys.executable, str(BIN), "zincir", "birlestir", prev], capture_output=True, text=True,
+                           timeout=120, env=env, stdin=subprocess.DEVNULL)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("zaman çizgisi", r.stderr)
+        self.assertNotIn("hiçbir kaydı", r.stderr)
+
     def test_list_reports_deep_heads(self):
         ids = self.chain(6)
         self.chain(2, word="kisa")
