@@ -15,6 +15,10 @@
   - On Windows, replacing a file that another process holds open for a moment (a parallel hook, antivirus) failed
     with `PermissionError`. Session state, approval state and note writes now retry briefly there; on Linux and
     macOS the call is unchanged.
+  - Without `XDG_RUNTIME_DIR` (always on macOS) the vector server's socket folder is `/tmp/bellek-<uid>`, where any
+    local user can create folders. A folder that already existed was accepted as is, so another user could put
+    their own socket there and answer searches. The engine now uses the folder only when it belongs to the user
+    and is closed to others (not a link); otherwise vector search is skipped.
   - The source repository now has a `.gitattributes` that checks every text file out with LF. With Git for
     Windows' default `core.autocrlf=true`, the test fixtures failed their SHA-256 manifest and the engine copy
     put into a vault carried CRLF line ends to the user's other devices.
