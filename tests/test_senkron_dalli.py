@@ -314,19 +314,69 @@ class Yonetici(DalliCase):
         self.assertEqual([(e["dal"], e["yol"]) for e in rep["info"]["cihazlar"]["tutulan_yollar"]],
                          [(f"cihaz/{B}", "policy.json")])
         self.assertEqual(rep["errors"], [])
-        # B ana dalı alır ve yöneticinin politikasına döner. Ana daldaki politika farkı B'de açık bulgudur
-        # (gönderim durur); kullanıcı terminalde onaylayınca (`commit --onayla`) B dalını gönderir.
-        r = self.sync(B)
-        self.assertFalse(r["ok"], r)
         self.assertTrue(self._doktor_tutulan(A)["warnings"])  # B dalı hâlâ eski uçta: kayıt açık
-        with self.on(B):
-            self.assertTrue(vcs.approve_history(self.b, ["policy.json"]))
-        self.assertTrue(self.sync(B)["ok"])
+        # B ana dalı alır ve yöneticinin politikasına döner. Bu, ana dalda zaten olan sürüm: bulgu değildir,
+        # gönderim durmaz, B dalı yöneticinin sürümüyle gider; uyarı kendiliğinden kapanır.
+        r = self.sync(B)
+        self.assertTrue(r["ok"] and r["push"], r)
+        self.assertEqual(r["geri_donen_yollar"], ["policy.json"])
         self.sync(A)
         self.assertTrue(senkron.dal_durumu(self.a)["yonetici_bulgulari"])  # iz durur
         rep = self._doktor_tutulan(A)
         self.assertEqual(rep["warnings"], [], rep)
         self.assertNotIn("tutulan_yollar", rep["info"]["cihazlar"])
+
+    def test_alinmayan_politika_uydunun_gonderimini_durdurmaz(self):
+        before = (self.a / "policy.json").read_text(encoding="utf-8")
+        with self.on(B):
+            self.set_policy(self.b, ornek_anahtar=True)
+        rb = self.write(B, "B politika denemesi (gönderim).")
+        self.sync(B)
+        self.assertEqual(self.sync(A)["tutulan_yollar"][0]["yol"], "policy.json")
+        res = self.sync(B)
+        self.assertTrue(res["ok"] and res["push"], res)
+        self.assertEqual((res["bulgu_sayisi"], res["geri_donen_yollar"]), (0, ["policy.json"]))
+        self.assertEqual((self.b / "policy.json").read_text(encoding="utf-8"), before)
+        self.assertEqual(self.tip(f"cihaz/{B}"), self.head(self.b))
+        with self.on(B):
+            self.assertEqual(vcs.history_check(self.b), [])
+        # Sonraki notlar da gider; döngü yok.
+        rb2 = self.write(B, "B politikadan sonraki not.")
+        res = self.sync(B)
+        self.assertTrue(res["ok"] and res["push"], res)
+        self.assertNotIn("geri_donen_yollar", res)
+        self.assertTrue(self.sync(A)["ok"])
+        self.assertTrue(self.has_note(self.a, rb) and self.has_note(self.a, rb2))
+
+    def test_alinmayan_politika_uydu_yeni_commitle_birlesince_de_gonderir(self):
+        with self.on(B):
+            self.set_policy(self.b, ornek_anahtar=True)
+        self.write(B, "B politika denemesi (birleşme).")
+        self.sync(B)
+        self.sync(A)
+        rb = self.write(B, "B gönderilmemiş yeni not.")  # B ileri sarılamaz: gerçek birleşme
+        res = self.sync(B)
+        self.assertTrue(res["ok"] and res["push"], res)
+        self.assertTrue(res["merge"], res)
+        self.assertEqual(res["geri_donen_yollar"], ["policy.json"])
+        self.assertTrue(self.sync(A)["ok"])
+        self.assertTrue(self.has_note(self.a, rb))
+
+    def test_yonetici_politikayi_gercekten_degistirdiyse_onay_ister(self):
+        # B'nin değişikliği alınmadı AMA yönetici politikayı kendisi de değiştirdi: B'ye gelen yeni içerik
+        # bulgudur, gönderim durur (politika değişikliği insan onayı ister; gevşetilmez).
+        with self.on(B):
+            self.set_policy(self.b, ornek_anahtar=True)
+        self.write(B, "B politika denemesi (yönetici de değiştirdi).")
+        self.sync(B)
+        self.sync(A)
+        with self.on(A):
+            self.set_policy(self.a, ornek_anahtar="yonetici")
+        self.sync(A)
+        res = self.sync(B)
+        self.assertEqual([f["path"] for f in res["bulgular"]], ["policy.json"])
+        self.assertFalse(res["push"], res)
+        self.assertNotIn("geri_donen_yollar", res)
 
     def test_doctor_tutulan_kayit_yoksa_sessiz(self):
         rep = self._doktor_tutulan(A)
