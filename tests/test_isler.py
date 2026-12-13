@@ -194,6 +194,22 @@ class Calistirma(IsCase):
         self.assertIn("kırpıldı", txt)
         self.assertNotIn("ghp_" + "b" * 36, txt)
 
+    def test_cikti_akisla_okunur_bellek_sinirli(self):
+        # communicate() bütün çıktıyı belleğe alıyordu; toplayıcı yalnız baş ve sonu tutar, sonuç _kirp ile aynı.
+        yarim = isler.CIKTI_AZAMI // 2
+        for n in (0, 10, yarim, yarim + 1, isler.CIKTI_AZAMI, isler.CIKTI_AZAMI + 1, 3 * isler.CIKTI_AZAMI + 7):
+            veri = bytes((i * 7 + 3) % 251 for i in range(n)).replace(b"\r", b"r")
+            t = isler._CiktiToplayici(io.BytesIO(veri))
+            with self.subTest(n=n):
+                self.assertEqual(t.metin(), isler._kirp(veri))
+                self.assertLessEqual(len(t.bas) + len(t.son), isler.CIKTI_AZAMI)
+        rec = self.ver(B, "Çok çıktı", komut=[*PY, "import sys\nfor _ in range(320): sys.stdout.write('y' * 65536)"])
+        self.b()
+        son = isler.calistir(self.root, lambda: NOW, isler.oku(self.root, rec["id"]), "misafir-ajan")
+        self.assertEqual(son["durum"], "bitti")
+        txt = (isler.is_dizini(self.root, rec["id"]) / isler.CIKTI_DOSYA).read_text(encoding="utf-8")
+        self.assertIn(f"[{320 * 65536 - isler.CIKTI_AZAMI} bayt kırpıldı]", txt)
+
     def test_not_isi_bitir(self):
         rec = self.ver(B, "Notu oku", metin="Açık işleri özetle.")
         self.b()
