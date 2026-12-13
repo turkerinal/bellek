@@ -1,0 +1,300 @@
+"""Cihazdan cihaza iş (S-135): ortak kasa üzerinden iş verme, köken denetimi, yerel izin, çalıştırma ve sonuç.
+
+İki cihaz tek kasada sınanır: A yerel kimlikli (`c-…`), B misafir (`BELLEK_CIHAZ`). Kimlik değişince commit damgası
+da değişir (`vcs._DEVICE` boşaltılır); böylece "iş dosyasını kim yazdı" denetimi gerçek git geçmişinden yapılır.
+Cihaz adları uydurmadır; ağ yoktur.
+"""
+
+import contextlib
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from bellek import cihaz, cli, isler, vcs
+
+from .helpers import NOW, VaultCase
+
+SONRA = "2026-11-12T13:00:00Z"
+COK_SONRA = "2026-11-20T12:00:00Z"
+A, B = "cihaz-ornek-a", "cihaz-ornek-b"
+PY = [sys.executable, "-c"]
+
+
+@unittest.skipUnless(vcs.available(), "git kurulu değil")
+class IsCase(VaultCase):
+    def setUp(self):
+        super().setUp()
+        self.cfg = Path(tempfile.mkdtemp(prefix="bellek-is-cfg-"))
+        self._env = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.cfg), "BELLEK_BULUT": "0",
+                                                 "GIT_CONFIG_NOSYSTEM": "1", "BELLEK_NO_GIT": ""})
+        self._env.start()
+        os.environ.pop("BELLEK_CIHAZ", None)
+        vcs._DEVICE = None
+        vcs.init(self.root, NOW)
+        self.a_id = cihaz.tanit(self.root, NOW, ad=A)["kimlik"]["id"]
+        vcs.commit(self.root, NOW, "test: A tanıtıldı")
+        self.b()
+        cihaz.tanit(self.root, NOW)
+        vcs.commit(self.root, NOW, "test: B tanıtıldı")
+        self.a()
+
+    def tearDown(self):
+        self._env.stop()
+        vcs._DEVICE = None
+        shutil.rmtree(self.cfg, ignore_errors=True)
+        super().tearDown()
+
+    def a(self):
+        os.environ.pop("BELLEK_CIHAZ", None)
+        vcs._DEVICE = None
+
+    def b(self):
+        os.environ["BELLEK_CIHAZ"] = B
+        vcs._DEVICE = None
+
+    def cli(self, *argv, human=False, onay=True):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(cli, "_interactive_human", return_value=human), \
+                mock.patch("bellek.yetki.ask_consent", return_value=onay) as ask, \
+                mock.patch.object(cli, "utcnow", return_value=NOW), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = cli.main(["is", argv[0], *argv[1:2], "--vault", str(self.root), *argv[2:]])
+        return rc, out.getvalue(), err.getvalue(), ask
+
+    def ver(self, kime, baslik, komut=None, metin=None, **kw):
+        rec = isler.ver(self.root, NOW, kime, baslik, komut=komut, metin=metin, **kw)
+        vcs.commit(self.root, NOW, isler.ver_commit_iletisi(rec))
+        return rec
+
+    def git_log(self, *args):
+        return vcs._git(self.root, "log", *args).stdout
+
+
+class Verme(IsCase):
+    def test_okunur_kimlik_ve_commit(self):
+        rec = self.ver(B, "Testleri koş", komut=["bellek", "--version"])
+        self.assertEqual(rec["id"], f"2026-11-12-1200-{B}-testleri-kos")
+        self.assertEqual((rec["kimden"], rec["kime"], rec["tur"]), (self.a_id, B, "komut"))
+        self.assertEqual(rec["son"], "2026-11-13T12:00:00Z", "varsayılan 24 saat")
+        msg = self.git_log("-1", "--format=%B")
+        self.assertIn(f"bellek: {A} iş verdi → {B}: Testleri koş", msg)
+        self.assertIn(f"Bellek-Is: {rec['id']}", msg)
+        self.assertIn(f"Bellek-Cihaz: {self.a_id}", msg)
+        self.assertEqual(self.ver(B, "Testleri koş", komut=["ls"])["id"], rec["id"] + "-2", "aynı dakika: ek")
+
+    def test_reddedilen_isler(self):
+        for kw, parca in ((dict(kime=A, komut=["ls"]), "kendine"),
+                          (dict(kime="yok-boyle", komut=["ls"]), "kayıtlı değil"),
+                          (dict(kime=B, komut=["ls"], metin="x"), "ikisi"),
+                          (dict(kime=B), "ikisi"),
+                          (dict(kime=B, komut=["curl", "-H", "Authorization: Bearer ghp_" + "a" * 36]), "sır")):
+            with self.subTest(parca), self.assertRaises(isler.IsError) as cm:
+                isler.ver(self.root, NOW, kw.pop("kime"), "başlık", **kw)
+            self.assertIn(parca, str(cm.exception))
+        with self.assertRaises(isler.IsError):
+            isler.ver(self.root, NOW, B, "", komut=["ls"])
+        with self.assertRaises(isler.IsError):
+            isler.ver(self.root, NOW, B, "x", komut=["ls"], sure="99g")
+
+    def test_cli_ver_secenekleri_hedeften_sonra(self):
+        rc, out, err, _ = self.cli("ver", B, "--baslik", "Disk durumu", "--sure", "2", "--", "df", "-h", ".")
+        self.assertEqual(rc, 0, err)
+        rec = isler.oku(self.root, f"2026-11-12-1200-{B}-disk-durumu")
+        self.assertEqual(rec["komut"], ["df", "-h", "."])
+        self.assertEqual(rec["son"], "2026-11-12T14:00:00Z")
+
+
+    def test_ayni_adli_eski_kayit_hedefi_saptirmaz(self):
+        # Kasada aynı adı taşıyan elle yazılmış eski bir kayıt (sıralamada önde) bugünkü cihazın önüne geçmez.
+        cihaz._kayit_yaz(self.root, {"id": "cihaz-0000000000", "ad": B, "durum": "etkin", "misafir": True,
+                                     "eski": [], "rol": "misafir"})
+        self.assertEqual(isler.hedef_bul(self.root, B)["id"], B)
+        cihaz.cikar(self.root, NOW, "cihaz-0000000000")
+        self.assertEqual(isler.hedef_bul(self.root, B)["id"], B, "çıkarılmış eş adlı kayıt da saptırmaz")
+        self.assertEqual(cihaz.bul(self.root, "cihaz-0000000000")["durum"], cihaz.CIKARILDI)
+
+class Calistirma(IsCase):
+    def test_misafir_onayla_ile_calistirir_ve_bir_kez(self):
+        rec = self.ver(B, "Merhaba", komut=[*PY, "print('merhaba')"])
+        self.b()
+        rc, out, _, _ = self.cli("calistir")
+        self.assertEqual(rc, 0)
+        self.assertIn("--onayla", out, "misafirde iş kimliği ve --onayla olmadan çalışmaz")
+        self.assertIsNone(isler.oku(self.root, rec["id"])["sonuc"])
+        rc, out, err, _ = self.cli("calistir", rec["id"], "--onayla")
+        self.assertEqual(rc, 0, err)
+        r = isler.oku(self.root, rec["id"])
+        self.assertEqual((r["sonuc"]["durum"], r["sonuc"]["cikis"], r["sonuc"]["onay"]), ("bitti", 0, "misafir-ajan"))
+        self.assertEqual(r["sonuc"]["calistiran"], B)
+        self.assertIn("merhaba", (isler.is_dizini(self.root, rec["id"]) / isler.CIKTI_DOSYA).read_text(encoding="utf-8"))
+        self.assertIn(f"bellek: {B} işi bitirdi ← {A}: Merhaba (çıkış 0)", self.git_log("-1", "--format=%s"))
+        rc, _, err, _ = self.cli("calistir", rec["id"], "--onayla")
+        self.assertEqual(rc, 1)
+        self.assertIn("bekleyen değil", err)
+
+    def test_sahte_kaynak_calismaz(self):
+        """B, A adına A'ya iş yazar: dosyayı ekleyen commit B'nin izini taşır, A çalıştırmaz."""
+        self.b()
+        is_id = "2026-11-12-1200-sahte"
+        d = isler.is_dizini(self.root, is_id)
+        d.mkdir(parents=True)
+        isaret = self.tmp / "CALISTI"
+        (d / isler.IS_DOSYA).write_text(json.dumps({
+            "surum": 1, "id": is_id, "baslik": "sahte", "tur": "komut", "kimden": self.a_id, "kimden_ad": A,
+            "kime": self.a_id, "kime_ad": A, "olusturma": NOW, "son": COK_SONRA, "zaman_asimi": 60,
+            "komut": [*PY, f"open({str(isaret)!r},'w')"]}), encoding="utf-8", newline="")
+        vcs.commit(self.root, NOW, "test: sahte iş")
+        self.a()
+        isler.izin_yaz("serbest", [self.a_id, B])
+        rec = isler.oku(self.root, is_id)
+        self.assertTrue(any("başka bir cihaz" in s for s in isler.dogrula(self.root, {**rec, "durum": "bekliyor"}, NOW)))
+        self.assertEqual(isler.otomatik_calistir(self.root, lambda: NOW), [])
+        rc, _, err, _ = self.cli("calistir", is_id, human=True)
+        self.assertEqual(rc, 1)
+        self.assertFalse(isaret.exists())
+
+    def test_degistirilen_is_calismaz(self):
+        rec = self.ver(B, "Zararsız", komut=["ls"])
+        self.b()
+        p = isler.is_dizini(self.root, rec["id"]) / isler.IS_DOSYA
+        p.write_text(p.read_text(encoding="utf-8").replace('"ls"', '"rm"'), encoding="utf-8", newline="")
+        vcs.commit(self.root, NOW, "test: değiştirildi")
+        sor = isler.dogrula(self.root, isler.oku(self.root, rec["id"]), NOW)
+        self.assertTrue(any("değiştirmiş" in s for s in sor), sor)
+
+    def test_commitlenmemis_ve_suresi_gecmis(self):
+        rec = isler.ver(self.root, NOW, B, "Commitsiz", komut=["ls"])
+        self.b()
+        self.assertTrue(any("commit'lenmemiş" in s for s in isler.dogrula(self.root, isler.oku(self.root, rec["id"]), NOW)))
+        self.a()
+        rec = self.ver(B, "Kısa ömürlü", komut=["ls"], sure="1")
+        r = isler.oku(self.root, rec["id"])
+        self.assertEqual(isler.durum_of(r, SONRA), "bekliyor")
+        self.assertEqual(isler.durum_of(r, COK_SONRA), "suresi_doldu")
+        self.b()
+        self.assertTrue(any("bekleyen değil" in s for s in isler.dogrula(self.root, r, COK_SONRA)))
+
+    def test_zaman_asimi_ve_cikti_kirpma_ve_sir(self):
+        rec = self.ver(B, "Uzun", komut=[*PY, "import time; time.sleep(30)"], zaman_asimi=1)
+        self.b()
+        son = isler.calistir(self.root, lambda: NOW, isler.oku(self.root, rec["id"]), "misafir-ajan")
+        self.assertEqual(son["durum"], "zaman_asimi")
+        self.a()
+        rec = self.ver(B, "Gürültülü", komut=[*PY, "print('x'*200000); print('ghp_' + 'b'*36)"])
+        self.b()
+        isler.calistir(self.root, lambda: NOW, isler.oku(self.root, rec["id"]), "misafir-ajan")
+        txt = (isler.is_dizini(self.root, rec["id"]) / isler.CIKTI_DOSYA).read_text(encoding="utf-8")
+        self.assertLess(len(txt.encode()), isler.CIKTI_AZAMI + 200)
+        self.assertIn("kırpıldı", txt)
+        self.assertNotIn("ghp_" + "b" * 36, txt)
+
+    def test_not_isi_bitir(self):
+        rec = self.ver(B, "Notu oku", metin="Açık işleri özetle.")
+        self.b()
+        rc, out, _, _ = self.cli("calistir")
+        self.assertIn("not işi", out)
+        rc, _, err, _ = self.cli("bitir", rec["id"], "--not", "Özet yazıldı.")
+        self.assertEqual(rc, 0, err)
+        r = isler.oku(self.root, rec["id"])
+        self.assertEqual((r["sonuc"]["durum"], r["sonuc"]["not"]), ("bitti", "Özet yazıldı."))
+        self.a()
+        with self.assertRaises(isler.IsError):
+            isler.sonuc_yaz(self.root, NOW, isler.oku(self.root, rec["id"]), "bitti", onay="elle")
+
+
+class Izin(IsCase):
+    def test_varsayilan_kapali_onayli_insan(self):
+        self.b()
+        rec = self.ver(A, "Ana makinede", komut=[*PY, "print(1)"])
+        self.a()
+        rc, out, _, _ = self.cli("calistir")
+        self.assertIn("kapalı", out)
+        self.assertIsNone(isler.oku(self.root, rec["id"])["sonuc"])
+        isler.izin_yaz("onayli", [])
+        rc, _, err, ask = self.cli("calistir", rec["id"], human=False)
+        self.assertEqual(rc, 1)
+        self.assertIn("insan onayı", err)
+        ask.assert_not_called()
+        rc, _, err, ask = self.cli("calistir", rec["id"], human=True, onay=False)
+        self.assertEqual(rc, 1)
+        self.assertIsNone(isler.oku(self.root, rec["id"])["sonuc"])
+        rc, _, err, ask = self.cli("calistir", rec["id"], human=True, onay=True)
+        self.assertEqual(rc, 0, err)
+        ask.assert_called_once()
+        self.assertIn("print(1)", ask.call_args[0][1], "onay penceresi komutu gösterir")
+        self.assertEqual(isler.oku(self.root, rec["id"])["sonuc"]["onay"], "insan")
+
+    def test_gevsetme_insan_onayi_daraltma_serbest(self):
+        rc, _, err, _ = self.cli("izin", "serbest", "--gonderen", B)
+        self.assertEqual(rc, 1)
+        self.assertEqual(isler.izin_oku()["seviye"], "kapali")
+        rc, _, err, ask = self.cli("izin", "serbest", "--gonderen", B, human=True)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(isler.izin_oku(), {"seviye": "serbest", "gonderenler": [B]})
+        rc, _, err, _ = self.cli("izin", "kapali", "--gonderen-cikar", B)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(isler.izin_oku(), {"seviye": "kapali", "gonderenler": []})
+        rc, _, err, _ = self.cli("izin", "serbest", "--gonderen", "yok-boyle", human=True)
+        self.assertEqual(rc, 2)
+
+    def test_karar_ve_bellek_guvenli(self):
+        r = {"kimden": B, "komut": ["bellek", "doctor"]}
+        self.assertEqual(isler.karar(r, {"seviye": "kapali", "gonderenler": [B]}, False), "kapali")
+        self.assertEqual(isler.karar(r, {"seviye": "onayli", "gonderenler": [B]}, False), "onay")
+        self.assertEqual(isler.karar(r, {"seviye": "bellek", "gonderenler": [B]}, False), "otomatik")
+        self.assertEqual(isler.karar({**r, "komut": ["rm", "-rf", "x"]}, {"seviye": "bellek", "gonderenler": [B]},
+                                     False), "onay")
+        self.assertEqual(isler.karar(r, {"seviye": "serbest", "gonderenler": []}, False), "onay",
+                         "izinli olmayan gönderen sorusuz çalışmaz")
+        self.assertEqual(isler.karar(r, {"seviye": "serbest", "gonderenler": [B]}, True), "onay", "misafir")
+        self.assertTrue(isler.bellek_guvenli(["bellek", "sync", "--json"]))
+        self.assertFalse(isler.bellek_guvenli(["bellek", "cihaz", "yonetici-ol"]))
+        self.assertFalse(isler.bellek_guvenli(["bellekx", "sync"]))
+
+    def test_senkron_sonrasi_otomatik(self):
+        self.b()
+        rec = self.ver(A, "Sorusuz", komut=[*PY, "print('ok')"])
+        self.a()
+        self.assertEqual(isler.otomatik_calistir(self.root, lambda: NOW), [], "varsayılan kapalı")
+        isler.izin_yaz("serbest", [])
+        self.assertEqual(isler.otomatik_calistir(self.root, lambda: NOW), [], "gönderen izinli değil")
+        isler.izin_yaz("serbest", [B])
+        out = isler.otomatik_calistir(self.root, lambda: NOW)
+        self.assertEqual([(o["id"], o["durum"]) for o in out], [(rec["id"], "bitti")])
+        self.assertIn(f"Bellek-Is: {rec['id']}", self.git_log("-1", "--format=%B"))
+
+    def test_izin_dosyasi_cihaz_yedegine_girmez(self):
+        from bellek import cihazyedek
+        isler.izin_yaz("serbest", [B])
+        with mock.patch.dict(os.environ, {"HOME": str(self.cfg.parent), "USERPROFILE": str(self.cfg.parent)}):
+            try:
+                paket = cihazyedek.topla(self.root)
+            except Exception as e:  # noqa: BLE001
+                self.skipTest(f"cihaz yedeği bu ortamda toplanamadı: {e}")
+        self.assertFalse([a for a in paket.get("uyeler", {}) if a.endswith(isler.IZIN_DOSYA)])
+
+
+class Bulut(unittest.TestCase):
+    def test_bulut_misafiri(self):
+        base = {"BELLEK_BULUT": "", "BELLEK_CIHAZ": "", "CLAUDE_CODE_REMOTE": "true",
+                "CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE": "cloud_default"}
+        with mock.patch.dict(os.environ, base):
+            k = cihaz.kimlik()
+            self.assertEqual((k["id"], k["misafir"], k["eski"]), (cihaz.BULUT_ETIKETI, True, cihaz.eski_ozet()))
+        with mock.patch.dict(os.environ, {**base, "BELLEK_CIHAZ": "web-ornek"}):
+            self.assertEqual((cihaz.kimlik()["id"], cihaz.kimlik()["eski"]), ("web-ornek", None))
+        with mock.patch.dict(os.environ, {**base, "BELLEK_BULUT": "0"}):
+            self.assertFalse(cihaz.kimlik()["misafir"])
+        with mock.patch.dict(os.environ, {**base, "CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE": ""}):
+            self.assertFalse(cihaz.bulut_mu(), "yerel uzaktan denetim oturumu bulut sayılmaz")
+        self.assertEqual(vcs.device_branch(cihaz.BULUT_ETIKETI), "cihaz/duet-web")
+
+
+if __name__ == "__main__":
+    unittest.main()

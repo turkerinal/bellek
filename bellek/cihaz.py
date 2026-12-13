@@ -75,11 +75,26 @@ def kimlik_yolu() -> Path:
     return _config_dir() / KIMLIK_DOSYA
 
 
+# Bulut oturumu (S-135): her seferinde yeni makinede açılan web oturumu (Claude Code / Claude Duet web) `BELLEK_CIHAZ`
+# verilmese de MİSAFİR sayılır. Yoksa makine adı her bulut makinesinde aynı ("vm") olduğundan eski damgasıyla
+# tanıtılmamış ama misafir OLMAYAN bir cihaz sayılıyordu: özel kayıt varsayılanı açık kalıyordu.
+BULUT_ETIKETI = "duet-web"
+
+
+def bulut_mu() -> bool:
+    """Claude Code'un bulut ortamında mıyız? `BELLEK_BULUT=0` algılamayı kapatır (testler), `=1` zorlar."""
+    z = os.environ.get("BELLEK_BULUT", "").strip()
+    if z in ("0", "1"):
+        return z == "1"
+    return (os.environ.get("CLAUDE_CODE_REMOTE", "").strip().lower() == "true"
+            and os.environ.get("CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE", "").strip().lower().startswith("cloud"))
+
+
 def misafir_etiketi() -> str | None:
-    """`BELLEK_CIHAZ` etiketi (temizlenmiş, en çok 32 karakter); yoksa None. Bugünkü damgayla aynı kural."""
+    """`BELLEK_CIHAZ` etiketi (temizlenmiş, en çok 32 karakter); yoksa bulut oturumunda `BULUT_ETIKETI`; yoksa None."""
     label = os.environ.get("BELLEK_CIHAZ", "").strip()[:32]
     if not label:
-        return None
+        return BULUT_ETIKETI if bulut_mu() else None
     return _ETIKET_TEMIZ.sub("-", label) or "cihaz"
 
 
@@ -122,7 +137,10 @@ def kimlik() -> dict:
     (misafirde etiketin kendisi, ötekinde yerel dosya)."""
     etiket = misafir_etiketi()
     if etiket:
-        return {"id": etiket, "ad": etiket, "misafir": True, "tanitildi": True, "eski": None, "olusturma": None}
+        # Kendiliğinden algılanan bulut misafiri eski damgasını (bulut makinesinin adı) taşır: o damgayla atılmış
+        # eski commit'ler bu cihaza eşlensin. Açık `BELLEK_CIHAZ` etiketinde bugünkü gibi eski damga yoktur.
+        eski = eski_ozet() if not os.environ.get("BELLEK_CIHAZ", "").strip() else None
+        return {"id": etiket, "ad": etiket, "misafir": True, "tanitildi": True, "eski": eski, "olusturma": None}
     y = _yerel_oku()
     if y:
         ad = y.get("ad") if isinstance(y.get("ad"), str) and AD_RE.match(y["ad"]) else None
@@ -303,10 +321,21 @@ def ad_degistir(root: Path, now: str, ad: str) -> dict:
 
 
 def bul(root: Path, ad_ya_da_id: str) -> dict | None:
-    """Kayıtlarda ad, kimlik ya da eski damgayla arar (çıkarılmışlar dahil)."""
-    for r in kayitlar(root):
-        if ad_ya_da_id in (r.get("ad"), r["id"]) or ad_ya_da_id in (r.get("eski") or []):
+    """Kayıtlarda kimlik, ad ya da eski damgayla arar (çıkarılmışlar dahil). Önce tam kimlik, sonra etkin kayıtta
+    ad ya da eski damga, en son çıkarılmış kayıt: aynı adı taşıyan eski bir kayıt (ör. elle yazılmış ilk duet-web
+    kaydı) bugünkü cihazın önüne geçmesin (S-135)."""
+    rs = kayitlar(root)
+    for r in rs:
+        if r["id"] == ad_ya_da_id:
             return r
+    eslesen = [r for r in rs if ad_ya_da_id == r.get("ad") or ad_ya_da_id in (r.get("eski") or [])]
+    etkin = [r for r in eslesen if r.get("durum") != CIKARILDI]
+    for grup in (etkin, eslesen):
+        for r in grup:
+            if r.get("ad") == ad_ya_da_id:
+                return r
+        if grup:
+            return grup[0]
     return None
 
 

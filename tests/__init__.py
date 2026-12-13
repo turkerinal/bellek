@@ -22,6 +22,8 @@ _os.environ["BELLEK_GLOBAL"] = "0"
 # `night`/`update` ortak MCP/skill eşitlemesi gerçek ~/.claude.json, ~/.gemini ve opencode.json'a yazmasın;
 # eşitleme tests/test_ortak.py'de yalıtılmış HOME ile sınanır.
 _os.environ["BELLEK_ORTAK"] = "0"
+# S-135: Claude Code bulut ortamında koşan testler kendiliğinden misafir cihaz (duet-web) sayılmasın.
+_os.environ["BELLEK_BULUT"] = "0"
 # Test koşusu bir `bellek devret` oturumu içinden başlatılmışsa devir ortam değişkenleri kanca testlerini
 # bozmasın (hook.py devir oturumunda commit/otomatik oturum kaydı/güncelleme bildirimini atlar).
 _os.environ.pop("BELLEK_DEVIR_DERINLIK", None)

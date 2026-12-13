@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.85.0 — 2026-12-13
+
+- **Devices hand each other jobs through the vault (S-135).** One brain, several bodies: a device leaves a job for
+  another device, the job travels with the normal sync, the other device runs it and writes the result back.
+  - `bellek is ver <device> --baslik "run the tests" -- <command …>` leaves a command job; `--not "…"` leaves a
+    written job for that device's agent instead. Each job gets a readable id (`2026-12-13-0043-laptop-run-tests`)
+    and readable commits: `bellek: duet-web iş verdi → laptop: …` and `bellek: laptop işi bitirdi ← duet-web: …
+    (çıkış 0)`, with `Bellek-Is` and `Bellek-Cihaz` trailers. Files live in `isler/<id>/` and each has one writer
+    (`is.json` the sender, `sonuc.json` and `cikti.txt` the target), so branches never conflict.
+  - `bellek is liste`, `goster <id>`, `calistir [<id>]`, `bitir <id>`, `reddet <id>`. The session card tells the
+    agent when jobs wait for this device; `bellek sync` runs the ones it may run without asking and says how many
+    wait.
+  - A command job runs on a device only as that device's local permission allows (`~/.config/bellek/isler.json`;
+    never in the vault, never in the device backup): `kapali` (default, nothing runs), `onayli` (each command
+    after your approval in your own terminal and the consent window), `bellek` (read-only `bellek` upkeep commands
+    from allowed senders run without asking), `serbest` (anything from allowed senders runs without asking).
+    Widening it is your approval; an agent cannot.
+  - Before running, the target checks that the sender is a registered device and that every commit that added or
+    changed the job carries that device's trailer, that the job has not expired (24 hours by default) and has not
+    run already. This is an origin check, not a signature. Output is capped at 64 KB and secrets in it are masked;
+    commands and notes that contain a secret are refused.
+- **Claude Code cloud sessions count as a guest device on their own.** Without `BELLEK_CIHAZ`, a cloud session was
+  an unintroduced, non-guest device named after the machine ("vm"), so private records were shown there by
+  default. It is now the guest `duet-web` (branch `cihaz/duet-web`), with the old stamp kept for history.
+  `BELLEK_CIHAZ` still overrides; `BELLEK_BULUT=0` turns the detection off.
+- **A device name finds today's device first.** When an old record with the same name was in the vault (an early
+  hand-written `duet-web` record, for example), `bellek is ver duet-web` and `cihaz cikar` could pick the old one. An
+  exact id wins now, then an active record, and a removed record comes last.
+
 ## 0.84.0 — 2026-12-12
 
 - **Device parts live in the vault as plain files; no password, no extra command (S-134).** You asked for one
