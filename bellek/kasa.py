@@ -679,7 +679,10 @@ def _servisleri_tazele(kayit: list) -> list[str]:
     from . import gece
     notlar = []
     sd = str(gece.systemd_user_dir())
-    systemctl = shutil.which("systemctl")
+    # BELLEK_SYSTEMCTL=0: gerçek kullanıcı systemd'sine dokunma (testler geçici HOME'da çalışır ama
+    # `systemctl --user` gerçek oturum yöneticisine gider; aksi halde canlı Telegram servisi art arda
+    # yeniden başlar ve start-limit-hit ile durur).
+    systemctl = None if os.environ.get("BELLEK_SYSTEMCTL") == "0" else shutil.which("systemctl")
     birim = any(k["yol"].startswith(sd) for k in kayit)
     tele = any(k["ne"] == "Telegram yönlendirici ayarı" for k in kayit)
     if not systemctl or not (birim or tele):

@@ -22,7 +22,7 @@ from .helpers import NOW, draft
 
 REPO = Path(__file__).resolve().parents[1]
 ISOLATED = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "BELLEK_NO_GIT": "", "BELLEK_VEKTOR": "0",
-            "BELLEK_GUNCELLEME": "0"}
+            "BELLEK_GUNCELLEME": "0", "BELLEK_SYSTEMCTL": "0"}
 NOW2 = "2026-11-12T13:00:00Z"
 
 
@@ -784,6 +784,31 @@ class AutoMove(Base):
         self.assertEqual(json.loads(servis_ayar.read_text(encoding="utf-8"))["vault"], str(self.new.resolve()))
         self.assertEqual(asistan_md.read_text(encoding="utf-8"), f"dizin: {self.new.resolve()}\n")
         self.assertEqual(kasa.eski_satirlar(asistan_md.read_text(encoding="utf-8"), self.old), [])
+
+
+class ServisTazeleKorumasi(unittest.TestCase):
+    """BELLEK_SYSTEMCTL=0 iken gerçek `systemctl --user` hiç çağrılmaz (canlı Telegram servisi korunur)."""
+
+    def test_systemctl_kapaliyken_cagrilmaz(self):
+        kayit = [{"yol": "/x/.config/systemd/user/bellek-gece.service", "ne": "systemd birimi"},
+                 {"yol": "/x/.config/telegram-yonlendirici/ayar.json", "ne": "Telegram yönlendirici ayarı"}]
+        with mock.patch.dict(os.environ, {"BELLEK_SYSTEMCTL": "0"}), \
+                mock.patch("bellek.gece.systemd_user_dir", return_value=Path("/x/.config/systemd/user")), \
+                mock.patch.object(kasa.shutil, "which", return_value="/usr/bin/systemctl"), \
+                mock.patch.object(kasa.subprocess, "run") as run:
+            kasa._servisleri_tazele(kayit)
+        run.assert_not_called()
+
+    def test_systemctl_acikken_cagrilir(self):
+        kayit = [{"yol": "/x/.config/telegram-yonlendirici/ayar.json", "ne": "Telegram yönlendirici ayarı"}]
+        env = {k: v for k, v in os.environ.items() if k != "BELLEK_SYSTEMCTL"}
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch("bellek.gece.systemd_user_dir", return_value=Path("/x/.config/systemd/user")), \
+                mock.patch.object(kasa.shutil, "which", return_value="/usr/bin/systemctl"), \
+                mock.patch.object(kasa.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
+            kasa._servisleri_tazele(kayit)
+        run.assert_called_once()
+        self.assertIn("try-restart", run.call_args[0][0])
 
 
 if __name__ == "__main__":
