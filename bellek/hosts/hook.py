@@ -913,8 +913,10 @@ def _gate_targets(host: str, root: Path, payload: dict, tool: str, targets: list
         return _deny(host, f"bellek gate: blocked. This shell command writes to a protected vault path ({dec.reason}). "
                            "Protected files (notes/, log/, policy.json, .bellek/motor/, .git/…) change only through "
                            "`./bellek` commands. Do instead: (1) save a record: `./bellek write ...`; (2) add a task: "
-                           "`./bellek task add \"<task>\"`; (3) commit: `./bellek commit`. "
-                           "Do NOT retry the command another way.")
+                           "`./bellek task add \"<task>\"`; (3) commit: `./bellek commit`"
+                           + ("; (4) undo a change or a commit that doctor or the Stop hook flagged: "
+                              "`./bellek commit --geri-al <path>` (allowed for you)" if ".git/(git " in dec.reason else "")
+                           + ". Do NOT retry the command another way.")
     return _deny(host, f"bellek gate: blocked ({dec.reason}). Authored files in the vault are never edited by hand. "
                        "Do instead: (1) new or changed information: `./bellek write ...` (add `--supersedes <id>` to "
                        "replace a record); (2) wrong record: `./bellek dispute <id> --reason \"<why>\"`; "
@@ -1223,21 +1225,20 @@ def _secret_reason(secret) -> str:
 
 
 def _history_reason(root: Path, history) -> str:
-    q = shlex.quote(str(root))
     rows = [e for e in history if e["kind"] != vcs.TABAN]
     out = []
     if rows:
         shown = "; ".join(f"{json.dumps(e['path'], ensure_ascii=False)} (commit {e['commit'][:12]}: {e['reason']})"
                           for e in rows[:5]) + (f" (+{len(rows) - 5})" if len(rows) > 5 else "")
-        e0 = rows[0]
+        paths = " ".join(shlex.quote(p) for p in dict.fromkeys(e["path"] for e in rows[:5]))
         secret = any(e["kind"] == "gizli" for e in rows)
         out.append(
             f"bellek: a git commit made outside the engine (Bash `git commit`?) touched a protected path or note, or "
             f"contains a secret, and is now in HEAD: {shown}. The engine never rewrites history. Do: (1) undo it with "
-            f"`git -C {q} revert {e0['commit'][:12]}` or `git -C {q} checkout "
-            f"{e0['base'][:12]} -- {shlex.quote(e0['path'])}`."
-            + (" A secret stays in history even after a revert: tell the user to revoke/rotate the key and clean the "
-               "history before any push." if secret else "")
+            f"`./bellek commit --geri-al {paths}` (you may run this: it returns the path to its trusted content and "
+            "commits through the engine; `git revert`/`git checkout` are blocked by the gate)."
+            + (" A secret stays in history even after it is undone: tell the user to revoke/rotate the key and clean "
+               "the history before any push." if secret else "")
             + " (2) If the user made the change on purpose, they approve it in a terminal with "
               "`./bellek commit --onayla <path>`. NEVER run that approve command yourself.")
     for e in history:

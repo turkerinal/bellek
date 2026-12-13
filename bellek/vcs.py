@@ -946,17 +946,21 @@ def _secret_reason(ctx: _GuardCtx, p: str, new: bool, size: int | None, bases: d
 
 
 def working_suspects(root: Path, porc: list[tuple[str, str]] | None = None, trusted=(),
-                     hist: list[dict] | None = None, deleted=()) -> dict:
+                     hist: list[dict] | None = None, deleted=(), restored=()) -> dict:
     """Çalışma ağacında commit dışı kalacaklar (HEAD'e göre): elle değişen notlar, log karşılığı olmayan yeni
     notlar, korumalı yapılandırma, gizli bilgi. `trusted`: motor komutunun kendi yazdığı yollar. `hist`: açık
     motor dışı commit şüphelileri; o yolu güvenilen tabandaki içeriğe GERİ getiren değişiklik şüpheli değildir
     (`git checkout <taban> -- <yol>` commit'e girebilsin). `deleted`: yalnız `unut --tamamen` komutunun
-    sildiği, forget tombstone'u bulunan notlar: D14 silme alarmından muaftır (S-58)."""
+    sildiği, forget tombstone'u bulunan notlar: D14 silme alarmından muaftır (S-58). `restored`: yalnız
+    `commit --geri-al`ın köken sürümüne döndürdüğü notlar; içerik HEAD günlüğündeki köken satırıyla tutmuyorsa
+    muafiyet yoktur (S-140)."""
     porc = _porcelain(root) if porc is None else porc
     ctx = _GuardCtx(root, _items(porc))
     ctx.strict = True  # commit'e girecek içerik: yarım satır denetimden kaçıp tabana dönüşemez
     allowed = set(deleted)
     mod, new = [p for p in _tampered(porc) if p not in allowed], unlogged(root, porc)
+    if restored:
+        mod = [p for p in mod if not (p in restored and note_certified(root, p))]
     guard = [(p, why) for p, why in guarded(root, porc, ctx=ctx) if not _is_trusted(p, trusted)]
     if hist:
         mod = [p for p in mod if not _restored(root, p, hist)]
@@ -1022,13 +1026,15 @@ def _unstage(root: Path, porc: list[tuple[str, str]], bad: list[str]) -> None:
             raise RuntimeError(f"git reset: {(r.stderr or r.stdout).strip()[:200]}")
 
 
-def commit(root: Path, now: str, message: str, trusted=(), seed: bool = True, deleted=()) -> dict:
+def commit(root: Path, now: str, message: str, trusted=(), seed: bool = True, deleted=(), restored=()) -> dict:
     """`git add -A` + commit. Değişiklik yoksa no-op. Hata işi durdurmaz; sayılır.
 
     `trusted`: motor komutunun KENDİ yazdığı korumalı yapılandırma yolları (dizin için `/` ile biten
     önek). Yalnız bunlar korumalı-yol denetiminden muaf tutulur; notlar hiçbir zaman muaf değildir.
     `deleted`: `unut --tamamen` komutunun sildiği notlar; yalnız çalışma ağacında gerçekten D görünen
     yollar kabul edilir (S-58).
+    `restored`: `commit --geri-al`ın köken sürümüne döndürdüğü notlar (S-140); yalnız içerik HEAD günlüğündeki
+    köken satırıyla tutuyorsa commit'e girer.
     `seed=False`: güvenilen taban kaydı YOKSA bu commit onu oluşturmaz (var olan kayıt olağan biçimde ilerler);
     bkz. `_sync_locked`."""
     root = Path(root)
@@ -1043,7 +1049,7 @@ def commit(root: Path, now: str, message: str, trusted=(), seed: bool = True, de
         # dışarıdan (kullanıcının kendi git'i) tutulan index.lock içindir. Bütçe varsa (kanca) kilit en çok
         # yazma payı dışında kalan süre kadar beklenir.
         with WaitLock(root / ".locks" / "git.lock", timeout=_lock_wait()):
-            return _commit_locked(root, now, message, tuple(trusted), seed, tuple(deleted))
+            return _commit_locked(root, now, message, tuple(trusted), seed, tuple(deleted), tuple(restored))
     except (Deferred, LockTimeout) as e:
         audit.count(root, now, "commit_deferred", reason=type(e).__name__)
         return {"committed": False, "reason": "deferred"}
@@ -1096,7 +1102,7 @@ def _lock_wait() -> float | None:
 
 
 def _commit_locked(root: Path, now: str, message: str, trusted: tuple = (), seed: bool = True,
-                   deleted: tuple = ()) -> dict:
+                   deleted: tuple = (), restored: tuple = ()) -> dict:
     # Önce motor dışı commit'ler (taban..HEAD) incelenir: kayıt kalıcıdır, bu commit tabanı aklamaz.
     st = _sync_locked(root, seed)
     porc = _porcelain(root)
@@ -1112,7 +1118,7 @@ def _commit_locked(root: Path, now: str, message: str, trusted: tuple = (), seed
     # notlar D14 silme alarmından muaftır; değiştirilmiş (M) bir not asla muaf değildir.
     gone = {p for xy, p in porc if p.startswith(IMMUTABLE_DIRS) and "D" in xy}
     deleted = tuple(p for p in dict.fromkeys(deleted) if p in gone)
-    sus = working_suspects(root, porc, trusted, st.get("open"), deleted)
+    sus = working_suspects(root, porc, trusted, st.get("open"), deleted, restored)
     mod, new, guard, sec = sus["modified"], sus["unlogged"], sus["guarded"], sus["secret"]
     bad = mod + new + [p for p, _ in guard] + [p for p, _ in sec]
     extra = {**({"tampered": mod} if mod else {}), **({"unlogged": new} if new else {}),
@@ -1353,6 +1359,171 @@ def approve_history(root: Path, want: list[str]) -> list[dict]:
             st["open"] = [e for e in st["open"] if e not in hit]
             _save_state(root, st)
         return hit
+
+
+# ---------------------------------------------------------------- bulguyu geri alma (S-140)
+# Motor dışı commit'in bulgusu (ya da commit'lenmiş D14) kabuk kapısını gevşetmeden, motorun kendi komutuyla
+# geri alınır (`bellek commit --geri-al <yol>`). Hedef yalnız GÜVENİLEN içeriktir: not için HEAD günlüğündeki köken
+# satırının özetiyle tutan sürüm (D14 ölçütü; çalışma ağacındaki işlenmemiş satır sayılmaz), korumalı/gizli yol için
+# güvenilen taban. Geçmiş yeniden yazılmaz; motor dışı commit geçmişte kalır, değişiklik istenirse yeniden uygulanır.
+# Bulgusu olmayan yol, günlük (yalnız eklenir; geri almak meşru satırları da silerdi) ve taban kaydı plana girmez.
+MAX_CERT_SCAN = 200  # köken sürümü aranırken HEAD'den geriye bakılan en çok commit
+
+
+def revert_in_progress(root: Path) -> str | None:
+    """Yarım kalmış `git revert` (çakışma ya da `--no-commit`): REVERT_HEAD'in gösterdiği commit, yoksa None."""
+    r = _git(root, "rev-parse", "-q", "--verify", "REVERT_HEAD^{commit}")
+    s = r.stdout.strip()
+    return s if r.returncode == 0 and _OID.fullmatch(s) else None
+
+
+def commit_paths(root: Path, rev: str) -> list[str]:
+    """`rev` commit'inin ebeveynine göre değiştirdiği yollar."""
+    r = _git(root, "diff-tree", "--no-commit-id", "-r", "-z", "--name-only", "--no-renames", "--root", rev)
+    if r.returncode != 0:
+        raise RuntimeError(f"git diff-tree: {(r.stderr or r.stdout).strip()[:200]}")
+    return [p for p in r.stdout.split("\0") if p]
+
+
+def abort_revert(root: Path) -> None:
+    """Yarım revert'i bırakır (`git revert --abort`: revert'in getirdiği değişiklikler geri gider, ilgisiz yerel
+    değişiklik kalır). Yalnız bulgulu commit'in revert'i için çağrılır (CLI denetler)."""
+    r = _git(root, "revert", "--abort")
+    if r.returncode != 0 or revert_in_progress(root):
+        raise RuntimeError(f"git revert --abort: {(r.stderr or r.stdout).strip()[:200]}")
+
+
+def note_provenance(root: Path, rel: str) -> dict | None:
+    """Notun HEAD'deki günlükte son köken satırı (write/adopt; doctor D14 ile aynı seçim). Commit'lenmemiş günlük
+    satırı sayılmaz: çalışma ağacına eklenen sahte satır geri alma hedefini seçtiremez."""
+    nid = Path(rel).stem
+    r = _git(root, "grep", "-h", "-F", "-e", json.dumps(nid), "HEAD", "--", ":(glob)log/????-??-??.jsonl")
+    out = None
+    for line in r.stdout.splitlines() if r.returncode == 0 else ():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and row.get("op") in ("write", "adopt") and row.get("id") == nid \
+                and row.get("path") == rel:
+            out = row
+    return out
+
+
+def _note_matches(row: dict, data: bytes) -> bool:
+    want = row.get("file_sha256")
+    if isinstance(want, str) and want not in ("", "-"):
+        return hashlib.sha256(data).hexdigest() == want
+    from . import frontmatter, schema
+    try:
+        meta, body = frontmatter.parse(data.decode("utf-8", errors="replace"))
+        return schema.content_hash(meta, body) == row.get("content_hash")
+    except Exception:  # noqa: BLE001 — ayrıştırılamayan içerik köken sürümü değildir
+        return False
+
+
+def note_certified_rev(root: Path, rel: str, row: dict) -> str | None:
+    """Notun köken satırıyla tutan en yeni sürümünü taşıyan commit (HEAD'den geriye), yoksa None."""
+    r = _git(root, "log", "-n", str(MAX_CERT_SCAN), "--format=%H", "HEAD", "--", f":(literal){rel}")
+    revs = [c for c in r.stdout.split() if _OID.fullmatch(c)] if r.returncode == 0 else []
+    blobs = _cat_batch(root, [f"{c}:{rel}" for c in revs])
+    for c in revs:
+        ent = blobs.get(f"{c}:{rel}")
+        if ent and ent[1] == "blob" and ent[3] is not None and _note_matches(row, ent[3]):
+            return c
+    return None
+
+
+def note_certified(root: Path, rel: str) -> bool:
+    """Çalışma ağacındaki not HEAD günlüğündeki köken satırıyla tutuyor mu (geri alınmış not commit'e girebilsin)."""
+    p = Path(root) / rel
+    row = note_provenance(root, rel)
+    try:
+        return row is not None and p.is_file() and not p.is_symlink() and _note_matches(row, p.read_bytes())
+    except OSError:
+        return False
+
+
+def _in_rev(root: Path, rev: str, rel: str) -> bool:
+    return _git(root, "cat-file", "-e", f"{rev}:{rel}").returncode == 0
+
+
+def restore_plan(root: Path, want: list[str], hist: list[dict]) -> tuple[list[dict], list[tuple[str, str]]]:
+    """Commit'lenmiş bulgular için geri alma planı: ([{path, rev|None (sil), commit, reason}], [(yol, neden)]).
+    `want` öğesi yol ya da dizin önekidir; açık motor dışı commit kaydıyla eşlenir. Kaydı olmayan not yalnız tam
+    yolla ve HEAD'deki sürümü köken satırıyla tutmuyorsa (commit'lenmiş D14) plana girer."""
+    plan, refused, seen = [], [], set()
+    rows = [e for e in hist if e["kind"] != TABAN]
+    for w in want:
+        for e in [e for e in rows if e["path"] == w or e["path"].startswith(w + "/")]:
+            p = e["path"]
+            if p in seen:
+                continue
+            seen.add(p)
+            item = {"path": p, "commit": e["commit"], "reason": e["reason"]}
+            if guard_class(p) == "log":
+                refused.append((p, "günlük yalnız eklenir, geri alınmaz (`git diff` ile incele)"))
+                continue
+            if p.startswith(IMMUTABLE_DIRS):
+                row = note_provenance(root, p)
+                if row is not None:
+                    rev = note_certified_rev(root, p, row)
+                    if rev is None:
+                        refused.append((p, "köken satırıyla tutan sürüm geçmişte bulunamadı"))
+                    else:
+                        plan.append({**item, "rev": rev})
+                    continue
+            else:
+                r = _git(root, "rev-list", f"{e['base']}..HEAD", "--", f":(literal){p}")
+                if r.returncode != 0 or len(r.stdout.split()) > 1:
+                    refused.append((p, f"tabandan ({e['base'][:12]}) sonra birden çok commit dokundu; tabana dönmek "
+                                       "aradaki değişikliği de siler, kararı kullanıcı verir"))
+                    continue
+            plan.append({**item, "rev": e["base"] if _in_rev(root, e["base"], p) else None})
+        if w in seen or not (w.startswith(IMMUTABLE_DIRS) and w.endswith(".md")) or not _in_rev(root, "HEAD", w):
+            continue
+        row = note_provenance(root, w)
+        if row is None:
+            continue
+        head = _cat_batch(root, [f"HEAD:{w}"]).get(f"HEAD:{w}")
+        if not head or head[3] is None or _note_matches(row, head[3]):
+            continue  # HEAD sürümü doğru: commit'lenmiş D14 yok (çalışma ağacı değişikliği ayrıca geri alınır)
+        seen.add(w)
+        rev = note_certified_rev(root, w, row)
+        if rev is None:
+            refused.append((w, "köken satırıyla tutan sürüm geçmişte bulunamadı"))
+            continue
+        last = _git(root, "log", "-1", "--format=%H", "HEAD", "--", f":(literal){w}").stdout.strip()
+        plan.append({"path": w, "rev": rev, "commit": last,
+                     "reason": "authored note changed after it was written (D14)"})
+    return plan, refused
+
+
+def restore_landed(root: Path, it: dict) -> bool:
+    """Plan öğesi HEAD'e girdi mi: yol HEAD'de `rev`'deki nesneyle aynı (ya da `rev` None ise HEAD'de yok). Açık kaydın
+    kapanması tek başına yetmez: köken denetimi diskten yapılır, diskten silinmiş ama HEAD'de duran not da kapanmış
+    görünürdü."""
+    p = it["path"]
+    if not it["rev"]:
+        return not _in_rev(root, "HEAD", p)
+    a = _git(root, "rev-parse", "-q", "--verify", f"HEAD:{p}")
+    b = _git(root, "rev-parse", "-q", "--verify", f"{it['rev']}:{p}")
+    return a.returncode == 0 and b.returncode == 0 and a.stdout.strip() == b.stdout.strip()
+
+
+def apply_restore(root: Path, plan: list[dict]) -> None:
+    """Planı çalışma ağacına uygular (git kilidi altında): yol `rev`'deki hâline döner, `rev` None ise silinir."""
+    from .locking import WaitLock
+    with WaitLock(Path(root) / ".locks" / "git.lock", timeout=_lock_wait()):
+        for it in plan:
+            p = it["path"]
+            if it["rev"]:
+                r = _git(root, "checkout", it["rev"], "--", f":(literal){p}")
+                if r.returncode != 0:
+                    raise RuntimeError(f"{p}: {(r.stderr or r.stdout).strip()[:200]}")
+                continue
+            _git(root, "rm", "-q", "--cached", "--ignore-unmatch", "--", f":(literal){p}")
+            (Path(root) / p).unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------- senkronla gelen commit'ler (S-59)
