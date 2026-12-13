@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Work left in the old development copy is recovered.** Five commits that lived only in the old local
+  development copy never reached GitHub. None of them changed engine code; what remained was tests and one
+  decision note. The extra tests for the automatic vault move (S-130), the night job `--timeout` and the
+  verification prompt's search limit are now in the suite, adapted where they assumed the old folder is kept
+  (since S-131 it is deleted after a verified move). `docs/DECISIONS.md` S-130 gains the rejected options and the
+  limit recorded at 0.80.0. Their older README and INSTALL wording was left out, since 0.81.0 replaced it.
+
 ## 0.86.0 — 2026-12-13
 
 - **The lead's merge timer interval is yours to pick (S-136).** `bellek sync --zamanlayici kur --aralik 5` sets up
