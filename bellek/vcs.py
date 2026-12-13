@@ -340,6 +340,13 @@ def _new_notes(porc: list[tuple[str, str]]) -> list[str]:
         and not any(part.startswith(".") for part in p.split("/")[1:])))
 
 
+def _bekle(sn: float) -> None:
+    """Motorun kendi kısa beklemeleri (taze dosya yeniden bakışı, index.lock yeniden denemesi). Testler YALNIZ bunu
+    taklit eder: `time.sleep` modül niteliğidir, onu taklit etmek süreçteki her beklemeyi (ör. `subprocess`'in git
+    çocuğunu biçmek için yük altında yaptığı kısa yoklamaları) da sayar ve test makine yüküne bağlı kırmızıya döner."""
+    time.sleep(sn)
+
+
 def unlogged(root: Path, porc: list[tuple[str, str]] | None = None) -> list[str]:
     """Yeni (izlenmeyen) not dosyalarından log karşılığı olmayan ya da özeti log'la tutmayanlar.
     Bash ile bırakılan sahte kayıt `tampered`'a görünmez (değişen değil, yeni dosyadır); burada yakalanır.
@@ -352,7 +359,7 @@ def unlogged(root: Path, porc: list[tuple[str, str]] | None = None) -> list[str]
     if bad and _recent(root, bad):
         # Eşzamanlı bir yazım dosyayı koymuş, log satırını henüz eklememiş olabilir (ms penceresi):
         # meşru kayda "sahte" denmesin diye yalnız taze dosyalarda bir kez kısa bekleyip yeniden bakılır.
-        time.sleep(0.3)
+        _bekle(0.3)
         bad = index.unlogged_paths(root, list(bad))
     return sorted(bad)
 
@@ -1103,7 +1110,7 @@ def _commit_locked(root: Path, now: str, message: str, trusted: tuple = (), seed
         left = remaining()
         if left is not None and left < 0.2 * (attempt + 1) + _write_reserve():
             break
-        time.sleep(0.2 * (attempt + 1))
+        _bekle(0.2 * (attempt + 1))
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout).strip()[:200])
     head = _advance(root, st)

@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tarfile
+import time
 from pathlib import Path
 from unittest import mock
 
@@ -380,7 +381,7 @@ class TurnEndCommit(VcsCase):
         rel = fake.relative_to(self.root).as_posix()
         calls = iter([{rel: "log kaydı yok"}, {}])
         with mock.patch.object(index, "unlogged_paths", side_effect=lambda *a: next(calls)), \
-                mock.patch.object(vcs.time, "sleep") as slept:
+                mock.patch.object(vcs, "_bekle") as slept:
             self.assertEqual(vcs.unlogged(self.root), [])
         slept.assert_called_once()
 
@@ -388,9 +389,31 @@ class TurnEndCommit(VcsCase):
         fake = plant(self.root)
         old = fake.stat().st_mtime - 3600
         os.utime(fake, (old, old))
-        with mock.patch.object(vcs.time, "sleep") as slept:
+        with mock.patch.object(vcs, "_bekle") as slept:
             self.assertEqual(vcs.unlogged(self.root), [fake.relative_to(self.root).as_posix()])
         slept.assert_not_called()
+
+    def test_wait_count_ignores_other_sleeps(self):
+        # 2026-12-13 kararsız test: `time.sleep` taklit edilince yük altında `subprocess`'in git çocuğunu biçme
+        # yoklamaları da "bekleme" sayılıyordu (paralel koşuda 45 çağrı). Motorun beklemesi yalnız `vcs._bekle`dir.
+        fake = plant(self.root)
+        old = fake.stat().st_mtime - 3600
+        os.utime(fake, (old, old))
+        real = index.unlogged_paths
+
+        def busy(*a):
+            time.sleep(0)  # başka bir kodun (subprocess, kilit) beklemesi
+            return real(*a)
+        with mock.patch.object(index, "unlogged_paths", side_effect=busy), \
+                mock.patch.object(vcs, "_bekle") as slept:
+            self.assertEqual(vcs.unlogged(self.root), [fake.relative_to(self.root).as_posix()])
+        slept.assert_not_called()
+
+    def test_engine_sleeps_only_through_bekle(self):
+        src = Path(vcs.__file__).read_text(encoding="utf-8")
+        body = src.split("def _bekle", 1)[1].split("\ndef ", 1)[0]
+        self.assertEqual(src.count("time.sleep("), 1, "vcs beklemeleri _bekle üzerinden yapılmalı")
+        self.assertIn("time.sleep(", body)
 
     def test_broken_index_falls_back_to_log_scan(self):
         import sqlite3

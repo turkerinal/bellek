@@ -523,7 +523,7 @@ class StaleGitLock(VcsCase):
         (self.root / "pinned" / "Core.md").write_text("# Core\n", encoding="utf-8", newline="")
         import contextlib
         import io
-        with mock.patch.object(vcs.time, "sleep"), contextlib.redirect_stderr(io.StringIO()):
+        with mock.patch.object(vcs, "_bekle"), contextlib.redirect_stderr(io.StringIO()):
             run_hook(self.root, {"hook_event_name": "Stop", "session_id": "g1"})
         self.assertTrue(self.lock.exists())
         self.assertTrue(counters(self.root, "git_fail"))
