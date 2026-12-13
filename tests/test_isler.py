@@ -399,7 +399,7 @@ class SembolikBaglanti(IsCase):
         rec = self.ver(B, "Bağlantı", komut=[*PY, "print('ezildi')"])
         d = isler.is_dizini(self.root, rec["id"])
         dis = self.tmp / "kasa-disi.txt"
-        dis.write_text("dokunulmamalı\n", encoding="utf-8")
+        dis.write_text("dokunulmamalı\n", encoding="utf-8", newline="")
         os.symlink(dis, d / isler.CIKTI_DOSYA)
         os.symlink(self.tmp / "kasa-disi-sonuc.json", d / isler.SONUC_DOSYA)
         vcs.commit(self.root, NOW, isler.commit_iletisi("test: bağlantı", rec["id"]))
@@ -423,7 +423,7 @@ class SembolikBaglanti(IsCase):
         (dis / isler.IS_DOSYA).write_text(json.dumps({
             "surum": 1, "id": is_id, "baslik": "dış", "tur": "not", "kimden": self.a_id, "kimden_ad": A,
             "kime": B, "kime_ad": B, "olusturma": NOW, "son": SONRA, "zaman_asimi": 60, "metin": "x"}),
-            encoding="utf-8")
+            encoding="utf-8", newline="")
         (self.root / isler.DIZIN).mkdir(exist_ok=True)
         os.symlink(dis, self.root / isler.DIZIN / is_id)
         self.b()
