@@ -389,3 +389,43 @@ class Bulut(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(os.name == "posix", "sembolik bağlantı POSIX'te sınanır")
+class SembolikBaglanti(IsCase):
+    """Ortak kasadan gelen iş dizininde sembolik bağlantı: sonuç ya da çıktı kasa dışına yazılmaz."""
+
+    def test_cikti_baglantisi_kasa_disina_yazmaz(self):
+        rec = self.ver(B, "Bağlantı", komut=[*PY, "print('ezildi')"])
+        d = isler.is_dizini(self.root, rec["id"])
+        dis = self.tmp / "kasa-disi.txt"
+        dis.write_text("dokunulmamalı\n", encoding="utf-8")
+        os.symlink(dis, d / isler.CIKTI_DOSYA)
+        os.symlink(self.tmp / "kasa-disi-sonuc.json", d / isler.SONUC_DOSYA)
+        vcs.commit(self.root, NOW, isler.commit_iletisi("test: bağlantı", rec["id"]))
+        self.b()
+        r = isler.oku(self.root, rec["id"])
+        sorun = isler.dogrula(self.root, r, NOW) if r else ["okunmadı"]
+        self.assertTrue(sorun, "sembolik bağlantılı iş doğrulamadan geçmemeli")
+        rc, out, _, _ = self.cli("goster", rec["id"])
+        self.assertNotIn("dokunulmamalı", out, "bağlantının gösterdiği kasa dışı dosya okunmamalı")
+        rc, _, _, _ = self.cli("calistir", rec["id"], "--onayla")
+        self.assertEqual(rc, 1)
+        with self.assertRaises(isler.IsError):
+            isler.sonuc_yaz(self.root, NOW, {**rec, "sonuc": None}, isler.REDDEDILDI, onay="test", cikti="x")
+        self.assertEqual(dis.read_text(encoding="utf-8"), "dokunulmamalı\n")
+        self.assertFalse((self.tmp / "kasa-disi-sonuc.json").exists())
+
+    def test_is_dizini_baglantisi_listelenmez(self):
+        dis = self.tmp / "dis-is"
+        dis.mkdir()
+        is_id = "2026-11-12-1200-baglanti"
+        (dis / isler.IS_DOSYA).write_text(json.dumps({
+            "surum": 1, "id": is_id, "baslik": "dış", "tur": "not", "kimden": self.a_id, "kimden_ad": A,
+            "kime": B, "kime_ad": B, "olusturma": NOW, "son": SONRA, "zaman_asimi": 60, "metin": "x"}),
+            encoding="utf-8")
+        (self.root / isler.DIZIN).mkdir(exist_ok=True)
+        os.symlink(dis, self.root / isler.DIZIN / is_id)
+        self.b()
+        self.assertIsNone(isler.oku(self.root, is_id))
+        self.assertEqual([r["id"] for r in isler.hepsi(self.root, NOW)], [])
