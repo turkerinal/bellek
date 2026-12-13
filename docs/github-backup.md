@@ -104,3 +104,16 @@ engine updates then run only there.
 
 The same interval is how soon a job that another device leaves with `bellek is ver` reaches a device and its result
 comes back. A device runs command jobs only as far as you allow with `bellek is izin` (default: off).
+
+Other device commands:
+
+- `bellek cihaz` (same as `cihaz durum`) shows this device, its role and the mode; `bellek cihaz liste` lists every
+  registered device with its engine version and when it was last seen.
+- `bellek cihaz ad <name>` renames this device; `bellek cihaz cikar <name|id>` (your approval) marks a device as
+  removed, and jobs it leaves are no longer run. To really cut it off, revoke the GitHub token on that device.
+- `bellek cihaz ozel ac|kapat` lets this device index and show `private` and personal records or not (`ac` needs
+  your approval).
+- `bellek is` (same as `is liste`) lists the jobs and this device's permission, `bellek is goster <id>` shows one
+  job with its result and output, and `bellek is calistir [<id>]` runs the jobs waiting for this device.
+- A note job (no command) is closed with `bellek is bitir <id>` (`--hata` if it failed); `bellek is reddet <id>`
+  turns a job down without running it.

@@ -53,7 +53,7 @@ The file is also protected in two other ways:
   remove it). Agent edits and shell commands that write or delete it are blocked.
 - **Git:** it is guarded configuration (`skill_baseline` class). Written by `bellek skill denetle --baseline`, it is
   committed by the engine; changed any other way, it stays out of the turn-end commit and `bellek doctor` reports an
-  error (`bellek commit --geri-al` restores it).
+  error (`bellek commit --geri-al .bellek/skill-baseline.json` restores it).
 
 The baseline is per machine: the vault syncs, but global skills differ between machines. Each machine writes its own
 entry under `makineler.<hostname>`; another machine's entry is never used.
