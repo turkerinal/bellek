@@ -81,7 +81,8 @@
 - **Undocumented commands are now in the documents.** `bellek zincir` and `bellek zincir birlestir <head> [--uygula]`
   are in the README's daily-use list. `docs/github-backup.md` (and the Turkish copy) lists the other device and job
   commands: `cihaz liste|ad|cikar|ozel` and `is liste|goster|calistir|bitir|reddet`. `bellek --help` now names the
-  actions of `index`, `proposals`, `projects`, `yetki` and `zincir`.
+  actions of `index`, `proposals`, `projects`, `uzak-onay`, `yetki` and `zincir`, and `docs/uzak-onay.md` lists
+  `bellek uzak-onay bekleyenler`.
 
 - **`bellek export | head` ends quietly.** When the reading side of a pipe closed early, the command printed
   `BrokenPipeError` and exited with 1. It now stops without a message and exits with 141, as other command-line tools

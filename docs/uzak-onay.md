@@ -1,12 +1,13 @@
 # Remote approval: answer on-screen approvals from Telegram in two steps (S-139)
 
-When enabled, every question that bellek asks through the desktop dialog or the terminal (sudo maintenance actions,
-GitHub backup and auto-sync, device roles) and a Telegram-button `commit --onayla` is also sent to Telegram. It is
+When enabled, every question that bellek asks through the desktop dialog or the terminal (sudo maintenance actions
+with `bellek yetki calistir`, GitHub backup and auto-sync, device roles) and a Telegram-button `commit --onayla` is also sent to Telegram. It is
 answered in two steps: a button (✅ Onayla / ❌ Reddet) showing the request summary, then a PIN that bellek itself
 verifies. The first answer wins; the other channel is closed. Without a desktop or terminal (a rented remote PC),
 Telegram alone asks.
 
-Enable/disable in your own terminal only: `./bellek uzak-onay kur --sohbet <chat id>`, `durum`, `kapat`. Off by
+Enable/disable in your own terminal only: `./bellek uzak-onay kur --sohbet <chat id>`, `./bellek uzak-onay durum`,
+`./bellek uzak-onay kapat`; `./bellek uzak-onay bekleyenler` lists the requests still waiting for an answer. Off by
 default. Requests are single-use, expire (default 10 min), are bound to a SHA-256 digest of their full content, and
 accept answers only from allow-listed chats. The PIN is stored only as a scrypt derivative; 3 wrong PINs burn a
 request, 5 in 15 minutes lock the channel for 15 minutes. Rejecting needs no PIN. Every event is audited. Nothing is

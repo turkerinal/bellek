@@ -19,6 +19,7 @@ Ne masaüstü ne terminal varsa (kiralık uzak PC, yalnız Telegram) soru yalnı
 ./bellek uzak-onay kur --sohbet <telegram-sohbet-kimliğiniz>
 ./bellek uzak-onay durum
 ./bellek uzak-onay kapat
+./bellek uzak-onay bekleyenler   # yanıt bekleyen istekler
 ```
 
 `kur` PIN'i iki kez sorar (8–64 karakter, en az 3 farklı karakter, boşluksuz). Sohbet kimliği, yönlendiricinin
