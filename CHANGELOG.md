@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.88.1 — 2026-12-14
+
+The assistant session no longer collects memory records for job results relayed by the Telegram bot, and the test
+fixtures use neutral sample text and paths so that the publish privacy check passes.
+
 - **A job result relayed by the Telegram bot gets no per-turn records.** `telegram-yonlendirici` sends job results to
   the assistant session as prompts, so each one pulled in records matched against the report text and they piled up in
   the context. A prompt that starts with the bot's exact header line now gets none; the card, the rules and the shell
