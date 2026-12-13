@@ -51,7 +51,7 @@ Dosya iki yoldan daha korunur:
   kaldıramaz). Onu yazan ya da silen ajan düzenlemesi ve kabuk komutu engellenir.
 - **Git:** korumalı yapılandırmadır (`skill_baseline` sınıfı). `bellek skill denetle --baseline` yazdığında motor
   commit'ler; başka yoldan değişirse tur sonu commit'ine girmez ve `bellek doctor` HATA verir
-  (`bellek commit --geri-al` geri yükler).
+  (`bellek commit --geri-al .bellek/skill-baseline.json` geri yükler).
 
 Baseline makineye özgüdür: vault senkronlanır ama küresel skill'ler makineden makineye değişir. Her makine kendi
 girdisini `makineler.<makine adı>` altına yazar; başka makinenin girdisi kullanılmaz.
