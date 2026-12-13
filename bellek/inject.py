@@ -262,6 +262,14 @@ FOR_THIS_DEVICE = "(for this device)"
 FOR_DEVICE = "(for device {ad}; leave it to that device)"
 
 
+def _source_elsewhere(r) -> bool:
+    try:
+        ref = r["source_ref"]
+    except (KeyError, IndexError):
+        return False
+    return bool(ref) and r["source_type"] == "file" and index.source_elsewhere(ref)
+
+
 def _line(r, pin_limit: int = 700, label: str | None = None, today: str | None = None,
           hedef: str | None = None) -> str:
     # Derinlemesine savunma: diske elle bırakılmış ya da eski sürümün yazdığı kayıt satır sonu
@@ -295,6 +303,10 @@ def _line(r, pin_limit: int = 700, label: str | None = None, today: str | None =
             mark = FOR_DEVICE.format(ad=", ".join(kisisel.cihazlar(kisisel.etiketler(r)))) + " "
         return f"- [{lid}] {mark}{r['text']}{due}"
     st = "" if r["source_status"] == "fresh" else f" (source: {r['source_status']})"
+    if r["source_status"] == "missing" and _source_elsewhere(r):
+        # Eşitlenen kasada kaynak dosya yazan cihazda kalır: ikinci/bulut cihazda kullanıcı tercihi "source: missing"
+        # diye işaretlenince ajan onu güvenilmez sanabiliyordu. Kaynak yok değil, bu makinede değil.
+        st = " (source: on another device)"
     prefix = f"- [{lid}] "
     if r["kind"] in ("decision", "episode"):
         # S-65: karar/oturum metni 500 karaktere kadar çıkabilir; kartta satır tavanı var, tam metin
