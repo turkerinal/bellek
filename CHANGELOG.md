@@ -11,6 +11,9 @@
   new record supersedes every older link directly. Nothing is written without `--uygula`, and no old record file is
   changed or deleted. A chain that grows again afterwards is counted again. `bellek show <old-id>` now also lists
   the record at the end of the chain under `latest`.
+- **The lead's merge timer is documented.** `bellek sync --zamanlayici kur|durum|kaldir` and `--aralik` were only in
+  this changelog; `docs/github-backup.md` (and the Turkish copy) now has a "Several devices, one lead" section with
+  the four steps, and the README points to it.
 - **`bellek sync --zamanlayici durum` sees the merge timer on Windows.** On Windows the timer is a Task Scheduler task
   with no file of its own, so `durum` always said it was not installed. It now asks Task Scheduler
   (`schtasks /Query`) and shows the installed interval too.
