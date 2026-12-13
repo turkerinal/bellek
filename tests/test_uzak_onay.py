@@ -12,8 +12,10 @@ from unittest import mock
 
 from bellek import uzakonay, yetki
 
+from .uzak_ortam import kur_ortam
+
 HIZLI_KDF = {"ad": "scrypt", "n": 2 ** 10, "r": 8, "p": 1}  # testte hızlı; gerçek kurulum 2**15
-PIN = "kedi-7429"
+PIN = "kedi-7429-mavi"
 SOHBET = 424242
 
 
@@ -23,10 +25,7 @@ class Ortam(unittest.TestCase):
         self.td = tempfile.TemporaryDirectory()
         self.addCleanup(self.td.cleanup)
         d = Path(self.td.name)
-        self.env = mock.patch.dict(os.environ, {"BELLEK_UZAK_ONAY_AYAR": str(d / "cfg" / "uzak-onay.json"),
-                                                "BELLEK_UZAK_ONAY_DIZIN": str(d / "q")})
-        self.env.start()
-        self.addCleanup(self.env.stop)
+        self.q = kur_ortam(self, d)
 
     def kur(self, **kw):
         return uzakonay.kur([SOHBET], PIN, kdf=HIZLI_KDF, **kw)
@@ -34,7 +33,7 @@ class Ortam(unittest.TestCase):
     def istek_dosyasi(self, bekle=3.0) -> dict:
         son = time.time() + bekle
         while time.time() < son:
-            for p in Path(os.environ["BELLEK_UZAK_ONAY_DIZIN"]).glob("istek-*.json"):
+            for p in self.q.glob("istek-*.json"):
                 return json.loads(p.read_text(encoding="utf-8"))
             time.sleep(0.02)
         raise AssertionError("istek dosyası yok")
@@ -54,7 +53,7 @@ class Ortam(unittest.TestCase):
         return t, sonuc
 
     def denetim(self):
-        p = Path(os.environ["BELLEK_UZAK_ONAY_DIZIN"]) / "denetim.jsonl"
+        p = self.q / "denetim.jsonl"
         return [json.loads(x)["olay"] for x in p.read_text(encoding="utf-8").splitlines()] if p.exists() else []
 
 
@@ -64,15 +63,15 @@ class TestKurulum(Ortam):
         with self.assertRaises(uzakonay.UzakOnayError):
             uzakonay.Istek("b", "m")
 
-    def test_pin_duz_metin_saklanmaz_ve_dosya_0600(self):
+    def test_pin_duz_metin_saklanmaz_ve_dosya_0640(self):
         self.kur()
         p = uzakonay.ayar_yolu()
         self.assertNotIn(PIN, p.read_text(encoding="utf-8"))
-        self.assertEqual(p.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(p.stat().st_mode & 0o777, 0o640)
         self.assertTrue(uzakonay.etkin())
 
     def test_zayif_pin_ret(self):
-        for pin in ("1234", "aaaaaaaa", "ab cd efgh", ""):
+        for pin in ("1234", "aaaaaaaaaaaa1", "ab cd efgh 1234", "123456789012", "abcdefghijkl", "kedi-7429", ""):
             with self.assertRaises(uzakonay.UzakOnayError):
                 uzakonay.kur([SOHBET], pin, kdf=HIZLI_KDF)
 
@@ -108,7 +107,7 @@ class TestIstek(Ortam):
         t.join(5)
         self.assertIs(s["v"], True)
         self.assertFalse(Path(ist["soket"]).exists())
-        self.assertEqual(list(Path(os.environ["BELLEK_UZAK_ONAY_DIZIN"]).glob("istek-*.json")), [])
+        self.assertEqual(list(self.q.glob("istek-*.json")), [])
         self.assertIn("onaylandi", self.denetim())
 
     def test_ret_pin_istemez(self):
@@ -209,7 +208,7 @@ class TestIstek(Ortam):
         with uzakonay.Istek("b", "m"):
             ist = self.istek_dosyasi()
             self.assertEqual(os.stat(ist["soket"]).st_mode & 0o077, 0)
-            self.assertEqual(Path(os.environ["BELLEK_UZAK_ONAY_DIZIN"]).stat().st_mode & 0o077, 0)
+            self.assertEqual(self.q.stat().st_mode & 0o077, 0)
 
     def test_cop_veri_cokertmez(self):
         with uzakonay.Istek("b", "m") as i:
@@ -271,7 +270,7 @@ class TestAskConsent(Ortam):
         with mock.patch.object(yetki, "_DIALOGS", ("/bin/sh",)), \
                 mock.patch.object(yetki.subprocess, "Popen", Proc):
             self.assertTrue(yetki.ask_consent("b", "m", timeout=5))
-        self.assertEqual(list(Path(os.environ["BELLEK_UZAK_ONAY_DIZIN"]).glob("istek-*.json")), [])
+        self.assertEqual(list(self.q.glob("istek-*.json")), [])
         self.assertIn("ekrandan_yanitlandi", self.denetim())
 
     def test_uzak_once_gelirse_pencere_kapatilir(self):
@@ -327,11 +326,7 @@ class TestCommitOnaylaIkiAsama(VcsCase):
         self._td = tempfile.TemporaryDirectory()
         self.addCleanup(self._td.cleanup)
         d = Path(self._td.name)
-        e = mock.patch.dict(os.environ, {"BELLEK_UZAK_ONAY_AYAR": str(d / "c.json"),
-                                         "BELLEK_UZAK_ONAY_DIZIN": str(d / "q")})
-        e.start()
-        self.addCleanup(e.stop)
-        self.q = d / "q"
+        self.q = kur_ortam(self, d)
         uzakonay.kur([SOHBET], PIN, kdf=HIZLI_KDF)
 
     def _calistir(self, karar, pin=PIN):
@@ -371,6 +366,13 @@ class TestCommitOnaylaIkiAsama(VcsCase):
         self.assertEqual(rc, 1)
         self.assertNotIn(".env", tracked(self.root))
 
+    def test_guvenilmez_ayar_tek_dugmeye_dusmez(self):
+        put(self.root, ".env", "X=1\n")
+        os.chmod(uzakonay.AYAR_YOLU, 0o666)
+        rc, _ = self._calistir("evet")
+        self.assertEqual(rc, 1)
+        self.assertNotIn(".env", tracked(self.root))
+
     def test_ajan_ortami_hala_ret(self):
         put(self.root, ".env", "X=1\n")
         with mock.patch.object(cli_mod, "_interactive_human", return_value=False), \
@@ -389,6 +391,8 @@ class TestCliVeKapi(unittest.TestCase):
     def test_ayar_dosyasi_sir_sayilir(self):
         from bellek import shellgate
         bul = shellgate.secret_access("cat ~/.config/bellek/uzak-onay.json", "/tmp")
+        self.assertEqual([b["sinif"] for b in bul], ["sir_okuma"])
+        bul = shellgate.secret_access("cat /etc/bellek-uzak-onay.json", "/tmp")
         self.assertEqual([b["sinif"] for b in bul], ["sir_okuma"])
 
 

@@ -1724,7 +1724,11 @@ def cmd_uzak_onay(args) -> int:
                  + (f" · sohbetler: {', '.join(map(str, d['sohbetler']))} · istek ömrü {d['omur_sn']} sn"
                     if d["etkin"] else "")
                  + f" · bekleyen: {d['bekleyen']}" + (" · KİLİTLİ (çok yanlış PIN)" if d["kilitli"] else "")
-                 + ("" if d["destek"] else " · bu sistem desteklemiyor (Unix soketi/scrypt yok)"))
+                 + ("" if d["destek"] else " · bu sistem desteklemiyor (Unix soketi/scrypt yok)")
+                 + (f"\nUYARI: {d['ayar']} var ama güvenilir/geçerli değil (root'a ait, başkasının yazamadığı dosya "
+                    "olmalı): kapalı sayılıyor" if d["guvenilmez"] else "")
+                 + ("\nUYARI: kullanıcı dizinindeki eski ayar artık okunmaz (S-141); kendi terminalinde yeniden kur: "
+                    "./bellek uzak-onay kur" if d["eski_ayar"] else ""))
         else:
             b = uzakonay.bekleyenler()
             _out(args, b, "\n".join(f"{x['id'][:12]} {x['baslik']} (bitiş {x['bitis']})" for x in b) or "bekleyen yok")
@@ -1734,7 +1738,11 @@ def cmd_uzak_onay(args) -> int:
               "reddedildi. Kendi terminalinde: ./bellek uzak-onay " + args.op, file=sys.stderr)
         return 1
     if args.op == "kapat":
-        print("uzak onay kapatıldı" if uzakonay.kapat() else "uzak onay zaten kapalı")
+        try:
+            print("uzak onay kapatıldı" if uzakonay.kapat() else "uzak onay zaten kapalı")
+        except uzakonay.UzakOnayError as e:
+            print(f"bellek uzak-onay: {e}", file=sys.stderr)
+            return 1
         return 0
     # kur
     if not uzakonay.destekleniyor():
@@ -1749,7 +1757,9 @@ def cmd_uzak_onay(args) -> int:
     except ValueError:
         print("bellek uzak-onay: sohbet kimliği sayısal olmalı", file=sys.stderr)
         return 2
-    pin = getpass.getpass(f"İkinci aşama PIN'i ({uzakonay.PIN_EN_AZ}+ karakter; Telegram'da onaydan sonra sorulur): ")
+    print(f"Ayar root'a ait {uzakonay.AYAR_YOLU} dosyasına yazılır: PIN'den sonra sudo kendi şifreni sorar.")
+    pin = getpass.getpass(f"İkinci aşama PIN'i ({uzakonay.PIN_EN_AZ}+ karakter, harf ve rakam; Telegram'da onaydan "
+                          "sonra sorulur): ")
     hata = uzakonay.pin_gecerli(pin)
     if hata:
         print(f"bellek uzak-onay: {hata}", file=sys.stderr)
@@ -2797,6 +2807,10 @@ def _commit_uzak_onay(root: Path, now: str, ok: list, sus: dict, past: list, kim
     import subprocess
     from . import uzakonay
     if not uzakonay.etkin():
+        if os.path.lexists(uzakonay.AYAR_YOLU):  # kurulu ama güvenilmez: tek düğmeli kanala sessizce düşme
+            print(f"bellek: {uzakonay.AYAR_YOLU} güvenilir değil; Telegram'dan commit onayı reddedildi",
+                  file=sys.stderr)
+            return False
         return True
     satirlar = []
     for w in ok:
