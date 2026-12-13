@@ -35,7 +35,8 @@ clients on this machine can use it too. It listens only on `127.0.0.1`.
 - **Pronunciation fixes:** the server corrects the text before handing it to EMA's text normalizer (normalizer-tr).
   A small built-in lexicon reads `MB`/`KB`/`TB` aloud and says `GPU`/`CPU`/`GitHub`/`Wi-Fi` the English way; dotted
   numbers such as `3. kat`, `12. taksiti`, `2. kez` are read as ordinals only when a noun from a closed list follows
-  (`2026. yıl`, `Sonuç 3.` stay unchanged). Put your own words in `~/.config/bellek/ses-sozluk.json`:
+  (`2026. yıl`, `Sonuç 3.` stay unchanged). normalizer-tr 0.9.0 reads these ordinals itself, so the local ordinal
+  rule is skipped when 0.9.0 or newer is installed; `bellek ses kur` upgrades an older voice environment. Put your own words in `~/.config/bellek/ses-sozluk.json`:
   `{"kelimeler": {"OpenChamber": "opın çeymbır", "GPU": "GPU"}}`. The file is re-read when it changes, without a
   restart; all-caps abbreviations (`GPU`) match only that spelling, other words match regardless of case; an
   apostrophe suffix is kept (`GPU'yu` → `ci pi yu'yu`); map a word to itself to turn a built-in entry off. A broken
