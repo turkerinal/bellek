@@ -36,6 +36,7 @@ komut işi o cihazda kod çalıştırmaktır. Sınırlar:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -141,11 +142,42 @@ def _fmt(d: datetime) -> str:
     return d.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _yaz_json(p: Path, d: dict) -> None:
+def _yaz_metin(p: Path, metin: str) -> None:
+    """Atomik yazım; bağlantı izlenmez. İş dizini ortak kasadan gelir: önceden konmuş bir sembolik bağlantı (geçici
+    adda ya da hedefte) yazımı kasa dışına taşımasın. Geçici dosya O_EXCL ile açılır (var olan bağlantıyı izlemez),
+    `os.replace` hedefteki bağlantının kendisini değiştirir, gösterdiği dosyayı değil."""
     p.parent.mkdir(parents=True, exist_ok=True)
+    if p.parent.is_symlink():
+        raise IsError(f"iş dizini sembolik bağlantı; yazılmadı: {p.parent.name}")
     tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="")
-    os.replace(tmp, p)
+    fl = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        fd = os.open(tmp, fl, 0o644)
+    except FileExistsError:
+        raise IsError(f"geçici dosya zaten var (bağlantı ya da yarım yazım): {tmp.name}") from None
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(metin.encode("utf-8"))
+        os.replace(tmp, p)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
+
+
+def _yaz_json(p: Path, d: dict) -> None:
+    _yaz_metin(p, json.dumps(d, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+
+
+def baglanti_var(root: Path, is_id: str) -> bool:
+    """İş kutusu, iş dizini ya da içindeki bir girdi sembolik bağlantı mı? (Ortak kasada başka cihaz koyabilir.)"""
+    d = is_dizini(root, is_id)
+    if (Path(root) / DIZIN).is_symlink() or d.is_symlink():
+        return True
+    try:
+        return any(e.is_symlink() for e in d.iterdir()) if d.is_dir() else False
+    except OSError:
+        return True
 
 
 def _oku_json(p: Path) -> dict | None:
@@ -280,6 +312,8 @@ def bicim_gecerli(rec: dict) -> bool:
 def oku(root: Path, is_id: str) -> dict | None:
     """İş kaydı ve (varsa) sonucu. Biçimi bozuk kayıt None döner: tek bozuk dosya bütün listeyi düşürmesin."""
     d = is_dizini(root, is_id)
+    if (Path(root) / DIZIN).is_symlink() or d.is_symlink() or (d / IS_DOSYA).is_symlink():
+        return None  # kasa dışını gösteren iş okunmaz (bkz. baglanti_var)
     rec = _oku_json(d / IS_DOSYA)
     if not rec or rec.get("id") != is_id or not bicim_gecerli(rec):
         return None
@@ -299,7 +333,7 @@ def hepsi(root: Path, now: str) -> list[dict]:
     d = Path(root) / DIZIN
     out = []
     for p in sorted(d.iterdir()) if d.is_dir() else []:
-        if p.is_dir() and ID_RE.match(p.name):
+        if p.is_dir() and not p.is_symlink() and ID_RE.match(p.name):
             r = oku(root, p.name)
             if r:
                 out.append({**r, "durum": durum_of(r, now)})
@@ -358,6 +392,8 @@ def dogrula(root: Path, rec: dict, now: str) -> list[str]:
     elif any(i != rec.get("kimden") for i in izler):
         sorun.append("iş dosyasını gönderenden başka bir cihaz yazmış ya da değiştirmiş "
                      f"(izler: {', '.join(sorted(set(izler))) or 'izsiz'})")
+    if baglanti_var(root, rec["id"]):
+        sorun.append("iş dizininde sembolik bağlantı var (sonuç ya da çıktı kasa dışına yazılabilirdi)")
     if durum_of(rec, now) != BEKLIYOR:
         sorun.append(f"iş bekleyen değil ({durum_of(rec, now)})")
     # Süre: `ver` en çok AZAMI_SURE_SAAT verir. Elle yazılmış kayıtta son tarih yoksa ya da okunamıyorsa iş hiç
@@ -467,6 +503,8 @@ def sonuc_yaz(root: Path, now: str, rec: dict, durum: str, *, onay: str, cikis: 
     if rec.get("sonuc"):
         raise IsError(f"işin sonucu zaten yazılmış ({rec['sonuc'].get('durum')})")
     d = is_dizini(root, rec["id"])
+    if baglanti_var(root, rec["id"]):
+        raise IsError("iş dizininde sembolik bağlantı var; sonuç yazılmadı")
     son = {"surum": 1, "id": rec["id"], "durum": durum, "calistiran": k["id"], "calistiran_ad": k.get("ad") or k["id"],
            "onay": onay, "baslangic": baslangic or now, "bitis": now}
     if cikis is not None:
@@ -475,7 +513,7 @@ def sonuc_yaz(root: Path, now: str, rec: dict, durum: str, *, onay: str, cikis: 
         son["not"] = secretscan.redact(not_[:METIN_AZAMI])
     yazilan = [rel(rec["id"], SONUC_DOSYA)]
     if cikti is not None:
-        (d / CIKTI_DOSYA).write_text(secretscan.redact(cikti), encoding="utf-8", newline="")
+        _yaz_metin(d / CIKTI_DOSYA, secretscan.redact(cikti))
         son["cikti"] = CIKTI_DOSYA
         yazilan.append(rel(rec["id"], CIKTI_DOSYA))
     _yaz_json(d / SONUC_DOSYA, son)
