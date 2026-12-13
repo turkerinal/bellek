@@ -272,6 +272,30 @@ def _changed(root: Path, base: str, rev: str) -> list[str]:
     return [x for x in r.stdout.split("\0") if x] if r.returncode == 0 else []
 
 
+def gelen_baglantilar(root: Path, base: str, rev: str) -> list[str]:
+    """`base..rev` arasında eklenen ya da sembolik bağlantıya dönüşen yollar (git kip 120000).
+
+    Kasaya başka cihazdan gelen bir bağlantı (`notes/2027 -> ~/`, `isler/<id>/cikti.txt -> ~/.bashrc`) birleşince
+    motorun sonraki yazımları onu izleyip kasa dışına yazardı. Var olan (yerelde zaten olan) bağlantılar sayılmaz."""
+    r = vcs._git(root, "diff", "--raw", "-z", "--no-renames", "--no-abbrev", base, rev, "--")
+    if r.returncode != 0:
+        return []
+    out, parca = [], r.stdout.split("\0")
+    for i in range(0, len(parca) - 1, 2):
+        meta, yol = parca[i], parca[i + 1]
+        alan = meta.lstrip(":").split()
+        if len(alan) >= 5 and alan[1] == "120000" and alan[4] in ("A", "M", "T"):
+            out.append(yol)
+    return out
+
+
+def _baglanti_reddi(root: Path, base: str, tip: str, kaynak: str) -> None:
+    bag = gelen_baglantilar(root, base, tip)
+    if bag:
+        raise SyncError(f"{kaynak} sembolik bağlantı getiriyor ({', '.join(bag[:5])}); kasa dışına yazımı açardı, "
+                        "senkron birleştirmeye başlamadı — bağlantıyı gönderen cihazda kaldırıp düz dosya yap")
+
+
 def _index_catch_up(root: Path, now: str) -> dict:
     _izinleri_sikilastir(root)
     try:
@@ -387,6 +411,7 @@ def run(root: Path, now: str, *, kontrol: bool = False, push: bool = False, remo
                 mb = merge_base(root, local, tip) if local else None
                 if not mb:
                     raise SyncError("ortak ata bulunamadı; senkron reddedildi")
+                _baglanti_reddi(root, mb, tip, f"{rem}/{branch}")
                 pre = local
                 r = vcs._git(root, "merge", "--no-commit", "--no-ff", "--no-edit", tip, ident=True)
                 if r.returncode != 0:
@@ -552,6 +577,7 @@ def _birlestir(root: Path, rem: str, hedef: dict, *, yonetici_yollari_tut: bool,
     mb = merge_base(root, pre, tip) if pre else None
     if not mb:
         raise SyncError(f"{rem}/{hedef['dal']} ile ortak ata yok (ilgisiz geçmiş); senkron reddedildi")
+    _baglanti_reddi(root, mb, tip, f"{rem}/{hedef['dal']}")
     tutulan = sorted(p for p in _changed(root, mb, tip) if vcs.yonetici_yolu(p)) if yonetici_yollari_tut else []
     if mb == pre and not tutulan:
         r = vcs._git(root, "merge", "--ff-only", "-q", tip)
