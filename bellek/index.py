@@ -294,8 +294,10 @@ def exists(vault: Path) -> bool:
 _LINE_SUFFIX = re.compile(r"^(.*?):(\d+)(?:-\d+)?$")
 
 
-# Başka makinenin ev dizini öneki (Linux home, macOS Users, Windows Users); kalan yol bu makinenin evine eklenir.
-_FOREIGN_HOME = re.compile(r"^(?:/home/[^/]+|/Users/[^/]+|[A-Za-z]:[\\/]Users[\\/][^\\/]+)[\\/](.+)$")
+# Başka makinenin ev dizini öneki (Linux home, Silverblue /var/home, root, macOS Users, Windows Users, WSL'den Windows
+# diski /mnt/c/Users); kalan yol bu makinenin evine eklenir.
+_FOREIGN_HOME = re.compile(r"^(?:(?:/var)?/home/[^/]+|/root|(?:/mnt/[A-Za-z])?/Users/[^/]+|"
+                           r"[A-Za-z]:[\\/]Users[\\/][^\\/]+)[\\/](.+)$")
 
 
 def _remap_home(p: Path) -> Path:

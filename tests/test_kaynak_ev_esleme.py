@@ -43,7 +43,8 @@ class EvEsleme(unittest.TestCase):
         self.assertEqual(index.resolve_file_ref(self.tmp, str(p), remap=True), p)
 
     def test_windows_ve_mac_onekleri(self):
-        for ref in ("/Users/baska/proj/x.md", "C:\\Users\\baska\\proj\\x.md"):
+        for ref in ("/Users/baska/proj/x.md", "C:\\Users\\baska\\proj\\x.md", "/mnt/c/Users/baska/proj/x.md",
+                    "/var/home/baska/proj/x.md", "/root/proj/x.md"):
             self.assertEqual(index.resolve_file_ref(self.tmp, ref, remap=True), self.tmp / "proj" / "x.md", ref)
 
 
