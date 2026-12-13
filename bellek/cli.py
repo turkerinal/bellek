@@ -2808,6 +2808,10 @@ def cmd_sync(args) -> int:
     from . import senkron
     root = find_vault(args.vault)
     human = _interactive_human()
+    if getattr(args, "aralik", None) is not None and getattr(args, "zamanlayici", None) != "kur":
+        # `--aralik` yalnız zamanlayıcı kurarken anlamlı; tek başına verilince sessizce tam senkron koşmasın.
+        print("bellek sync: --aralik yalnız --zamanlayici kur ile kullanılır", file=sys.stderr)
+        return 2
     if getattr(args, "zamanlayici", None):
         return _sync_zamanlayici(args, root, human)
     if getattr(args, "zamanli", False):
