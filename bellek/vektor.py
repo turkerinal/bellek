@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -153,7 +154,10 @@ def socket_path(root: Path) -> Path:
     name = f"bellek-vektor-{h}.sock"
     # sun_path sınırı (NUL dahil): Linux 108, macOS/BSD 104. Aşan XDG_RUNTIME_DIR yolu bind'de düşerdi.
     limit = 107 if sys.platform.startswith("linux") else 103
-    if run and os.path.isabs(run) and os.path.isdir(run) and len(os.fsencode(os.path.join(run, name))) <= limit:
+    # Herkesin yazabildiği XDG_RUNTIME_DIR (ör. bazı WSLg kurulumları 0777) kullanılmaz: aşağıdaki özel dizine düşülür,
+    # yoksa `calisma_dizini_guvenli` vektör aramasını orada bütünüyle kapatırdı.
+    if run and os.path.isabs(run) and os.path.isdir(run) and len(os.fsencode(os.path.join(run, name))) <= limit \
+            and calisma_dizini_guvenli(Path(run)):
         base = Path(run)
     elif hasattr(os, "getuid"):
         base = Path("/tmp") / f"bellek-{os.getuid()}"
@@ -161,6 +165,24 @@ def socket_path(root: Path) -> Path:
         import tempfile
         base = Path(tempfile.gettempdir()) / "bellek"
     return base / name
+
+
+def calisma_dizini_guvenli(d: Path) -> bool:
+    """Soket/uç nokta dizini yalnız bu kullanıcının mı? Yoksa (henüz kurulmamış) True.
+
+    Taban `/tmp/bellek-<uid>` herkesin yazabildiği /tmp'de ve adı tahmin edilebilir: başka bir yerel kullanıcı dizini
+    önceden kurarsa (`mkdir(exist_ok=True)` onu sessizce kabul ederdi) sokete kendi sunucusunu koyup sorgu metnini
+    okuyabilir ya da uç nokta dosyasını değiştirebilirdi. Bağlantı, başkasına ait ya da grup/diğerlerinin
+    yazabildiği dizin reddedilir. Windows'ta (uid yok) geçici dizin zaten kullanıcıya özeldir."""
+    if not hasattr(os, "getuid"):
+        return True
+    try:
+        st = os.lstat(d)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and not st.st_mode & 0o022
 
 
 def log_path(root: Path) -> Path:
@@ -226,6 +248,8 @@ def pid_alive(pid: int) -> bool:
 
 def connect(root: Path, timeout: float) -> tuple[socket.socket, str | None] | None:
     """Sunucuya bağlı soket ve (TCP'de) istek anahtarı; sunucu yoksa hızlıca None (kanca bütçesi)."""
+    if not calisma_dizini_guvenli(socket_path(root).parent):
+        return None
     if tcp_mode():
         ep = read_endpoint(root)
         if ep is None or not pid_alive(ep["pid"]):
@@ -288,6 +312,8 @@ def spawn(root: Path, cfg: dict) -> bool:
     lock = _spawn_lock(root)
     try:
         lock.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if not calisma_dizini_guvenli(lock.parent):
+            return False
         if lock.exists() and time.time() - lock.stat().st_mtime < 60:
             return False
         lock.write_text(str(os.getpid()), encoding="utf-8", newline="")

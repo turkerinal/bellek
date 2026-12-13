@@ -314,6 +314,10 @@ def serve(root: Path, *, idle_s: float, embed: tuple[Embed, Embed] | None = None
     root = Path(root).resolve()
     sock = sock or vektor.socket_path(root)
     sock.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not vektor.calisma_dizini_guvenli(sock.parent):
+        print(f"bellek vektor: soket dizini bu kullanıcıya özel değil (sahibi başka ya da herkes yazabiliyor): "
+              f"{sock.parent}", file=out)
+        return 1
     # Geçici (deneme/test) vault: çağıran ne verirse versin kısa boşta kalma süresi (unutulan /tmp kasası olayı).
     if vektor.is_temp_vault(root):
         idle_s = min(idle_s, vektor.idle_for(root))
