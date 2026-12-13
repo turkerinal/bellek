@@ -22,6 +22,10 @@
   as `baska_cihaz` and left out of the ratio and of the maintenance candidates. A file deleted from a folder that
   still exists here counts as missing, as before. The memory card marks such a record "(source: on another device)"
   instead of "(source: missing)".
+- **A job's title enters the session card as one short line.** The card line about jobs waiting for this device
+  quoted each job's title and sender name as written. `bellek is ver` keeps a title to one line of 120 characters,
+  but a hand-written job file had no limit, so a long or multi-line title went into every agent session's context
+  as written. The card now joins lines, drops control characters and cuts the title at 120 and the name at 40.
 - **A failed vault commit is no longer silent.** When the engine's own vault commit fails the work goes on, as
   before, but the failure was only counted by its exception type (`RuntimeError`), and nothing showed the count. A
   real vault had 21 such failures in a week that nobody saw. The counter now keeps git's own first line (home
