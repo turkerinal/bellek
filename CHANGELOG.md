@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Masking a private key now hides its body too.** The secret scanner masked only the `-----BEGIN … PRIVATE
+  KEY-----` header line, so the base64 key body stayed in masked text (job output, notes, reports). The whole block
+  up to its END line is now masked; when the END line was cut off, the base64 lines after the header are masked and
+  ordinary text after them is kept.
+
+- **A device job dated in the future no longer waits for ever.** A job record whose creation time lay far ahead
+  kept the "waiting" state for years, which defeated the 24-hour / 14-day limit. A job created more than one hour
+  (allowed clock drift between devices) after the running device's time is now refused.
+
+- **New tests for the device job box and the secret scan.** Duration parsing, timeout checks, run-once rule,
+  foreign result files, broken local permission files, mask idempotence and the commit scan's name and added-line
+  rules are now covered.
+
 - **On-screen approvals can be given from Telegram in two steps (S-139).** `bellek uzak-onay kur`, run by the user
   in their own terminal, turns it on (off by default). Every question the desktop dialog or terminal asks (sudo
   actions, GitHub backup, auto-sync, device roles) and a Telegram-button `commit --onayla` then also reaches
