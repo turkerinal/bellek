@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **`bellek task add --body "<steps>"` (and `--body-file`).** A task's steps now go into its body when it is
+  written. Before, an agent had to add them by editing the note afterwards, and `bellek doctor` then reported the
+  note as changed after writing (D14). The body is kept when the task changes state.
+
 ## 0.86.0 — 2026-12-13
 
 - **The lead's merge timer interval is yours to pick (S-136).** `bellek sync --zamanlayici kur --aralik 5` sets up
