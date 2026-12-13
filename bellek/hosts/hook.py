@@ -633,8 +633,8 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
             audit.count(root, now, "views_fail", host=host, error=type(e).__name__)
         vcs.commit(root, now, f"bellek: {'oturum sonu' if event == 'SessionEnd' else 'oturum boşta'} {key} ({host})")
         # Oturum özeti de öteki cihazlara gitsin: yoksa bir sonraki oturuma dek yalnız bu cihazda kalırdı.
-        # Aralığı yok sayar (S-69): oturum kapanıyor, cihaz değiştirmeden önceki son fırsat.
-        _otomatik_senkron(root, now, zorla=True)
+        # Aralık kuralı tek yerde (`senkron.spawn_auto`): oturum sonu da 5 dakikalık tabanı aşmaz.
+        _otomatik_senkron(root, now)
         return _emit(host, event)
 
     return _emit(host, event)
@@ -1317,14 +1317,15 @@ def _baslangic_cek(root: Path, now: str) -> None:
         print(f"bellek: başlangıç çekimi atlandı: {type(e).__name__}: {e}", file=sys.stderr)
 
 
-def _otomatik_senkron(root: Path, now: str, zorla: bool = False) -> None:
+def _otomatik_senkron(root: Path, now: str) -> None:
     """S-61: otomatik senkron açıksa ayrık bir `bellek sync --otomatik` başlatır (beklemez).
 
     Kanca yolu ağa ÇIKMAZ: ağ işi ayrı süreçtedir. Her arıza turu bozmaz (fail-open), sayılır;
-    zaman bütçesi yalnız `Popen` çağrısı kadardır (milisaniye)."""
+    zaman bütçesi yalnız `Popen` çağrısı kadardır (milisaniye). Aralık kuralı tek yerde
+    (`senkron.spawn_auto`): oturum sonu da 5 dakikalık tabana uyar, tetik gecikmeli kuyruğa girer."""
     try:
         from .. import senkron
-        res = senkron.spawn_auto(root, now, zorla=True) if zorla else senkron.spawn_auto(root, now)
+        res = senkron.spawn_auto(root, now)
         if res.get("tetiklendi"):
             audit.count(root, now, "auto_sync_spawn", value=1)
     except Exception as e:  # noqa: BLE001 — otomatik senkron kancayı ASLA düşürmez

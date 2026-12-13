@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.86.0 — 2026-12-13
+
+- **The vault syncs once every five minutes, and no more often (S-136).** The project owner asked for a five-minute
+  vault sync. `senkron_min_aralik_sn` goes 120 → 300, so the detached auto-sync the hooks start now runs at most
+  once every five minutes.
+  - The session end no longer bypasses that floor: `SessionEnd`/`SessionIdle` used to spawn immediately
+    (`zorla`). A trigger inside the window is now queued and runs when the interval is over, so the last chance
+    before closing the machine is deferred, not lost.
+  - Unchanged: `bellek sync --otomatik` itself, the pre-push privacy check, the pid lock, and the doctor/status
+    reporting. The `bellek-servis` timer is still a health tour (it does not push while everything is healthy),
+    so it stays at 15 minutes.
+
 ## 0.85.0 — 2026-12-13
 
 - **Devices hand each other jobs through the vault (S-135).** One brain, several bodies: a device leaves a job for

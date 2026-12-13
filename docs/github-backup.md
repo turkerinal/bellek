@@ -26,7 +26,9 @@ press "Onayla" (Approve), the installation proceeds by itself. Only one window o
 If you run `./bellek github kur` from your own terminal, you approve instantly.
 
 Automatic sync: at every session start and turn end (after the commit), a detached, silent
-`bellek sync --otomatik` runs; at most once per `senkron_min_aralik_sn` (120 s), without overlapping.
+`bellek sync --otomatik` runs; at most once per `senkron_min_aralik_sn` (300 s = 5 minutes), without overlapping.
+The session end does not bypass that floor either: a trigger inside the window is queued and runs when the interval
+is over, so nothing is lost.
 Before every push, it re-verifies that the repository is private (1-hour cache, S-115; if it can't be verified, it pushes if the last
 successful verification is less than 7 days old). If the repository turns out to be public, pushing stops, automatic sync
 is turned off and `bellek doctor` reports an ERROR. Verification is platform-independent (including manual `bellek sync`): on GitHub via the
