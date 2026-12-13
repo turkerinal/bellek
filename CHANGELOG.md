@@ -77,10 +77,12 @@
   every command and action is documented somewhere (or listed as internal with a reason), and that `bellek --help`
   names every action. The first run found `bellek commit --geri-al` without the path it needs in
   `docs/skill-audit.md` (now `bellek commit --geri-al .bellek/skill-baseline.json`).
+
 - **Undocumented commands are now in the documents.** `bellek zincir` and `bellek zincir birlestir <head> [--uygula]`
   are in the README's daily-use list. `docs/github-backup.md` (and the Turkish copy) lists the other device and job
   commands: `cihaz liste|ad|cikar|ozel` and `is liste|goster|calistir|bitir|reddet`. `bellek --help` now names the
   actions of `index`, `proposals`, `projects`, `yetki` and `zincir`.
+
 - **`bellek export | head` ends quietly.** When the reading side of a pipe closed early, the command printed
   `BrokenPipeError` and exited with 1. It now stops without a message and exits with 141, as other command-line tools
   do.
