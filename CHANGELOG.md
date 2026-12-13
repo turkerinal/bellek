@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Security hardening from an audit.** Symbolic links that reach the vault from another device are no longer
+  followed: sync stops before merging a new link, and device jobs refuse a job folder that holds one. The vector
+  server no longer uses a runtime folder that other users can write to. Text files saved as UTF-16
+  (the Windows PowerShell 5.1 default) are now checked by the secret scan before commit. Restoring a device backup
+  no longer passes a stored remote address or branch to git as an option, and no longer writes outside the
+  project folder.
+
 - **Windows and macOS fixes from a platform review.**
   - The sudo gate now sees code piped to `fish` (`echo '…' | fish`) and to `busybox sh`. Before, the quoted text
     was cleared as plain data and a `sudo` inside it passed unseen. `busybox rm policy.json` and other busybox
