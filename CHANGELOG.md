@@ -29,6 +29,8 @@
   `senkron-durum.json`; until now nothing read that record. On the manager, in branched mode, doctor now warns
   while the device branch still carries a different version of that path, and the warning clears by itself once
   the device takes the main branch (or the manager makes the change itself). Read-only: sync behaviour is unchanged.
+- **`--aralik` alone no longer runs a full sync.** `bellek sync --aralik 5` without `--zamanlayici kur` (or with
+  `--zamanlayici durum`) silently ignored the interval and ran a normal sync; it now stops with an error and does nothing.
 
 ## 0.86.0 — 2026-12-13
 

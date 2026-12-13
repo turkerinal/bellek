@@ -489,6 +489,15 @@ class Zamanli(DalliCase):
             self.assertEqual(self._cli(self.a, "--zamanlayici", "kur", "--aralik", "2"), 2)
         run.assert_not_called()
 
+    def test_aralik_kur_olmadan_reddedilir(self):
+        # `--aralik` tek başına ya da `durum` ile verilince sessizce tam senkron koşmaz, hiçbir şey kurulmaz.
+        with self.on(A), mock.patch.object(senkron, "run_auto") as ra, \
+                mock.patch.object(senkron, "run", create=True) as r, \
+                mock.patch("bellek.zamanlayici.install_sync") as inst:
+            self.assertEqual(self._cli(self.a, "--aralik", "5"), 2)
+            self.assertEqual(self._cli(self.a, "--zamanlayici", "durum", "--aralik", "5"), 2)
+        ra.assert_not_called(); r.assert_not_called(); inst.assert_not_called()
+
     def test_zamanlayici_kur_uyduda_reddedilir(self):
         from bellek import cli
         with self.on(B), mock.patch.object(cli, "_interactive_human", return_value=True), \
