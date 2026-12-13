@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **`bellek setup` warns when `BELLEK_VAULT` points elsewhere.** Setup chooses its folder from the path given, the
+  current vault, the config or `~/bellek-vault`; it does not read `BELLEK_VAULT`. Every other command looks at
+  `BELLEK_VAULT` first, so with that variable set to another folder, the new vault was "not found" right after
+  setup. Setup now says so and names the variable to change. Where setup puts the vault is unchanged.
+
 - **A record's source is found on another device under more home-folder forms.** When a vault is opened on another
   machine, a source path under the writing machine's home folder is looked up under this machine's home folder.
   This now also covers WSL's view of the Windows disk (`/mnt/c/Users/<name>/…`), Fedora Silverblue
