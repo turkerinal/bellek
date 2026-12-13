@@ -424,7 +424,7 @@ class VektorUnsupportedPlatform(unittest.TestCase):
 
         from bellek import vektor
         self.assertTrue(vektor._is_under("C:\\Users\\u\\AppData\\Local\\Temp\\x\\v", "C:\\Users\\u\\AppData\\Local\\Temp", ntpath))
-        self.assertTrue(vektor._is_under("c:\\users\\A\\appdata\\local\\temp\\v", "C:\\Users\\u\\AppData\\Local\\Temp", ntpath))
+        self.assertTrue(vektor._is_under("c:\\users\\U\\appdata\\local\\temp\\v", "C:\\Users\\u\\AppData\\Local\\Temp", ntpath))
         self.assertFalse(vektor._is_under("C:\\Users\\u\\TempX\\v", "C:\\Users\\u\\Temp", ntpath))
         self.assertTrue(vektor._is_under("/tmp/x", "/tmp", posixpath))
         self.assertFalse(vektor._is_under("/tmpx/a", "/tmp", posixpath))
@@ -743,7 +743,7 @@ class SkillscanWindowsAbsolutePaths(unittest.TestCase):
             self.assertFalse(skillscan._mutlak(g, posixpath), g)
 
 
-class VektorUnsupportedPlatform(VaultCase):
+class VektorRequestUnsupportedPlatform(VaultCase):
     """Windows'ta `socket.AF_UNIX` yok: `vektor durum`/`kapat` `request` içinde AttributeError ile çöküyordu
     (Win11'de ölçüldü, H-kaydı). Desteklenmeyen platformda istek atılmaz; durum bunu söyler."""
 

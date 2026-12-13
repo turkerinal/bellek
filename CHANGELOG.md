@@ -43,6 +43,11 @@
   non-text date stopped all of them. Such a file is now skipped. Before running, a job must also have a creation
   time and an expiry between 1 hour and 14 days apart, and a timeout of 1 second to 6 hours: a job with no readable
   expiry never counted as expired, and a huge timeout meant no timeout.
+- **Three hidden platform tests run again.** Two test classes in `tests/test_platform_io.py` had the same name, so
+  the second silently replaced the first and its three vector-platform tests never ran; one of them was red, because
+  an earlier clean-up of personal paths had changed the Windows user name in only one of two paths it compares. The
+  class is renamed, the path fixed, and a new test fails whenever a test file repeats a class name or a method name
+  inside a class.
 - **Work left in the old development copy is recovered.** Five commits that lived only in the old local
   development copy never reached GitHub. None of them changed engine code; what remained was tests and one
   decision note. The extra tests for the automatic vault move (S-130), the night job `--timeout` and the
