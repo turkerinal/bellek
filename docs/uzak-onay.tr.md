@@ -22,14 +22,20 @@ Ne masaüstü ne terminal varsa (kiralık uzak PC, yalnız Telegram) soru yalnı
 ./bellek uzak-onay bekleyenler   # yanıt bekleyen istekler
 ```
 
-`kur` PIN'i iki kez sorar (8–64 karakter, en az 3 farklı karakter, boşluksuz). Sohbet kimliği, yönlendiricinin
+`kur` PIN'i iki kez sorar (12–64 karakter, harf ve rakam karışık, en az 6 farklı karakter, boşluksuz), ardından
+root adımı için sudo kendi hesap şifrenizi ister (bellek şifreyi görmez, saklamaz). 0.87–0.88 ile kurduysanız eski
+ayar artık okunmaz, uzak onay kapalı görünür: `kur`u bir kez yeniden çalıştırın; eski dosya silinir. Sohbet kimliği, yönlendiricinin
 eşleştiği sohbettir (yönlendiricinin `kontrol` çıktısında görünür). İsteğe bağlı `--omur 60…1800` istek ömrünü
 saniye olarak ayarlar (varsayılan 600 = 10 dk). Telegram yönlendiricisi 0.7.0 ya da sonrası gerekir; başka ayar
 gerekmez. `kur` ve `kapat` ajan oturumundan çalışmaz.
 
 ## Güvenlik özellikleri
 
-- **Varsayılan kapalı.** Ayar dosyası (`~/.config/bellek/uzak-onay.json`, 0600) yoksa hiçbir şey değişmez.
+- **Varsayılan kapalı.** Ayar dosyası (`/etc/bellek-uzak-onay.json`) yoksa hiçbir şey değişmez.
+- **Güven kaynağı root'a ait (S-141).** Ayarın yeri sabittir; ortam değişkeni, `HOME` ya da `XDG_*` onu değiştiremez.
+  Dosya ve dizini root'a ait, başkasınca yazılamaz ve düzenli dosya değilse, ya da süreç ayrı bir kullanıcı ad
+  alanındaysa (`unshare -r`, ayrıcalıksız kapsayıcı) uzak onay kapalı sayılır. Dosya var ama güvenilmezse Telegram'dan
+  `commit --onayla` da reddedilir (tek düğmeli kanala düşülmez).
 - **Yalnız izinli sohbet.** Yanıt, ayardaki sohbet kimliklerinden biri adına gelmelidir; bot da yalnız eşleşmiş
   sohbete duyurur.
 - **Tek kullanımlık, kısa ömürlü, içeriğe bağlı.** Her istek rastgele 128 bitlik kimlik ve isteğin tam içeriğinin
@@ -51,9 +57,10 @@ isteğin onayının bu isteğe taşınması; eski bir onayın yeniden kullanılm
 PIN bilmeden onay vermesi; PIN'in sohbet geçmişinde kalması.
 
 Kalan riskler (dürüstçe):
-- Aynı kullanıcı olarak **keyfi kod çalıştırabilen** bir süreç ayar dosyasını kendi PIN'iyle yeniden yazabilir ya
-  da scrypt türevine çevrimdışı PIN denemesi yapabilir. Bu, masaüstü penceresine otomasyonla tıklayabilmesine
-  denktir; savunma kabuk kapısıdır (sır okuma sınıfı zorlamaya alındığında ayar okunamaz). Uzun PIN seçin.
+- Aynı kullanıcı olarak **keyfi kod çalıştırabilen** bir süreç ayarı değiştiremez, ama PIN'in scrypt türevini okuyup
+  çevrimdışı PIN deneyebilir (motor PIN'i kullanıcı olarak doğruladığı için dosya kullanıcının grubuna okunurdur),
+  kullanıcıya ait deneme kilidini silebilir ve motorun değiştirilmiş bir kopyasını çalıştırabilir. Bu, masaüstü
+  penceresine otomasyonla tıklayabilmesine denktir; savunma kabuk kapısıdır. Uzun ve rastgele bir PIN seçin.
 - Bot belirteci çalınırsa saldırgan güncellemeleri botla yarışarak okuyabilir; PIN mesajı silinse de o anda
   görülebilir. Bot belirtecini sır gibi saklayın.
 - Ajan sokete `hayir` gönderip isteği reddedebilir ya da yanlış PIN ile kanalı kilitleyebilir: bu yalnız hizmet
@@ -62,7 +69,7 @@ Kalan riskler (dürüstçe):
 
 ## Protokol v1 (motor ↔ yönlendirici)
 
-Kuyruk: `$BELLEK_UZAK_ONAY_DIZIN` ya da `~/.local/state/bellek/uzak-onay/` (0700). İstek dosyası
+Kuyruk: hesabın ev dizininde `~/.local/state/bellek/uzak-onay/` (0700; ortam değişkeniyle taşınamaz). İstek dosyası
 `istek-<id>.json`: `surum, id, baslik, metin, baglam, cihaz, olusturma, bitis, bitis_ts, ozet_sha256, soket`.
 Soket dinlemeye başladıktan sonra yazılır, karar ya da süre sonunda silinir. İstemci sokete tek satır JSON yollar:
 `{"surum":1,"id","ozet_sha256","karar":"evet"|"hayir","sohbet":<int>,"pin":"…"}` (pin yalnız evet'te). Yanıt:

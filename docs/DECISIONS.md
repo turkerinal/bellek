@@ -1410,3 +1410,13 @@ olarak gösterir. Onay istenmez: geri alma yalnız motorun doğruladığı içer
 (terminal ya da Telegram iki aşamalı uzak onay) şüpheli içeriği KABUL etmek içindir ve `--onayla`da kalır. Kabuk
 kapısının izin kümesi değişmedi (kapı `bellek` komutlarını zaten geçirir); kapı `git revert`'i reddederken artık bu
 komutu gösterir. `--onayla` not reddinde `--geri-al`ı gösterir ([@z6fk]).
+
+**S-141: uzak onayın güven kaynağı root'a ait ve yeri sabittir (2026-12-14, 0.89.0).** Bulgu: ayarın yeri
+`BELLEK_UZAK_ONAY_AYAR`, `XDG_CONFIG_HOME` ve `HOME` ile değişiyordu. Ajan kendi PIN'iyle sahte ayar yazıp motoru ona
+yönlendirebiliyor ve `yetki calistir` dahil isteği kendisi onaylayabiliyordu; özellik kurulu olmasa da (ayrı süreçte 3
+onay yolu × 3 ortam = 9/9 deneme geçti). Karar: ayar `/etc/bellek-uzak-onay.json`; `kur`/`kapat` terminaldeki insan
+kontrolünden sonra dosyayı kullanıcının kendi şifresiyle root olarak yazar. Motor yalnız root'a ait, başkasının
+yazamadığı düzenli dosyaya güvenir; ayrı kullanıcı ad alanında güvenmez. Test yolu yalnız süreç içi taklittir, üründe
+anahtar yoktur. PIN en az 12 karakter, harf ve rakam. Kalan risk: PIN türevi kullanıcı grubuna okunur; aynı kullanıcıyla
+keyfi kod çalıştıran süreç çevrimdışı deneyebilir. Doğrulamayı root yardımcısına taşımak bunu kapatır ama kalıcı bir
+root bileşeni ister; seçilmedi.
