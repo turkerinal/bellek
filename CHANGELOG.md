@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **The automatic session episode lists only files.** When an edit tool's chunks carried the old text under a
+  generic key (agy's `Target`), lines of code were counted as changed files, and the episode read "9 files changed —
+  ayar.py,     # Etkin …" with code in its file list. A value that spans lines or starts or ends with whitespace is no
+  longer recorded as a changed file. The protected-path gate still checks every value.
+
 ## 0.86.0 — 2026-12-13
 
 - **The lead's merge timer interval is yours to pick (S-136).** `bellek sync --zamanlayici kur --aralik 5` sets up
