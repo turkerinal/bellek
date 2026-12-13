@@ -46,6 +46,9 @@ EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch", "edit
               "sed_file", "notebook_edit"}
 # Host protokolünün sentetik turları (alt-ajan bildirimleri vb.); içerik değil, protokol işareti.
 SYNTHETIC_PREFIXES = ("<task-notification>", "<agent-message", "<system-reminder")
+# telegram-yonlendirici botunun asistana ilettiği iş sonucunun ilk satırı: bu iletiye tur başı kayıt eki konmaz.
+# Yalnız iletinin başında ve birebir sayılır (kullanıcının anması ya da alıntılaması eki kapatmaz); oturuma yazılır.
+BOT_SONUC_ONEKI = "[İŞ SONUCU — bunu bot iletti, kullanıcı yazmadı]\n"
 OPT_OUT = "[kaydetme]"
 
 
@@ -555,7 +558,7 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
         gunc = _guncelleme_bildirimi(root, now, st)  # S-121: oturum başına bir kez, tur bağlamının EN BAŞINDA
         session.save(root, st)
         text = ""
-        if prefs["auto"]:
+        if prefs["auto"] and not prompt.startswith(BOT_SONUC_ONEKI):
             text, _ = inject.prompt_context(root, prompt, scope, now=now, session=key, turn_id=turn_id,
                                             budget=prefs["recall_chars"])
         # S-100: yeni iç hata notu EN SONDA alınır: tur bağlamı kurulamazsa not "duyuruldu" diye yanmaz. Oturum

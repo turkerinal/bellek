@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **A job result relayed by the Telegram bot gets no per-turn records.** `telegram-yonlendirici` sends job results to
+  the assistant session as prompts, so each one pulled in records matched against the report text and they piled up in
+  the context. A prompt that starts with the bot's exact header line now gets none; the card, the rules and the shell
+  gate are unchanged, and a user message that only mentions or quotes that line keeps its records.
+
 ## 0.88.0 — 2026-12-13
 
 Agents can undo a commit made outside the engine with `bellek commit --geri-al` (S-140), and a commit attempted in a
