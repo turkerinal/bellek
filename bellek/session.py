@@ -13,7 +13,7 @@ import os
 import re
 from pathlib import Path
 
-from . import bakim, textnorm
+from . import _io, bakim, textnorm
 
 NOLOCK = "_nolock"  # kilit alınamadan yüklenmiş durum: kaydedilmez
 
@@ -71,7 +71,7 @@ def save(root: Path, st: dict) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
             f.write(json.dumps(st, ensure_ascii=False, sort_keys=True))
-        tmp.replace(p)
+        _io.replace(tmp, p)
     finally:
         tmp.unlink(missing_ok=True)
 

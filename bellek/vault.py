@@ -109,7 +109,7 @@ def _atomic_text(path: Path, data: str) -> None:
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
     try:
         tmp.write_text(data, encoding="utf-8", newline="")
-        tmp.replace(path)
+        _io.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -273,7 +273,7 @@ def _atomic_write_new(path: Path, data: str) -> None:
         except OSError:  # bağ desteklenmeyen dosya sistemi: önce denetle, sonra replace
             if path.exists():
                 raise FileExistsError(str(path)) from None
-            os.replace(tmp, path)
+            _io.replace(tmp, path)
         else:
             tmp.unlink()
     except BaseException:
