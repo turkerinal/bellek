@@ -414,6 +414,48 @@ def _kirp(b: bytes) -> str:
     return b.decode("utf-8", errors="replace")
 
 
+class _CiktiToplayici:
+    """Süreç çıktısını akışla okur, belleğe yalnız baştan ve sondan CIKTI_AZAMI/2'şer bayt alır.
+
+    `communicate()` bütün çıktıyı belleğe toplar: zaman aşımına dek gigabaytlarca yazan bir komut (`yes` gibi)
+    hedef cihazın belleğini tüketirdi; kırpma ancak sonra yapılıyordu. Sonuç `_kirp` ile aynı biçimdedir."""
+
+    def __init__(self, akis):
+        import threading
+        self.bas, self.son, self.toplam = bytearray(), bytearray(), 0
+        self._akis = akis
+        self._t = threading.Thread(target=self._oku, daemon=True)
+        self._t.start()
+
+    def _oku(self) -> None:
+        yarim = CIKTI_AZAMI // 2
+        try:
+            while True:
+                parca = self._akis.read(65536)
+                if not parca:
+                    break
+                self.toplam += len(parca)
+                if len(self.bas) < yarim:
+                    al = yarim - len(self.bas)
+                    self.bas += parca[:al]
+                    parca = parca[al:]
+                if parca:
+                    self.son += parca
+                    if len(self.son) > yarim:
+                        del self.son[:len(self.son) - yarim]
+        except (OSError, ValueError):
+            pass
+
+    def metin(self, bekle: float = 5.0) -> str:
+        self._t.join(bekle)
+        if self.toplam <= CIKTI_AZAMI:
+            # Hepsi sığdı: baş ve son yan yana tam çıktıdır (son, başın bittiği yerden başlar).
+            b = bytes(self.bas) + bytes(self.son)
+        else:
+            b = bytes(self.bas) + f"\n… [{self.toplam - CIKTI_AZAMI} bayt kırpıldı] …\n".encode() + bytes(self.son)
+        return b.decode("utf-8", errors="replace")
+
+
 def sonuc_yaz(root: Path, now: str, rec: dict, durum: str, *, onay: str, cikis: int | None = None,
               baslangic: str | None = None, cikti: str | None = None, not_: str | None = None) -> dict:
     from . import cihaz, secretscan
@@ -456,8 +498,9 @@ def calistir(root: Path, now_fn, rec: dict, onay: str) -> dict:
     except OSError as e:
         return sonuc_yaz(root, now_fn(), rec, HATA, onay=onay, baslangic=bas,
                          cikti=f"başlatılamadı: {type(e).__name__}: {e}\n", cikis=None)
+    topla = _CiktiToplayici(p.stdout)
     try:
-        out, _ = p.communicate(timeout=int(rec.get("zaman_asimi") or VARSAYILAN_ZAMAN_ASIMI))
+        p.wait(timeout=int(rec.get("zaman_asimi") or VARSAYILAN_ZAMAN_ASIMI))
         durum = BITTI if p.returncode == 0 else HATA
     except subprocess.TimeoutExpired:
         if os.name == "posix":
@@ -467,10 +510,14 @@ def calistir(root: Path, now_fn, rec: dict, onay: str) -> dict:
                 p.kill()
         else:
             p.kill()
-        out, _ = p.communicate()
+        p.wait()
         durum = ZAMAN_ASIMI
-    return sonuc_yaz(root, now_fn(), rec, durum, onay=onay, cikis=p.returncode, baslangic=bas,
-                     cikti=_kirp(out or b""))
+    cikti = topla.metin()
+    try:
+        p.stdout.close()
+    except OSError:
+        pass
+    return sonuc_yaz(root, now_fn(), rec, durum, onay=onay, cikis=p.returncode, baslangic=bas, cikti=cikti)
 
 
 _FIIL = {BITTI: "bitirdi", HATA: "bitiremedi", REDDEDILDI: "reddetti", ZAMAN_ASIMI: "bitiremedi (zaman aşımı)"}
