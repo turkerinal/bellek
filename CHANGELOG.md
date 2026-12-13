@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Two tests no longer turn red by chance.** `test_provenance` mocked `time.sleep` for the whole process to check
+  that the engine waits (or does not wait) before re-reading a fresh note; under load `subprocess` also sleeps while
+  it reaps a git child, and the test counted those sleeps (seen in parallel runs). The engine's own waits in
+  `bellek/vcs.py` now go through `vcs._bekle`, which the tests mock instead. The night-maintenance test
+  `test_no_pile_up_when_gate_blocks` failed about once in a thousand runs because the old secret scan read digits in
+  the random temp-path source hash as an ID or card number and rejected both writes; that scan was fixed earlier
+  today, and the test now checks that its writes succeed and pins three such paths as a regression.
+
 - **A tool call seen by two hook copies is logged once.** When the agent works inside the vault, both the global
   bridge (`~/.claude/settings.json`, `~/.gemini/config/hooks.json`, the OpenCode global plugin) and the vault's own
   hook run the PreToolUse gate for the same call. Running the gate twice is deliberate (we cannot tell which copy the
