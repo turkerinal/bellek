@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shlex
 import subprocess
 from pathlib import Path
@@ -27,7 +28,8 @@ class GithubYazError(Exception):
 
 
 _GH_API_YAZ = frozenset({"POST", "PATCH", "PUT", "DELETE"})
-_GH_API_ALAN = ("-f", "--raw-field", "-F", "--field", "--input")
+_API_KISA = {"X": "--method", "f": "--raw-field", "F": "--field", "H": "--header", "q": "--jq", "t": "--template", "p": "--preview"}
+_API_DEGERLI = frozenset({*_API_KISA.values(), "--input", "--cache", "--hostname"})
 
 # `git push` uzun seçenekleri (git kısaltılmış uzun seçenek kabul eder: tek anlamlı her önek geçerlidir).
 _PUSH_UZUN = ("--all", "--branches", "--mirror", "--tags", "--follow-tags", "--no-follow-tags", "--atomic", "--no-atomic",
@@ -54,26 +56,43 @@ def ortami_temizle() -> None:
             os.environ.pop(k, None)
 
 
+def api_coz(rest: list[str]) -> tuple[list[tuple[str, str]], list[str]]:
+    """`gh api` argümanları (pflag): ([(uzun ad, değer)], konumsal). Kısa bayraklar kümelenir ve değeri bitişik alabilir:
+    `-iXDELETE`, `-Fprivate=false`, `-X=PUT`."""
+    ops: list[tuple[str, str]] = []
+    konum: list[str] = []
+    i = 0
+    while i < len(rest):
+        a = rest[i]
+        i += 1
+        if a == "--":
+            konum += rest[i:]
+            break
+        if a.startswith("--"):
+            ad, es, v = a.partition("=")
+            if not es and ad in _API_DEGERLI:
+                v, i = rest[i] if i < len(rest) else "", i + 1
+            ops.append((ad, v))
+        elif a.startswith("-") and len(a) > 1:
+            for k, ch in enumerate(a[1:], 1):
+                if ch not in _API_KISA:
+                    ops.append((f"-{ch}", ""))
+                    continue
+                v = a[k + 1:].removeprefix("=")
+                if not a[k + 1:]:
+                    v, i = rest[i] if i < len(rest) else "", i + 1
+                ops.append((_API_KISA[ch], v))
+                break
+        else:
+            konum.append(a)
+    return ops, konum
+
+
 def api_yontemi(rest: list[str]) -> str:
-    """`gh api` çağrısının HTTP yöntemi (`-X`, `-XY`, `--method`); verilmediyse alan gönderiyorsa POST, yoksa GET."""
-    y = ""
-    for i, a in enumerate(rest):
-        if a in ("-X", "--method") and i + 1 < len(rest):
-            y = rest[i + 1].upper()
-        elif a.startswith("--method="):
-            y = a.split("=", 1)[1].upper()
-        elif a.startswith("-X") and len(a) > 2:
-            y = a[2:].lstrip("=").upper()
-    return y or ("POST" if _alan_gonderir(rest) else "GET")
-
-
-def _alan_gonderir(rest: list[str]) -> bool:
-    return any(a in _GH_API_ALAN or a.split("=", 1)[0] in _GH_API_ALAN
-               or (a[:2] in ("-f", "-F") and len(a) > 2 and not a.startswith("--")) for a in rest)
-
-
-def _gh_api_yazar_mi(rest: list[str]) -> bool:
-    return api_yontemi(rest) in _GH_API_YAZ or (api_yontemi(rest) != "GET" and _alan_gonderir(rest))
+    """`gh api` çağrısının HTTP yöntemi; verilmediyse alan gönderiyorsa POST, yoksa GET."""
+    ops, _ = api_coz(rest)
+    y = [v.strip().upper() for ad, v in ops if ad == "--method"]
+    return y[-1] if y else "POST" if any(ad in ("--field", "--raw-field", "--input") for ad, _ in ops) else "GET"
 
 
 def push_coz(args: list[str]) -> tuple[list[tuple[str, str | None]], list[str]]:
@@ -163,6 +182,10 @@ def push_hazirla(args: list[str], cwd: str, vault: Path | None) -> dict:
     _, url = pushgate.resolve_target(Path(top), [uzak])
     if not url:
         raise GithubYazError(f"uzak çözülemedi: {uzak}")
+    adresler = pushgate.push_urls(Path(top), [uzak])
+    if len(adresler) > 1:
+        raise GithubYazError(f"`{uzak}` birden çok adrese gönderiyor ({', '.join(adresler)}); adresi açık yaz: "
+                             "`git push <adres> <ad>`")
     zorla = any(ad in ("--force", "--force-with-lease", "--force-if-includes") for ad, _ in ops)
     sil = any(ad == "--delete" for ad, _ in ops)
     yeni, satir, izle = [], [], []
@@ -252,6 +275,15 @@ def gh_etkin_depo(argv: list[str], cwd: str) -> str | None:
     return None
 
 
+def _konum_depo(argv: list[str]) -> str | None:
+    """`gh issue comment https://github.com/o/r/issues/3`: adres `-R`den önce gelir."""
+    for a in argv[1:]:
+        m = re.match(r"https?://github\.com/([\w.-]+/[\w.-]+)/(?:issues|pull|actions|releases)\b", a, re.I)
+        if m:
+            return m[1]
+    return None
+
+
 # Depoyu konumsal argümanla alan `gh repo` işleri: yazılmazsa hangi deponun etkileneceği gh'nin sezgisine kalır.
 _REPO_KONUM = frozenset({"delete", "edit", "archive", "unarchive", "sync", "fork"})
 
@@ -293,6 +325,8 @@ def gh_hazirla(argv: list[str], cwd: str, vault: Path | None) -> dict:
         hedef = gh_etkin_depo(argv, cwd)
         if alt == "gist":
             hedef = "gist (kişisel hesap)"
+        elif _konum_depo(argv):
+            hedef = _konum_depo(argv)  # adres bağımsız değişkeni depoyu kendisi seçer
         elif alt in ("ssh-key", "gpg-key"):
             hedef = "GitHub hesabınız"
         elif hedef is None:
@@ -376,7 +410,7 @@ def hazirla(argv: list[str], cwd: str, vault: Path | None) -> dict | None:
         if d == ONAYSIZ:
             return None
         h = gh_hazirla(argv, cwd, vault)
-        if d == DUGME and duzey.yayin_izinli(argv, cwd, vault):
+        if d == DUGME and duzey.gh_izinli(argv, cwd, vault):
             d = ONAYSIZ
     else:
         return None

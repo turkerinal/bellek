@@ -1769,6 +1769,21 @@ def _uzak_onay_sohbet_sec(adaylar: list[tuple[int, str]]) -> list[int] | None:
     return secim
 
 
+def _iste_kasasi(arg: str | None) -> Path:
+    """`iste`nin kasası. Düzeyler kasaya göre hesaplanır (korumalı yollar, kullanıcının hesabı): çağıran başka kasa
+    gösterebilseydi her düzeyi atlardı. Motor bir kasaya gömülüyse kasa odur; değilse ayar dosyasındaki. Başka kasa
+    gösteren `--vault` / `BELLEK_VAULT` RET edilir, çalışma dizinine bakılmaz."""
+    motor = Path(__file__).resolve().parents[1]
+    kasa = motor.parents[1] if motor.name == "motor" and motor.parent.name == ".bellek" else _config_vault()
+    if kasa is None or not vault.is_vault(kasa):
+        return find_vault(arg)
+    kasa = kasa.resolve()
+    for v in (arg, os.environ.get("BELLEK_VAULT")):
+        if v and Path(v).expanduser().resolve() != kasa:
+            raise ValueError(f"bu komut yalnız kendi kasasıyla çalışır ({kasa}); başka kasa gösterilemez")
+    return kasa
+
+
 def cmd_iste(args) -> int:
     """S-144: onay gereken komut (`bellek iste --neden "…" -- <komut>`); eski adı `github-yaz`. Düzeyi `duzey` belirler,
     onayı kullanıcı verir (pencere, terminal, Telegram), motor komutu bir kez çalıştırır."""
@@ -1778,9 +1793,10 @@ def cmd_iste(args) -> int:
     if komut[:1] == ["--"]:
         komut = komut[1:]
     try:
-        root = find_vault(args.vault)
-    except SystemExit:
-        root = None
+        root = _iste_kasasi(args.vault)
+    except (SystemExit, ValueError) as e:
+        print(f"bellek iste: {e}", file=sys.stderr)
+        return 2
     try:
         return iste.calistir(komut, os.getcwd(), root, args.neden, utcnow(), bridgegate.check)
     except iste.IsteError as e:

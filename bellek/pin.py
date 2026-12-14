@@ -133,7 +133,7 @@ class Dogrulayici:
 _KUR = """set -eu
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 umask 077
-mkdir -p "$(dirname "$1")"
+d=$(dirname "$1"); [ -d "$d" ] || install -d -m 0755 "$d"
 t=$(mktemp "$1.XXXXXX"); s=$(mktemp "$2.XXXXXX")
 trap 'rm -f "$t" "$s"' EXIT
 cat > "$t"

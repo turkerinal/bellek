@@ -125,6 +125,13 @@ def resolve_target(top: Path, args: list[str]) -> tuple[str | None, str | None]:
     return name, url
 
 
+def push_urls(top: Path, args: list[str]) -> list[str]:
+    """Gönderimin gideceği BÜTÜN adresler: uzakta birden çok `pushurl` (ya da `url`) tanımlıysa git hepsine gönderir."""
+    name, url = resolve_target(top, args)
+    cok = (_git(top, "remote", "get-url", "--push", "--all", name) or "") if name else ""
+    return list(dict.fromkeys([x.strip() for x in cok.splitlines() if x.strip()] or ([url] if url else [])))
+
+
 def _in_vault(top: Path, vault: Path | None) -> bool:
     if vault is None:
         return False
@@ -151,9 +158,11 @@ def check(script: str | None, cwd: str, vault: Path | None) -> str | None:
         if _in_vault(top, vault):
             continue  # vault gönderimi kabuk kapısında ve senkronda ele alınır
         name, url = resolve_target(top, args)
-        vis = visibility(url)
-        if vis in ("local", "private"):
+        # Birden çok adres: en açık olanına göre karar verilir.
+        gor = {visibility(u) for u in push_urls(top, args) or [url]}
+        if gor <= {"local", "private"}:
             continue
+        vis = "public" if "public" in gor else "unknown"
         from . import kasa
         iz = kasa.kasa_izi(top)
         if iz:  # S-129: kişisel kasa izi taşıyan depo herkese açık/bilinmeyen uzağa hiç gönderilmez

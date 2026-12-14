@@ -137,6 +137,29 @@ def dogrula(pin, simdi=None):
         os.close(kfd)
 
 
+def program_bul(ad):
+    """Yolsuz program adının temiz PATH'teki yeri ya da None."""
+    return next((y for y in (os.path.join(d, ad) for d in TEMIZ_ORTAM["PATH"].split(":")) if os.access(y, os.X_OK)), None)
+
+
+def kok_denetimli(yol):
+    """Yolu ve üstündeki her dizini yalnız root değiştirebilir mi (sembolik bağın hem kendisi hem hedefi)?"""
+    for y in {os.path.normpath(yol), os.path.realpath(yol)}:
+        if not os.path.isabs(y):
+            return False
+        while True:
+            try:
+                st = os.lstat(y)
+            except OSError:
+                return False
+            if st.st_uid != 0 or (st.st_mode & 0o022 and not stat.S_ISLNK(st.st_mode)):
+                return False
+            if y == "/":
+                break
+            y = os.path.dirname(y)
+    return True
+
+
 def calistir(istek, exec_=os.execve):
     """PIN doğruysa argv'yi root olarak çalıştırır. Yalnız hata durumunda döner."""
     c = _oku(AYAR)
@@ -149,15 +172,15 @@ def calistir(istek, exec_=os.execve):
     s = dogrula(istek.get("pin"))
     if s["sonuc"] != "dogru":
         return s
-    prog = argv[0]
-    if "/" not in prog:
-        prog = next((os.path.join(y, prog) for y in TEMIZ_ORTAM["PATH"].split(":")
-                     if os.access(os.path.join(y, argv[0]), os.X_OK)), None)
+    prog = argv[0] if "/" in argv[0] else program_bul(argv[0])
     if not prog or not os.path.isabs(prog):
         return {"sonuc": "program_yok"}
+    if not kok_denetimli(prog):  # kullanıcının yazabildiği program onaydan sonra değiştirilmiş olabilir
+        return {"sonuc": "program_guvenilmez"}
     os.chdir(cwd)
     fd = os.open("/dev/null", os.O_RDONLY)
     os.dup2(fd, 0)
+    os.umask(0o022)  # yardımcının kendi sıkı umask'ı komutun oluşturduğu sistem dosyalarını okunamaz yapmasın
     exec_(prog, argv, TEMIZ_ORTAM)
     return {"sonuc": "calismadi"}
 
