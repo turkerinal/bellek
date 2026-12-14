@@ -280,6 +280,51 @@ class TestSonTur(Taban):
                 self.hazirla(b)
 
 
+
+class TestDorduncuTur(Taban):
+    """Üçüncü yeniden incelemenin beş bulgusu."""
+
+    def engel(self, *betikler, cwd=None):
+        """PIN ya da yasak: kapı ikisinde de durdurur."""
+        for b in betikler:
+            k = self.duzey(b, cwd)
+            self.assertTrue(k.yasak or k.duzey == P, f"{b}\n{k}")
+
+    def test_kasa_turetilmis_hedefle_silinmez(self):
+        r = self.root
+        (r / "notes").mkdir(exist_ok=True)
+        py = "python3 - <<'E'\nimport shutil\nfrom pathlib import Path\nfor p in Path('{}').glob('{}'):\n    shutil.rmtree({})\nE"
+        for c in (None, r):
+            self.engel(f"find {r}/notes -name '*.md' | while read -r f; do rm -rf \"$f/../..\"; done",
+                       f"find {r} -name '*.md' | while read -r f; do rm -rf \"$f\"; done", py.format(r, "x*", "p / '..'"),
+                       py.format(r, "*", "p"), py.format(f"{r}/notes", "*", "p"), f"find {r} -name notes | xargs rm -rf",
+                       f"python3 -c 'import shutil; shutil.rmtree(\"{r}/notes\")'", f"rm -rf {r}", cwd=c)
+        self.engel("find . -name '*.md' | while read -r f; do rm -rf \"$f\"; done", "find . -name '*.md' -delete", cwd=r)
+
+    def test_gh_stdin_kaynagi(self):
+        n = self.root / "policy.json"
+        (self.repo / ".env").write_text("A=1\n", encoding="utf-8", newline="\n")
+        for y in (str(n), ".env"):
+            self.yasak(f'echo "$(cat {y})" | gh issue comment 3 -F -', f"printf '%s' \"$(head -5 {y})\" | gh issue comment 3 -F -",
+                       f'gh issue comment 3 -F - <<< "$(cat {y})"', f"cat {y} > o.txt; cat o.txt | gh issue comment 3 -F -",
+                       f"f() {{ cat {y}; }}; f | gh issue comment 3 -F -", f"echo `cat {y}` | gh issue comment 3 -F -",
+                       f"gh issue comment 3 -F - <<E\n$(cat {y})\nE", f'gh issue comment 3 -b "$(cat <<E\n$(cat {y})\nE\n)"')
+        for b in ("echo tamam | gh issue comment 3 -F -", "git log -1 --format=%B | gh issue comment 3 -F -",
+                  "gh issue comment 3 -F - <<'E'\n$(cat .env) metni\nE", "make test 2>&1 | tail -5 | gh issue comment 3 -F -"):
+            k = self.duzey(b)
+            self.assertEqual((k.duzey, k.yasak), (O, None), b)
+
+    def test_find_ve_kabuk_bicimleri(self):
+        self.bekle(P, "find . -type f ! -empty | xargs rm -f", "find . -type f -not -empty | xargs rm -f",
+                   "find . -type f , -not -path './.git/*' | xargs rm", "find ~/X -type f -exec sh -c 'for f do rm -f \"$f\"; done' _ {} +",
+                   "find ~/X -type f -exec sh -c 'trap \"rm -rf $1\" EXIT' _ {} \\;")
+
+    def test_python_git_icinden_gecen_desen(self):
+        for d in ("**/.git/modules", "*/.git/lfs", ".git/*", ".g*/hooks"):
+            self.bekle(P, f"python3 -c 'import glob,shutil\nfor p in glob.glob(\"{d}\", recursive=True): shutil.rmtree(p)'",
+                       f"python3 -c 'import shutil\nfrom pathlib import Path\nfor p in Path(\".\").glob(\"{d}\"): shutil.rmtree(p)'")
+
+
 del Duzenek
 
 if __name__ == "__main__":

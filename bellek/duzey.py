@@ -210,12 +210,16 @@ def gh_betik_onaysiz(script: str, cwd: str, vault: Path | None) -> bool:
     return all(d == ONAYSIZ and not yasak for d, _ne, yasak, _w in _gh_cagrilari(script, cwd, vault))
 
 
+_TIRNAKLI_BELGE = r"(?<!<)<<(?!<)-?\s*['\"\\]"
+
+
 def _gh_stdin(betik: str) -> list[str] | None:
     """`gh … -F -`nin standart girdisini besleyen sözcükler: borudaki önceki komutlar ve `<` dosyaları; heredoc metni dosya
     değildir. Kaynak belirlenemezse (alt kabuk, iç içe betik) None: çağıran betiğin bütün komutlarına bakar."""
     out: list[str] = []
     bulundu = False
-    for satir in shellgate._strip_heredocs(betik.replace("\\\n", " "))[0]:
+    satirlar, govdeler = shellgate._strip_heredocs(betik.replace("\\\n", " "))
+    for no, satir in enumerate(satirlar):
         for hat in shellgate._sir_pipelines(shellgate._tokens(satir)):
             for i, seg in enumerate(hat):
                 soz, girdi = shellgate._fx_split(seg)
@@ -224,10 +228,28 @@ def _gh_stdin(betik: str) -> list[str] | None:
                     continue
                 bulundu = True
                 once = [x for s in hat[:i] for x in s]
-                if not {"<<", "<<-", "<<<"} & set(seg) and not girdi and (not once or {"}", "done", "fi"} & set(once)):
+                yazi = [seg[j + 1] for j, x in enumerate(seg[:-1]) if x == "<<<"]
+                belge = bool({"<<", "<<-"} & set(seg))
+                if not belge and not yazi and not girdi and (not once or {"}", "done", "fi"} & set(once)):
                     return None
-                out += [*once, *girdi]
+                if once and (re.search(r"\(\s*\)\s*\{|\bfunction\b", betik) or re.search(r"(?<![0-9&<])>(?!&|\s*/dev/null)", betik)):
+                    return None  # işlev ya da aynı betikte yazılan ara dosya: kaynağı sözcüklerde görünmez
+                out += [*once, *girdi, *_ikame_sozcukleri([*once, *yazi, *(govdeler.get(no, []) if belge else [])],
+                                                          bool(re.search(_TIRNAKLI_BELGE, satir)))]
     return out if bulundu else None
+
+
+def _ikame_sozcukleri(metinler: list[str], tirnakli: bool = False) -> list[str]:
+    """Metinlerdeki `$(…)` / ters tırnak ikamelerinin sözcükleri; tırnaklı heredoc'ta (`<<'E'`) ikame yoktur."""
+    out: list[str] = []
+    for a in metinler if not tirnakli else []:
+        if re.search(r"(?<!<)<<(?!<)", a):
+            if re.search(_TIRNAKLI_BELGE, a):
+                continue
+            a = " ".join(f"$({x})" for x in re.findall(r"\$\(([^()<]*)\)", a))
+        for m in shellgate._SUBST.findall(a):
+            out += shellgate._tokens(m[0] or m[1])
+    return out
 
 
 def _gh_cagrilari(script: str, cwd: str, vault: Path | None) -> list[tuple[str, str, str | None, list[str]]]:
@@ -245,8 +267,7 @@ def _gh_cagrilari(script: str, cwd: str, vault: Path | None) -> list[tuple[str, 
             yasak = None
             if gh_duzeyi(w)[0] != ONAYSIZ:
                 # Dosya ikame (`"$(cat .env)"`) ya da boru (`cat .env | gh … -F -`) ile de girebilir.
-                ek = [x for a in w[1:] if "<<" not in a for m in shellgate._SUBST.findall(a)
-                      for x in shellgate._tokens(m[0] or m[1])]
+                ek = _ikame_sozcukleri(w[1:])
                 if any(a == "-" or a.endswith("=-") for a in w[1:]):
                     akan = _gh_stdin(b)
                     ek += akan if akan is not None else [x for c, _ in cagrilar if c is not w for x in c[1:]]
@@ -316,7 +337,7 @@ def silme_duzeyi(yol: str, neden: str) -> str:
     """Özyinelemeli silme hedefi (`shellgate.effects` etiketi; `~` ev dizinidir)."""
     if neden == "cozulemeyen_hedef":
         return DUGME
-    if neden == "cihaz_yazma":
+    if neden in ("cihaz_yazma", "vault_silme"):
         return PIN
     p = os.path.normpath(os.path.expanduser(yol))
     if not os.path.isabs(p):
