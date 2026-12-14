@@ -32,7 +32,7 @@ import re
 import sys
 from pathlib import Path
 
-from .. import shellgate
+from .. import pykod, shellgate
 from . import install
 
 _MAX_READ = 1 << 20
@@ -294,8 +294,9 @@ def _code_hit(code: str, prot: dict, home: Path) -> Path | None:
     ev altı üst dizinini (`'~/.gemini'`, `'.gemini'`) dizge olarak verip silen/taşıyan kod: dosya. Yol çalışma anında
     kurulduğu için (`Path.home()/'.gemini/…'`, `os.environ['HOME']+…`) kabuk kapısı hedefini çözemez. Ev
     başvurusu olmayan göreli yol (`open('.claude/settings.json','w')` proje dizininde) projeye aittir: geçer."""
-    if not shellgate._CODE_WRITE.search(code):
+    if not shellgate._CODE_WRITE.search(code) and not ((c := pykod.incele(code)) and c.yazar):
         return None
+    code = pykod.metinsiz(code) or code  # dosyaya yazılan çok satırlı metin yol değildir (S-144)
     if not (_HOME_REF.search(code) or str(home) in code):
         return None
     lits = {s.strip().rstrip("/\\") for _q, s in shellgate._STR.findall(code)}
