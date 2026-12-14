@@ -254,6 +254,62 @@ def kapat() -> bool:
     return var
 
 
+def _json_oku_kucuk(p: Path) -> object:
+    """Küçük bir JSON dosyası; bağlantı (symlink) değilse ve sınırı aşmıyorsa. Okunamazsa None."""
+    try:
+        fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | O_BINARY)
+    except (OSError, ValueError):
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > AYAR_AZAMI:
+            return None
+        return json.loads(os.read(fd, AYAR_AZAMI).decode("utf-8"))
+    except (OSError, ValueError):
+        return None
+    finally:
+        os.close(fd)
+
+
+def _sohbet_kimligi(x) -> int | None:
+    return x if isinstance(x, int) and not isinstance(x, bool) and x != 0 else None
+
+
+def yonlendirici_durum_yollari() -> list[Path]:
+    """Telegram yönlendiricisinin eşleşmiş sohbeti yazdığı durum dosyası (varsayılan ve XDG_STATE_HOME)."""
+    yollar = [_ev() / ".local" / "state" / "telegram-yonlendirici" / "durum.json"]
+    xdg = os.environ.get("XDG_STATE_HOME")
+    if xdg and os.path.isabs(xdg):
+        y = Path(xdg) / "telegram-yonlendirici" / "durum.json"
+        if y not in yollar:
+            yollar.append(y)
+    return yollar
+
+
+def bilinen_sohbetler() -> list[tuple[int, str]]:
+    """`kur`un seçim listesi: bu hesapta bilinen Telegram sohbet kimlikleri ve nereden geldikleri.
+    Yalnız ÖNERİDİR: kullanıcı kendi terminalinde seçer ve onaylar; hiçbiri kendiliğinden izinli sayılmaz."""
+    kaynak: dict[int, list[str]] = {}
+
+    def ekle(sid, ad):
+        sid = _sohbet_kimligi(sid)
+        if sid is not None and ad not in kaynak.setdefault(sid, []):
+            kaynak[sid].append(ad)
+
+    for y in yonlendirici_durum_yollari():
+        v = _json_oku_kucuk(y)
+        if isinstance(v, dict):
+            ekle(v.get("chat_id"), "Telegram yönlendiricisinin eşleştiği sohbet")
+    cfg = ayar()
+    for sid in (cfg or {}).get("sohbetler", []):
+        ekle(sid, "şu anki uzak onay ayarı")
+    eski = _json_oku_kucuk(eski_ayar_yolu())
+    if isinstance(eski, dict) and isinstance(eski.get("sohbetler"), list):
+        for sid in eski["sohbetler"]:
+            ekle(sid, "0.87–0.88 kurulumundaki eski ayar")
+    return [(sid, ", ".join(ad)) for sid, ad in kaynak.items()]
+
+
 def durum() -> dict:
     cfg = ayar()
     if not destekleniyor():

@@ -413,3 +413,61 @@ class TestCliVeKapi(unittest.TestCase):
 
 
 from bellek import cli as cli_mod  # noqa: E402
+
+
+class TestSohbetSecimi(Ortam):
+    """`kur` bilinen sohbetleri numaralı listeler; seçim kullanıcınındır, liste yalnız öneridir."""
+
+    def yonlendirici_durumu(self, veri):
+        p = Path(self.td.name) / "ev" / ".local" / "state" / "telegram-yonlendirici" / "durum.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(veri), encoding="utf-8", newline="\n")
+        return p
+
+    def test_yonlendirici_mevcut_ve_eski_ayar_listelenir(self):
+        self.yonlendirici_durumu({"chat_id": 111, "offset": 5})
+        self.kur()
+        eski = uzakonay.eski_ayar_yolu()
+        eski.parent.mkdir(parents=True, exist_ok=True)
+        eski.write_text(json.dumps({"sohbetler": [111, 333, True, 0, "x"]}), encoding="utf-8", newline="\n")
+        with mock.patch.dict(os.environ, {"XDG_STATE_HOME": ""}):
+            liste = uzakonay.bilinen_sohbetler()
+        self.assertEqual([s for s, _ in liste], [111, SOHBET, 333])
+        self.assertIn("yönlendirici", liste[0][1])
+        self.assertIn("eski", liste[0][1])
+
+    def test_bozuk_ya_da_bagli_dosya_yok_sayilir(self):
+        p = self.yonlendirici_durumu({"chat_id": True})
+        with mock.patch.dict(os.environ, {"XDG_STATE_HOME": ""}):
+            self.assertEqual(uzakonay.bilinen_sohbetler(), [])
+            gercek = Path(self.td.name) / "gercek.json"
+            gercek.write_text(json.dumps({"chat_id": 999}), encoding="utf-8", newline="\n")
+            p.unlink()
+            p.symlink_to(gercek)
+            self.assertEqual(uzakonay.bilinen_sohbetler(), [])
+
+    def sec(self, adaylar, girdi):
+        with mock.patch("builtins.input", return_value=girdi), mock.patch("builtins.print"):
+            return cli_mod._uzak_onay_sohbet_sec(adaylar)
+
+    def test_secim_kurallari(self):
+        a = [(111, "y"), (222, "z")]
+        self.assertEqual(self.sec(a, ""), [111])
+        self.assertEqual(self.sec(a, "2"), [222])
+        self.assertEqual(self.sec(a, "1, 2, 1"), [111, 222])
+        self.assertEqual(self.sec(a, "987654321"), [987654321])
+        self.assertEqual(self.sec(a, "-100123"), [-100123])
+        self.assertEqual(self.sec(a, "3"), [3])  # listede yoksa elle yazılmış kimlik sayılır
+        self.assertIsNone(self.sec(a, "abc"))
+        self.assertEqual(self.sec([], "555"), [555])
+        self.assertIsNone(self.sec([], ""))
+
+    def test_kur_listeden_secer(self):
+        self.yonlendirici_durumu({"chat_id": 111})
+        with mock.patch.object(cli_mod, "_interactive_human", return_value=True), \
+                mock.patch("builtins.input", return_value="1"), \
+                mock.patch("getpass.getpass", return_value=PIN), \
+                mock.patch.object(uzakonay, "KDF", HIZLI_KDF), \
+                mock.patch.dict(os.environ, {"XDG_STATE_HOME": ""}), mock.patch("builtins.print"):
+            self.assertEqual(cli_mod.main(["uzak-onay", "kur"]), 0)
+        self.assertEqual(uzakonay.ayar()["sohbetler"], [111])

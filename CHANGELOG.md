@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.90.0 — 2026-12-14
+
+- **`./bellek uzak-onay kur` offers the Telegram chats it already knows.** Without `--sohbet` it lists the chat the
+  Telegram router is paired with and the chats in the current or the old 0.87–0.88 settings, numbered; you pick by
+  number (Enter takes the first), several with commas, or still type a chat id. The list is only a suggestion: nothing
+  is allowed until you choose it in your own terminal, and the PIN and sudo steps are unchanged.
+- The setup message now names Telegram router 0.7.1 or later, which reads the `/etc` settings of 0.89.0.
+
 ## 0.89.0 — 2026-12-14
 
 Remote approval now trusts only a root-owned settings file (S-141). If you enabled it with 0.87 or 0.88, run

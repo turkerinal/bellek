@@ -22,7 +22,9 @@ Ne masaüstü ne terminal varsa (kiralık uzak PC, yalnız Telegram) soru yalnı
 ./bellek uzak-onay bekleyenler   # yanıt bekleyen istekler
 ```
 
-`kur` PIN'i iki kez sorar (12–64 karakter, harf ve rakam karışık, en az 6 farklı karakter, boşluksuz), ardından
+`--sohbet` verilmezse `kur` bilinen Telegram sohbetlerini (yönlendiricinin eşleştiği sohbet, mevcut ya da eski ayar)
+numaralı listeler; numarayla seçersiniz (Enter ilkini alır, virgülle birden çok) ya da kimliği elle yazarsınız. Liste
+yalnız öneridir, seçim sizindir. `kur` PIN'i iki kez sorar (12–64 karakter, harf ve rakam karışık, en az 6 farklı karakter, boşluksuz), ardından
 root adımı için sudo kendi hesap şifrenizi ister (bellek şifreyi görmez, saklamaz). 0.87–0.88 ile kurduysanız eski
 ayar artık okunmaz, uzak onay kapalı görünür: `kur`u bir kez yeniden çalıştırın; eski dosya silinir. Sohbet kimliği, yönlendiricinin
 eşleştiği sohbettir (`~/.local/state/telegram-yonlendirici/durum.json` içindeki `chat_id`; `kontrol` yalnız

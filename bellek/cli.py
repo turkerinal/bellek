@@ -1712,6 +1712,37 @@ def cmd_projects(args) -> int:
     return 0
 
 
+def _uzak_onay_sohbet_sec(adaylar: list[tuple[int, str]]) -> list[int] | None:
+    """`kur`da izinli sohbetleri sorar. Bilinen sohbetler (yönlendiricinin eşleştiği, mevcut/eski ayar) numaralı
+    listelenir; numara, virgülle birden çok numara ya da elle sohbet kimliği yazılabilir. Liste yalnız öneridir."""
+    if adaylar:
+        print("Bu hesapta bilinen Telegram sohbetleri:")
+        for i, (sid, ad) in enumerate(adaylar, 1):
+            print(f"  {i}) {sid}  · {ad}")
+        ham = input("Seç (numara; virgülle birden çok; Enter = 1; ya da sohbet kimliğini yaz): ").strip()
+    else:
+        print("Bilinen Telegram sohbeti bulunamadı (yönlendirici henüz eşleşmemiş olabilir: python3 -m yonlendirici "
+              "eslestir).")
+        ham = input("İzin verilecek Telegram sohbet kimliği (sayısal; virgülle birden çok): ").strip()
+    parcalar = [x.strip() for x in ham.split(",") if x.strip()]
+    if not parcalar:
+        if adaylar:
+            return [adaylar[0][0]]
+        print("bellek uzak-onay: en az bir sohbet kimliği gerekir", file=sys.stderr)
+        return None
+    secim: list[int] = []
+    for x in parcalar:
+        try:
+            n = int(x)
+        except ValueError:
+            print(f"bellek uzak-onay: '{x}' numara ya da sayısal sohbet kimliği değil", file=sys.stderr)
+            return None
+        sid = adaylar[n - 1][0] if adaylar and 1 <= n <= len(adaylar) and x.isdigit() and len(x) <= 3 else n
+        if sid not in secim:
+            secim.append(sid)
+    return secim
+
+
 def cmd_uzak_onay(args) -> int:
     """S-139 uzak onay: ekrandaki onayları Telegram'dan düğme + PIN ile vermek. Açmak/kapatmak YALNIZ kullanıcının
     kendi etkileşimli terminalinden (ajan kendine onay kanalı kuramaz, kanalı da susturamaz)."""
@@ -1749,14 +1780,17 @@ def cmd_uzak_onay(args) -> int:
         print("bellek uzak-onay: bu sistem desteklemiyor (Unix soketi/scrypt gerekir)", file=sys.stderr)
         return 1
     soh = args.sohbet or []
-    if not soh:
-        ham = input("İzin verilecek Telegram sohbet kimliği (sayısal; virgülle birden çok): ").strip()
-        soh = [x.strip() for x in ham.split(",") if x.strip()]
-    try:
-        sohbetler = [int(x) for x in soh]
-    except ValueError:
-        print("bellek uzak-onay: sohbet kimliği sayısal olmalı", file=sys.stderr)
-        return 2
+    if soh:
+        try:
+            sohbetler = [int(x) for x in soh]
+        except ValueError:
+            print("bellek uzak-onay: sohbet kimliği sayısal olmalı", file=sys.stderr)
+            return 2
+    else:
+        sohbetler = _uzak_onay_sohbet_sec(uzakonay.bilinen_sohbetler())
+        if sohbetler is None:
+            return 2
+        print(f"İzin verilecek sohbetler: {', '.join(map(str, sohbetler))}")
     print(f"Ayar root'a ait {uzakonay.AYAR_YOLU} dosyasına yazılır: PIN'den sonra sudo kendi şifreni sorar.")
     pin = getpass.getpass(f"İkinci aşama PIN'i ({uzakonay.PIN_EN_AZ}+ karakter, harf ve rakam; Telegram'da onaydan "
                           "sonra sorulur): ")
@@ -1773,7 +1807,7 @@ def cmd_uzak_onay(args) -> int:
         print(f"bellek uzak-onay: {e}", file=sys.stderr)
         return 1
     _out(args, res, f"uzak onay AÇIK · sohbetler: {', '.join(map(str, res['sohbetler']))} · istek ömrü "
-         f"{res['omur_sn']} sn\nTelegram yönlendiricisi (0.7.0+) istekleri bu sohbete düğmeyle gönderir; "
+         f"{res['omur_sn']} sn\nTelegram yönlendiricisi (0.7.1+) istekleri bu sohbete düğmeyle gönderir; "
          "Onayla'dan sonra PIN sorar. Kapatmak: ./bellek uzak-onay kapat")
     return 0
 
