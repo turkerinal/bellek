@@ -59,6 +59,31 @@ oturumundan çalışmaz.
   `~/.local/state/bellek/uzak-onay/denetim.jsonl`e, vault biliniyorsa denetim sayacına (`uzak_onay`) yazılır.
 - Kabuk kapısı ayar dosyasını sır dosyası sayar (`sir_okuma`); kapının kipi değişmedi.
 
+## GitHub yazımı Telegram onayıyla (S-143)
+
+Kabuk kapısı ajanın GitHub'a yazmasını (`gh release create`, `gh repo delete`, yazan `gh api`…) engeller. Uzak onay
+açıkken bu engel bir soruya dönüşür: kapının RET iletisi ajana aynı komutu
+`./bellek github-yaz --neden "<neden>" -- <komut>` ile istemesini söyler. bellek komutun kendisini, hedef depoyu
+(`git push`ta gönderilen her adın commit'iyle) ve ajanın gerekçesini Telegram'a (PC başındaysanız ekrana da; ilk gelen
+kazanır) gönderir; onaylarsanız komutu **aynen, kabuksuz ve bir kez** çalıştırır.
+
+| Seviye | Komutlar |
+|---|---|
+| ✅ Onayla yeter | olağan `git push` (dal, etiket, `--tags`), `gh release create/upload/edit`, `gh repo fork`, `gh workflow run` |
+| Onayla + 4 haneli kod | zorla/silen/ayna `git push` (`-f`, `--force*`, `+ref`, `:ref`, `--delete`, `--mirror`, `--prune`), `gh release delete`, `gh repo create/edit/rename/archive/transfer/sync/delete`, `gh workflow enable/disable`, yazan her `gh api` |
+| Hiç sorulmaz (yalnız siz) | `gh auth`, `secret`, `variable`, `ssh-key`, `gpg-key`, `gist`, `codespace`, `alias`, `extension`; tanınmayan her şey |
+
+- Uzak onay **kapalıyken** hiçbir şey değişmez: ajan komutu size verir, kendi terminalinizde çalıştırırsınız.
+- Uzak onay açıkken ajanın kabuğundan GitHub uzağına zorla/silen `git push` da RET'tir ve aynı yola (kod ile) yönlenir.
+  Olağan `git push` ve GitHub dışı uzaklar eskisi gibidir.
+- Yalnız `gh` ve `git push` çalışır; git'in genel seçenekleri (`-c`, `-C`, `--git-dir`) ve `--receive-pack`/`--exec`
+  reddedilir. Vault deposu bu yoldan gönderilmez (vault `bellek senkron` ile gider).
+- Komut bir sır dosyasını (`~/.ssh/…`, `.env`, `*.pem`…) ya da vault içindeki bir yolu içeriyorsa sorulmadan reddedilir;
+  `git push`ta gönderim kapısının gizlilik taraması aynen uygulanır.
+- Onay tek kullanımlıktır ve gösterilen komuta bağlıdır; her onay ve ret denetime (`github_yaz`) yazılır.
+- Kalan risk: onayladığınız komutun etkisi gerçektir (ör. açık depoya sürüm). Mesajdaki komutu okuyun; emin değilseniz
+  ❌ Reddet.
+
 ## Tehdit modeli
 
 Korunan: ajanın (ya da istem enjeksiyonuyla yönlendirilen bir modelin) kendi isteğini kendisi onaylaması; başka bir

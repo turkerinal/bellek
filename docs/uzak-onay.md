@@ -19,3 +19,10 @@ approves only its own request, and root is granted only for that fixed catalog a
 root-owned `/etc/bellek-uzak-onay.json` (S-141). Every event is audited; nothing is auto-approved. Note: the code is
 sent and typed in the same chat, so it proves access to that Telegram chat, not knowledge of a secret. Threat model,
 residual risks and protocol: [uzak-onay.tr.md](uzak-onay.tr.md).
+
+GitHub writes (S-143): with remote approval on, the shell gate's block on an agent's GitHub write (`gh release create`,
+writing `gh api`, force/delete `git push` to GitHub…) tells the agent to ask via
+`./bellek github-yaz --neden "<why>" -- <command>`; bellek shows you the exact command and repository on Telegram and runs
+it once, without a shell, only after you approve. Releases and plain pushes take the button; deletes, force pushes,
+repository changes and writing `gh api` calls also take the code; account and secret commands are never offered. The vault itself is never pushed this way (it goes through `bellek senkron`). With
+remote approval off nothing changes. Details: [uzak-onay.tr.md](uzak-onay.tr.md).

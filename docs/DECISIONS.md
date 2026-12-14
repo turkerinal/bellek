@@ -1431,3 +1431,14 @@ istek başına 3 yanlış kod, en çok 3 kod gönderimi, 15 dk'da 5 hata → 15 
 katalog eylemidir. Bilinen bedel: kod aynı sohbete gelip oraya yazıldığı için yalnız sohbete erişimi kanıtlar
 (PIN bilgiyi kanıtlardı); belirteç `/etc` ayarında grup okunur. Yönlendirici 0.8.0 (protokol v2) gerekir; v1 ayarı
 kapalı sayılır.
+
+**S-143: ajanın GitHub yazımı, uzak onay açıkken Telegram onayıyla (2026-12-14, 0.92.0).** Kullanıcı her zaman PC
+başında değil; bekleyen yayın (etiket, sürüm notu) kapıda takılıyordu. Kullanıcı "kapıyı tamamen aç" yerine "Telegram
+onayıyla"yı seçti. Karar: kapı gevşemez; ajanın kabuğundan GitHub yazımı RET kalır. Uzak onay açıkken RET iletisi ajanı
+`bellek github-yaz --neden … -- <komut>`a yönlendirir: motor komutu sınıflandırır (düğme / düğme + kod / hiç), sır
+dosyası ve vault yolu içeren komutu ve vault gönderimini reddeder, `git push`ta gizlilik taramasını uygular, kullanıcıya
+komutun kendisini sorar (`yetki.ask_consent`; ekran ve Telegram, ilk gelen kazanır) ve onayda komutu kabuksuz, bir kez
+çalıştırır. Kod seviyesi `baglam.tur = github_kod`. Uzak onay açıkken GitHub uzağına zorla/silen `git push` da RET'tir
+(yeni sıkılaştırma, yalnız açıkken); kapalıyken hiçbir davranış değişmez. Hesap ve sır işleri (`gh auth`, `secret`,
+`ssh-key`, `gist`…) bu yoldan istenemez. Kalan risk: onaylanan komutun etkisi gerçektir; kod, Telegram sohbetine erişimi
+kanıtlar (S-142).
