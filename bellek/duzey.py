@@ -15,6 +15,7 @@ yazılır). Kabuk çözümlemesi en iyi çabadır (`shellgate`, RESIDUAL-RISK); 
 
 from __future__ import annotations
 
+import fnmatch
 import glob
 import os
 import re
@@ -234,7 +235,8 @@ def _gh_stdin(betik: str) -> list[str] | None:
                     return None
                 if once and re.search(r"\(\s*\)\s*\{|\bfunction\b", betik):
                     return None  # işlev: kaynağı sözcüklerde görünmez
-                govde = [x.replace("\\`", "ˋ").replace("\\$", "＄") for x in govdeler.get(no, [])] if belge else []
+                govde = [re.sub(r"\\(.)", lambda m: {"`": "ˋ", "$": "＄"}.get(m[1], m[0]), x)
+                         for x in govdeler.get(no, [])] if belge else []
                 out += [*once, *girdi, *_ikame_sozcukleri([*once, " ".join(once), " ".join(yazi), *govde],
                                                           bool(re.search(_TIRNAKLI_BELGE, satir)))]
     return out if bulundu else None
@@ -242,8 +244,9 @@ def _gh_stdin(betik: str) -> list[str] | None:
 
 def _ara_dosya_kaynagi(betik: str, sozcukler: list[str]) -> list[str] | None:
     """Sözcüklerde adı geçen, AYNI betikte yazılmış dosyaların (`>`, `tee`, `cp`) kaynak sözcükleri, zincirleme. Yazan
-    parça ayrıştırılamıyorsa (`{ …; } > f`) None."""
+    parça ayrıştırılamıyorsa (`{ …; } > f`, iç içe kabuk) None. Dosyalar adıyla ve desenle (`*.txt`) eşleşir."""
     yazan: dict[str, list[str] | None] = {}
+    dizin: list[str] = []
 
     def ad(x: str) -> str:
         return os.path.normpath(x.rsplit("=", 1)[-1].lstrip("@") or ".")
@@ -257,21 +260,30 @@ def _ara_dosya_kaynagi(betik: str, sozcukler: list[str]) -> list[str] | None:
                     hedef += seg[1:]
                 elif prog in ("cp", "mv", "install", "ln") and len(seg) > 2:
                     hedef.append(seg[-1])
+                if prog in shellgate.SHELLS | {"eval", "exec"} and ">" in " ".join(seg):
+                    yazan["*"] = None  # iç betik hangi dosyaya yazdı, bilinmiyor
+                if prog in ("cd", "pushd"):
+                    dizin += seg[1:]
+                if prog in ("echo", "printf"):
+                    soz = [x for s in hat[:i] for x in s]  # düz metin basar, dosya okumaz
                 for h in hedef:
                     if {"}", "done", "fi", "esac"} & set(seg) or not shellgate._fx_split(seg)[0]:
                         yazan[ad(h)] = None
                     elif yazan.get(ad(h), []) is not None:
-                        yazan[ad(h)] = [*yazan.get(ad(h), []), *soz, *_ikame_sozcukleri([*soz, " ".join(soz)])]
+                        yazan[ad(h)] = [*yazan.get(ad(h), []), *soz, *dizin, *_ikame_sozcukleri([*seg, " ".join(seg), *soz, " ".join(soz)])]
     out, sira, gor = [], list(sozcukler), set()
     while sira:
         x = ad(sira.pop())
-        if x in gor or x not in yazan:
+        if x in gor:
             continue
         gor.add(x)
-        if yazan[x] is None:
-            return None
-        out += yazan[x]
-        sira += yazan[x]
+        for h, k in yazan.items():
+            a1, b1 = os.path.basename(x), os.path.basename(h)
+            if a1 and (fnmatch.fnmatchcase(b1, a1) or fnmatch.fnmatchcase(a1, b1)) and (h != "*" or "." in x or "/" in x or "$" in x):
+                if k is None:
+                    return None
+                out += k
+                sira += k
     return out
 
 
@@ -338,7 +350,8 @@ def _gh_cagrilari(script: str, cwd: str, vault: Path | None) -> list[tuple[str, 
                 # Aynı betikte yazılan ara dosya (`cat x > o.txt; gh … -F o.txt`): içeriğini yazan komuta bakılır.
                 ara = None if akan is None else _ara_dosya_kaynagi(b, [*w[1:], *akan])
                 akan = None if ara is None else [*akan, *ara]
-                ek += akan if akan is not None else [x for c, _ in cagrilar if c is not w for x in c[1:]]
+                ek += akan if akan is not None else [x for c, _ in cagrilar if c is not w and shellgate._cmd(c[0]) not in ("source", ".")
+                                                     for x in c[1:]]
                 try:
                     githubyaz._dosya_denetimi(["gh", *w[1:]], d, vault)
                     githubyaz._dosya_denetimi(["", *ek], d, vault)

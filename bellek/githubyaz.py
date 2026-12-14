@@ -407,6 +407,7 @@ def _dosya_denetimi(argv: list[str], cwd: str, vault: Path | None) -> None:
             vk = Path(vault).resolve()
         except OSError:
             vk = None
+    adaylar += [re.sub(f"/(?:{shellgate._FX_SUZULEN}|{shellgate._FX_GENIS})(?=/|$)", "", w) for w in adaylar if "__bellek_" in w]
     for w in adaylar:
         if shellgate._sir_label(w, cwd):
             raise GithubYazError(f"komut bir sır dosyasını içeriyor ({w}); GitHub'a gönderilmez")
