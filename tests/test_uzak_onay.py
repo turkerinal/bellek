@@ -1,4 +1,6 @@
-"""S-139 uzak onay: Telegram'dan iki aşamalı (düğme + PIN) onay. Sahte yönlendirici = soket istemcisi."""
+"""S-139/S-142 uzak onay: Telegram'dan onay (basit: düğme; root/cihaz: düğme + 4 haneli kod).
+
+Motor mesajı kendisi gönderir (sahte Telegram); anahtar yalnız düğmede durur. Sahte yönlendirici = soket istemcisi."""
 
 import json
 import os
@@ -10,16 +12,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from bellek import uzakonay, yetki
+from bellek import uzak_telegram, uzakonay, yetki
 
-from .uzak_ortam import kur_ortam
+from .uzak_ortam import TOKEN, kur_ortam
 
-HIZLI_KDF = {"ad": "scrypt", "n": 2 ** 10, "r": 8, "p": 1}  # testte hızlı; gerçek kurulum 2**15
-PIN = "kedi-7429-mavi"
 SOHBET = 424242
 
 
-@unittest.skipUnless(uzakonay.destekleniyor(), "Unix soketi/scrypt yok")
+@unittest.skipUnless(uzakonay.destekleniyor(), "Unix soketi yok")
 class Ortam(unittest.TestCase):
     def setUp(self):
         self.td = tempfile.TemporaryDirectory()
@@ -28,20 +28,23 @@ class Ortam(unittest.TestCase):
         self.q = kur_ortam(self, d)
 
     def kur(self, **kw):
-        return uzakonay.kur([SOHBET], PIN, kdf=HIZLI_KDF, **kw)
+        return uzakonay.kur([SOHBET], TOKEN, **kw)
 
     def istek_dosyasi(self, bekle=3.0) -> dict:
         son = time.time() + bekle
         while time.time() < son:
             for p in self.q.glob("istek-*.json"):
-                return json.loads(p.read_text(encoding="utf-8"))
+                try:
+                    return json.loads(p.read_text(encoding="utf-8"))
+                except ValueError:
+                    pass
             time.sleep(0.02)
         raise AssertionError("istek dosyası yok")
 
-    def yanit(self, ist, karar="evet", pin=PIN, sohbet=SOHBET, **degis):
-        m = {"surum": 1, "id": ist["id"], "ozet_sha256": ist["ozet_sha256"], "karar": karar, "sohbet": sohbet}
-        if pin is not None:
-            m["pin"] = pin
+    def yanit(self, ist, karar="evet", anahtar=None, sohbet=SOHBET, **degis):
+        if anahtar is None:
+            anahtar = self.tg.anahtar(ist["id"], "h" if karar == "hayir" else "e")
+        m = {"surum": 2, "id": ist["id"], "karar": karar, "anahtar": anahtar, "sohbet": sohbet}
         m.update(degis)
         return uzakonay.yanit_gonder(ist["soket"], m)
 
@@ -56,6 +59,13 @@ class Ortam(unittest.TestCase):
         p = self.q / "denetim.jsonl"
         return [json.loads(x)["olay"] for x in p.read_text(encoding="utf-8").splitlines()] if p.exists() else []
 
+    def dosyalardaki_her_sey(self) -> str:
+        out = ""
+        for p in Path(self.td.name).rglob("*"):
+            if p.is_file():
+                out += p.read_bytes().decode("utf-8", "replace")
+        return out
+
 
 class TestKurulum(Ortam):
     def test_varsayilan_kapali(self):
@@ -63,21 +73,21 @@ class TestKurulum(Ortam):
         with self.assertRaises(uzakonay.UzakOnayError):
             uzakonay.Istek("b", "m")
 
-    def test_pin_duz_metin_saklanmaz_ve_dosya_0640(self):
-        self.kur()
-        p = uzakonay.ayar_yolu()
-        self.assertNotIn(PIN, p.read_text(encoding="utf-8"))
-        self.assertEqual(p.stat().st_mode & 0o777, 0o640)
+    def test_ayar_0640_ve_token_ciktida_yok(self):
+        res = self.kur()
+        self.assertNotIn("token", res)
+        self.assertEqual(uzakonay.ayar_yolu().stat().st_mode & 0o777, 0o640)
         self.assertTrue(uzakonay.etkin())
+        self.assertNotIn(TOKEN, json.dumps(uzakonay.durum()))
 
-    def test_zayif_pin_ret(self):
-        for pin in ("1234", "aaaaaaaaaaaa1", "ab cd efgh 1234", "123456789012", "abcdefghijkl", "kedi-7429", ""):
+    def test_gecersiz_token_ret(self):
+        for t in ("", "abc", "123:kisa", "123456789:AAAA AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", None):
             with self.assertRaises(uzakonay.UzakOnayError):
-                uzakonay.kur([SOHBET], pin, kdf=HIZLI_KDF)
+                uzakonay.kur([SOHBET], t)
 
     def test_sohbet_gerekli(self):
         with self.assertRaises(uzakonay.UzakOnayError):
-            uzakonay.kur([], PIN, kdf=HIZLI_KDF)
+            uzakonay.kur([], TOKEN)
 
     def test_kapat(self):
         self.kur()
@@ -92,69 +102,109 @@ class TestKurulum(Ortam):
         p.write_text(json.dumps(v), encoding="utf-8", newline="")
         self.assertFalse(uzakonay.etkin())
 
+    def test_eski_pinli_ayar_kapali_ve_uyarir(self):
+        p = Path(uzakonay.AYAR_YOLU)
+        p.write_text(json.dumps({"surum": 1, "etkin": True, "sohbetler": [SOHBET], "kdf": {"ad": "scrypt"},
+                                 "dogrulayici": "00"}), encoding="utf-8", newline="")
+        p.chmod(0o640)
+        self.assertFalse(uzakonay.etkin())
+        d = uzakonay.durum()
+        self.assertTrue(d["eski_surum"])
+        self.assertFalse(d["guvenilmez"])
 
-class TestIstek(Ortam):
+    def test_yonlendirici_token_dosyasi(self):
+        y = Path(self.td.name) / "ev" / ".config" / "telegram-yonlendirici" / "token"
+        y.parent.mkdir(parents=True)
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": ""}):
+            self.assertIsNone(uzakonay.yonlendirici_token())
+            y.write_text(TOKEN + "\n", encoding="utf-8", newline="\n")
+            self.assertEqual(uzakonay.yonlendirici_token(), TOKEN)
+            y.write_text("bozuk", encoding="utf-8", newline="\n")
+            self.assertIsNone(uzakonay.yonlendirici_token())
+
+
+class TestDugme(Ortam):
+    """Basit onaylar: yalnız ✅ Onayla."""
+
     def setUp(self):
         super().setUp()
         self.kur()
 
-    def test_iki_asama_onay(self):
-        t, s = self.arka_planda(lambda: uzakonay.sor("başlık", "rm -rf deneme", {"komut": "x"}, timeout=5))
+    def test_mesaj_motordan_gider_dugme_ile_onay(self):
+        t, s = self.arka_planda(lambda: uzakonay.sor("başlık", "senkron aç", {"tur": "onay"}, timeout=5))
         ist = self.istek_dosyasi()
-        self.assertEqual(ist["baglam"], {"komut": "x"})
-        self.assertIn("cihaz", ist)
+        self.assertEqual(ist["seviye"], "dugme")
+        self.assertEqual(len(self.tg.mesajlar), 1)
+        m = self.tg.mesajlar[0]
+        self.assertEqual(m["sohbet"], SOHBET)
+        self.assertIn("başlık", m["metin"])
+        self.assertEqual([e for e, _ in m["dugmeler"]], ["✅ Onayla", "❌ Reddet"])
+        self.assertTrue(all(len(cb.encode()) <= 64 for _, cb in m["dugmeler"]))
         self.assertEqual(self.yanit(ist)["sonuc"], "onaylandi")
         t.join(5)
         self.assertIs(s["v"], True)
         self.assertFalse(Path(ist["soket"]).exists())
         self.assertEqual(list(self.q.glob("istek-*.json")), [])
         self.assertIn("onaylandi", self.denetim())
+        self.assertIn("Onaylandı", self.tg.duzenlemeler[-1]["metin"])
 
-    def test_ret_pin_istemez(self):
+    def test_anahtar_dosyada_ve_sokette_yok(self):
+        with uzakonay.Istek("b", "m") as i:
+            ist = self.istek_dosyasi()
+            hepsi = self.dosyalardaki_her_sey()
+            self.assertNotIn(self.tg.anahtar(ist["id"], "e"), hepsi)
+            self.assertNotIn(self.tg.anahtar(ist["id"], "h"), hepsi)
+            self.assertNotIn(TOKEN, json.dumps(ist))
+            i.kapat()
+
+    def test_ret(self):
         t, s = self.arka_planda(lambda: uzakonay.sor("b", "m", timeout=5))
         ist = self.istek_dosyasi()
-        self.assertEqual(self.yanit(ist, karar="hayir", pin=None)["sonuc"], "reddedildi")
+        self.assertEqual(self.yanit(ist, karar="hayir")["sonuc"], "reddedildi")
         t.join(5)
         self.assertIs(s["v"], False)
         self.assertIn("reddedildi", self.denetim())
 
-    def test_pinsiz_evet_gecersiz(self):
+    def test_anahtarsiz_ya_da_yanlis_anahtar_onaylamaz(self):
         with uzakonay.Istek("b", "m") as i:
             ist = self.istek_dosyasi()
-            t, s = self.arka_planda(lambda: self.yanit(ist, pin=None))
-            self.assertIsNone(i.isle(3))
-            t.join(5)
-            self.assertEqual(s["v"]["sonuc"], "gecersiz")
-
-    def test_yanlis_pin_deneme_sayisi_sonra_yanar(self):
-        t, s = self.arka_planda(lambda: uzakonay.sor("b", "m", timeout=10))
-        ist = self.istek_dosyasi()
-        r1 = self.yanit(ist, pin="yanlis-pin-1")
-        self.assertEqual(r1, {"sonuc": "yanlis_pin", "kalan_deneme": 2})
-        self.assertEqual(self.yanit(ist, pin="yanlis-pin-2")["kalan_deneme"], 1)
-        self.assertEqual(self.yanit(ist, pin="yanlis-pin-3")["kalan_deneme"], 0)
-        t.join(5)
-        self.assertIs(s["v"], False)
-        # İstek yandı: doğru PIN bile artık geçmez (soket kapalı).
-        self.assertEqual(self.yanit(ist)["sonuc"], "kapandi")
+            dogru_h = self.tg.anahtar(ist["id"], "h")
+            for anahtar in ("", "x" * 22, dogru_h, 5):
+                t, s = self.arka_planda(lambda a=anahtar: self.yanit(ist, anahtar=a))
+                self.assertIsNone(i.isle(3))
+                t.join(5)
+                self.assertIn(s["v"]["sonuc"], ("gecersiz", "kilitli"), anahtar)
+            self.assertIsNone(i.karar)
 
     def test_baska_istege_tasima_ve_yanlis_sohbet(self):
         with uzakonay.Istek("b", "m") as i:
             ist = self.istek_dosyasi()
-            for degis in ({"ozet_sha256": "0" * 64}, {"id": "a" * 32}, {"sohbet": 1}, {"sohbet": True},
-                          {"surum": 2}, {"karar": "belki"}):
+            for degis in ({"id": "a" * 32}, {"sohbet": 1}, {"sohbet": True}, {"surum": 1}, {"karar": "belki"}):
                 t, s = self.arka_planda(lambda d=degis: self.yanit(ist, **d))
                 self.assertIsNone(i.isle(3))
                 t.join(5)
                 self.assertEqual(s["v"]["sonuc"], "gecersiz", degis)
             self.assertIsNone(i.karar)
 
+    def test_baska_istegin_anahtari_gecmez(self):
+        with uzakonay.Istek("b", "A") as a:
+            ia = self.istek_dosyasi()
+            anahtar_a = self.tg.anahtar(ia["id"], "e")
+            a.kapat()
+        with uzakonay.Istek("b", "B") as b:
+            ib = self.istek_dosyasi()
+            t, s = self.arka_planda(lambda: self.yanit(ib, anahtar=anahtar_a))
+            self.assertIsNone(b.isle(3))
+            t.join(5)
+            self.assertEqual(s["v"]["sonuc"], "gecersiz")
+
     def test_yeniden_oynatma_red(self):
         t, s = self.arka_planda(lambda: uzakonay.sor("b", "m", timeout=5))
         ist = self.istek_dosyasi()
-        self.assertEqual(self.yanit(ist)["sonuc"], "onaylandi")
+        anahtar = self.tg.anahtar(ist["id"])
+        self.assertEqual(self.yanit(ist, anahtar=anahtar)["sonuc"], "onaylandi")
         t.join(5)
-        self.assertEqual(self.yanit(ist)["sonuc"], "kapandi")
+        self.assertEqual(self.yanit(ist, anahtar=anahtar)["sonuc"], "kapandi")
 
     def test_eski_onay_suresi_dolmus(self):
         saat = [1000.0]
@@ -167,7 +217,7 @@ class TestIstek(Ortam):
             self.assertIsNone(i.karar)
             self.assertTrue(i.kapali)
 
-    def test_sure_dolunca_ret(self):
+    def test_sure_dolunca_ret_ve_mesaj_duzenlenir(self):
         saat = [1000.0]
 
         def ilerle():
@@ -176,6 +226,13 @@ class TestIstek(Ortam):
         with uzakonay.Istek("b", "m", saat=ilerle) as i:
             self.assertIsNone(i.bekle())
         self.assertIn("suresi_doldu", self.denetim())
+        self.assertIn("Kapandı", self.tg.duzenlemeler[-1]["metin"])
+
+    def test_gonderilemezse_denetime_yazilir(self):
+        self.tg.basarisiz = True
+        with uzakonay.Istek("b", "m"):
+            pass
+        self.assertIn("gonderilemedi", self.denetim())
 
     def test_ozet_icerige_bagli(self):
         with uzakonay.Istek("b", "komut A") as a:
@@ -185,24 +242,9 @@ class TestIstek(Ortam):
             ib = self.istek_dosyasi()
             self.assertNotEqual(ia["ozet_sha256"], ib["ozet_sha256"])
             self.assertEqual(b.ozet, ib["ozet_sha256"])
-            icerik = {k: ib[k] for k in ("surum", "id", "baslik", "metin", "baglam", "cihaz", "olusturma", "bitis")}
+            icerik = {k: ib[k] for k in ("surum", "id", "baslik", "metin", "baglam", "cihaz", "seviye", "olusturma",
+                                         "bitis")}
             self.assertEqual(uzakonay.ozet_hesapla(icerik), ib["ozet_sha256"])
-
-    def test_kilit_bes_hata(self):
-        for _ in range(2):
-            t, s = self.arka_planda(lambda: uzakonay.sor("b", "m", timeout=10))
-            ist = self.istek_dosyasi()
-            for n in range(3):
-                r = self.yanit(ist, pin=f"yanlis-{n}-xyz")
-                if r["sonuc"] == "kilitli":
-                    break
-            t.join(5)
-        self.assertTrue(uzakonay.kilitli_mi())
-        t, s = self.arka_planda(lambda: uzakonay.sor("b", "m", timeout=5))
-        ist = self.istek_dosyasi()
-        self.assertEqual(self.yanit(ist)["sonuc"], "kilitli")  # doğru PIN bile kilitliyken geçmez
-        t.join(5)
-        self.assertIs(s["v"], False)
 
     def test_soket_ve_dizin_izinleri(self):
         with uzakonay.Istek("b", "m"):
@@ -227,6 +269,143 @@ class TestIstek(Ortam):
             self.assertIn(b"gecersiz", s["v"])
 
 
+class TestKod(Ortam):
+    """Root ve cihaz onayları: Onayla'dan sonra motor 4 haneli kod gönderir, aynısı yazılınca onaylanır."""
+
+    def setUp(self):
+        super().setUp()
+        self.kur()
+
+    def test_seviye(self):
+        self.assertEqual(uzakonay.seviye_bul({"tur": "yetki"}), "kod")
+        self.assertEqual(uzakonay.seviye_bul({"tur": "cihaz"}), "kod")
+        for b in ({"tur": "onay"}, {"tur": "commit_onayla"}, {}, None, {"tur": ["yetki"]}):
+            self.assertEqual(uzakonay.seviye_bul(b), "dugme", b)
+
+    def test_dugme_sonra_kod(self):
+        t, s = self.arka_planda(lambda: uzakonay.sor("root", "pacman -Syu", {"tur": "yetki"}, timeout=10))
+        ist = self.istek_dosyasi()
+        self.assertEqual(ist["seviye"], "kod")
+        self.assertIn("4 haneli", self.tg.mesajlar[0]["metin"])
+        r = self.yanit(ist)
+        self.assertEqual(r["sonuc"], "kod_gonderildi")
+        kod = self.tg.kod()
+        self.assertRegex(kod, r"^\d{4}$")
+        self.assertEqual(self.tg.mesajlar[-1]["sohbet"], SOHBET)
+        self.assertNotIn(kod, self.dosyalardaki_her_sey().replace(ist["id"], ""))
+        self.assertEqual(self.yanit(ist, karar="kod", kod=kod)["sonuc"], "onaylandi")
+        t.join(5)
+        self.assertIs(s["v"], True)
+        self.assertTrue(any("Kod artık geçersiz" in d["metin"] for d in self.tg.duzenlemeler))
+
+    def test_kodsuz_kod_karari_gecersiz(self):
+        with uzakonay.Istek("b", "m", {"tur": "yetki"}) as i:
+            ist = self.istek_dosyasi()
+            t, s = self.arka_planda(lambda: self.yanit(ist, karar="kod", kod="1234"))
+            self.assertIsNone(i.isle(3))
+            t.join(5)
+            self.assertEqual(s["v"]["sonuc"], "gecersiz")
+
+    def test_kod_anahtarsiz_gecmez(self):
+        with uzakonay.Istek("b", "m", {"tur": "yetki"}) as i:
+            ist = self.istek_dosyasi()
+            t, s = self.arka_planda(lambda: self.yanit(ist))
+            i.isle(3)
+            t.join(5)
+            kod = self.tg.kod()
+            t, s = self.arka_planda(lambda: self.yanit(ist, karar="kod", kod=kod, anahtar="y" * 22))
+            self.assertIsNone(i.isle(3))
+            t.join(5)
+            self.assertEqual(s["v"]["sonuc"], "gecersiz")
+
+    def test_yanlis_kod_uc_kez_yakar(self):
+        t, s = self.arka_planda(lambda: uzakonay.sor("b", "m", {"tur": "yetki"}, timeout=10))
+        ist = self.istek_dosyasi()
+        self.yanit(ist)
+        kod = self.tg.kod()
+        yanlis = [f"{(int(kod) + n) % 10000:04d}" for n in (1, 2, 3)]
+        self.assertEqual(self.yanit(ist, karar="kod", kod=yanlis[0]), {"sonuc": "yanlis_kod", "kalan_deneme": 2})
+        self.assertEqual(self.yanit(ist, karar="kod", kod=yanlis[1])["kalan_deneme"], 1)
+        self.assertEqual(self.yanit(ist, karar="kod", kod=yanlis[2])["kalan_deneme"], 0)
+        t.join(5)
+        self.assertIs(s["v"], False)
+        self.assertEqual(self.yanit(ist, karar="kod", kod=kod)["sonuc"], "kapandi")
+
+    def test_yeni_kod_eskisini_gecersiz_kilar_ve_sinirli(self):
+        with uzakonay.Istek("b", "m", {"tur": "cihaz"}) as i:
+            ist = self.istek_dosyasi()
+            kodlar = []
+            for _ in range(uzakonay.KOD_GONDERIM):
+                t, s = self.arka_planda(lambda: self.yanit(ist))
+                i.isle(3)
+                t.join(5)
+                self.assertEqual(s["v"]["sonuc"], "kod_gonderildi")
+                kodlar.append(self.tg.kod())
+            t, s = self.arka_planda(lambda: self.yanit(ist))
+            i.isle(3)
+            t.join(5)
+            self.assertEqual(s["v"]["sonuc"], "gecersiz")
+            self.assertEqual(i._kod, kodlar[-1])
+
+    def test_kod_baska_sohbetten_gecmez(self):
+        with mock.patch.dict(uzakonay.ayar(), {}):
+            pass
+        uzakonay.kur([SOHBET, 777], TOKEN)
+        with uzakonay.Istek("b", "m", {"tur": "yetki"}) as i:
+            ist = self.istek_dosyasi()
+            t, s = self.arka_planda(lambda: self.yanit(ist))
+            i.isle(3)
+            t.join(5)
+            kod = self.tg.kod()
+            t, s = self.arka_planda(lambda: self.yanit(ist, karar="kod", kod=kod, sohbet=777))
+            self.assertIsNone(i.isle(3))
+            t.join(5)
+            self.assertEqual(s["v"]["sonuc"], "gecersiz")
+
+    def test_kilit_bes_hata(self):
+        for _ in range(2):
+            t, s = self.arka_planda(lambda: uzakonay.sor("b", "m", {"tur": "yetki"}, timeout=10))
+            ist = self.istek_dosyasi()
+            self.yanit(ist)
+            kod = self.tg.kod()
+            for n in range(1, 4):
+                r = self.yanit(ist, karar="kod", kod=f"{(int(kod) + n) % 10000:04d}")
+                if r["sonuc"] == "kilitli":
+                    break
+            t.join(5)
+        self.assertTrue(uzakonay.kilitli_mi())
+        t, s = self.arka_planda(lambda: uzakonay.sor("b", "m", timeout=5))
+        ist = self.istek_dosyasi()
+        self.assertEqual(self.yanit(ist)["sonuc"], "kilitli")  # doğru anahtar bile kilitliyken geçmez
+        t.join(5)
+        self.assertIs(s["v"], False)
+
+
+class TestTelegramIstemci(unittest.TestCase):
+    """Ağ çağrısı yapılmadan: token denetimi ve gövde biçimi."""
+
+    def test_token_bicimi(self):
+        self.assertTrue(uzak_telegram.token_gecerli(TOKEN))
+        for t in ("", None, "1:2", TOKEN + "/../x", TOKEN.replace(":", "")):
+            self.assertFalse(uzak_telegram.token_gecerli(t), t)
+
+    def test_gonder_govdesi(self):
+        cagri = {}
+
+        def sahte(token, yontem, govde, zaman_asimi):
+            cagri.update(token=token, yontem=yontem, govde=govde)
+            return {"message_id": 7}
+        with mock.patch.object(uzak_telegram, "_cagir", sahte):
+            self.assertEqual(uzak_telegram.gonder(TOKEN, 5, "metin", [("✅ Onayla", "uo2|x|e|k")]), 7)
+        self.assertEqual(cagri["yontem"], "sendMessage")
+        self.assertEqual(cagri["govde"]["reply_markup"]["inline_keyboard"][0][0]["callback_data"], "uo2|x|e|k")
+        self.assertNotIn("parse_mode", cagri["govde"])
+
+    def test_gecersiz_tokenla_ag_yok(self):
+        with mock.patch.object(uzak_telegram.urllib.request, "urlopen", side_effect=AssertionError("ağ")):
+            self.assertIsNone(uzak_telegram.gonder("bozuk", 5, "m"))
+
+
 class TestAskConsent(Ortam):
     """yetki.ask_consent: masaüstü/terminal yoksa yalnız uzak; varsa ilk gelen kazanır."""
 
@@ -239,12 +418,13 @@ class TestAskConsent(Ortam):
         os.environ.pop("DISPLAY", None)
         os.environ.pop("WAYLAND_DISPLAY", None)
 
-    def test_yalniz_uzak_kanal(self):
+    def test_yalniz_uzak_kanal_root_kodla(self):
         with mock.patch.object(yetki, "_human_tty", return_value=False):
             t, s = self.arka_planda(lambda: yetki.ask_consent("b", "metin", timeout=5, baglam={"tur": "yetki"}))
             ist = self.istek_dosyasi()
             self.assertEqual(ist["baglam"], {"tur": "yetki"})
-            self.yanit(ist)
+            self.assertEqual(self.yanit(ist)["sonuc"], "kod_gonderildi")
+            self.assertEqual(self.yanit(ist, karar="kod", kod=self.tg.kod())["sonuc"], "onaylandi")
             t.join(8)
         self.assertIs(s["v"], True)
 
@@ -293,7 +473,7 @@ class TestAskConsent(Ortam):
                 mock.patch.object(yetki.subprocess, "Popen", Proc):
             t, s = self.arka_planda(lambda: yetki.ask_consent("b", "m", timeout=5))
             ist = self.istek_dosyasi()
-            self.yanit(ist, karar="hayir", pin=None)
+            self.yanit(ist, karar="hayir")
             t.join(8)
         self.assertIs(s["v"], False)
         self.assertEqual(kapandi, [1])
@@ -304,18 +484,14 @@ class TestAskConsent(Ortam):
             self.assertFalse(yetki.ask_consent("b", "m", timeout=1))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 from .test_secret_commit import put, tracked  # noqa: E402
 from .test_guard import run_cli  # noqa: E402
 from .test_vcs import VcsCase  # noqa: E402
 
 
-@unittest.skipUnless(uzakonay.destekleniyor(), "Unix soketi/scrypt yok")
-class TestCommitOnaylaIkiAsama(VcsCase):
-    """Telegram düğmesi (1. aşama) uzak onay açıksa yetmez: özet + PIN (2. aşama) istenir."""
+@unittest.skipUnless(uzakonay.destekleniyor(), "Unix soketi yok")
+class TestCommitOnaylaUzak(VcsCase):
+    """Telegram'daki commit düğmesi uzak onay açıksa yetmez: bellek'in kendi gönderdiği onay düğmesi istenir."""
 
     def setUp(self):
         super().setUp()
@@ -327,18 +503,22 @@ class TestCommitOnaylaIkiAsama(VcsCase):
         self.addCleanup(self._td.cleanup)
         d = Path(self._td.name)
         self.q = kur_ortam(self, d)
-        uzakonay.kur([SOHBET], PIN, kdf=HIZLI_KDF)
+        uzakonay.kur([SOHBET], TOKEN)
 
-    def _calistir(self, karar, pin=PIN):
+    def _calistir(self, karar):
         def yanitlayici():
             son = time.time() + 5
             while time.time() < son:
                 for p in self.q.glob("istek-*.json"):
-                    ist = json.loads(p.read_text(encoding="utf-8"))
+                    try:
+                        ist = json.loads(p.read_text(encoding="utf-8"))
+                    except ValueError:
+                        continue
                     self.assertIn(".env", ist["metin"])
                     self.assertEqual(ist["baglam"]["yollar"], [".env"])
-                    m = {"surum": 1, "id": ist["id"], "ozet_sha256": ist["ozet_sha256"], "karar": karar,
-                         "sohbet": SOHBET, "pin": pin}
+                    self.assertEqual(ist["seviye"], "dugme")
+                    m = {"surum": 2, "id": ist["id"], "karar": karar, "sohbet": SOHBET,
+                         "anahtar": self.tg.anahtar(ist["id"], "h" if karar == "hayir" else "e")}
                     return uzakonay.yanit_gonder(ist["soket"], m)
                 time.sleep(0.02)
         sonuc = {}
@@ -352,7 +532,7 @@ class TestCommitOnaylaIkiAsama(VcsCase):
         t.join(5)
         return rc, sonuc.get("v")
 
-    def test_pin_ile_onay(self):
+    def test_dugme_ile_onay(self):
         put(self.root, ".env", "X=1\n")
         rc, y = self._calistir("evet")
         self.assertEqual(y["sonuc"], "onaylandi")
@@ -361,7 +541,7 @@ class TestCommitOnaylaIkiAsama(VcsCase):
 
     def test_ret_commit_etmez(self):
         put(self.root, ".env", "X=1\n")
-        rc, y = self._calistir("hayir", pin=None)
+        rc, y = self._calistir("hayir")
         self.assertEqual(y["sonuc"], "reddedildi")
         self.assertEqual(rc, 1)
         self.assertNotIn(".env", tracked(self.root))
@@ -374,7 +554,6 @@ class TestCommitOnaylaIkiAsama(VcsCase):
         self.assertNotIn(".env", tracked(self.root))
 
     def test_ad_alani_dogrulanamazsa_tek_dugmeye_dusmez(self):
-        # `unshare -rm` içinde /etc örtülüp ayar gizlenebilir: dosyanın görünmemesi "kurulu değil" demek değildir.
         put(self.root, ".env", "X=1\n")
         os.unlink(uzakonay.AYAR_YOLU)
         with mock.patch.object(uzakonay, "_ilk_ad_alani", return_value=False):
@@ -466,8 +645,7 @@ class TestSohbetSecimi(Ortam):
         self.yonlendirici_durumu({"chat_id": 111})
         with mock.patch.object(cli_mod, "_interactive_human", return_value=True), \
                 mock.patch("builtins.input", return_value="1"), \
-                mock.patch("getpass.getpass", return_value=PIN), \
-                mock.patch.object(uzakonay, "KDF", HIZLI_KDF), \
+                mock.patch.object(uzakonay, "yonlendirici_token", return_value=TOKEN), \
                 mock.patch.dict(os.environ, {"XDG_STATE_HOME": ""}), mock.patch("builtins.print"):
             self.assertEqual(cli_mod.main(["uzak-onay", "kur"]), 0)
         self.assertEqual(uzakonay.ayar()["sohbetler"], [111])

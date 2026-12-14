@@ -1420,3 +1420,14 @@ yazamadığı düzenli dosyaya güvenir; ayrı kullanıcı ad alanında güvenme
 anahtar yoktur. PIN en az 12 karakter, harf ve rakam. Kalan risk: PIN türevi kullanıcı grubuna okunur; aynı kullanıcıyla
 keyfi kod çalıştıran süreç çevrimdışı deneyebilir. Doğrulamayı root yardımcısına taşımak bunu kapatır ama kalıcı bir
 root bileşeni ister; seçilmedi.
+
+**S-142: uzak onayda PIN kalktı; basit onay tek düğme, root ve cihaz düğme + 4 haneli kod (2026-12-14, 0.91.0).**
+Kullanıcı isteği: basit işler yalnız Onayla ile, tam yetkili işler Telegram'a gönderilen rastgele 4 haneli kodun
+aynısını yazınca onaylansın. Sorun: yönlendirici aracılı tek düğmede aynı kullanıcıyla çalışan ajan sokete "evet"
+yazıp kendini onaylayabilirdi; 4 haneli kod da sokete karşı kaba kuvvetle denenebilirdi. Karar: motor mesajı Bot
+API ile kendisi gönderir, isteğe özel 128 bitlik anahtar yalnız düğmenin `callback_data`sında durur (dosyaya, sokete,
+denetime yazılmaz); kod yalnız anahtarla birlikte geçer. Kod seviyesi `baglam.tur` ∈ {yetki, cihaz}. Sınırlar:
+istek başına 3 yanlış kod, en çok 3 kod gönderimi, 15 dk'da 5 hata → 15 dk kilit. Root yine yalnız S-48
+katalog eylemidir. Bilinen bedel: kod aynı sohbete gelip oraya yazıldığı için yalnız sohbete erişimi kanıtlar
+(PIN bilgiyi kanıtlardı); belirteç `/etc` ayarında grup okunur. Yönlendirici 0.8.0 (protokol v2) gerekir; v1 ayarı
+kapalı sayılır.

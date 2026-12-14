@@ -1744,7 +1744,7 @@ def _uzak_onay_sohbet_sec(adaylar: list[tuple[int, str]]) -> list[int] | None:
 
 
 def cmd_uzak_onay(args) -> int:
-    """S-139 uzak onay: ekrandaki onayları Telegram'dan düğme + PIN ile vermek. Açmak/kapatmak YALNIZ kullanıcının
+    """S-139/S-142 uzak onay: ekrandaki onayları Telegram'dan vermek (basit onay düğme, root düğme + 4 haneli kod). Açmak/kapatmak YALNIZ kullanıcının
     kendi etkileşimli terminalinden (ajan kendine onay kanalı kuramaz, kanalı da susturamaz)."""
     import getpass
     from . import uzakonay
@@ -1754,10 +1754,12 @@ def cmd_uzak_onay(args) -> int:
             _out(args, d, f"uzak onay: {'AÇIK' if d['etkin'] else 'kapalı'}"
                  + (f" · sohbetler: {', '.join(map(str, d['sohbetler']))} · istek ömrü {d['omur_sn']} sn"
                     if d["etkin"] else "")
-                 + f" · bekleyen: {d['bekleyen']}" + (" · KİLİTLİ (çok yanlış PIN)" if d["kilitli"] else "")
-                 + ("" if d["destek"] else " · bu sistem desteklemiyor (Unix soketi/scrypt yok)")
+                 + f" · bekleyen: {d['bekleyen']}" + (" · KİLİTLİ (çok yanlış deneme)" if d["kilitli"] else "")
+                 + ("" if d["destek"] else " · bu sistem desteklemiyor (Unix soketi yok)")
                  + (f"\nUYARI: {d['ayar']} var ama güvenilir/geçerli değil (root'a ait, başkasının yazamadığı dosya "
                     "olmalı): kapalı sayılıyor" if d["guvenilmez"] else "")
+                 + ("\nUYARI: kurulu ayar eski (PIN'li) sürümden; artık okunmaz (S-142). Kendi terminalinde yeniden "
+                    "kur: ./bellek uzak-onay kur" if d.get("eski_surum") else "")
                  + ("\nUYARI: kullanıcı dizinindeki eski ayar artık okunmaz (S-141); kendi terminalinde yeniden kur: "
                     "./bellek uzak-onay kur" if d["eski_ayar"] else ""))
         else:
@@ -1777,7 +1779,7 @@ def cmd_uzak_onay(args) -> int:
         return 0
     # kur
     if not uzakonay.destekleniyor():
-        print("bellek uzak-onay: bu sistem desteklemiyor (Unix soketi/scrypt gerekir)", file=sys.stderr)
+        print("bellek uzak-onay: bu sistem desteklemiyor (Unix soketi gerekir)", file=sys.stderr)
         return 1
     soh = args.sohbet or []
     if soh:
@@ -1791,24 +1793,21 @@ def cmd_uzak_onay(args) -> int:
         if sohbetler is None:
             return 2
         print(f"İzin verilecek sohbetler: {', '.join(map(str, sohbetler))}")
-    print(f"Ayar root'a ait {uzakonay.AYAR_YOLU} dosyasına yazılır: PIN'den sonra sudo kendi şifreni sorar.")
-    pin = getpass.getpass(f"İkinci aşama PIN'i ({uzakonay.PIN_EN_AZ}+ karakter, harf ve rakam; Telegram'da onaydan "
-                          "sonra sorulur): ")
-    hata = uzakonay.pin_gecerli(pin)
-    if hata:
-        print(f"bellek uzak-onay: {hata}", file=sys.stderr)
-        return 2
-    if getpass.getpass("PIN (tekrar): ") != pin:
-        print("bellek uzak-onay: PIN'ler eşleşmedi", file=sys.stderr)
-        return 2
+    token = uzakonay.yonlendirici_token()
+    if token:
+        print("Telegram bot token'ı yönlendiricinin token dosyasından alındı.")
+    else:
+        token = getpass.getpass("Telegram bot token'ı (yönlendiricinin token dosyası bulunamadı; 123456789:AA…): ").strip()
+    print(f"Ayar root'a ait {uzakonay.AYAR_YOLU} dosyasına yazılır: sudo kendi şifreni sorar.")
     try:
-        res = uzakonay.kur(sohbetler, pin, omur_sn=args.omur or uzakonay.OMUR_VARSAYILAN)
+        res = uzakonay.kur(sohbetler, token, omur_sn=args.omur or uzakonay.OMUR_VARSAYILAN)
     except uzakonay.UzakOnayError as e:
         print(f"bellek uzak-onay: {e}", file=sys.stderr)
         return 1
     _out(args, res, f"uzak onay AÇIK · sohbetler: {', '.join(map(str, res['sohbetler']))} · istek ömrü "
-         f"{res['omur_sn']} sn\nTelegram yönlendiricisi (0.7.1+) istekleri bu sohbete düğmeyle gönderir; "
-         "Onayla'dan sonra PIN sorar. Kapatmak: ./bellek uzak-onay kapat")
+         f"{res['omur_sn']} sn\nOnay mesajını bellek kendisi gönderir; Telegram yönlendiricisi 0.8.0+ düğmeleri "
+         "iletir. Basit onaylar tek düğme; root ve cihaz onaylarında Onayla'dan sonra 4 haneli kod gelir, aynısını "
+         "yazarsın. Kapatmak: ./bellek uzak-onay kapat")
     return 0
 
 
@@ -2836,7 +2835,7 @@ def _commit_restore(args, root: Path) -> int:
 
 
 def _commit_uzak_onay(root: Path, now: str, ok: list, sus: dict, past: list, kimlik) -> bool:
-    """S-139: Telegram düğmesi (1. aşama) uzak onay açıksa yetmez; özet + PIN (2. aşama) istenir. Uzak onay
+    """S-139/S-142: Telegram düğmesi uzak onay açıksa yetmez; bellek'in kendi gönderdiği onay düğmesi istenir. Uzak onay
     kurulmamışsa eski tek düğmeli kanal aynen çalışır (geri uyumluluk)."""
     import subprocess
     from . import uzakonay
@@ -2871,7 +2870,7 @@ def _commit_uzak_onay(root: Path, now: str, ok: list, sus: dict, past: list, kim
         print(f"bellek: uzak onay sorulamadı: {e}", file=sys.stderr)
         return False
     if not onay_:
-        print("bellek: commit onayı Telegram'da verilmedi (ret, yanlış PIN ya da süre doldu)", file=sys.stderr)
+        print("bellek: commit onayı Telegram'da verilmedi (ret ya da süre doldu)", file=sys.stderr)
         audit.count(root, now, "gate_blocked", reason="approve_channel_remote_denied")
     return onay_
 
@@ -4210,7 +4209,7 @@ def cmd_is(args) -> int:
 def _cihaz_onay(root: Path, now: str, baslik: str, metin: str, komut: str) -> bool:
     from . import uzakonay
     if not _interactive_human() and uzakonay.etkin():
-        # S-139: terminal yok ama kullanıcı uzak onayı açmış: aynı soru Telegram'dan düğme + PIN ile sorulur.
+        # S-139/S-142: terminal yok ama kullanıcı uzak onayı açmış: aynı soru Telegram'dan (düğme + kod) sorulur.
         try:
             ok = uzakonay.sor(baslik, metin, {"tur": "cihaz", "komut": komut}, root=root)
         except (uzakonay.UzakOnayError, OSError) as e:
@@ -4692,7 +4691,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("id", nargs="?")
     s.add_argument("--path", action="append")
     s.add_argument("--title")
-    s = p("uzak-onay", cmd_uzak_onay, "ekrandaki onayları Telegram'dan iki aşamalı (düğme + PIN) vermek: "
+    s = p("uzak-onay", cmd_uzak_onay, "ekrandaki onayları Telegram'dan vermek (düğme; root için düğme + kod): "
                                        "durum | kur | kapat | bekleyenler; varsayılan kapalı, yalnız kullanıcı "
                                        "terminalinden açılır")
     s.add_argument("op", choices=("durum", "kur", "kapat", "bekleyenler"))

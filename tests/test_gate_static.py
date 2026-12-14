@@ -68,7 +68,7 @@ class Gate(VaultCase):
 
 class Static(unittest.TestCase):
     # Ağ taşıyan modüller (S-61, S-67): yazma yolu bunları import ETMEZ; yalnız `sync`/`github kur`/`night --llm` çağırır.
-    NETWORK_MODULES = {"github.py", "senkron.py", "llm.py", "guncelleme.py"}
+    NETWORK_MODULES = {"github.py", "senkron.py", "llm.py", "guncelleme.py", "uzak_telegram.py"}  # S-142
 
     def test_core_does_not_import_hosts(self):  # Ö9, D11
         for p in CORE:
