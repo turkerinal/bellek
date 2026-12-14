@@ -275,12 +275,31 @@ def gh_etkin_depo(argv: list[str], cwd: str) -> str | None:
     return None
 
 
+# Değeri serbest metin ya da başka ad olan `gh pr|issue` seçenekleri: içindeki adres hedef depo DEĞİLDİR.
+_DEGERLI = frozenset({"-b", "--body", "-t", "--title", "-F", "--body-file", "-c", "--comment", "-a", "--assignee", "-l", "--label",
+                      "-m", "--milestone", "-p", "--project", "-r", "--reviewer", "-R", "--repo", "-B", "--base", "-H", "--head",
+                      "-T", "--template", "--recover", "--reason", "--subject", "--match-head-commit", "-A", "--author-email",
+                      "--add-assignee", "--add-label", "--add-project", "--add-reviewer", "--remove-assignee", "--remove-label",
+                      "--remove-project", "--remove-reviewer", "-n", "--name", "--branch-repo", "--duplicate-of", "--parent",
+                      "--type"})
+
+
 def _konum_depo(argv: list[str]) -> str | None:
-    """`gh issue comment https://github.com/o/r/issues/3`: adres `-R`den önce gelir."""
-    for a in argv[1:]:
-        m = re.match(r"https?://github\.com/([\w.-]+/[\w.-]+)/(?:issues|pull|actions|releases)\b", a, re.I)
+    """`gh issue comment https://github.com/o/r/issues/3`: konumsal adres `-R`den önce gelir. Seçenek değerindeki (gövde,
+    başlık) adres ve konum almayan `create` sayılmaz."""
+    from .duzey import _gh_ayikla
+    alt, islem, kalan = _gh_ayikla(argv)
+    if alt not in ("pr", "issue") or islem == "create":
+        return None
+    i = 0
+    while i < len(kalan):
+        if kalan[i] in _DEGERLI:
+            i += 2
+            continue
+        m = re.match(r"https?://(?:www\.)?github\.com/([\w.-]+/[\w.-]+)/(?:issues|pull)/\d", kalan[i], re.I)
         if m:
             return m[1]
+        i += 1
     return None
 
 
@@ -326,7 +345,10 @@ def gh_hazirla(argv: list[str], cwd: str, vault: Path | None) -> dict:
         if alt == "gist":
             hedef = "gist (kişisel hesap)"
         elif _konum_depo(argv):
+            acik = gh_depo_secenegi(argv)
             hedef = _konum_depo(argv)  # adres bağımsız değişkeni depoyu kendisi seçer
+            if acik and acik.lower() != hedef.lower():
+                raise GithubYazError(f"komut iki ayrı depo gösteriyor ({acik}, {hedef}); birini yaz")
         elif alt in ("ssh-key", "gpg-key"):
             hedef = "GitHub hesabınız"
         elif hedef is None:

@@ -17,6 +17,7 @@ Kod çalıştırılmaz. Çözümlenemeyen kod için `incele` None döner; çağ�
 from __future__ import annotations
 
 import ast
+import re
 import warnings
 
 OKU, YAZ, ARGV, BETIK, BILINMEZ = "oku", "yaz", "argv", "betik", "?"
@@ -264,6 +265,13 @@ class _Cozum:
                     and isinstance(n.iter, (ast.List, ast.Tuple, ast.Set)):
                 izlenen.add(n.target)
                 bag.setdefault(n.target.id, []).extend(n.iter.elts)
+            elif isinstance(n, (ast.For, ast.comprehension)) and isinstance(n.target, ast.Name):
+                it = n.iter
+                while isinstance(it, ast.Call) and _ad(it.func) in ("sorted", "list", "set", "tuple") and it.args:
+                    it = it.args[0]
+                if isinstance(it, ast.Call) and _ad(it.func) in ("glob", "rglob", "iglob"):
+                    izlenen.add(n.target)
+                    bag.setdefault(n.target.id, []).append(it)
             if isinstance(n, ast.withitem) and isinstance(n.optional_vars, ast.Name) \
                     and isinstance(n.context_expr, ast.Call) and _ad(n.context_expr.func) == "TemporaryDirectory":
                 izlenen.add(n.optional_vars)
@@ -275,6 +283,23 @@ class _Cozum:
                 bag.setdefault(n.id, []).append(None)
         self._bag = bag
         return bag
+
+    def _desen(self, n, gor: frozenset) -> list[str] | None:
+        """`kok.rglob(desen)` / `glob.glob(yol)`: eşleşenlerin yeri. Desen yeniden üretilebilen bir klasör adıysa o ad
+        korunur, değilse kökün kendisi (altındaki her şey gidebilir)."""
+        from .shellgate import URETILEN
+        desen = _sabit(n.args[0])
+        if isinstance(n.func, ast.Attribute) and _sahip(n.func) != "glob":
+            kok = self.yol(n.func.value, gor)
+        elif desen is None:
+            return None
+        else:
+            bas = re.split(r"[*?\[]", desen)[0]
+            kok = [bas.rpartition("/")[0] or ("/" if bas.startswith("/") else ".")]
+            desen = desen.rsplit("/", 1)[-1]
+        if kok is None:
+            return None
+        return [k.rstrip("/") + "/**/" + desen if desen in URETILEN else k or "/" for k in kok]
 
     def yol(self, n, gor: frozenset = frozenset()) -> list[str] | None:
         """İfadenin alabileceği sabit yollar (`Path("a") / "b"`, `expanduser("~/x")`, `mkdtemp()`); bilinmiyorsa None."""
@@ -313,6 +338,8 @@ class _Cozum:
                 return ["/tmp/mktemp"] if d is None else ekle([d, ast.Constant(value="mktemp")], "/")
             if ad == "home" and not n.args:
                 return ["~"]
+            if ad in ("glob", "rglob", "iglob") and n.args:
+                return self._desen(n, gor)
             if ad in ("cwd", "getcwd") and not n.args:
                 return ["."]
             ayrac = _sabit(n.func.value) if ad == "join" and isinstance(n.func, ast.Attribute) else None

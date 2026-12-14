@@ -14,6 +14,7 @@ Kalan risk (RESIDUAL-RISK): çalıştırılan betik dosyasının içeriği onay 
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shlex
@@ -30,9 +31,16 @@ _KABUKLAR = shellgate.SHELLS | {"source", "."}
 # dosyayla root'ta çalışmaz, çünkü içerik onaydan sonra değişebilir ve onay metninde görünmez.
 _KOD_DIZINI = (shellgate.INTERPRETERS - _KABUKLAR) | {
     "make", "gmake", "ninja", "just", "cmake", "meson", "npm", "npx", "pnpm", "yarn", "pip", "pip3", "cargo", "go", "gradle",
-    "mvn", "ant", "rake", "git", "gdb", "ansible-playbook"}
+    "mvn", "ant", "rake", "git", "gdb", "ansible-playbook", "dkms"}
 _KOD_DOSYASI = frozenset({"pacman", "dpkg", "rpm", "apt", "apt-get", "dnf", "zypper", "insmod", "systemctl", "crontab", "at",
-                          "chroot", "source", "."})
+                          "chroot", "source", ".", "awk", "gawk", "mawk", "sed"})
+# Dosyaya yalnız veri gibi davranan programlar; ötekilere verilen, kullanıcının yazabildiği ÇALIŞTIRILABİLİR dosya koddur
+# (`strace ./kur.sh`, `systemd-run …`).
+_VERI = frozenset({"cp", "install", "mv", "ln", "rsync", "chmod", "chown", "chgrp", "rm", "rmdir", "mkdir", "ls", "stat", "cat", "tar",
+                   "tee", "touch", "file", "du", "df", "echo", "printf", "sha256sum", "md5sum", "cmp", "diff", "readlink",
+                   "realpath", "head", "tail", "grep", "chattr", "lsattr", "restorecon", "test", "["})
+_KOPYA = frozenset({"cp", "install", "mv", "rsync", "tar"})
+_DIZIN_SINIRI = 5000  # özeti alınacak dizindeki en çok dosya
 _ORTAM_KOD = re.compile(r"(?:^|[\s;&|'\"(])(LD_\w+|PATH|PYTHON\w*|PERL5\w*|BASH_ENV|ENV|NODE_\w+|RUBY\w*|GIT_\w+|IFS)=")
 _KABUK = re.compile(r"[;|&<>$`(){}*?\[\]~\n#!]")
 
@@ -68,6 +76,8 @@ def _root_denetle(calis: list[str], cwd: str) -> None:
         if not w:
             continue
         d, ad = d or cwd, shellgate._cmd(w[0]) or w[0]  # `.` (source) yol adı olarak boştur
+        taban = re.sub(r"[-\d.]+$", "", ad)  # `python3.14`, `perl5.40`
+        ad = taban if taban in shellgate.INTERPRETERS else ad
         if "$" in w[0] or "`" in w[0]:
             raise IsteError(f"root komutunda çalışacak program belirsiz: {w[0]}.{yol}")
         prog = os.path.join(d, w[0]) if "/" in w[0] else pinkok.program_bul(w[0])
@@ -81,11 +91,51 @@ def _root_denetle(calis: list[str], cwd: str) -> None:
             for a in w[1:2] if ad in ("source", ".") else [x for x in w[1:] if not x.startswith("-")][:1]:
                 if not pinkok.kok_denetimli(os.path.join(d, a)):
                     raise IsteError(f"`{ad}` kullanıcının yazabildiği `{a}` dosyasını root olarak çalıştırır.{yol}")
-        if ad in _KOD_DIZINI | _KOD_DOSYASI | _KABUKLAR:
-            for a in w[1:]:
+        if ad not in _VERI:
+            kesin = ad in _KOD_DIZINI | _KOD_DOSYASI | _KABUKLAR
+            for a in (y for x in w[1:] for y in dict.fromkeys((x, *_parcala(x)))):
                 y = os.path.join(d, a.split("=", 1)[-1])
-                if a and "\0" not in a and len(a) < 4096 and os.path.lexists(y) and not pinkok.kok_denetimli(y):
+                if ad in ("systemctl", "pacman") and "/" not in a and ".pkg.tar" not in a \
+                        and not any(re.fullmatch(r"-\w*U\w*|--upgrade", x) for x in w[1:]):
+                    continue  # birim ya da paket adı: aynı adlı klasör rastlantıdır
+                if a and "\0" not in a and len(a) < 4096 and os.path.lexists(y) and not pinkok.kok_denetimli(y) \
+                        and (kesin or os.path.isfile(y) and os.access(y, os.X_OK)):
                     raise IsteError(f"`{ad}` kullanıcının yazabildiği `{a}` dosyasını root olarak çalıştırır.{yol}")
+
+
+def _parcala(a: str) -> list[str]:
+    """Argümanın içindeki komut metni (`script -c './kur.sh a'`)."""
+    try:
+        return shlex.split(a) if re.search(r"\s", a) else []
+    except ValueError:
+        return []
+
+
+def _dizin_ozetleri(calis: list[str], cwd: str) -> dict[str, str]:
+    """Root'un kopyaladığı dizinlerin içerik özeti: onaydan sonra eklenen ya da değişen dosya fark edilir."""
+    from . import pinkok
+    out: dict[str, str] = {}
+    if shellgate._cmd(calis[0]) not in _KOPYA:
+        return out
+    for a in calis[1:]:
+        kok = os.path.normpath(os.path.join(cwd, a))
+        if a.startswith("-") or not os.path.isdir(kok) or pinkok.kok_denetimli(kok):
+            continue
+        h, n = hashlib.sha256(), 0
+        for d, alt, dosyalar in os.walk(kok):
+            alt.sort()
+            for ad in sorted([*dosyalar, *(x for x in alt if os.path.islink(os.path.join(d, x)))]):
+                y, n = os.path.join(d, ad), n + 1
+                if n > _DIZIN_SINIRI:
+                    raise IsteError(f"`{a}` klasörü root'un kopyalaması için çok büyük ({_DIZIN_SINIRI} dosyadan fazla): içeriği "
+                                    "sabitlenemez; komutu yanıtın sonunda bash bloğuyla kullanıcıya ver")
+                h.update(os.fsencode(os.path.relpath(y, kok)) + b"\0")
+                if os.path.islink(y):
+                    h.update(os.fsencode(os.readlink(y)))
+                elif os.path.isfile(y):
+                    h.update(githubyaz.dosya_ozetleri([y], cwd).get(y, "okunamadı").encode())
+        out[kok] = h.hexdigest()
+    return out
 
 
 def _gorunen(betik: str) -> str:
@@ -135,6 +185,8 @@ def hazirla(argv: list[str], cwd: str, vault: Path | None, neden: str | None, ko
     dosyalar = githubyaz.dosya_ozetleri(calis[1:] if g or tek else shlex_sozcukler(betik), cwd)
     if tek and not root and not g and "/" in calis[0]:
         dosyalar.update(githubyaz.dosya_ozetleri(calis[:1], cwd))
+    if root:
+        dosyalar.update(_dizin_ozetleri(calis, cwd))
     satir = [f"  {os.path.relpath(y, cwd) if y.startswith(cwd) else y} (sha256 {h[:12]})" for y, h in dosyalar.items()]
     metin = (f"Ajan şu komutu çalıştırmak istiyor:\n\n{_gorunen(betik)}\n\nKlasör: {cwd}{ek}\n"
              f"Etkisi: {'; '.join(nedenler) or 'onay gerektirmiyor'}\nDüzey: {duzey.ADLAR[d]}"

@@ -23,6 +23,7 @@ Bu modül YAPMAZ: karar vermez (yol başına karar `gate`'tedir), dosya yazmaz.
 
 from __future__ import annotations
 
+import fnmatch
 import glob
 import os
 import re
@@ -1673,6 +1674,20 @@ _FX_TMP = ("/tmp", "/var/tmp", "/dev/shm")
 URETILEN = frozenset({"node_modules", "__pycache__", "build", "dist", "target", ".venv", "venv", ".pytest_cache",
                       ".mypy_cache", ".ruff_cache", ".cache", ".tox", ".next", ".turbo", "coverage", "htmlcov", ".eggs",
                       ".gradle", "tmp", "temp"})
+# `find … | while read f` / `xargs` ile süzülmüş ad: kökün altında bir yer. Kök proje klasörünün kendisiyse sıradan
+# temizliktir, değilse kökün kendisi silinmiş sayılır (`_fx_cikis_hedefi`).
+_FX_SUZULEN = "__bellek_suzulen__"
+_FX_PAR = ("__PAR_AC__", "__PAR_KAPA__")
+
+
+def uretilen_alti(p: str, kok: str) -> bool:
+    """`p`, `kok` altında yeniden üretilebilen bir klasörün (`build`, `node_modules`…) kendisi ya da içi mi? Arada bir git
+    deposu varsa orası üretilmiş sayılmaz (`~/build/proje/src`)."""
+    bag = os.path.relpath(p, kok).split("/")
+    ilk = next((i for i, x in enumerate(bag) if x in URETILEN), None)
+    if ilk is None or ".." in bag:
+        return False
+    return not any(os.path.lexists(os.path.join(kok, *bag[:i + 1], ".git")) for i in range(ilk, len(bag)))
 
 
 def effects(script: str, cwd: str, vault: Path | None = None) -> list[dict]:
@@ -1721,11 +1736,11 @@ def _degisken_ac(script: str, cwd: str | None = None) -> list[str]:
     for m in _FX_BUL_OKU.finditer(script):  # `find KÖK … | while read f`: `$f` KÖK'ün altıdır
         adlar = re.findall(r"(?<![-\w])[A-Za-z_]\w*", m[2])
         if len(adlar) == 1 and okunan.count(adlar[0]) == 1:
-            args = _tokens(m[1])
+            args = _tokens(_parantez(m[1]))
             kokler = _find_kokleri(args)
             if not any(re.search(r"[$`]", k) for k in kokler):
                 bozuk.discard(adlar[0])
-                deger[adlar[0]] = [k.rstrip("/") + "/suzulen" for k in kokler] if _find_dar(args) else kokler
+                deger[adlar[0]] = [k.rstrip("/") + "/" + _FX_SUZULEN for k in kokler] if _find_dar(args) else kokler
 
     def ekle(ad: str, ham: str, son: int = 0) -> None:
         if ham[:1] == "'":
@@ -1771,7 +1786,7 @@ def _fx_script(script: str, cwd: str | None, vault, out: list, depth: int) -> st
     return cwd
 
 
-_FX_KOD_SIL = re.compile(r"\b(rmSync|rmdirSync|rimraf(?:\.sync)?|remove_tree|rmtree|rm_rf|rm_r|remove_entry_secure)\b[\s(]*"
+_FX_KOD_SIL = re.compile(r"\b(rmSync|rm(?=\s*\([^;]*recursive)|rmdirSync|rimraf(?:\.sync)?|remove_tree|rmtree|rm_rf|rm_r|remove_entry_secure)\b[\s(]*"
                          r"(?:(['\"])((?:\\.|(?!\2).)*)\2)?")
 _FX_KOD_KABUK = re.compile(r"\b(?:execSync|exec|system|spawnSync|shell_exec|passthru)\b[\s(]*(['\"`])((?:\\.|(?!\1).)*)\1")
 
@@ -1783,7 +1798,7 @@ def _fx_kod(name: str, kod: str, cwd: str | None, vault, out: list, depth: int) 
     s = pykod.incele(kod) if name.startswith(("python", "pypy")) else None
     if s is None:
         for m in _FX_KOD_SIL.finditer(kod):
-            if m[1].endswith("Sync") and m[1].startswith("rm") and "recursive" not in kod:
+            if m[1] in ("rmSync", "rmdirSync") and "recursive" not in kod:
                 continue
             _fx_cikis_hedefi(m[3] if m[2] else "$" + m[1], cwd, vault, out, "geri_donussuz_silme")
         for m in _FX_KOD_KABUK.finditer(kod):
@@ -1798,6 +1813,13 @@ def _fx_kod(name: str, kod: str, cwd: str | None, vault, out: list, depth: int) 
         _fx_script(metin, d or cwd, vault, out, depth + 1)
     for k in s.kodlar:
         _fx_kod(name, k, cwd, vault, out, depth + 1)
+
+
+def _parantez(line: str) -> str:
+    """`find \\( … \\)` / `'(' … ')'`: kaçışlı parantez sözcüktür, alt kabuk ayracı değil."""
+    for ch, ad in zip("()", _FX_PAR):
+        line = re.sub(r"(?<=\s)(?:\\\%s|'\%s'|\"\%s\")(?=\s|$)" % (ch, ch, ch), ad, line)
+    return line
 
 
 def _fx_split(seg: list[str]) -> tuple[list[str], list[str]]:
@@ -1827,7 +1849,7 @@ def _fx_line(line: str, cwd: str | None, vault, out: list, depth: int, bodies: l
             _fx_script(inner, cwd, vault, out, depth + 1)
             inner_words += [w for w in _tokens(inner) if w and not w.startswith("-")]
     # İkame yer tutucuya iner: `P=$(cat y); rm -rf ~/x` satırında ayrıştırıcı ikameden sonrasını tek sözcük sanıyordu.
-    line = _SUBST.sub(_FX_IKAME, line)
+    line = _parantez(_SUBST.sub(_FX_IKAME, line))
     for segs in _sir_pipelines(_tokens(line)):
         parsed: list[tuple[str, list[str], list[str]]] = []
         for seg in segs:
@@ -1984,6 +2006,14 @@ def _fx_xargs(args: list[str], onceki: list, cwd: str | None, vault, out: list, 
     kaynak = next(((n, a) for n, a, inf in reversed(onceki) if n not in _FX_SUZGEC or (n != "tr" and (inf or not onceki[0][0]))), None)
     if kaynak and kaynak[0] == "find":
         besle = _find_hedefleri(kaynak[1], cwd)
+        if _siler(ic):  # `-exec rm -f {} +` ile aynı iş: dosyalar tek tek de silinse kökün içi gider
+            for w in besle:
+                _fx_cikis_hedefi(w, cwd, vault, out, "geri_donussuz_silme")
+            return
+    elif kaynak and kaynak[0] == "git" and kaynak[1][:1] == ["ls-files"]:
+        besle = ["./" + _FX_SUZULEN]  # yalnız çalışma dizininin altındaki yolları yazar
+    elif kaynak and kaynak[0] == "ls" and cwd and _ls_dosyalari(kaynak[1], cwd):
+        besle = _plain_args(kaynak[1])
     elif kaynak and kaynak[0] in ("echo", "printf"):
         besle = _plain_args(kaynak[1])
     else:
@@ -1999,12 +2029,27 @@ def _fx_xargs(args: list[str], onceki: list, cwd: str | None, vault, out: list, 
             _fx_destroy(ad, dolu, cwd, vault, out)
 
 
+def _siler(ic: list[str]) -> bool:
+    """`find -exec` / `xargs` ardındaki komut dosya siler mi (`rm -f {}`, `sh -c 'rm "$1"' _ {}`)?"""
+    if not ic:
+        return False
+    ad = _cmd(ic[0])
+    return ad in ("rm", "shred", "unlink") or ad in SHELLS and bool(re.search(r"\b(?:rm|shred|unlink)\b", _flag_value(ic[1:], "c") or ""))
+
+
+def _ls_dosyalari(args: list[str], cwd: str) -> bool:
+    """`ls *.tmp`: yazdığı adlar argümanların kendisi mi (hiçbiri dizin değil)?"""
+    plain = _plain_args(args)
+    return bool(plain) and not any("$" in w or os.path.isdir(y) for w in plain
+                                   for y in (glob.glob(os.path.join(cwd, os.path.expanduser(w))) or [""]))
+
+
 def _find_kokleri(args: list[str]) -> list[str]:
     kok = []
     for a in args:
         if a in ("-H", "-L", "-P"):
             continue
-        if a.startswith(("-", "(", "!")):
+        if a.startswith(("-", "(", "!")) or a in _FX_PAR:
             break
         kok.append(a)
     return kok or ["."]
@@ -2015,16 +2060,68 @@ _GIT_ADLARI = (".git", "HEAD", "config", "index", "refs", "objects", "heads", "m
                "logs", "ab", "3f" * 19, "pack-" + "3f" * 20 + ".pack", "pack-" + "3f" * 20 + ".idx", "dosya", "dosya.txt", "dosya.py.md")
 
 
+_FIND_EYLEM = frozenset({"-delete", "-exec", "-execdir", "-ok", "-okdir", "-print", "-print0", "-printf", "-ls", "-fprint",
+                         "-fprint0", "-fprintf", "-fls", "-quit"})
+_GIT_YOLLARI = ("./.git", "./dosya", "./dosya.txt", "./src/dosya.py", *("./.git/" + x for x in _GIT_ADLARI),
+                *("./.git/refs/heads/" + x for x in ("main", "dal")), "./.git/objects/ab/" + "3f" * 19)
+
+
 def _find_dar(args: list[str]) -> bool:
-    """`find` yalnız adı belli bir desene uyanları mı seçiyor (`-name '*.pyc'`) ve desen depo geçmişine uymuyor mu?"""
-    import fnmatch
-    if any(a in ("-o", "-or", ",", "(") for a in args):
+    """`find` yalnız adı belli bir desene uyanları mı seçiyor (`-name '*.pyc'`) ve desen depo geçmişine uymuyor mu?
+    Yalnız eylemden ÖNCEKİ koşullar süzer (`-delete -name x` her şeyi siler); `-o` ile ayrılan her dal kendi süzgecini
+    taşımalı, parantezli grup bir koşuldur."""
+    args = ["(" if a == _FX_PAR[0] else ")" if a == _FX_PAR[1] else a for a in args]
+    ilk = next((i for i, a in enumerate(args) if a.startswith(("-", "(", "!"))), len(args))
+    dallar = _find_dallari(args[ilk:])
+    if dallar is None:
         return False
-    # Olumsuz koşul (`-not -path './.git/*'`) kümeyi yalnız küçültür: atılır, dar bir olumlu desen yine aranır.
-    args = [a for k, a in enumerate(args) if a not in ("!", "-not") and not (k and args[k - 1] in ("!", "-not"))
-            and not (k > 1 and args[k - 2] in ("!", "-not"))]
-    desen = [args[k + 1] for k, a in enumerate(args[:-1]) if a in ("-name", "-iname")]
-    return any(not any(fnmatch.fnmatch(g.lower(), d.lower()) for g in _GIT_ADLARI) for d in desen)
+    eylemli = [d for d in dallar if any(a in _FIND_EYLEM for a in d)]
+    return bool(dallar) and all(_find_dal_dar(d) for d in eylemli or dallar)
+
+
+def _find_dallari(ifade: list[str]) -> list[list[str]] | None:
+    """İfadeyi en dıştaki `-o` / `,` ile dallara böler; parantez dengesizse None."""
+    dallar, derin = [[]], 0
+    for a in ifade:
+        derin += (a == "(") - (a == ")")
+        if derin < 0:
+            return None
+        if derin == 0 and a in ("-o", "-or", ","):
+            dallar.append([])
+        else:
+            dallar[-1].append(a)
+    return dallar if derin == 0 else None
+
+
+def _find_dal_dar(d: list[str]) -> bool:
+    i = 0
+    while i < len(d) and d[i] not in _FIND_EYLEM:
+        a = d[i]
+        degil = a in ("!", "-not")  # olumsuz koşul kümeyi yalnız küçültür, "dar" yapmaz
+        if degil:
+            i += 1
+            a = d[i] if i < len(d) else ""
+        if a == "(":
+            derin, j = 1, i + 1
+            while j < len(d) and derin:
+                derin += (d[j] == "(") - (d[j] == ")")
+                j += 1
+            ic = d[i + 1:j - 1]
+            if any(x in _FIND_EYLEM for x in ic):
+                return False
+            alt = _find_dallari(ic)
+            if not degil and alt and all(_find_dal_dar(x) for x in alt):
+                return True
+            i = j
+            continue
+        v = d[i + 1] if i + 1 < len(d) else ""
+        if not degil and a in ("-name", "-iname") and v and not any(fnmatch.fnmatchcase(g.lower(), v.lower()) for g in _GIT_ADLARI):
+            return True
+        if not degil and a in ("-path", "-ipath", "-wholename") and v and not v.startswith("/") \
+                and not any(fnmatch.fnmatchcase(g.lower(), v.lower()) for g in _GIT_YOLLARI):
+            return True
+        i += 1
+    return False
 
 
 def _find_hedefleri(args: list[str], cwd: str | None) -> list[str]:
@@ -2056,19 +2153,26 @@ def _suslu_ac(word: str) -> list[str]:
     out, sira = [], [word]
     while sira and len(out) + len(sira) <= 64:
         w = sira.pop(0)
+        w = re.sub(r"(?<!\$)\{[^{},]*\.\.[^{},]*\}", "*", w)  # `{1..9}` aralığı: desen olarak
         m = re.search(r"(?<!\$)\{([^{}]*,[^{}]*)\}", w)
         if not m:
             out.append(w)
             continue
         sira += [w[:m.start()] + p + w[m.end():] for p in m[1].split(",")]
-    return out + sira
+    return out + [re.sub(r"(?<!\$)\{[^{}]*\}", "*", w) for w in sira]  # sığmayan açılım desene iner
 
 
 def _fx_cikis_hedefi(word: str, cwd: str | None, vault, out: list, neden: str) -> None:
     if cwd:
         word = re.sub(r"\$(?:PWD\b|\{PWD\})", lambda _m: cwd, word)
+    bas, suz, _ = word.partition(_FX_SUZULEN)
+    if suz:
+        got = _sir_parts(bas or ".", cwd)
+        if got is not None and cwd and "/" + "/".join(got[0]) == os.path.normpath(cwd) and _proje_dizini(cwd):
+            return
+        word = bas or "."
     acik = _suslu_ac(word)
-    if len(acik) > 1:
+    if acik != [word]:
         for w in acik:
             _fx_cikis_hedefi(w, cwd, vault, out, neden)
         return
@@ -2088,6 +2192,12 @@ def _fx_cikis_hedefi(word: str, cwd: str | None, vault, out: list, neden: str) -
         out.append(("yikici_silme", "cozulemeyen_hedef", gate_label(word)))
         return
     parts, label = got
+    for i, x in enumerate(parts):  # `.*`, `.??*`, `.g*`: depo geçmişine de uyan gizli desen
+        if x.startswith(".") and re.search(r"[*?\[]", x) and fnmatch.fnmatchcase(".git", x):
+            g = "/" + "/".join((*parts[:i], ".git"))
+            if os.path.lexists(g):
+                out.append(("yikici_silme", neden, label, g))
+                return
     p = "/" + "/".join(parts)
     if vault is not None:
         try:
@@ -2102,15 +2212,21 @@ def _fx_cikis_hedefi(word: str, cwd: str | None, vault, out: list, neden: str) -
         home = os.path.normpath(_home())
         genis = c == "/" or c == home or home.startswith(c.rstrip("/") + "/") or c.count("/") < 2
         if not genis and p.startswith(c.rstrip("/") + "/") and ".git" not in parts \
-                and (_proje_dizini(c) or URETILEN & set(os.path.relpath(p, c).split("/"))) \
+                and (_proje_dizini(c) or uretilen_alti(p, c)) \
                 and not os.path.lexists(os.path.join(p, ".git")):
             return  # çalışma dizininin altı: sıradan temizlik (`rm -rf build`); depo geçmişi değil
     out.append(("yikici_silme", neden, label, p))
 
 
 def tempfile_dir() -> str:
+    """Sistemin geçici dizini. `TMPDIR`i çağıran seçer: ev dizini, üstü ya da içindeki sıradan bir klasör geçici sayılmaz."""
     import tempfile
-    return os.path.normpath(tempfile.gettempdir())
+    t, ev = os.path.normpath(tempfile.gettempdir()), os.path.normpath(_home())
+    ici = t.startswith(ev + os.sep)
+    if t == ev or ev.startswith(t.rstrip(os.sep) + os.sep) \
+            or ici and not {"tmp", "temp", ".tmp", ".cache"} & set(t[len(ev):].lower().replace("\\", "/").split("/")):
+        return _FX_TMP[0]
+    return t
 
 
 def gate_label(word: str) -> str:
@@ -2129,7 +2245,7 @@ def _fx_destroy(name: str, args: list[str], cwd, vault, out: list) -> None:
             _fx_cikis_hedefi(t, cwd, vault, out, "geri_donussuz_silme")
     elif name == "find":
         sil = "-delete" in args or any(a in ("-exec", "-execdir", "-ok", "-okdir") and k + 1 < len(args)
-                                       and _cmd(args[k + 1]) in ("rm", "shred", "unlink") for k, a in enumerate(args))
+                                       and _siler(args[k + 1:]) for k, a in enumerate(args))
         if sil:
             for r in _find_hedefleri(args, cwd):
                 _fx_cikis_hedefi(r, cwd, vault, out, "geri_donussuz_silme")
