@@ -27,6 +27,12 @@ Fewer interruptions, and a real PIN for the few jobs that cannot be undone (S-14
 - **The gate no longer refuses commands that only read or only mention something:** `git fetch`, `git branch -r`, text in
   a heredoc, Python code that names a path.
 
+- **A topic with many rules no longer crowds out the search (S-145).** When your message named such a topic, its newest
+  rules filled the whole memory note and the search often had no room left. Topics now take at most two thirds of it, and
+  of a crowded topic only the rules related to your message arrive. On 45 labelled real messages, a right record was
+  among the first five in 18 of 22 cases (14 before) and unrelated records fell from 87% to 81%. In one case the only
+  related record no longer arrived.
+
 Security fixes in the approval path:
 
 - Shortened git options (`git push --del`, `--mir`, `--forc`) were not recognised as delete, mirror and force pushes.
