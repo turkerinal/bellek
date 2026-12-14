@@ -2007,7 +2007,12 @@ def _fx_xargs(args: list[str], onceki: list, cwd: str | None, vault, out: list, 
     if kaynak and kaynak[0] == "find":
         besle = _find_hedefleri(kaynak[1], cwd)
         if _siler(ic):  # `-exec rm -f {} +` ile aynı iş: dosyalar tek tek de silinse kökün içi gider
+            dosya_dosya = _cmd(ic[0]) == "rm" and not any(re.match(r"-\w*[rR]|--recursive", x) for x in ic[1:])
             for w in besle:
+                got = _sir_parts(w, cwd)
+                if dosya_dosya and got is not None and cwd and "/" + "/".join(got[0]) == os.path.normpath(cwd) \
+                        and _proje_dizini(cwd) and _find_gitsiz(kaynak[1]):
+                    continue  # proje dosyaları tek tek: `rm *.txt` ile aynı
                 _fx_cikis_hedefi(w, cwd, vault, out, "geri_donussuz_silme")
             return
     elif kaynak and kaynak[0] == "git" and kaynak[1][:1] == ["ls-files"]:
@@ -2034,7 +2039,17 @@ def _siler(ic: list[str]) -> bool:
     if not ic:
         return False
     ad = _cmd(ic[0])
-    return ad in ("rm", "shred", "unlink") or ad in SHELLS and bool(re.search(r"\b(?:rm|shred|unlink)\b", _flag_value(ic[1:], "c") or ""))
+    if ad in SHELLS:
+        return any(_cmd(w[0]) in ("rm", "shred", "unlink") for w, _d in commands(_flag_value(ic[1:], "c") or "", "/"))
+    return ad in ("rm", "shred", "unlink")
+
+
+def _find_gitsiz(args: list[str]) -> bool:
+    """`find`in bulduğu dosyalar depo geçmişini bozmaz mı: `.git` açıkça dışarıda ya da yalnız boş dosyalar?"""
+    if "-o" in args or "-or" in args:
+        return False
+    return "-empty" in args or any(a in ("-path", "-wholename") and k and args[k - 1] in ("!", "-not") and v.rstrip("/*") in ("./.git", "*/.git", ".git")
+                                   and v.endswith("*") for k, (a, v) in enumerate(zip(args, args[1:])))
 
 
 def _ls_dosyalari(args: list[str], cwd: str) -> bool:
@@ -2057,13 +2072,12 @@ def _find_kokleri(args: list[str]) -> list[str]:
 
 # Depo geçmişinin dosya adları: bunlardan birine uyan süzgeç "dar" sayılmaz (`find . -name '*' -delete`).
 _GIT_ADLARI = (".git", "HEAD", "config", "index", "refs", "objects", "heads", "main", "master", "packed-refs", "info", "hooks",
-               "logs", "ab", "3f" * 19, "pack-" + "3f" * 20 + ".pack", "pack-" + "3f" * 20 + ".idx", "dosya", "dosya.txt", "dosya.py.md")
+               "logs", "ab", "3f" * 19, "pack-" + "3f" * 20 + ".pack", "pack-" + "3f" * 20 + ".idx", "tags", "remotes",
+               "origin", "pack", "stash", "exclude", "description", "ORIG_HEAD", "FETCH_HEAD", "COMMIT_EDITMSG", "pre-commit")
 
 
 _FIND_EYLEM = frozenset({"-delete", "-exec", "-execdir", "-ok", "-okdir", "-print", "-print0", "-printf", "-ls", "-fprint",
                          "-fprint0", "-fprintf", "-fls", "-quit"})
-_GIT_YOLLARI = ("./.git", "./dosya", "./dosya.txt", "./src/dosya.py", *("./.git/" + x for x in _GIT_ADLARI),
-                *("./.git/refs/heads/" + x for x in ("main", "dal")), "./.git/objects/ab/" + "3f" * 19)
 
 
 def _find_dar(args: list[str]) -> bool:
@@ -2117,9 +2131,8 @@ def _find_dal_dar(d: list[str]) -> bool:
         v = d[i + 1] if i + 1 < len(d) else ""
         if not degil and a in ("-name", "-iname") and v and not any(fnmatch.fnmatchcase(g.lower(), v.lower()) for g in _GIT_ADLARI):
             return True
-        if not degil and a in ("-path", "-ipath", "-wholename") and v and not v.startswith("/") \
-                and not any(fnmatch.fnmatchcase(g.lower(), v.lower()) for g in _GIT_YOLLARI):
-            return True
+        if not degil and a in ("-path", "-ipath", "-wholename") and URETILEN & set(v.split("/")) and ".git" not in v.split("/"):
+            return True  # yol deseni yalnız yeniden üretilebilen klasör adı taşıyorsa dardır (`*/logs/*` `.git/logs`a da uyar)
         i += 1
     return False
 
@@ -2165,8 +2178,10 @@ def _suslu_ac(word: str) -> list[str]:
 def _fx_cikis_hedefi(word: str, cwd: str | None, vault, out: list, neden: str) -> None:
     if cwd:
         word = re.sub(r"\$(?:PWD\b|\{PWD\})", lambda _m: cwd, word)
-    bas, suz, _ = word.partition(_FX_SUZULEN)
-    if suz:
+    bas, suz, kalan = word.partition(_FX_SUZULEN)
+    if suz and ".." in kalan.split("/"):  # `"$f/../.."` süzülen adın üstüne çıkar
+        word = bas + "suzulen" + kalan
+    elif suz:
         got = _sir_parts(bas or ".", cwd)
         if got is not None and cwd and "/" + "/".join(got[0]) == os.path.normpath(cwd) and _proje_dizini(cwd):
             return
@@ -2219,12 +2234,13 @@ def _fx_cikis_hedefi(word: str, cwd: str | None, vault, out: list, neden: str) -
 
 
 def tempfile_dir() -> str:
-    """Sistemin geçici dizini. `TMPDIR`i çağıran seçer: ev dizini, üstü ya da içindeki sıradan bir klasör geçici sayılmaz."""
+    """Sistemin geçici dizini. `TMPDIR`i çağıran seçer: ev dizini, üstü ya da adında `tmp`/`temp` geçmeyen
+    sıradan bir klasör geçici sayılmaz."""
     import tempfile
     t, ev = os.path.normpath(tempfile.gettempdir()), os.path.normpath(_home())
-    ici = t.startswith(ev + os.sep)
-    if t == ev or ev.startswith(t.rstrip(os.sep) + os.sep) \
-            or ici and not {"tmp", "temp", ".tmp", ".cache"} & set(t[len(ev):].lower().replace("\\", "/").split("/")):
+    bag = t[len(ev):] if t.startswith(ev + os.sep) else t
+    if t == ev or ev.startswith(t.rstrip(os.sep) + os.sep) or not (
+            t.startswith("/var/folders/") or {"tmp", "temp", ".tmp", ".cache"} & set(bag.lower().replace("\\", "/").split("/"))):
         return _FX_TMP[0]
     return t
 

@@ -9,7 +9,7 @@ Fewer interruptions, and a real PIN for the few jobs that cannot be undone (S-14
 - **Three approval levels, the same in OpenCode, Claude Code, agy and on Telegram.** Most work needs no approval,
   reversible but far-reaching jobs take one tap, and irreversible ones take your PIN. The table is in
   docs/uzak-onay.md. Out of 66 commands the gate had refused in a week, 49 now run without asking, 11 take one tap and 6
-  take the PIN. Of all 6,646 shell commands of that week, 99.5% run without asking.
+  take the PIN. Of all 6,672 shell commands of that week, 99.6% run without asking.
 - **`bellek iste --neden "<why>" -- <command>`: the agent asks instead of handing you a command to paste.** You answer
   on screen, in your terminal or on Telegram; bellek runs exactly what it showed, once. `github-yaz` still works as the
   old name.
@@ -41,6 +41,7 @@ Security fixes in the approval path:
 - Commits made while an approval was waiting could be pushed with it. The approved commits are now pinned.
 - The delete check missed `rm -rf` after a command substitution on the same line.
 - A root command can no longer run a script, program or working directory that the agent can change after you approve.
+- A `gh` write can no longer carry a secret file or a vault file, also in a compound command or through a pipe.
 - `gh` writes the gate did not know (issues, labels, new subcommands) passed unasked. Only known reads pass now;
   reversible work in your own repositories still needs no approval.
 - Deletes through `xargs`, `rsync --delete`, `{a,b}` patterns and Python or Node code are now recognised.

@@ -1446,8 +1446,8 @@ kanıtlar (S-142).
 **S-144: üç onay düzeyi tek tabloda; gerçek PIN geri geldi (2026-12-14, 0.93.0).** Kullanıcının amacı: herhangi bir CLI ve
 Telegram ile bütün ajan işleri, aşırı koruma olmadan; çoğu iş onaysız ya da tek dokunuşla, yalnız çok tehlikeli iş PIN'le.
 Ölçüm (7 gün, 66 benzersiz kabuk reddi yeniden oynatıldı): 64'ü 0.92.0'da da reddediliyordu, çoğu okuma ya da yalnız
-metindi. Yeni motorda 49'u onaysız, 11'i tek dokunuş, 6'sı PIN; aynı haftanın 6646 kabuk komutunun
-%99,5'i sorulmadan geçer. Karar: `bellek/duzey.py` tek tablo; kapılar yerinde kalır
+metindi. Yeni motorda 49'u onaysız, 11'i tek dokunuş, 6'sı PIN; aynı haftanın 6672 kabuk komutunun
+%99,6'sı sorulmadan geçer. Karar: `bellek/duzey.py` tek tablo; kapılar yerinde kalır
 ama onaysız işi geçirir, ötekini `bellek iste`ye yönlendirir; `iste` bütün kanallardan sorar, içeriği sabitler, onaydan
 sonra yeniden hazırlayıp karşılaştırır ve bir kez çalıştırır. S-142'nin 4 haneli kodu kalktı: aynı sohbete gelip oraya
 yazıldığı için belirteci okuyan ajana karşı bir şey kanıtlamıyordu. PIN türevi ve deneme sayacı root yardımcısındadır
@@ -1458,8 +1458,8 @@ metni sessizce kesiliyordu; `GH_REPO` verilince onayda başka depo görünüyord
 silme denetimi `x=$(…); rm -rf …` satırında silmeyi görmüyordu. `commit --onayla` artık commit'lenmiş not bulgusunu da
 kapatır ([@z6fk]); çalışma ağacındaki not değişikliği yine yalnız `--geri-al` ile döner. Gölge sınıflarından
 `yikici_silme`, `disari_gonderim`, `odeme` ve yeni `sir_sizdirma` varsayılan olarak zorlanır (ret = onay yolu); `sir_okuma`
-gölgede kalır. Yayın öncesi bağımsız inceleme sekiz bulgu
-verdi, hepsi kapandı (`tests/test_duzey_inceleme.py`): `iste` başka kasa gösterilerek atlatılamaz; bileşik betikte
+gölgede kalır. Yayın öncesi üç tur bağımsız inceleme 33 bulgu
+verdi, hepsi kapandı (`tests/test_duzey_inceleme*.py`): `iste` başka kasa gösterilerek atlatılamaz; bileşik betikte
 gönderim taraması ve insan kapıları çalışır; root komutu kullanıcının yazabildiği kodu çalıştıramaz; `gh`de okuma izin
 listesi vardır (tanınmayan iş sorulur); vault'ta izin/kanca dosyasına dokunan git işi PIN'dir; çoklu `pushurl` ve gizli
 karakterler onayda görünür. Reddedilen seçenek: kapıları kaldırıp yalnız Telegram'a güvenmek; tek dokunuş aynı kullanıcıdaki süreçten

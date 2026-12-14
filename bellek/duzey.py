@@ -111,6 +111,10 @@ def _gh_ayikla(words: list[str]) -> tuple[str, str, list[str]]:
     return alt, _GH_ESAD.get(islem, islem), words[(konum[1] if len(konum) > 1 else konum[0] if konum else 0) + 1:]
 
 
+# `"$(cat <<'E' … E)"`: tırnaklı heredoc olduğu gibi metindir.
+_HEREDOC_METNI = re.compile(r"\$\(\s*cat\s*<<-?\s*'(\w+)'[ \t]*\n(.*)\n[ \t]*\1\s*\)", re.S)
+
+
 def _gh_api_duzeyi(kalan: list[str]) -> tuple[str, str]:
     from .githubyaz import _GH_API_YAZ, api_coz, api_yontemi
     y, (ops, konum) = api_yontemi(kalan), api_coz(kalan)
@@ -121,6 +125,7 @@ def _gh_api_duzeyi(kalan: list[str]) -> tuple[str, str]:
         # GraphQL hep POST'tur: yalnız metni TAMAMEN görünen ve değişiklik içermeyen sorgu okumadır (`$ad` sorgunun kendi
         # değişkeni de olabilir: metin `query`/`{` ile başlıyorsa öyle sayılır).
         sorgu = [v.split("=", 1)[1].strip() for v in alanlar if v.startswith("query=")]
+        sorgu = [m[2].strip() if (m := _HEREDOC_METNI.fullmatch(v)) else v for v in sorgu]
         gizli = any(v.startswith("@") or "$(" in v or "`" in v or not re.match(r"query\b|\{|fragment\b", v) for v in sorgu)
         if girdi or gizli or any(re.search(r"\bmutation\b", v) for v in alanlar):
             return PIN, ad
@@ -191,7 +196,8 @@ def gh_izinli(words: list[str], cwd: str, vault: Path | None) -> bool:
                     and not a.startswith(("--notes=", "--title=")))
         return not gizli and izinli_depo(vault, githubyaz.gh_etkin_depo(words, cwd))
     secenek = {a.split("=", 1)[0] for a in kalan if a.startswith("-")}
-    if islem not in GH_GERI.get(alt, ()) or "--admin" in secenek or islem == "close" and secenek & {"-d", "--delete-branch"}:
+    if islem not in GH_GERI.get(alt, ()) or "--admin" in secenek \
+            or islem == "close" and any(a == "--delete-branch" or re.match(r"-[^-cR]*d", a) for a in secenek):
         return False
     kendi = kendi_sahip(vault)
     konum, acik = githubyaz._konum_depo(words), githubyaz.gh_depo_secenegi(words)
@@ -202,6 +208,26 @@ def gh_izinli(words: list[str], cwd: str, vault: Path | None) -> bool:
 def gh_betik_onaysiz(script: str, cwd: str, vault: Path | None) -> bool:
     """Betikteki bütün `gh` çağrıları onaysız düzeyde mi (kapı, yazma işaretini buna göre bırakır ya da kaldırır)?"""
     return all(d == ONAYSIZ and not yasak for d, _ne, yasak, _w in _gh_cagrilari(script, cwd, vault))
+
+
+def _gh_stdin(betik: str) -> list[str] | None:
+    """`gh … -F -`nin standart girdisini besleyen sözcükler: borudaki önceki komutlar ve `<` dosyaları; heredoc metni dosya
+    değildir. Kaynak belirlenemezse (alt kabuk, iç içe betik) None: çağıran betiğin bütün komutlarına bakar."""
+    out: list[str] = []
+    bulundu = False
+    for satir in shellgate._strip_heredocs(betik.replace("\\\n", " "))[0]:
+        for hat in shellgate._sir_pipelines(shellgate._tokens(satir)):
+            for i, seg in enumerate(hat):
+                soz, girdi = shellgate._fx_split(seg)
+                soz = shellgate._unwrap(soz)
+                if not soz or shellgate._cmd(soz[0]) != "gh":
+                    continue
+                bulundu = True
+                once = [x for s in hat[:i] for x in s]
+                if not {"<<", "<<-", "<<<"} & set(seg) and not girdi and (not once or {"}", "done", "fi"} & set(once)):
+                    return None
+                out += [*once, *girdi]
+    return out if bulundu else None
 
 
 def _gh_cagrilari(script: str, cwd: str, vault: Path | None) -> list[tuple[str, str, str | None, list[str]]]:
@@ -219,12 +245,14 @@ def _gh_cagrilari(script: str, cwd: str, vault: Path | None) -> list[tuple[str, 
             yasak = None
             if gh_duzeyi(w)[0] != ONAYSIZ:
                 # Dosya ikame (`"$(cat .env)"`) ya da boru (`cat .env | gh … -F -`) ile de girebilir.
-                sozcuk = [*w, *(x for a in w[1:] if "<<" not in a for m in shellgate._SUBST.findall(a)
-                                for x in shellgate._tokens(m[0] or m[1]))]
+                ek = [x for a in w[1:] if "<<" not in a for m in shellgate._SUBST.findall(a)
+                      for x in shellgate._tokens(m[0] or m[1])]
                 if any(a == "-" or a.endswith("=-") for a in w[1:]):
-                    sozcuk += [x for c, _ in cagrilar if c is not w for x in c[1:]]
+                    akan = _gh_stdin(b)
+                    ek += akan if akan is not None else [x for c, _ in cagrilar if c is not w for x in c[1:]]
                 try:
-                    githubyaz._dosya_denetimi(sozcuk, d, vault)
+                    githubyaz._dosya_denetimi(["gh", *w[1:]], d, vault)
+                    githubyaz._dosya_denetimi(["", *ek], d, vault)
                 except githubyaz.GithubYazError as e:
                     yasak = str(e)
             out.append((duz, ne, yasak, w))

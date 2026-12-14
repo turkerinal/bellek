@@ -285,9 +285,9 @@ class _Cozum:
         return bag
 
     def _desen(self, n, gor: frozenset) -> list[str] | None:
-        """`kok.rglob(desen)` / `glob.glob(yol)`: eşleşenlerin yeri. Desen yeniden üretilebilen bir klasör adıysa o ad
-        korunur, değilse kökün kendisi (altındaki her şey gidebilir)."""
-        from .shellgate import URETILEN
+        """`kok.rglob(desen)` / `glob.glob(yol)`: eşleşenlerin yeri. Dar desen `find -name` gibi işaretlenir (kök proje klasörünün
+        kendisiyse sıradan temizlik), değilse kökün kendisi (altındaki her şey gidebilir)."""
+        from .shellgate import _FX_SUZULEN, _find_dar
         desen = _sabit(n.args[0])
         if isinstance(n.func, ast.Attribute) and _sahip(n.func) != "glob":
             kok = self.yol(n.func.value, gor)
@@ -299,7 +299,8 @@ class _Cozum:
             desen = desen.rsplit("/", 1)[-1]
         if kok is None:
             return None
-        return [k.rstrip("/") + "/**/" + desen if desen in URETILEN else k or "/" for k in kok]
+        dar = desen is not None and "/" not in desen and _find_dar([".", "-name", desen])
+        return [k.rstrip("/") + "/" + _FX_SUZULEN if dar else k or "/" for k in kok]
 
     def yol(self, n, gor: frozenset = frozenset()) -> list[str] | None:
         """İfadenin alabileceği sabit yollar (`Path("a") / "b"`, `expanduser("~/x")`, `mkdtemp()`); bilinmiyorsa None."""
