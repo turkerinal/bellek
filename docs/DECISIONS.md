@@ -1459,3 +1459,12 @@ kapatır ([@z6fk]); çalışma ağacındaki not değişikliği yine yalnız `--g
 `yikici_silme`, `disari_gonderim`, `odeme` ve yeni `sir_sizdirma` varsayılan olarak zorlanır (ret = onay yolu); `sir_okuma`
 gölgede kalır. Reddedilen seçenek: kapıları kaldırıp yalnız Telegram'a güvenmek; tek dokunuş aynı kullanıcıdaki süreçten
 taklit edilebildiği için geri alınamaz işlerde yetmez. Kalan riskler: docs/RESIDUAL-RISK.md "Approval channel".
+
+**S-145: tur ekinde konuların payı sınırlı (2026-12-14, 0.93.0).** Ölçüm (gerçek mesajlar, kasa kopyasında yeniden
+oynatma): mesajda adı geçen kalabalık konu (27 kural) eki en yeni kurallarıyla dolduruyor, 421 turun 98'inde arama
+bütçesiz kalıyordu. Karar: konular bütçenin en çok 0,67'sini alır (`topic_share_max`); sığmayan konunun kuralları aramada
+mesajla ilgisine göre yarışır, gelmeyenler "+N" satırında sayılır. Sınama örneği (45 mesaj, 22'sinde ilgili kayıt
+biliniyor): doğru kayıt ilk 5'te 14 → 18, ilgisiz oranı %87 → %81, ekte en az bir doğru kayıt 21 → 20 (genel "bellek
+sağlıklı mı" mesajları). Holdout 1-5 değişmedi; konu kaydı içermedikleri için bu değişikliği sınamazlar. Alınmayan:
+anlamca uzak sözcüksel isabeti düşürmek (holdout 1 recall@5 0,954 → 0,762). Sınır: tek etiketleyici (ajan), küçük örnek;
+eklenen kayıtların yaklaşık beşte dördü hâlâ ilgisiz.
