@@ -17,6 +17,7 @@ Kod çalıştırılmaz. Çözümlenemeyen kod için `incele` None döner; çağ�
 from __future__ import annotations
 
 import ast
+import fnmatch
 import re
 import warnings
 
@@ -299,6 +300,8 @@ class _Cozum:
             desen = desen.rsplit("/", 1)[-1]
         if kok is None:
             return None
+        if any(fnmatch.fnmatchcase(".git", x) and x.startswith(".") for x in (_sabit(n.args[0]) or "").split("/")):
+            return [k if ".git" in k.split("/") else k.rstrip("/") + "/.git" for k in kok]
         dar = desen is not None and "/" not in desen and _find_dar([".", "-name", desen])
         return [k.rstrip("/") + "/" + _FX_SUZULEN if dar else k or "/" for k in kok]
 
