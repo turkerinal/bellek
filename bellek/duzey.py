@@ -238,12 +238,30 @@ def _gh_stdin(betik: str) -> list[str]:
 # Adı geçse de içeriğini çıktıya taşımayan komutlar.
 _OKUMAZ = frozenset({"source", ".", "chmod", "ls", "rm", "touch", "test", "[", "echo", "printf", "cd", "pushd", "mkdir", "stat"})
 _GIRDI = re.compile(r"""(?<![<&])<(?![<(&])\s*["']?([^\s;|&<>()"']+)""")
+_HAFIZA_OKUR = frozenset({"recall", "show", "card", "recap", "konu", "proposals"})  # çıktısı kasa içeriği olan alt komutlar
+
+
+def _hafiza_okur(c: list[str], betik: str) -> bool:
+    """Komut `bellek recall …` gibi kasa içeriğini basıyor mu (`>/dev/null` hariç)?"""
+    alt = next((b for a, b in zip(c[:3], c[1:4]) if shellgate._cmd(a) == "bellek"), "")
+    return alt in _HAFIZA_OKUR and not re.search(rf"\bbellek\S*\s+{alt}\b[^;|\n]*>\s*/dev/null", betik)
+
+
+def _kasa_deseni(x: str, cwd: str, vault: Path | None) -> bool:
+    """`<kasa>/notes/*.md`: desen dosya değildir, önündeki klasöre bakılır."""
+    m = re.search(r"[*?\[{]", x)
+    if vault is None or not m or x.startswith("-"):
+        return False
+    ust = os.path.join(cwd, os.path.expanduser(x[:m.start()].rpartition("/")[0] or ("/" if x.startswith("/") else ".")))
+    return os.path.isdir(ust) and shellgate._vault_ici(ust, vault)
 
 
 def _okunan(c: list[str], betik: str) -> list[str]:
     """Komutun içeriğini okuyabileceği dosya adayları."""
     prog = shellgate._cmd(c[0])
-    if prog in ("echo", "printf") and "xargs" in betik:
+    if prog == "bellek":
+        return []
+    if prog in ("echo", "printf", "ls") and "xargs" in betik:
         return c[1:]  # adı boruyla okuyan komuta geçer
     if prog in _OKUMAZ or prog == "git" and c[1:2] and c[1] in ("add", "rm", "check-ignore", "commit"):
         return []
@@ -256,9 +274,13 @@ def _dolayli_kaynak(betik: str, cagrilar: list, cwd: str, vault: Path | None) ->
     """Betikte `gh` dışındaki bir komut sır ya da kasa dosyası okuyor mu? İçerik ara dosya, değişken, işlev ya da iç kabukla
     `gh`ye geçebilir; hangi yoldan geçtiği izlenmez, kullanıcıya sorulur (tek dokunuş)."""
     from . import githubyaz
+    if vault is not None and any(_hafiza_okur(c, betik) for c, _d in cagrilar):
+        return "betik hafıza kaydı okuyor"
     girdi = _GIRDI.findall(betik)
     isler = [(_okunan(c, betik), d or cwd) for c, d in cagrilar if shellgate._cmd(c[0]) != "gh"]
     for soz, d in [*isler, *((girdi, d) for d in dict.fromkeys([cwd, *(d or cwd for _c, d in cagrilar)]))]:
+        if any(_kasa_deseni(x, d, vault) for x in soz):
+            return "betik kasa dosyalarını okuyor"
         try:
             githubyaz._dosya_denetimi(["", *soz], d, vault)
         except githubyaz.GithubYazError as e:

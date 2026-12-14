@@ -43,7 +43,7 @@ Security fixes in the approval path:
 - A root command can no longer run a script, program or working directory that the agent can change after you approve.
 - A command after `$(…);` on the same line was invisible to the gate: `T=$(date); git push --force` passed unasked.
 - A `gh` write can no longer carry a secret file or a vault file, also through a pipe or `$(…)`. When another command in
-  the same script reads such a file, the write takes one tap.
+  the same script reads such a file or runs `bellek recall`, the write takes one tap.
 - `gh` writes the gate did not know (issues, labels, new subcommands) passed unasked. Only known reads pass now;
   reversible work in your own repositories still needs no approval.
 - Deletes through `xargs`, `rsync --delete`, `{a,b}` patterns and Python or Node code are now recognised.

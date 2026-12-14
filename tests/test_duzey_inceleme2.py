@@ -446,6 +446,19 @@ class TestYedinciTur(Taban):
                 self.assertEqual(self.duzey(bas + son).duzey, P, bas + son)
         self.bekle(O, "T=$(date); git status", "T=$(echo $(date)); echo \"$T\"; git log -1", "echo ');' && git status")
 
+    def test_hafiza_ciktisi_sorulmadan_gitmez(self):
+        v, r = self.root, self.repo
+        (v / "notes").mkdir(exist_ok=True)
+        (v / "notes" / "a.md").write_text("x\n", encoding="utf-8", newline="\n")
+        self.sorar(f"{v}/bellek recall x > o.txt; gh issue comment 3 -F o.txt", f"{v}/bellek recall x | tee o.txt; gh issue comment 3 -F o.txt",
+                   f"cd {v} && ./bellek recall x > {r}/o.txt; cd {r}; gh issue comment 3 -F o.txt", f"(cd {v} && ./bellek show x) | gh issue comment 3 -F -",
+                   f"cd {v}/notes; cat *.md > {r}/o.txt; cd {r}; gh issue comment 3 -F o.txt", f"ls {v}/notes/a.md | xargs cat > o.txt; gh issue comment 3 -F o.txt",
+                   f"cat {v}/notes/*.md | gh issue comment 3 -F -", f"B=$({v}/bellek recall x); gh issue comment 3 -b \"$B\"",
+                   f"cat {v}/note{{s,x}}/a.md > o.txt; gh issue comment 3 -F o.txt", f"python3 {v}/bellek recall x > o.txt; gh issue comment 3 -F o.txt")
+        self.bekle(O, f"cd {v} && ./bellek write --kind fact --text 'a [b] *'; cd {r}; gh pr create -f", "ls *.py | xargs wc -l; gh pr create -f",
+                   "gh pr create -t 'bellek recall hızlandı' -b '`bellek recall x > o.txt` artık hızlı'",
+                   "gh issue comment 3 -F - <<'E'\n$ bellek recall x > o.txt\nE", "cat src/*.py | wc -l; gh pr create -f")
+
     def test_gundelik_gh_isleri(self):
         (self.repo / ".env").write_text("A=1\n", encoding="utf-8", newline="\n")
         for b in ("cp .env.example .env; bash test.sh > o.txt 2>&1; gh issue comment 3 -F o.txt",
