@@ -1030,6 +1030,8 @@ def _calls(seg: list[str], env: dict[str, str] | None = None,
     name = lambda s: Path(s.lstrip("`")).name  # noqa: E731
     if name(w[0]) == "sudo":
         return [w], False
+    if name(w[0]) == "command" and len(w) > 1 and re.fullmatch(r"-p?[vV]p?", w[1]):
+        return [], False  # `command -v sudo`: yalnız nerede olduğunu söyler, çalıştırmaz
     if name(w[0]) in _EXEC_WRAPPERS:
         res: list[list[str]] = []
         unres = False
@@ -1097,12 +1099,29 @@ def _drop_data_heredocs(script: str) -> str:
                 out.append(w[0])
         return out
 
+    calisan = []
     for line in lines:
         for n in names(line):
             b = Path(n).name or n  # Path(".").name boştur
             if n in _RUNNERS or b in _RUNNERS or b in shellgate.SHELLS or b.startswith(("python", "perl", "ruby", "node")) \
                     or (n.startswith("./") or ("/" in n and b not in _HEREDOC_SINKS)):
-                return script
+                calisan.append(line)
+                break
+
+    def kullanilir(i: int) -> bool:
+        """Gövdenin yazıldığı dosya betikte çalıştırılıyor olabilir mi? Çalıştırıcı yoksa hayır; varsa yalnız dosyanın
+        adı çalıştırıcı satırlarda hiç geçmiyor ve o satırlar dosyayı toplu (glob, dizin, boru, değişken) alamıyorsa
+        hayır (S-144: `cat > README.md <<EOF … EOF; chmod 644 C.md` bir çağrı değildir)."""
+        if not calisan:
+            return False
+        t = [x for seg in shellgate._segments(shellgate._tokens(lines[i])) if any(y.startswith("<<") for y in seg) for x in seg]
+        hedef = [t[k + 1] for k, x in enumerate(t[:-1]) if shellgate._REDIR.match(x)]
+        hedef += [x for x in t[t.index("tee") + 1:] if not x.startswith(("-", "<", ">", "&", "|"))] if "tee" in t else []
+        adlar = [Path(h).name for h in hedef if not h.startswith("/dev/")]
+        if not adlar or any("$" in a or "`" in a or not a for a in adlar) or lines[i] in calisan:
+            return True
+        return any(a in c or any(ch in c for ch in "*?$`|{") for a in adlar for c in calisan)
+
     kept: list[str] = []
     for i, line in enumerate(lines):
         kept.append(line)
@@ -1110,10 +1129,42 @@ def _drop_data_heredocs(script: str) -> str:
             continue
         quoted = all(m.group(2) for m in shellgate._HEREDOC.finditer(line))
         data = (not _PIPE_SHELL.search(line) and all(Path(n).name in _HEREDOC_SINKS for n in names(line))
-                and (quoted or not any("$(" in b or "`" in b for b in bodies[i])))
-        if not data:
-            kept += bodies[i]
+                and (quoted or not any("$(" in b or "`" in b for b in bodies[i])) and not kullanilir(i))
+        # Bitiş satırı da yazılır: yoksa sonraki çözümleme gövdeyi betiğin sonuna dek uzatır.
+        for b, m in zip(bodies[i], shellgate._HEREDOC.finditer(line)):
+            kept += [m.group(3)] if data else [b, m.group(3)]
     return "\n".join(kept)
+
+
+_YONLENDIRME = re.compile(r"\d*[<>]+&?\d*|\d+|/dev/null")
+
+
+def _python_ayikla(script: str) -> tuple[str, list[str]]:
+    """Python heredoc gövdelerini betikten çıkarır; yerine kodun GERÇEKTEN başlattığı alt süreç komutlarını döndürür
+    (S-144). Koddaki metin (`s.replace('… sudo …')`, dosyaya yazılan belge) çağrı değildir. Çözümlenemeyen ya da opak
+    (`exec`, `getattr`) kod eskisi gibi betikte kalır ve satır satır taranır."""
+    import shlex
+
+    from . import pykod, shellgate
+    if "<<" not in script or "python" not in script:
+        return script, []
+    lines, bodies = shellgate._strip_heredocs(script.replace("\\\n", " "))
+    kalan, alt = [], []
+    for i, line in enumerate(lines):
+        kalan.append(line)
+        if i not in bodies:
+            continue
+        adlar = [Path(w[0]).name for seg in shellgate._segments(shellgate._tokens(line))
+                 if (w := shellgate._unwrap([t for t in seg if t != "<<"]))]
+        for b, m in zip(bodies[i], shellgate._HEREDOC.finditer(line)):
+            s = pykod.incele(b) if len(adlar) and all(a.startswith("python") or a in _HEREDOC_SINKS | {"cd", "set"}
+                                                      for a in adlar) and not _PIPE_SHELL.search(line) else None
+            if s is None or s.kodlar or s.opak:
+                kalan += [b, m.group(3)]
+                continue
+            kalan.append(m.group(3))
+            alt += [shlex.join(w) for w, _d in s.argvler] + [m for m, _d in s.betikler]
+    return "\n".join(kalan), [a for a in alt if "sudo" in a.replace("'", "").replace('"', "").replace("\\", "")]
 
 
 def check(script: str | None, allowed: list[str] | None = None,
@@ -1128,7 +1179,11 @@ def check(script: str | None, allowed: list[str] | None = None,
     if not script or ("sudo" not in plain and "SUDO_ASKPASS" not in script):
         return None, []
     from . import shellgate
-    script = _drop_data_heredocs(script)
+    script, alt = _python_ayikla(_drop_data_heredocs(script))
+    for a in alt:  # python'un çalıştırdığı alt süreçler: kabuk komutu gibi denetlenir
+        red, _ = check(a, allowed, direct_ok)
+        if red:
+            return red, []
     clean = _sanitize_script(script)
     hidden = [m.group(0) for m in _QUOTED.finditer(clean) if _SUDO.search(m.group(0))]
     env, aliases = _collect_bindings(script, shellgate)
@@ -1159,6 +1214,9 @@ def check(script: str | None, allowed: list[str] | None = None,
         # `-l/--list` komut verilse de yalnız sorgular; `-k/-K/-V` ise YALNIZCA tek başına zararsızdır:
         # `sudo -k KOMUT` KOMUTU çalıştırır (yalnız önbelleği yok sayar), izin listesini/onayı atlatırdı.
         if rest and (rest[0] in _LIST_ONLY or (rest[0] in _HARMLESS and len(rest) == 1)):
+            continue
+        # `sudo -n true` şifresiz yetki var mı diye YOKLAR (ölçümdeki retlerin 2'si); hiçbir şey değiştirmez.
+        if [x for x in rest if not _YONLENDIRME.fullmatch(x)] == ["true"] and len(rest) < len(c[1:]):
             continue
         n = _match(c, allowed)
         if n and direct_ok:

@@ -29,6 +29,8 @@ import re
 import shlex
 from pathlib import Path
 
+from . import pykod
+
 # Kabuk komutu taşıyan araç adları (Claude Code `Bash`, Codex `shell`/`exec_command`, Gemini vb.).
 SHELL_TOOLS = frozenset({"Bash", "bash", "shell", "exec_command", "local_shell", "run_shell_command",
                          "run_terminal_cmd", "terminal", "run_command", "send_command_input"})  # son ikisi agy
@@ -141,6 +143,21 @@ class _CodeOut(list):
     def __init__(self):
         super().__init__()
         self.codes: list[str] = []
+
+
+class _KomutOut(list):
+    """Yazma hedefi listesi + betikteki bütün basit komutlar (sarmalayıcısız sözcükler, çözülemeyen ad dahil)."""
+
+    def __init__(self):
+        super().__init__()
+        self.komutlar: list[tuple[list[str], str | None]] = []
+
+
+def commands(script: str, cwd: str) -> list[tuple[list[str], str | None]]:
+    """Betiğin çalıştırdığı basit komutlar (`bash -c`, `$(…)`, `eval`, python alt süreçleri dahil) ve dizinleri."""
+    out = _KomutOut()
+    _script(script or "", _Ctx(Path(cwd)), out, None, 0)
+    return out.komutlar
 
 
 def interpreter_code(script: str, cwd: str, vault: Path | None = None) -> list[str]:
@@ -393,6 +410,8 @@ def _segment_in(seg: list[str], cwd: Path, out: list, vault, depth: int, bodies:
     words = _unwrap(words, cwd, box)
     if not words:
         return cwd
+    if isinstance(out, _KomutOut):
+        out.komutlar.append((list(words), str(cwd.cwd) if cwd.cwd is not None else None))
     if box:  # yönlendirmeler yukarıda kabuğun dizininde çözüldü; komutun kendisi `env -C` dizininde çalışır
         cwd = _chdir_ctx(box, cwd)
     if _unresolvable_cmd(words[0]):
@@ -456,7 +475,7 @@ def _segment_in(seg: list[str], cwd: Path, out: list, vault, depth: int, bodies:
         for c in ([code] if code is not None else []) + list(bodies):
             if isinstance(out, _CodeOut):
                 out.codes.append(c)
-            _code(c, cwd, out, vault)
+            _code(c, cwd, out, vault, name, depth)
         return cwd
     if name == "mv":
         t_opt = _opt_value(args, ("-t", "--target-directory"))
@@ -877,14 +896,42 @@ def _flag_value(args: list[str], letter: str) -> str | None:
     return None
 
 
-def _code(code: str, cwd: Path, out: list, vault) -> None:
-    """Yorumlayıcı kodu: yazma belirtisi varsa koddaki her yol dizgesi aday hedeftir."""
-    if not code or not _CODE_WRITE.search(code):
+def _code(code: str, cwd: Path, out: list, vault, name: str = "", depth: int = 0) -> None:
+    """Yorumlayıcı kodu. Python çözümlenir (`pykod`, S-144): yalnız yazılan ya da nereye gittiği bilinmeyen dizge aday,
+    alt süreç çağrıları kabuk komutu gibi taranır. Öteki diller ve çözümlenemeyen kod: yazma belirtisi varsa koddaki
+    her yol dizgesi aday hedeftir."""
+    if not code or depth > _MAX_DEPTH:
         return
-    for _, s in _STR.findall(code):
-        s = s.lstrip("+<>").strip()
-        if s and "\n" not in s and len(s) < 400 and not re.search(r"\s{2,}|[{}]", s):
-            _add(s, cwd, out, vault)
+    s = pykod.incele(code) if name.startswith(("python", "pypy")) else None
+    if s is None:
+        if _CODE_WRITE.search(code):
+            for _, d in _STR.findall(code):
+                _kod_yolu(d, cwd, out, vault)
+        return
+    yerler = [cwd]
+    for d in s.dizinler:
+        yerler.append(_Ctx(_resolve(d, cwd), cwd.env))
+    if s.yazar:
+        for d, kesin in s.yollar:
+            for y in yerler:
+                # Kasa kökü (`"."`, yolun kendisi) bir dizindir: kod dosya yazarak ona yazamaz, yalnız silip taşıyabilir.
+                p = None if kesin or s.yikici or not d else _resolve(d, y)
+                if p is None or not _is_vault_or_ancestor(p, vault):
+                    _kod_yolu(d, y, out, vault, kesin)
+    for words, d in s.argvler:
+        for y in yerler if d is None else [_Ctx(_resolve(d, cwd), cwd.env)]:
+            _segment(list(words), _Ctx(y.cwd, y.env), out, vault, depth + 1, [], [])
+    for metin, d in s.betikler:
+        for y in yerler if d is None else [_Ctx(_resolve(d, cwd), cwd.env)]:
+            _script(metin, _Ctx(y.cwd, y.env), out, vault, depth + 1)
+    for k in s.kodlar:
+        _code(k, cwd, out, vault, name, depth + 1)
+
+
+def _kod_yolu(s: str, cwd, out: list, vault, kesin: bool = False) -> None:
+    s = s.lstrip("+<>").strip()
+    if s and "\n" not in s and len(s) < 400 and not re.search(r"\s{2,}|[{}]", s):
+        (_add_destructive if kesin else _add)(s, cwd, out, vault)
 
 
 # ---------------------------------------------------------------- git
@@ -931,15 +978,9 @@ def _git(args: list[str], cwd: Path, out: list, vault) -> None:
         op = next((r for r in rest if not r.startswith("-")), None)
         if op not in ("add", "remove", "rm", "rename", "set-url", "set-head", "set-branches", "prune", "update"):
             return
-    elif sub in GIT_READ_UNLESS_ARGS:
-        if sub == "config":
-            if not rest or any(r in GIT_CONFIG_READ for r in rest):
-                return
-        elif not [r for r in rest if not r.startswith("-")] and not any(
-                r in ("-d", "-D", "-m", "-M", "-c", "-C", "-f", "--delete", "--move", "--force", "-u",
-                      "--set-upstream-to", "--unset-upstream", "--edit-description") for r in rest):
-            return
-    elif sub not in GIT_WRITE:
+    elif sub not in GIT_WRITE and sub not in GIT_READ_UNLESS_ARGS:
+        return
+    elif _git_okur(sub, rest):
         return
     if sub == "push" and isinstance(out, _PushOut):
         # Gönderim kapısı (`pushgate`): hangi depodan, hangi argümanlarla. Çözülemeyen dizin/depo None kalır;
@@ -958,6 +999,72 @@ def _git(args: list[str], cwd: Path, out: list, vault) -> None:
     except OSError:
         return
     out.append(str(Path(vault) / ".git" / f"(git {sub})"))
+
+
+def _uzun_mu(a: str, adlar) -> bool:
+    """`a` verilen uzun seçeneklerden biri ya da git'in kabul ettiği KISALTMASI mı (`--del` → `--delete`, `--rec=x`)?"""
+    k = a.split("=", 1)[0]
+    return len(k) > 2 and k.startswith("--") and any(x.startswith(k) for x in adlar)
+
+
+_GIT_LISTE = frozenset({"-l", "--list", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at",
+                        "--show-current", "-r", "--remotes", "-a", "--all", "-v", "-vv", "--verbose", "--sort", "--format",
+                        "--column"})
+_GIT_DAL_YAZ = ("--delete", "--move", "--copy", "--force", "--set-upstream-to", "--unset-upstream", "--edit-description",
+                "--track", "--create-reflog")
+_GIT_CONFIG_YAZ = ("--unset", "--unset-all", "--add", "--replace-all", "--edit", "--rename-section", "--remove-section")
+
+
+def _git_okur(sub: str, rest: list[str]) -> bool:
+    """Yazabilen bir git alt komutunun BU kullanımı yalnız okuyor mu (S-144)? Emin olunamayan hayır."""
+    poz = [r for r in rest if not r.startswith("-")]
+    if sub == "fetch":  # uzak izleme adlarını tazeler; yerel dala yazan refspec (`a:b`, `+a`) ve program seçeneği hariç
+        return not any(":" in r or r.startswith("+") for r in poz[1:]) and not any(
+            _uzun_mu(r, ("--upload-pack", "--refmap", "--update-head-ok", "--force", "--set-upstream")) or r in ("-f", "-u")
+            or r.startswith("--upload") for r in rest)
+    if sub == "config":
+        if any(r in GIT_CONFIG_READ for r in rest):
+            return True
+        if any(_uzun_mu(r, _GIT_CONFIG_YAZ) or r == "-e" for r in rest):
+            return False
+        if poz[:1] in (["get"], ["list"]):
+            return True
+        if poz[:1] in (["set"], ["unset"], ["edit"], ["rename-section"], ["remove-section"]):
+            return False
+        # `git config [--global] anahtar`: okuma. `--global` yazması kasanın deposuna dokunmaz; git'e kod çalıştırtan
+        # anahtarlar (kanca yolu, takma ad, süzgeç, `include`…) yine korunur.
+        if len(poz) <= 1:
+            return True
+        return "--global" in rest and not re.match(r"(core\.|alias\.|include|filter\.|diff\.|merge\.|credential|url\.|"
+                                                   r"gpg|init\.|uploadpack|receive|protocol|http|ssh|sequence|pager)",
+                                                   poz[0], re.I)
+    if sub in ("branch", "tag"):
+        kisa = {"branch": set("dDmMcCfut"), "tag": set("dasfmFu")}[sub]
+        uzun = _GIT_DAL_YAZ + (("--annotate", "--sign", "--message", "--file") if sub == "tag" else ())
+        for r in rest:
+            if r.split("=", 1)[0] not in _GIT_LISTE and _uzun_mu(r, uzun):
+                return False
+            if r.startswith("-") and not r.startswith("--") and set(r[1:]) & kisa:
+                return False
+        suzer = _GIT_LISTE - {"-v", "-vv", "--verbose", "--sort", "--format", "--column"}
+        return not poz or any(r.split("=", 1)[0] in suzer for r in rest)
+    ilk = poz[0] if poz else None
+    if sub == "worktree":
+        return ilk == "list"
+    if sub == "stash":
+        return ilk in ("list", "show") and rest[:1] == [ilk]
+    if sub == "notes":
+        return ilk in (None, "list", "show") and not any(r.startswith("-") for r in rest[:1])
+    if sub == "submodule":
+        return ilk in (None, "status", "summary")
+    if sub == "lfs":
+        return ilk in (None, "ls-files", "status", "env", "version")
+    if sub == "symbolic-ref":
+        return len(poz) == 1 and not any(r in ("-d", "-m") or _uzun_mu(r, ("--delete",)) for r in rest)
+    if sub == "apply":
+        return any(r in ("--check", "--stat", "--numstat", "--summary") for r in rest) and not any(
+            r in ("--apply", "--index", "--cached", "-3", "--3way") for r in rest)
+    return False
 
 
 # `gh` ile AĞA YAZAN alt komutlar (S-61): depoyu kuran/silen, içerik gönderen, kimlik değiştiren.
@@ -1117,12 +1224,10 @@ def _add(word: str, cwd: Path, out: list, vault) -> None:
             pass
 
 
-# Öneri kararı (`bellek proposals approve|reject`) yalnız kullanıcınındır: terminalde (TTY) ya da Telegram düğmesiyle
-# (`--kanal telegram`). Ajan kabuğundan bu çağrı hangi biçimde olursa olsun RET edilir; tırnak/ters bölü atılarak
-# bakılır (`pro"posals"`, `appr\ove`). Yanlış pozitif (aynı satırda iki kelimeyi geçen commit mesajı) bilerek kabul:
-# commit mesajı dosyadan (`git commit -F`) verilebilir. Değişkenle kurulan sözcük ve betik dosyası görülmez (best-effort);
-# ikinci katman CLI'nin ajan ortamı denetimidir.
-_ONERI_KARARI = re.compile(r"\bproposals\b[^\n]*\b(approve|reject)\b")
+# Öneri kararı ve `commit --onayla` insanındır. Ajan bunları kabuğundan ÇAĞIRABİLİR (S-144): motor kararı kendisi vermez,
+# kullanıcıya ekranda ve Telegram'da sorar. Kapının durdurduğu tek şey TAKLİTTİR: yönlendiricinin, kullanıcı düğmeye
+# bastıktan sonra kullandığı `--kanal telegram` bayrağı (argparse kısaltmaları dahil). Tırnak/ters bölü atılarak bakılır.
+# Değişkenle kurulan sözcük ve betik dosyası görülmez (en iyi çaba); ikinci katman CLI'nin ajan ortamı denetimidir.
 _ONERI_KANALI = re.compile(r"--kan[a-z]*[\s=]+telegram\b")
 
 
@@ -1132,14 +1237,37 @@ _KULLANICI_KABUGU_API = re.compile(r"/api/session/[^\s/'\"]+/shell(?![\w-])")
 def user_shell_api(script: str | None) -> bool:
     """Komut OpenCode sunucusunun KULLANICI kabuğu uç noktasını (`POST /api/session/<id>/shell`) mı çağırıyor?
     Bu uç nokta OpenChamber Run düğmesinin yoludur; ajan çağırırsa kullanıcı tıklamasını taklit eder."""
-    s = re.sub(r"[\"'\\]", "", (script or "").replace("\\\n", " "))
+    if "/shell" not in (script or ""):
+        return False
+    from .yetki import _drop_data_heredocs
+    s = re.sub(r"[\"'\\]", "", _drop_data_heredocs(script).replace("\\\n", " "))
     return bool(_KULLANICI_KABUGU_API.search(s))
 
 
 def proposal_decision(script: str | None) -> bool:
-    """Komut bir öneri onayı/reddi (ya da Telegram öneri kanalı) çağrısı içeriyor mu?"""
-    s = re.sub(r"[\"'\\]", "", (script or "").replace("\\\n", " "))
-    return bool(_ONERI_KARARI.search(s) or _ONERI_KANALI.search(s))
+    """Komut, yönlendiricinin insan kanalı bayrağını (`--kanal telegram`) taklit ediyor mu? Yalnız gerçek çağrıya bakılır:
+    not metni, commit iletisi ya da dosyaya yazılan içerik sayılmaz. `eval`/değişken komutla kurulan çağrı metinden."""
+    ham = re.sub(r"[\"'\\,]", " ", (script or "").replace("\\\n", " "))
+    dar = re.sub(r"[\"'\\]", "", (script or "").replace("\\\n", " "))
+    if not (_ONERI_KANALI.search(ham) or _ONERI_KANALI.search(dar)):
+        return False
+    try:
+        komutlar = commands(script, "/")
+    except Exception:  # noqa: BLE001 — çözülemeyen betik: eski, geniş karar
+        return True
+    for w, _cwd in komutlar:
+        ad = _cmd(w[0])
+        if _unresolvable_cmd(w[0]) or ad == "eval":
+            return True
+        if ad != "bellek" and not (ad in INTERPRETERS | SHELLS and any(
+                _cmd(a) in ("bellek", "cli.py") or a == "bellek.cli" for a in w[1:])):
+            continue
+        for k, a in enumerate(w):
+            anahtar, es, deger = a.partition("=")
+            if len(anahtar) > 4 and "--kanal".startswith(anahtar) and (
+                    deger if es else (w[k + 1] if k + 1 < len(w) else "")) == "telegram":
+                return True
+    return False
 
 
 # ---------------------------------------------------------------- sır okuma / sızdırma (gölge sınıf `sir_okuma`)
