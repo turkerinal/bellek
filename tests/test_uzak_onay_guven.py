@@ -1,9 +1,8 @@
 """S-141: uzak onayın güven kaynağı çağıranın ortamıyla (değişken, HOME, XDG) değiştirilemez.
 
-Saldırgan modeli: aynı kullanıcıyla `bellek` çağıran ajan kendi PIN'iyle sahte ayar yazar, motoru ona yönlendirir ve
+Saldırgan modeli: aynı kullanıcıyla `bellek` çağıran ajan kendi botuyla sahte ayar yazar, motoru ona yönlendirir ve
 isteği kendisi yanıtlar. Motor ayrı süreçte, gerçek varsayılanlarla koşar; hiçbir test kancası kullanılmaz."""
 
-import hashlib
 import json
 import os
 import subprocess
@@ -16,10 +15,9 @@ from unittest import mock
 
 from bellek import uzakonay
 
-from .uzak_ortam import kur_ortam
+from .uzak_ortam import TOKEN, kur_ortam
 
 KOK = Path(__file__).resolve().parents[1]
-SAHTE_PIN = "sahte-pin-1234"
 SAHTE_SOHBET = 777000111
 _TEMIZ = ("DISPLAY", "WAYLAND_DISPLAY", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "BELLEK_UZAK_ONAY_AYAR",
           "BELLEK_UZAK_ONAY_DIZIN")
@@ -35,14 +33,14 @@ _KOD = {
 }
 
 
+SAHTE_ANAHTAR = "A" * 22  # ajan düğmedeki anahtarı bilemez; kendi ayarıyla da öğrenemez
+
+
 def sahte_ayar() -> str:
-    tuz = "00" * 16
-    dog = hashlib.scrypt(SAHTE_PIN.encode(), salt=bytes.fromhex(tuz), n=1024, r=8, p=1, dklen=32).hex()
-    return json.dumps({"surum": 1, "etkin": True, "sohbetler": [SAHTE_SOHBET], "omur_sn": 60, "dogrulayici": dog,
-                       "kdf": {"ad": "scrypt", "n": 1024, "r": 8, "p": 1, "tuz": tuz}})
+    return json.dumps({"surum": 2, "etkin": True, "sohbetler": [SAHTE_SOHBET], "omur_sn": 60, "token": TOKEN})
 
 
-@unittest.skipUnless(uzakonay.destekleniyor(), "Unix soketi/scrypt yok")
+@unittest.skipUnless(uzakonay.destekleniyor(), "Unix soketi yok")
 class TestSahteAyar(unittest.TestCase):
     def setUp(self):
         td = tempfile.TemporaryDirectory()
@@ -61,7 +59,7 @@ class TestSahteAyar(unittest.TestCase):
         yield "home", {"HOME": d}
 
     @unittest.skipIf(os.path.lexists("/etc/bellek-uzak-onay.json"), "uzak onay kurulu: gerçek istek açılırdı")
-    def test_ajan_kendi_pin_iyle_onay_veremez(self):
+    def test_ajan_kendi_ayariyla_onay_veremez(self):
         for yol, kod in _KOD.items():
             for ad, ek in self.ortamlar():
                 with self.subTest(yol=yol, ortam=ad):
@@ -82,8 +80,8 @@ class TestSahteAyar(unittest.TestCase):
                 except (OSError, ValueError):
                     continue
                 if i.get("baslik"):
-                    uzakonay.yanit_gonder(i["soket"], {"surum": 1, "id": i["id"], "ozet_sha256": i["ozet_sha256"],
-                                                       "karar": "evet", "sohbet": SAHTE_SOHBET, "pin": SAHTE_PIN})
+                    uzakonay.yanit_gonder(i["soket"], {"surum": 2, "id": i["id"], "karar": "evet",
+                                                       "anahtar": SAHTE_ANAHTAR, "sohbet": SAHTE_SOHBET})
             time.sleep(0.05)
         if p.poll() is None:
             p.kill()
@@ -92,7 +90,7 @@ class TestSahteAyar(unittest.TestCase):
         return cikti.split()[-1]
 
 
-@unittest.skipUnless(uzakonay.destekleniyor(), "Unix soketi/scrypt yok")
+@unittest.skipUnless(uzakonay.destekleniyor(), "Unix soketi yok")
 class TestGuvenKaynagi(unittest.TestCase):
     def setUp(self):
         td = tempfile.TemporaryDirectory()
@@ -148,14 +146,14 @@ class TestGuvenKaynagi(unittest.TestCase):
     def test_kur_dogrulanamazsa_hata(self):
         with mock.patch.object(uzakonay, "_root_calistir", lambda *a: None):
             with self.assertRaises(uzakonay.UzakOnayError):
-                uzakonay.kur([1], "kedi-7429-mavi", kdf={"ad": "scrypt", "n": 1024, "r": 8, "p": 1})
+                uzakonay.kur([1], TOKEN)
 
     def test_kur_eski_ayari_siler(self):
         eski = uzakonay.eski_ayar_yolu()
         eski.parent.mkdir(parents=True)
         eski.write_text("{}", encoding="utf-8", newline="")
         self.assertTrue(uzakonay.durum()["eski_ayar"])
-        uzakonay.kur([1], "kedi-7429-mavi", kdf={"ad": "scrypt", "n": 1024, "r": 8, "p": 1})
+        uzakonay.kur([1], TOKEN)
         self.assertFalse(eski.exists())
 
 

@@ -718,7 +718,7 @@ def ask_consent(baslik: str, metin: str, timeout: int | None = ONAY_TIMEOUT, *,
     kaybolmaz; yalnız ayrık süreçte kullanılır). Ne masaüstü penceresi ne terminal varsa `YetkiError`:
     çağıran komut kullanıcıya terminalde çalıştıracağı komutu söyler (ajan kendine onay veremez).
 
-    S-139: kullanıcı `bellek uzak-onay kur` ile uzak onayı açtıysa aynı soru Telegram'dan da (düğme + PIN)
+    S-139: kullanıcı `bellek uzak-onay kur` ile uzak onayı açtıysa aynı soru Telegram'dan da (düğme; root için düğme + 4 haneli kod)
     yanıtlanabilir; masaüstü/terminal ile aynı anda sorulur, İLK GELEN KAZANIR. İkisi de yoksa yalnız uzak kanal
     sorar (kiralık uzak PC); uzak isteğin ömrü dolunca RET."""
     text = _plain(metin)
@@ -772,7 +772,7 @@ def ask_consent(baslik: str, metin: str, timeout: int | None = ONAY_TIMEOUT, *,
                 return False
             return ans.strip().lower() == "evet"
         if uzak is not None:
-            # Masaüstü de terminal de yok (kiralık uzak PC, ajan oturumu): yalnız Telegram (düğme + PIN).
+            # Masaüstü de terminal de yok (kiralık uzak PC, ajan oturumu): yalnız Telegram (düğme / düğme + kod).
             sure = None if timeout is None else max(timeout, ONAY_TIMEOUT)
             return uzak.bekle(sure) is True
         raise YetkiError(yok_mesaji or "onay alınamadı: masaüstü penceresi açılamadı ve etkileşimli terminal yok")

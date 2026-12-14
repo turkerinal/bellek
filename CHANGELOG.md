@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## 0.91.0 — 2026-12-14
+
+Remote approval no longer asks for a PIN (S-142). Update the Telegram router to 0.8.0, then run
+`./bellek uzak-onay kur` once more in your own terminal; until then remote approval is off.
+
+- **Simple approvals take one button.** GitHub backup, auto-sync and a Telegram `commit --onayla` are approved with
+  ✅ Onayla alone.
+- **Root actions and device roles take the button and a 4-digit code.** After Onayla, bellek sends a random 4-digit
+  code to the same chat; typing the same digits approves that one action. 3 wrong codes burn the request, the code is
+  sent at most 3 times, and 5 failures in 15 minutes lock the channel for 15 minutes. Root is still granted only for
+  the fixed catalog action being approved.
+- **bellek sends the Telegram message itself.** The approval key lives only inside the buttons, never on disk or on the
+  socket, so a process running as the user cannot approve its own request. The message is edited with the result.
+- `kur` reads the bot token from the router's token file (or asks for it, hidden) and no longer asks for a PIN.
+  `durum` warns when the installed settings are from the PIN version.
+- The code proves access to the Telegram chat, not knowledge of a secret: anyone holding your unlocked Telegram can
+  approve. See docs/uzak-onay.tr.md.
+
 ## 0.90.0 — 2026-12-14
 
 - **`./bellek uzak-onay kur` offers the Telegram chats it already knows.** Without `--sohbet` it lists the chat the
