@@ -281,7 +281,8 @@ def _tokens(line: str) -> list[str]:
         lex = shlex.shlex(line, posix=True, punctuation_chars=True)
         lex.whitespace_split = True
         lex.commenters = ""  # yorumu `_quote_scan` kesti; shlex sözcük ortasındaki `#`yi de keserdi
-        return _merge_cmdsubst(list(lex))
+        # `);`, `)&&`, `))` tek belirteç gelir: ayrılmazsa ikame kapanmaz, satırdaki sonraki komutlar görünmez kalır.
+        return _merge_cmdsubst([x for t in lex for x in (re.findall(r"\)|[^)]+", t) if ")" in t and set(t) <= _OPS else [t])])
     except ValueError:  # kapanmamış tırnak: kaba bölme (sezgi yine çalışsın)
         return re.findall(r"[^\s;&|<>()]+|[;&|<>()]+", line)
 
@@ -1862,6 +1863,10 @@ def _fx_line(line: str, cwd: str | None, vault, out: list, depth: int, bodies: l
             name, args = _cmd(w[0]), w[1:]
             if name in ("cd", "pushd"):
                 dest = next((a for a in args if not a.startswith("-")), "~")
+                yol = dest if dest.startswith(("/", "~", "$")) else os.path.join(cwd or "", dest)
+                m = re.search(f"/(?:{_FX_SUZULEN}|{_FX_GENIS})", yol)
+                if m and ".." in yol[m.end():].split("/"):  # `cd "$d/.."`: kökün altı ya da üstü, hangisi bilinmez
+                    dest = (yol[:m.start()] or "/").rstrip("/") + "/" + _FX_GENIS
                 got = _sir_parts(dest, cwd)
                 cwd = None if got is None else "/" + "/".join(got[0])
                 parsed.append((name, args, infile))
@@ -2186,10 +2191,14 @@ def _fx_cikis_hedefi(word: str, cwd: str | None, vault, out: list, neden: str, t
     görmez, vault içindeyse burada yakalanır."""
     if cwd:
         word = re.sub(r"\$(?:PWD\b|\{PWD\})", lambda _m: cwd, word)
-    if cwd and re.search(f"{_FX_SUZULEN}|{_FX_GENIS}", cwd) and not word.startswith(("/", "~")):
+    if cwd and re.search(f"{_FX_SUZULEN}|{_FX_GENIS}", cwd) and not word.startswith(("/", "~", "$")):
         word = os.path.join(cwd, word)
         cwd = re.split(f"/(?:{_FX_SUZULEN}|{_FX_GENIS})", cwd)[0] or "/"
     m = re.search(f"{_FX_SUZULEN}|{_FX_GENIS}", word)
+    if m and _suslu_ac(word) != [word]:
+        for w in _suslu_ac(word):
+            _fx_cikis_hedefi(w, cwd, vault, out, neden, turemis)
+        return
     if m:  # türetilmiş hedef: gerçek adı bilinmez, "öyle bir yol yok" diye serbest sayılmaz
         bas, kalan, turemis = word[:m.start()] or ".", word[m.end():].split("/"), True
         got = _sir_parts(bas, cwd)
