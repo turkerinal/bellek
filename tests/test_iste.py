@@ -67,13 +67,15 @@ class TestPushCozumu(unittest.TestCase):
 class Ortam(VaultCase):
     def setUp(self):
         super().setUp()
-        e = mock.patch.dict(os.environ, ISOLATED)
+        self.d = Path(tempfile.mkdtemp(prefix="bellek-iste-")).resolve()
+        self.addCleanup(_io.rmtree, self.d, True)
+        ev = self.d / "ev"  # testler gerçek ev dizinine dokunmaz
+        ev.mkdir()
+        e = mock.patch.dict(os.environ, {**ISOLATED, "HOME": str(ev), "USERPROFILE": str(ev)})
         e.start()
         self.addCleanup(e.stop)
         for k in ("DISPLAY", "WAYLAND_DISPLAY", "GH_REPO"):
             os.environ.pop(k, None)
-        self.d = Path(tempfile.mkdtemp(prefix="bellek-iste-")).resolve()
-        self.addCleanup(_io.rmtree, self.d, True)
         (self.d / "uzak").mkdir()
         self.q = kur_ortam(self, self.d / "uzak")
         self.bare = self.d / "bare.git"
@@ -136,6 +138,11 @@ class TestDuzeyler(Ortam):
         _git(self.repo, "remote", "add", "baska", "https://github.com/baskasi/proje.git")
         for b in ("git push baska main", "gh release create v1", "gh workflow run x.yml", 'rm -rf "$COZULMEZ/x"'):
             self.assertEqual(self.duzey(b).duzey, D, b)
+        (self.root / "README.md").write_text("x\n", encoding="utf-8", newline="\n")
+        for ek in ("", "y\n"):
+            (self.root / "README.md").write_text("x\n" + ek, encoding="utf-8", newline="\n")
+            _git(self.root, "add", "README.md")
+            _git(self.root, "commit", "-q", "-m", "belge")
         self.assertEqual(self.duzey("git revert HEAD", self.root).duzey, D)
 
     def test_pin(self):
@@ -173,7 +180,9 @@ class TestDuzeyler(Ortam):
                             ("P=/tmp/x; read P; rm -rf $P", D), ("P=$(cat yol); rm -rf $P/x", D), ("T=$(date); rm -rf ~/Belgeler", P),
                             ("rm -rf /tmp/a/$X", O), ("rm -rf ~/$X", D),
                             ("rm -rf $BILINMEYEN/x", D)):
-            k = self.duzey(b)
+            with mock.patch.object(shellgate, "_FX_TMP", ("/gecici",)), \
+                    mock.patch.object(shellgate, "tempfile_dir", lambda: "/gecici"):  # sahte ev dizini /tmp altındadır
+                k = self.duzey(b.replace("/tmp/", "/gecici/"))
             if b.startswith("P=/tmp/x; P=~"):
                 self.assertNotEqual(k.duzey, O, b)
             else:

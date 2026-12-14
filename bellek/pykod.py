@@ -58,7 +58,8 @@ _YIKICI = frozenset({"rmtree", "move", "rename", "renames", "remove", "unlink", 
 
 class Sonuc:
     """`yollar`: aday yazma hedefleri [(dizge, kesin yazılan mı)]; `argvler`: alt süreç çağrıları [(sözcükler, dizin)];
-    `betikler`: kabuk dizgeleri [(metin, dizin)]; `kodlar`: `exec` edilen kod; `dizinler`: `os.chdir` hedefleri."""
+    `betikler`: kabuk dizgeleri [(metin, dizin)]; `kodlar`: `exec` edilen kod; `dizinler`: `os.chdir` hedefleri;
+    `silinen`: `rmtree` hedefleri (çözülemeyen None)."""
 
     def __init__(self):
         self.yollar: list[tuple[str, bool]] = []
@@ -66,6 +67,7 @@ class Sonuc:
         self.betikler: list[tuple[str, str | None]] = []
         self.kodlar: list[str] = []
         self.dizinler: list[str] = []
+        self.silinen: list[str | None] = []
         self.yazar = self.yikici = self.opak = False
 
 
@@ -245,6 +247,86 @@ class _Cozum:
             return set(self.akis(c, gor))
         return {OKU} if ad in _OKU_FN else {BILINMEZ}
 
+    # -- silinen yol
+    def _baglar(self) -> dict[str, list]:
+        """Ad → ona bağlanan ifadeler; değeri izlenemeyen bağlama (işlev argümanı, `with`, döngü) None."""
+        if hasattr(self, "_bag"):
+            return self._bag
+        bag: dict[str, list] = {}
+        izlenen = set()
+        for n in ast.walk(self.agac):
+            hedefler = n.targets if isinstance(n, ast.Assign) else [n.target] if isinstance(n, (ast.AnnAssign, ast.NamedExpr)) else []
+            for t in hedefler:
+                if isinstance(t, ast.Name):
+                    izlenen.add(t)
+                    bag.setdefault(t.id, []).append(n.value)
+            if isinstance(n, (ast.For, ast.comprehension)) and isinstance(n.target, ast.Name) \
+                    and isinstance(n.iter, (ast.List, ast.Tuple, ast.Set)):
+                izlenen.add(n.target)
+                bag.setdefault(n.target.id, []).extend(n.iter.elts)
+            if isinstance(n, ast.withitem) and isinstance(n.optional_vars, ast.Name) \
+                    and isinstance(n.context_expr, ast.Call) and _ad(n.context_expr.func) == "TemporaryDirectory":
+                izlenen.add(n.optional_vars)
+                bag.setdefault(n.optional_vars.id, []).append(n.context_expr)
+            if isinstance(n, ast.arg):
+                bag.setdefault(n.arg, []).append(None)
+        for n in ast.walk(self.agac):
+            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n not in izlenen:
+                bag.setdefault(n.id, []).append(None)
+        self._bag = bag
+        return bag
+
+    def yol(self, n, gor: frozenset = frozenset()) -> list[str] | None:
+        """İfadenin alabileceği sabit yollar (`Path("a") / "b"`, `expanduser("~/x")`, `mkdtemp()`); bilinmiyorsa None."""
+        import itertools
+        s = _sabit(n)
+        if s is not None:
+            return [s]
+
+        def ekle(parcalar, ayrac) -> list[str] | None:
+            ds = [self.yol(p, gor) for p in parcalar]
+            if not ds or any(d is None for d in ds):
+                return None
+            out = []
+            for t in itertools.islice(itertools.product(*ds), 17):
+                y = t[0]
+                for p in t[1:]:
+                    y = p if ayrac and p.startswith(("/", "~")) else y.rstrip("/") + ayrac + p if ayrac else y + p
+                out.append(y)
+            return out if len(out) <= 16 else None
+        if isinstance(n, ast.Name):
+            b = self._baglar().get(n.id)
+            if not b or n.id in gor:
+                return None
+            ds = [None if x is None else self.yol(x, gor | {n.id}) for x in b]
+            return None if any(d is None for d in ds) else [y for d in ds for y in d][:17]
+        if isinstance(n, ast.BinOp) and isinstance(n.op, (ast.Div, ast.Add)):
+            return ekle([n.left, n.right], "/" if isinstance(n.op, ast.Div) else "")
+        if isinstance(n, ast.JoinedStr):
+            return ekle([v.value if isinstance(v, ast.FormattedValue) else v for v in n.values], "")
+        if isinstance(n, ast.Subscript) and _sahip(ast.Attribute(value=n.value, attr="x")) == "os.environ":
+            return ["~"] if _sabit(n.slice) == "HOME" else None
+        if isinstance(n, ast.Call):
+            ad, sahip = _ad(n.func), _sahip(n.func)
+            if ad in ("mkdtemp", "TemporaryDirectory"):
+                d = next((k.value for k in n.keywords if k.arg == "dir"), n.args[2] if len(n.args) > 2 else None)
+                return ["/tmp/mktemp"] if d is None else ekle([d, ast.Constant(value="mktemp")], "/")
+            if ad == "home" and not n.args:
+                return ["~"]
+            if ad in ("cwd", "getcwd") and not n.args:
+                return ["."]
+            ayrac = _sabit(n.func.value) if ad == "join" and isinstance(n.func, ast.Attribute) else None
+            if ayrac is not None:  # `'/'.join([...])`
+                return ekle(n.args[0].elts, ayrac) if n.args and isinstance(n.args[0], (ast.List, ast.Tuple)) else None
+            if ad in ("Path", "PurePath", "PosixPath", "join", "joinpath") and n.args:
+                return ekle([*([n.func.value] if ad == "joinpath" else []), *n.args], "/")
+            if ad in ("str", "fspath", "expanduser", "abspath", "realpath", "normpath") and len(n.args) == 1:
+                return self.yol(n.args[0], gor)
+            if ad in ("resolve", "absolute", "expanduser") and not n.args and isinstance(n.func, ast.Attribute) \
+                    and sahip not in ("os.path",):
+                return self.yol(n.func.value, gor)
+        return None
+
     # -- sözcükler
     def sozcuk(self, n) -> str:
         """argv öğesi: sabit dizge kendisi, `sys.executable` python3, f-dizgesi/değişken çözülemeyen `$X`."""
@@ -289,6 +371,9 @@ def incele(kod: str, derinlik: int = 0) -> Sonuc | None:
             s.opak |= ad in _OPAK_FN
             if ad in ("exec", "eval", "compile") and k.args and _sabit(k.args[0]) is not None:
                 s.kodlar.append(_sabit(k.args[0]))
+            if ad in ("rmtree", "remove_tree"):
+                a = k.args[0] if k.args else next((x.value for x in k.keywords if x.arg == "path"), None)
+                s.silinen += (c.yol(a) if a is not None else None) or [None]
             if ad == "chdir" and k.args and _sabit(k.args[0]) is not None:
                 s.dizinler.append(_sabit(k.args[0]))
         for n in ast.walk(agac):

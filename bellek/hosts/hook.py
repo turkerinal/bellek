@@ -722,6 +722,12 @@ def _pre_tool(host: str, root: Path, payload: dict, now: str) -> str:
             from .. import duzey
             if duzey.iste_cagrisi(script, cwd, root):  # komutu motor sınıflandırır, sorar ve çalıştırır (S-144)
                 return _emit(host, "PreToolUse")
+            if any("/.git/(gh " in t for t in targets):  # kendi deposunda geri alınabilir iş, kalıcı yayın izni
+                try:
+                    if duzey.gh_betik_onaysiz(script, cwd, root):
+                        targets = [t for t in targets if "/.git/(gh " not in t]
+                except Exception as e:  # noqa: BLE001 — sınıflanamayan gh yazması kapıda kalır (kapalı hata)
+                    print(f"bellek: gh düzeyi çözümlenemedi: {type(e).__name__}: {e}", file=sys.stderr)
         golge_red = _golge(root, payload, script, cwd, now) if script and not patch else None
         if script and shellgate.proposal_decision(script):
             audit.count(root, now, "gate_blocked", reason="proposal_agent")

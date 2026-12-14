@@ -579,7 +579,12 @@ def check_reason(neden: str | None) -> str:
 
 
 def _plain(s: str) -> str:
-    return s.replace("<", "‹").replace(">", "›").replace("&", "+")  # pencere metni zengin metin sayılmasın
+    """Onay metni: zengin metin sayılmaz (`<`, `>`, `&` benzer görünen düz karaktere döner) ve gizli/denetim karakterleri
+    (yön değiştirme, sıfır genişlik, ESC, satır başı) görünür koda çevrilir: görünen ile çalışan aynı olsun."""
+    import unicodedata
+    s = s.replace("<", "‹").replace(">", "›").replace("&", "＆")
+    return "".join(f"‹U+{ord(c):04X}›" if unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp", "Cs") and c not in "\n\t" else c
+                   for c in s)
 
 
 def check_args(name: str, extra: list[str] | None) -> list[str]:

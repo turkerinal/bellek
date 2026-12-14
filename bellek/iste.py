@@ -22,9 +22,18 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import duzey, githubyaz
+from . import duzey, githubyaz, shellgate
 from .githubyaz import GithubYazError as IsteError
 
+_KABUKLAR = shellgate.SHELLS | {"source", "."}
+# Çalışma dizinindeki ya da argümandaki dosyayı KOD olarak çalıştıran programlar: kullanıcının (ajanın) yazabildiği
+# dosyayla root'ta çalışmaz, çünkü içerik onaydan sonra değişebilir ve onay metninde görünmez.
+_KOD_DIZINI = (shellgate.INTERPRETERS - _KABUKLAR) | {
+    "make", "gmake", "ninja", "just", "cmake", "meson", "npm", "npx", "pnpm", "yarn", "pip", "pip3", "cargo", "go", "gradle",
+    "mvn", "ant", "rake", "git", "gdb", "ansible-playbook"}
+_KOD_DOSYASI = frozenset({"pacman", "dpkg", "rpm", "apt", "apt-get", "dnf", "zypper", "insmod", "systemctl", "crontab", "at",
+                          "chroot", "source", "."})
+_ORTAM_KOD = re.compile(r"(?:^|[\s;&|'\"(])(LD_\w+|PATH|PYTHON\w*|PERL5\w*|BASH_ENV|ENV|NODE_\w+|RUBY\w*|GIT_\w+|IFS)=")
 _KABUK = re.compile(r"[;|&<>$`(){}*?\[\]~\n#!]")
 
 
@@ -40,6 +49,48 @@ def _coz(argv: list[str]) -> tuple[list[str] | None, str]:
             return None, s
         return w, shlex.join(w)
     return list(argv), shlex.join(argv)
+
+
+def _root_denetle(calis: list[str], cwd: str) -> None:
+    """Root komutunun çalıştıracağı KOD kullanıcının yazabildiği yerden gelemez. Veri dosyası serbesttir (özeti onaydan
+    sonra yeniden denetlenir)."""
+    from . import pinkok
+    yol = " Komutları tek tek iste ya da yanıtın sonunda bash bloğuyla kullanıcıya ver"
+    metin = shlex.join(calis)
+    m = _ORTAM_KOD.search(metin)
+    if m:
+        raise IsteError(f"root komutunda `{m.group(1)}` ayarlanamaz (hangi kodun çalışacağını değiştirir).{yol}")
+    komutlar = shellgate.commands(metin, cwd)
+    for k, a in enumerate(calis):  # çözümleyici yalnız yazan `-exec`leri izler
+        if a in ("-exec", "-execdir", "-ok", "-okdir"):
+            komutlar.append((calis[k + 1:], cwd))
+    for w, d in komutlar:
+        if not w:
+            continue
+        d, ad = d or cwd, shellgate._cmd(w[0]) or w[0]  # `.` (source) yol adı olarak boştur
+        if "$" in w[0] or "`" in w[0]:
+            raise IsteError(f"root komutunda çalışacak program belirsiz: {w[0]}.{yol}")
+        prog = os.path.join(d, w[0]) if "/" in w[0] else pinkok.program_bul(w[0])
+        if prog and not pinkok.kok_denetimli(prog):
+            raise IsteError(f"`{w[0]}` kullanıcının yazabildiği bir dosya; root olarak çalıştırılmaz (onaydan sonra "
+                            f"değiştirilebilir).{yol}")
+        if ad in _KOD_DIZINI and not pinkok.kok_denetimli(d):
+            raise IsteError(f"`{ad}` çalışma klasöründeki dosyaları root koduna çevirir ve {d} kullanıcının yazabildiği yer."
+                            + yol)
+        if ad in _KABUKLAR and not any(re.fullmatch(r"-\w*c\w*", a) for a in w[1:]):
+            for a in w[1:2] if ad in ("source", ".") else [x for x in w[1:] if not x.startswith("-")][:1]:
+                if not pinkok.kok_denetimli(os.path.join(d, a)):
+                    raise IsteError(f"`{ad}` kullanıcının yazabildiği `{a}` dosyasını root olarak çalıştırır.{yol}")
+        if ad in _KOD_DIZINI | _KOD_DOSYASI | _KABUKLAR:
+            for a in w[1:]:
+                y = os.path.join(d, a.split("=", 1)[-1])
+                if a and "\0" not in a and len(a) < 4096 and os.path.lexists(y) and not pinkok.kok_denetimli(y):
+                    raise IsteError(f"`{ad}` kullanıcının yazabildiği `{a}` dosyasını root olarak çalıştırır.{yol}")
+
+
+def _gorunen(betik: str) -> str:
+    """Çok satırlı betiğin her satırı işaretlenir: betik metni onay penceresinin kendi satırlarını taklit edemesin."""
+    return betik if "\n" not in betik else "\n".join("│ " + x for x in betik.split("\n"))
 
 
 def hazirla(argv: list[str], cwd: str, vault: Path | None, neden: str | None, kopru) -> dict:
@@ -60,6 +111,13 @@ def hazirla(argv: list[str], cwd: str, vault: Path | None, neden: str | None, ko
         k = duzey.degerlendir(betik, cwd, vault, kopru)
         if k.yasak:
             raise IsteError(k.yasak)
+        # Kapı `iste` çağrısının içine bakmaz: oradaki insan kapıları ve gönderim taraması burada uygulanır.
+        from . import pushgate
+        if shellgate.proposal_decision(betik) or shellgate.user_shell_api(betik):
+            raise IsteError("bu komut kullanıcının kendi onay kanalını taklit ediyor; çalıştırılmaz")
+        red = pushgate.check(betik, cwd, vault)
+        if red:
+            raise IsteError(red)
         if any(n.startswith(("git push", "gh ")) for n in k.nedenler):
             raise IsteError("GitHub yazımını ayrı ve tek komut olarak iste (bileşik komutta hedef ve içerik sabitlenemez)")
         d, nedenler, ek, env, sonra = k.duzey, k.nedenler, "", {}, []
@@ -71,18 +129,19 @@ def hazirla(argv: list[str], cwd: str, vault: Path | None, neden: str | None, ko
             while calis[:1] in (["-n"], ["--"]):
                 calis = calis[1:]
             if not calis or calis[0].startswith("-") or "=" in calis[0]:
-                raise IsteError("sudo seçenekleri kabul edilmez; komutun kendisini yaz")
+                raise IsteError("sudo seçenekleri kabul edilmez; root komutunun kendisini yaz")
+            _root_denetle(calis, cwd)
             root = True
     dosyalar = githubyaz.dosya_ozetleri(calis[1:] if g or tek else shlex_sozcukler(betik), cwd)
     if tek and not root and not g and "/" in calis[0]:
         dosyalar.update(githubyaz.dosya_ozetleri(calis[:1], cwd))
     satir = [f"  {os.path.relpath(y, cwd) if y.startswith(cwd) else y} (sha256 {h[:12]})" for y, h in dosyalar.items()]
-    metin = (f"Ajan şu komutu çalıştırmak istiyor:\n\n{betik}\n\nKlasör: {cwd}{ek}\n"
+    metin = (f"Ajan şu komutu çalıştırmak istiyor:\n\n{_gorunen(betik)}\n\nKlasör: {cwd}{ek}\n"
              f"Etkisi: {'; '.join(nedenler) or 'onay gerektirmiyor'}\nDüzey: {duzey.ADLAR[d]}"
              + (" — geri alınamayabilir" if d == duzey.PIN else "")
              + ("\nKullandığı dosyalar:\n" + "\n".join(satir[:20]) + (f"\n  … +{len(satir) - 20}" if len(satir) > 20 else "")
                 if satir and d != duzey.ONAYSIZ else "")
-             + f"\n\nAjanın gerekçesi (ajanın sözü):\n{neden.strip()[:500]}\n\nOnaylıyor musunuz?")
+             + f"\n\nAjanın gerekçesi (ajanın sözü):\n{' '.join(neden.split())[:500]}\n\nOnaylıyor musunuz?")
     return {"duzey": d, "nedenler": nedenler, "betik": betik, "argv": calis, "env": env, "sonra": sonra, "root": root,
             "metin": metin, "dosyalar": dosyalar,
             "baslik": "bellek — " + ("GitHub yazımı" if g else "root komutu" if root else "ajan komutu")
