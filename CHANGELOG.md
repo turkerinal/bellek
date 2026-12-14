@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The README (English and Turkish) has a short section on remote approval from Telegram, linking docs/uzak-onay.md.
+
 ## 0.91.0 — 2026-12-14
 
 Remote approval no longer asks for a PIN (S-142). Update the Telegram router to 0.8.0, then run
