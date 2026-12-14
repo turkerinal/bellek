@@ -1442,3 +1442,20 @@ komutun kendisini sorar (`yetki.ask_consent`; ekran ve Telegram, ilk gelen kazan
 (yeni sıkılaştırma, yalnız açıkken); kapalıyken hiçbir davranış değişmez. Hesap ve sır işleri (`gh auth`, `secret`,
 `ssh-key`, `gist`…) bu yoldan istenemez. Kalan risk: onaylanan komutun etkisi gerçektir; kod, Telegram sohbetine erişimi
 kanıtlar (S-142).
+
+**S-144: üç onay düzeyi tek tabloda; gerçek PIN geri geldi (2026-12-14, 0.93.0).** Kullanıcının amacı: herhangi bir CLI ve
+Telegram ile bütün ajan işleri, aşırı koruma olmadan; çoğu iş onaysız ya da tek dokunuşla, yalnız çok tehlikeli iş PIN'le.
+Ölçüm (7 gün, 66 benzersiz kabuk reddi yeniden oynatıldı): 64'ü 0.92.0'da da reddediliyordu, çoğu okuma ya da yalnız
+metindi. Yeni motorda 49'u onaysız, 13'ü tek dokunuş, 4'ü PIN. Karar: `bellek/duzey.py` tek tablo; kapılar yerinde kalır
+ama onaysız işi geçirir, ötekini `bellek iste`ye yönlendirir; `iste` bütün kanallardan sorar, içeriği sabitler, onaydan
+sonra yeniden hazırlayıp karşılaştırır ve bir kez çalıştırır. S-142'nin 4 haneli kodu kalktı: aynı sohbete gelip oraya
+yazıldığı için belirteci okuyan ajana karşı bir şey kanıtlamıyordu. PIN türevi ve deneme sayacı root yardımcısındadır
+(`pinkok`): S-141'in "türev grup okunur, çevrimdışı denenir" riski kapanır; S-141'de seçilmeyen kalıcı root bileşeni artık
+bilerek seçildi, çünkü PIN'in anlamı buna bağlı. PIN Telegram'a mesaj olarak yazılmaz; tuş takımının anahtarları rastgele
+ve isteğe özeldir (bot belirteciyle güncellemeleri okuyan süreç basışları yine görebilir: OC-2). Ayrıca kapandı: kısaltılmış git seçenekleri (`--del`, `--mir`, `--forc`) riskli sayılmıyordu; uzun onay
+metni sessizce kesiliyordu; `GH_REPO` verilince onayda başka depo görünüyordu; onaydan sonra atılan commit gidebiliyordu;
+silme denetimi `x=$(…); rm -rf …` satırında silmeyi görmüyordu. `commit --onayla` artık commit'lenmiş not bulgusunu da
+kapatır ([@z6fk]); çalışma ağacındaki not değişikliği yine yalnız `--geri-al` ile döner. Gölge sınıflarından
+`yikici_silme`, `disari_gonderim`, `odeme` ve yeni `sir_sizdirma` varsayılan olarak zorlanır (ret = onay yolu); `sir_okuma`
+gölgede kalır. Reddedilen seçenek: kapıları kaldırıp yalnız Telegram'a güvenmek; tek dokunuş aynı kullanıcıdaki süreçten
+taklit edilebildiği için geri alınamaz işlerde yetmez. Kalan riskler: docs/RESIDUAL-RISK.md "Approval channel".

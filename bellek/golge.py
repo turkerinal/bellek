@@ -1,7 +1,10 @@
 """Gölge kip (would_block): yeni kabuk kural sınıfları önce ÖLÇÜLÜR, sonra zorlanır (INCELEME 2026-12-01 §1.3).
 
+S-144: `sir_sizdirma`, `yikici_silme`, `disari_gonderim`, `odeme` varsayılanı `enforce`: bir hafta ölçüldü; ret artık çıkmaz değil,
+`bellek iste` ile tek dokunuş ya da PIN'dir ve onaysız düzeydeki silme bulgu sayılmaz (`duzey.silme_duzeyi`).
+
 Her sınıfın kipi `shadow | enforce | off`:
-- `shadow` (yeni sınıfın varsayılanı): her komutta değerlendirilir, ASLA reddetmez; eşleşme `would_block` olarak
+- `shadow` (yeni sınıf böyle başlar): her komutta değerlendirilir, ASLA reddetmez; eşleşme `would_block` olarak
   sayılır (`log/counters.jsonl`, etiket: sınıf + kısa neden) ve günlüğe yazılır (`log/GÜN.jsonl`, `op: would_block`:
   sınıf, neden, yol etiketi, komut özeti `komut_sha256` ve maskelenmiş + kısaltılmış komut). Sır değeri yazılmaz.
 - `enforce`: aynı eşleşme kapı reddidir (`gate_blocked`, `op: gate`, `permit: false`).
@@ -38,21 +41,32 @@ ORNEK_MAX = 5
 # Eksen kuralı `policy.json` ile gevşetilemez (`gate.effective_policy`), kip tablosu ise politikanın parçasıdır:
 # değişirse `policy_sha256` değişir.
 SINIFLAR = {
-    "sir_okuma": {"varsayilan": "shadow",
+    "sir_okuma": {"varsayilan": "shadow",  # okuma serbesttir (S-144), yalnız sayılır; gönderme `sir_sizdirma`
                   "aciklama": "sır dosyası okuma / kopyalama / dışarı gönderme (~/.ssh, .env, *.pem, kimlik dosyaları)",
                   "dedektor": lambda script, cwd, root=None: shellgate.secret_access(script, cwd)},
-    "yikici_silme": {"varsayilan": "shadow", "eksen": "destructive",
+    "sir_sizdirma": {"varsayilan": "enforce", "aciklama": "sır dosyasını dışarı gönderme",
+                     "dedektor": lambda script, cwd, root=None: [
+                         {**b, "sinif": "sir_sizdirma"} for b in shellgate.secret_access(script, cwd)
+                         if b["neden"] == "sizdirma"]},
+    "yikici_silme": {"varsayilan": "enforce", "eksen": "destructive",
                      "aciklama": "vault dışında geri dönüşsüz silme (rm -r, shred, find -delete, aygıt yazma)",
-                     "dedektor": lambda script, cwd, root=None: shellgate.effects(script, cwd, root)},
-    "disari_gonderim": {"varsayilan": "shadow", "eksen": "external_comm",
+                     "dedektor": lambda script, cwd, root=None: _silmeler(script, cwd, root)},
+    "disari_gonderim": {"varsayilan": "enforce", "eksen": "external_comm",
                         "aciklama": "vault içeriğinin ağa gönderimi (curl @dosya/-T/boru, scp, rsync host:, nc)",
                         "dedektor": lambda script, cwd, root=None: shellgate.effects(script, cwd, root)},
-    "odeme": {"varsayilan": "shadow", "eksen": "payment",
+    "odeme": {"varsayilan": "enforce", "eksen": "payment",
               "aciklama": "ödeme / hesap harcaması (stripe create, cast send, aws purchase-*, ödeme API'sine yazma)",
               "dedektor": lambda script, cwd, root=None: shellgate.effects(script, cwd, root)},
 }
 NEDEN_GUCU = {"okuma": 1, "kopyalama": 2, "sizdirma": 3, "cozulemeyen_hedef": 1, "cihaz_yazma": 2,
               "geri_donussuz_silme": 3, "vault_icerigi": 3}
+
+
+def _silmeler(script: str, cwd: str, root: Path | None) -> list[dict]:
+    """Onaysız düzeydeki silme (geçici dizin, yeniden üretilebilir çıktı, git'in geri getirdiği yol) bulgu değildir."""
+    from . import duzey
+    return [b for b in shellgate.effects(script, cwd, root)
+            if b["sinif"] != "yikici_silme" or duzey.silme_duzeyi(b.get("tam") or b["yol"], b["neden"]) != duzey.ONAYSIZ]
 
 
 def _now() -> str:
@@ -155,7 +169,7 @@ def zorla(root: Path, bulgu: dict) -> bool:
 
 def deny_text(bulgu: dict) -> str:
     """RET metni: sınıf, neden ve yol ADI; içerik asla."""
-    if bulgu["sinif"] != "sir_okuma":
+    if not bulgu["sinif"].startswith("sir_"):
         aciklama = SINIFLAR.get(bulgu["sinif"], {}).get("aciklama", bulgu["sinif"])
         return (f"bellek gate: blocked (golge:{bulgu['sinif']}). Komut politikanın "
                 f"{SINIFLAR.get(bulgu['sinif'], {}).get('eksen', '?')} eksenine takılıyor ({aciklama}): "

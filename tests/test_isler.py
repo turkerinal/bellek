@@ -18,7 +18,7 @@ from unittest import mock
 
 from bellek import cihaz, cli, isler, vcs
 
-from .helpers import NOW, VaultCase
+from .helpers import KANAL_YOK, NOW, VaultCase, onay_taklidi
 
 SONRA = "2026-11-12T13:00:00Z"
 COK_SONRA = "2026-11-20T12:00:00Z"
@@ -61,7 +61,7 @@ class IsCase(VaultCase):
     def cli(self, *argv, human=False, onay=True):
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.object(cli, "_interactive_human", return_value=human), \
-                mock.patch("bellek.yetki.ask_consent", return_value=onay) as ask, \
+                mock.patch("bellek.yetki.ask_consent", **onay_taklidi(onay)) as ask, \
                 mock.patch.object(cli, "utcnow", return_value=NOW), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = cli.main(["is", argv[0], *argv[1:2], "--vault", str(self.root), *argv[2:]])
@@ -322,10 +322,9 @@ class Izin(IsCase):
         self.assertIn("kapalı", out)
         self.assertIsNone(isler.oku(self.root, rec["id"])["sonuc"])
         isler.izin_yaz("onayli", [])
-        rc, _, err, ask = self.cli("calistir", rec["id"], human=False)
+        rc, _, err, ask = self.cli("calistir", rec["id"], human=False, onay=KANAL_YOK)
         self.assertEqual(rc, 1)
         self.assertIn("insan onayı", err)
-        ask.assert_not_called()
         rc, _, err, ask = self.cli("calistir", rec["id"], human=True, onay=False)
         self.assertEqual(rc, 1)
         self.assertIsNone(isler.oku(self.root, rec["id"])["sonuc"])
@@ -336,8 +335,9 @@ class Izin(IsCase):
         self.assertEqual(isler.oku(self.root, rec["id"])["sonuc"]["onay"], "insan")
 
     def test_gevsetme_insan_onayi_daraltma_serbest(self):
-        rc, _, err, _ = self.cli("izin", "serbest", "--gonderen", B)
+        rc, _, err, ask = self.cli("izin", "serbest", "--gonderen", B, onay=False)
         self.assertEqual(rc, 1)
+        self.assertEqual(ask.call_args.kwargs["baglam"]["duzey"], "pin", "izin sisteminin gevşemesi PIN ister")
         self.assertEqual(isler.izin_oku()["seviye"], "kapali")
         rc, _, err, ask = self.cli("izin", "serbest", "--gonderen", B, human=True)
         self.assertEqual(rc, 0, err)

@@ -693,7 +693,8 @@ def _pre_tool(host: str, root: Path, payload: dict, now: str) -> str:
     # (en iyi çaba: değişkenle kurulan sözcük görülmez); başka hiçbir şey denetlenmez.
     if tool.lower() == "execute" and isinstance(ti, dict) and isinstance(ti.get("code"), str):
         code = ti["code"]
-        if shellgate.proposal_decision(code) or shellgate.user_shell_api(code):
+        if re.search(r"proposals\W+(approve|reject)\b", code) or shellgate.proposal_decision(code) \
+                or shellgate.user_shell_api(code):
             audit.count(root, now, "gate_blocked", reason="codemode_human_gate")
             return _deny(host, "bellek: Code Mode'dan öneri kararı ya da OpenCode kullanıcı kabuğu uç noktası "
                                "(/api/session/<id>/shell, OpenChamber Run düğmesinin yolu) çağrılamaz; kararı ve komutu "
@@ -717,12 +718,15 @@ def _pre_tool(host: str, root: Path, payload: dict, now: str) -> str:
             script, targets = None, []
         # Gölge kip (would_block): yeni kabuk sınıfları her komutta değerlendirilir; `shadow` yalnız sayar, `enforce`
         # RET'i mevcut kapılar izin verdikten SONRA uygulanır (mevcut kapıların kararı ve metni değişmez).
+        if script and not patch and not shellgate.proposal_decision(script):
+            from .. import duzey
+            if duzey.iste_cagrisi(script, cwd, root):  # komutu motor sınıflandırır, sorar ve çalıştırır (S-144)
+                return _emit(host, "PreToolUse")
         golge_red = _golge(root, payload, script, cwd, now) if script and not patch else None
         if script and shellgate.proposal_decision(script):
             audit.count(root, now, "gate_blocked", reason="proposal_agent")
-            return _deny(host, "bellek: öneri onayı/reddi yalnız kullanıcıdadır (terminalde `bellek proposals approve|"
-                               "reject` ya da Telegram /oneriler düğmeleri); ajan kabuğundan çalıştırılamaz. Kullanıcıya "
-                               "öneriyi göster, kararı ona bırak.")
+            return _deny(host, "bellek: `--kanal telegram` yönlendiricinin insan kanalıdır; ajan kabuğundan kullanılamaz. "
+                               "Aynı komutu bu bayraklar olmadan çalıştır: bellek kararı kullanıcıya sorar.")
         if script and shellgate.user_shell_api(script):
             audit.count(root, now, "gate_blocked", reason="user_shell_api_agent")
             return _deny(host, "bellek: OpenCode kullanıcı kabuğu uç noktası (/api/session/<id>/shell) OpenChamber Run "
@@ -742,13 +746,13 @@ def _pre_tool(host: str, root: Path, payload: dict, now: str) -> str:
             out = _push_gate(host, root, payload, script, cwd, now)
             if out is not None:
                 return out
-            out = _riskli_push_gate(host, root, payload, script, cwd, now)
+            out = _duzey_push_gate(host, root, payload, script, cwd, now)
             if out is not None:
                 return out
         if not patch:
-            out = _sudo_gate(host, root, payload, script, now)
+            out = _sudo_gate(host, root, payload, script, now, cwd)
             if golge_red and not _is_deny(out):
-                return _deny(host, golge_red)
+                return _deny(host, _iste_yolu(root, script, cwd) or golge_red)
             return out
     if not is_write_tool(tool, ti):
         return _emit(host, "PreToolUse")
@@ -830,7 +834,12 @@ def _bridge_gate(host: str, root: Path, payload: dict, tool: str, targets: list[
                                     "reason": reason, "session": key})
     except Exception as e:  # noqa: BLE001 — karar üretildi; iz yazılamadı diye karar değişmez
         print(f"bellek: kapı kaydı yazılamadı: {e}", file=sys.stderr)
-    return _deny(host, bridgegate.deny_text(reason))
+    yol = _iste_yolu(root, script, cwd) if shell else None
+    if yol and "/.gemini/antigravity-cli/" in reason:
+        return _deny(host, f"bellek gate: blocked ({reason}). This is agy's own settings/hook file. {yol}")
+    return _deny(host, f"bellek gate: blocked ({reason}). To restore bellek's hook no approval is needed: "
+                       "`bellek install --host <host> --global`. Edits that keep bellek's entries intact go through the "
+                       f"Edit/Write tool. Otherwise: {yol}" if yol else bridgegate.deny_text(reason))
 
 
 def _push_gate(host: str, root: Path, payload: dict, script: str, cwd: str, now: str) -> str | None:
@@ -856,33 +865,45 @@ def _push_gate(host: str, root: Path, payload: dict, script: str, cwd: str, now:
     return _deny(host, reason)
 
 
-def _uzak_onay_acik() -> bool:
-    """S-143: uzak onay (Telegram) açık mı? Okunamazsa kapalı sayılır (kapı bugünkü gibi davranır)."""
-    from .. import uzakonay
+def _iste_yolu(root: Path, script: str | None, cwd: str) -> str | None:
+    """RET edilen komutun doğru yolu (`bellek iste`), düzeyiyle birlikte. Onayla da yapılamıyorsa (`yasak`) ya da
+    sınıflandırılamadıysa None: çağıran kendi metnini verir."""
+    from .. import duzey
+    from . import bridgegate
     try:
-        return uzakonay.etkin()
-    except Exception:  # noqa: BLE001 — ayar okunamadı: bugünkü davranış
-        return False
+        k = duzey.degerlendir(script or "", cwd, root, bridgegate.check)
+        if k.yasak or k.duzey == duzey.ONAYSIZ:
+            return None
+        if any(n.startswith("root yetkisiyle") for n in k.nedenler):
+            from .. import pin
+            if not pin.durum()["calistir"]:
+                return None
+        return duzey.iste_yonergesi(k, script or "", root)
+    except Exception as e:  # noqa: BLE001 — yönerge süs: karar değişmez
+        print(f"bellek: onay yolu hesaplanamadı: {type(e).__name__}: {e}", file=sys.stderr)
+        return None
 
 
-def _riskli_push_gate(host: str, root: Path, payload: dict, script: str, cwd: str, now: str) -> str | None:
-    """S-143: uzak onay AÇIKKEN GitHub uzağına zorla/silen/ayna `git push` ajan kabuğundan RET'tir; ajan aynı komutu
-    `bellek github-yaz` ile ister, kullanıcı Telegram'dan düğme + 4 haneli kodla onaylar. Uzak onay kapalıyken hiçbir
-    şey değişmez. Sezgi arızası çağrıyı durdurmaz (fail-open, sayılır)."""
+def _duzey_push_gate(host: str, root: Path, payload: dict, script: str, cwd: str, now: str) -> str | None:
+    """S-144: `git push` düzeyi (`duzey.push_duzeyi`): kendi hesabının deposuna olağan gönderim onaysız geçer; başka
+    hesabınki tek dokunuş, zorla/silen/ayna gönderim PIN ister ve `bellek iste`ye yönlendirilir. Sezgi arızası çağrıyı
+    durdurmaz (fail-open, sayılır)."""
     if "push" not in script:
         return None
-    from .. import githubyaz, pushgate
+    from .. import duzey, pushgate
     try:
-        calls = shellgate.push_calls(script, cwd, root)
-        riskli = [(top, args) for top, args in calls if top is not None and not pushgate._in_vault(top, root)
-                  and githubyaz.git_push_riskli(args)]
-        if not riskli or not _uzak_onay_acik():
+        k = duzey.Karar()
+        for top, args in shellgate.push_calls(script, cwd, root):
+            if top is not None and not pushgate._in_vault(top, root):
+                d, ne = duzey.push_duzeyi(top, args, root)
+                if d != duzey.ONAYSIZ:
+                    k.ekle(d, ne)
+        if k.duzey == duzey.ONAYSIZ:
             return None
-        if not any(pushgate.github_slug(pushgate.resolve_target(top, args)[1]) for top, args in riskli):
-            return None
+        metin = _iste_yolu(root, script, cwd) or duzey.iste_yonergesi(k, script, root)
     except Exception as e:  # noqa: BLE001
-        print(f"bellek: riskli gönderim kapısı çözümleyemedi: {type(e).__name__}: {e}", file=sys.stderr)
-        audit.count(root, now, "failopen_total", where="riskli_push_gate", error=type(e).__name__)
+        print(f"bellek: gönderim düzeyi çözümlenemedi: {type(e).__name__}: {e}", file=sys.stderr)
+        audit.count(root, now, "failopen_total", where="duzey_push_gate", error=type(e).__name__)
         return None
     key = session.session_key(str(payload.get("session_id") or payload.get("conversationId") or "anon"))
     audit.count(root, now, "gate_blocked", reason="riskli_push", via="shell")
@@ -892,13 +913,10 @@ def _riskli_push_gate(host: str, root: Path, payload: dict, script: str, cwd: st
                                     "reason": "riskli_push", "session": key})
     except Exception as e:  # noqa: BLE001 — karar üretildi; iz yazılamadı diye karar değişmez
         print(f"bellek: kapı kaydı yazılamadı: {e}", file=sys.stderr)
-    return _deny(host, "bellek gate: blocked. This `git push` rewrites or deletes history on GitHub (force, delete, "
-                       "mirror or +/: refspec). Remote approval is on, so ask the user: run it as "
-                       "`./bellek github-yaz --neden \"<why>\" -- git push ...` (same arguments, from the repo folder); "
-                       "the user approves on Telegram with the button and a 4-digit code. Do NOT retry it another way.")
+    return _deny(host, metin + " Name the remote and the branch or tag explicitly in the push.")
 
 
-def _sudo_gate(host: str, root: Path, payload: dict, script: str | None, now: str) -> str:
+def _sudo_gate(host: str, root: Path, payload: dict, script: str | None, now: str, cwd: str = "/") -> str:
     """S-48: sudo'ya şifre besleme her zaman RET; `bellek yetki` etkinse izin listesi dışı sudo RET. Asıl sınır
     sudoers'tır; bu katman erken ve açıklamalı RET + iz verir. Sezgi arızası çağrıyı durdurmaz (fail-open)."""
     from .. import yetki
@@ -909,6 +927,10 @@ def _sudo_gate(host: str, root: Path, payload: dict, script: str | None, now: st
         audit.count(root, now, "failopen_total", where="sudo_gate", error=type(e).__name__)
         return _emit(host, "PreToolUse")
     key = session.session_key(str(payload.get("session_id") or payload.get("conversationId") or "anon"))
+    if reason is None and not matched and "sudo" in (script or ""):
+        # `bellek yetki` kurulu olmasa da PIN'li root yolu açıksa root komutu oradan geçer (S-144).
+        yol = _iste_yolu(root, script, cwd)
+        reason = "root" if yol and "root yetkisiyle" in yol else None
     if reason is None:
         for name in matched:  # sudoers'ın izinlediği eylem kabuktan doğrudan çağrıldı: iz bırakır
             yetki._log(root, now, name, yetki.CATALOG[name]["argv"], None, via="kabuk", session=key)
@@ -920,7 +942,7 @@ def _sudo_gate(host: str, root: Path, payload: dict, script: str | None, now: st
                                     "reason": "yetki", "session": key})
     except Exception as e:  # noqa: BLE001 — karar üretildi; iz yazılamadı diye karar değişmez
         print(f"bellek: kapı kaydı yazılamadı: {e}", file=sys.stderr)
-    return _deny(host, f"bellek sudo gate: blocked. {reason}")
+    return _deny(host, _iste_yolu(root, script, cwd) or f"bellek sudo gate: blocked. {reason}")
 
 
 def _gate_targets(host: str, root: Path, payload: dict, tool: str, targets: list[str], cwd: str, now: str,
@@ -950,22 +972,23 @@ def _gate_targets(host: str, root: Path, payload: dict, tool: str, targets: list
     if dec.permit:
         return _emit(host, "PreToolUse")
     audit.count(root, now, "gate_blocked", reason=dec.reason, **({"via": "shell"} if shell else {}))
+    yol = None
+    if shell:  # S-144: onayla yapılabilen iş kullanıcıya sorulur; yapılamayan (not, günlük, hesap işi) kendi metnini alır
+        ti = payload.get("tool_input")
+        yol = _iste_yolu(root, shellgate.command_text(ti) if isinstance(ti, dict) else None, cwd)
     if shell and ".git/(gh " in dec.reason:
         # Ağa yazan `gh` (S-61) vault'a değil GitHub'a yazar; işaret yalnız kapıyı tetiklemek için `.git` altındadır.
         # Eski mesaj "korumalı vault yolu" diyordu ve vault dışı projede yanlış alarm sanıldı (S-63).
         ne = dec.reason.split('(', 1)[-1].rstrip(')')
-        if _uzak_onay_acik() and not ne.startswith(("gh auth", "gh secret", "gh variable", "gh ssh-key", "gh gpg-key",
-                                                     "gh gist", "gh codespace")):
-            # S-143: uzak onay açık: ajan aynı komutu kullanıcıya Telegram'dan sordurur (kapı gevşemez; onaysız RET).
-            return _deny(host, f"bellek gate: blocked. This command writes to GitHub ({ne}). The agent may not write "
-                               "to GitHub directly. Remote approval is on, so ask the user instead: run the SAME command "
-                               "as `./bellek github-yaz --neden \"<why>\" -- gh ...` from the same folder. The user "
-                               "approves on Telegram (button; risky deletes/rewrites also need a 4-digit code). If it is "
-                               "refused, do NOT retry it another way.")
-        return _deny(host, f"bellek gate: blocked. This command writes to GitHub ({ne}). "
-                           "The agent may not write to GitHub (create/delete repos, releases, secrets, credentials), "
-                           "from any folder. Do NOT retry it another way. Instead: end your reply with ONE ```bash "
-                           "block holding the command for the user to run, and stop the turn.")
+        return _deny(host, yol or f"bellek gate: blocked. This command writes to GitHub ({ne}) and cannot be approved "
+                                  "from here (accounts, credentials, unclear target). Do NOT retry it another way. "
+                                  "Instead: end your reply with ONE ```bash block holding the command for the user to "
+                                  "run, and stop the turn.")
+    if yol:
+        geri = (" To undo a change or a commit that doctor or the Stop hook flagged, no approval is needed: "
+                "`./bellek commit --geri-al <path>`; to commit records: `./bellek commit`."
+                if ".git/(git " in dec.reason else "")
+        return _deny(host, yol + geri)
     if shell:
         return _deny(host, f"bellek gate: blocked. This shell command writes to a protected vault path ({dec.reason}). "
                            "Protected files (notes/, log/, policy.json, .bellek/motor/, .git/…) change only through "

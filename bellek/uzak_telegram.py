@@ -42,13 +42,17 @@ def _cagir(token: str, yontem: str, govde: dict, zaman_asimi: float) -> dict | N
     return sonuc if isinstance(sonuc, dict) else None
 
 
-def gonder(token: str, sohbet: int, metin: str, dugmeler: list[tuple[str, str]] | None = None,
+def gonder(token: str, sohbet: int, metin: str, dugmeler: list | None = None,
            zaman_asimi: float = ZAMAN_ASIMI) -> int | None:
-    """Düz metin mesaj gönderir (biçimlendirme yok). `dugmeler`: tek satır [(etiket, callback_data)].
-    Mesaj kimliği ya da None."""
-    govde: dict = {"chat_id": int(sohbet), "text": metin[:4000], "disable_web_page_preview": True}
+    """Düz metin mesaj gönderir (biçimlendirme yok). `dugmeler`: tek satır [(etiket, callback_data)] ya da satır
+    listesi. Sınırı aşan metin KESİLMEZ: gönderilmez (None). Mesaj iletmeye ve kopyalamaya kapalıdır. Mesaj kimliği
+    ya da None."""
+    if len(metin) > 4096:
+        return None
+    govde: dict = {"chat_id": int(sohbet), "text": metin, "disable_web_page_preview": True, "protect_content": True}
     if dugmeler:
-        govde["reply_markup"] = {"inline_keyboard": [[{"text": e, "callback_data": c} for e, c in dugmeler]]}
+        satirlar = dugmeler if isinstance(dugmeler[0], list) else [dugmeler]
+        govde["reply_markup"] = {"inline_keyboard": [[{"text": e, "callback_data": c} for e, c in st] for st in satirlar]}
     sonuc = _cagir(token, "sendMessage", govde, zaman_asimi)
     mid = (sonuc or {}).get("message_id")
     return mid if isinstance(mid, int) and not isinstance(mid, bool) else None
@@ -56,6 +60,6 @@ def gonder(token: str, sohbet: int, metin: str, dugmeler: list[tuple[str, str]] 
 
 def duzenle(token: str, sohbet: int, mesaj_id: int, metin: str, zaman_asimi: float = 5.0) -> bool:
     """Mesajın metnini değiştirir ve düğmelerini kaldırır."""
-    govde = {"chat_id": int(sohbet), "message_id": int(mesaj_id), "text": metin[:4000],
+    govde = {"chat_id": int(sohbet), "message_id": int(mesaj_id), "text": metin[-4096:],
              "reply_markup": {"inline_keyboard": []}}
     return _cagir(token, "editMessageText", govde, zaman_asimi) is not None

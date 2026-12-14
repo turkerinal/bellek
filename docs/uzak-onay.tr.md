@@ -1,120 +1,88 @@
-# Uzak onay: ekrandaki onayları Telegram'dan vermek (S-139, S-142)
+# Onay düzeyleri, PIN ve Telegram'dan onay (S-139, S-144)
 
-Bellek bazı işler için modelin cevaplayamayacağı bir kanaldan onay ister: sudo bakım eylemleri (`bellek yetki
-calistir`), GitHub yedeği ve otomatik senkron, cihaz rolleri ve Telegram düğmesiyle gelen `commit --onayla`
-(politika, günlük, motor, şüpheli dosya). Bu onaylar bugüne kadar yalnız masaüstü penceresinden ya da etkileşimli
-terminalden verilebiliyordu. Uzak onay açıkken bellek aynı soruyu Telegram'a **kendisi** gönderir:
+> [README](../README.tr.md)'ye dön. English: [uzak-onay.md](uzak-onay.md).
 
-- **Basit onaylar** (GitHub yedeği, otomatik senkron, Telegram'dan `commit --onayla`): mesajda isteğin özeti (ne,
-  hangi komut/dosya, hangi cihaz, bitiş saati, özet kodu) ve ✅ Onayla / ❌ Reddet düğmeleri. Onayla yeter.
-- **Tam yetkili onaylar** (root: `bellek yetki calistir`; cihaz rolleri): Onayla'dan sonra bellek aynı sohbete
-  rastgele **4 haneli bir kod** gönderir. Aynı 4 haneyi yazıp gönderince onaylanır.
+Ajanın yaptığı her iş üç düzeyden birine düşer. Tablo tek yerdedir (`bellek/duzey.py`) ve OpenCode'da, Claude Code'da,
+agy'de ve Telegram'da aynıdır.
 
-Masaüstü penceresi ya da terminal de varsa ikisi aynı anda sorar; **ilk gelen yanıt kazanır**, öteki kapanır ve
-Telegram mesajı sonuçla düzenlenir. Ne masaüstü ne terminal varsa (kiralık uzak PC, yalnız Telegram) soru yalnız
-Telegram'dan sorulur.
-
-## Açma ve kapatma (kendi terminalinizde)
-
-```
-./bellek uzak-onay kur --sohbet <telegram-sohbet-kimliğiniz>
-./bellek uzak-onay durum
-./bellek uzak-onay kapat
-./bellek uzak-onay bekleyenler   # yanıt bekleyen istekler
-```
-
-`--sohbet` verilmezse `kur` bilinen Telegram sohbetlerini (yönlendiricinin eşleştiği sohbet, mevcut ya da eski ayar)
-numaralı listeler; numarayla seçersiniz (Enter ilkini alır, virgülle birden çok) ya da kimliği elle yazarsınız. Liste
-yalnız öneridir, seçim sizindir. PIN sorulmaz. Bot belirtecini `kur` Telegram yönlendiricisinin kendi dosyasından
-(`~/.config/telegram-yonlendirici/token`) alır; bulamazsa sizden ister (ekrana yazılmaz). Ardından root adımı için sudo
-kendi hesap şifrenizi ister (bellek şifreyi görmez, saklamaz). 0.87–0.90 ile kurduysanız eski (PIN'li) ayar artık
-okunmaz, `durum` bunu söyler ve uzak onay kapalı görünür: `kur`u bir kez yeniden çalıştırın. İsteğe bağlı
-`--omur 60…1800` istek ömrünü saniye olarak ayarlar (varsayılan 600 = 10 dk). **Telegram yönlendiricisi 0.8.0 ya da
-sonrası gerekir** (düğmeleri ve yazılan kodu bellek'e o iletir; eskisi yeni mesajları tanımaz). `kur` ve `kapat` ajan
-oturumundan çalışmaz.
-
-## Güvenlik özellikleri
-
-- **Varsayılan kapalı.** Ayar dosyası (`/etc/bellek-uzak-onay.json`) yoksa hiçbir şey değişmez.
-- **Güven kaynağı root'a ait (S-141).** Ayarın yeri sabittir; ortam değişkeni, `HOME` ya da `XDG_*` onu değiştiremez.
-  Dosya ve dizini root'a ait, başkasınca yazılamaz ve düzenli dosya değilse, ya da süreç ayrı bir kullanıcı ad
-  alanındaysa (`unshare -r`, ayrıcalıksız kapsayıcı) uzak onay kapalı sayılır. Dosya var ama güvenilmezse ya da
-  ad alanı doğrulanamıyorsa Telegram'dan `commit --onayla` da reddedilir (tek düğmeli kanala düşülmez).
-- **Onay anahtarı yalnız düğmede (S-142).** Her istek için iki rastgele anahtar (128 bit) üretilir ve yalnız Telegram
-  düğmelerinin içinde durur; hiçbir dosyaya, sokete ya da denetime yazılmaz. Aynı kullanıcıyla çalışan ajan kuyruğu ve
-  soketi görse de anahtarı bilmeden onay veremez. 4 haneli kod da tek başına geçmez: yalnız anahtarla birlikte.
-- **Yalnız izinli sohbet.** Mesaj yalnız ayardaki sohbetlere gider, yanıt da yalnız onlardan kabul edilir; kod
-  gönderildiği sohbetten yazılmalıdır.
-- **Tek kullanımlık, kısa ömürlü, içeriğe bağlı.** Her istek rastgele 128 bitlik kimlik ve tam içeriğinin SHA-256
-  özetini taşır; anahtar o isteğe özeldir, başka isteğe taşınamaz. İlk geçerli karar soketi kapatır ve dosyayı siler:
-  yeniden oynatılamaz. Süresi dolan istek RET'tir. Bir kod yalnız o isteği onaylar.
-- **Deneme sınırı.** İstek başına 3 yanlış kod isteği yakar (RET); kod en çok 3 kez gönderilir (yenisi eskisini
-  geçersiz kılar). 15 dakikada toplam 5 hata (yanlış anahtar ya da kod) kanalı 15 dakika kilitler; kilitliyken doğru
-  yanıt da geçmez.
-- **Root yalnız o işlem için.** Kod onayı, katalogdaki o tek sabit eylemi (S-48 sudoers sarmalayıcısı) bir kez
-  çalıştırır; genel root yetkisi verilmez, yeni bir yetki yolu eklenmez.
-- **Ret kod istemez** (güvenli yön). Hiçbir istek kendiliğinden onaylanmaz; botun "tam yetki" kipi de bu akışa
-  dokunmaz.
-- **Denetim.** Açılış, gönderilemeyen mesaj, onay, ret, yanlış kod, kilit, süre dolumu ve ekrandan yanıt
-  `~/.local/state/bellek/uzak-onay/denetim.jsonl`e, vault biliniyorsa denetim sayacına (`uzak_onay`) yazılır.
-- Kabuk kapısı ayar dosyasını sır dosyası sayar (`sir_okuma`); kapının kipi değişmedi.
-
-## GitHub yazımı Telegram onayıyla (S-143)
-
-Kabuk kapısı ajanın GitHub'a yazmasını (`gh release create`, `gh repo delete`, yazan `gh api`…) engeller. Uzak onay
-açıkken bu engel bir soruya dönüşür: kapının RET iletisi ajana aynı komutu
-`./bellek github-yaz --neden "<neden>" -- <komut>` ile istemesini söyler. bellek komutun kendisini, hedef depoyu
-(`git push`ta gönderilen her adın commit'iyle) ve ajanın gerekçesini Telegram'a (PC başındaysanız ekrana da; ilk gelen
-kazanır) gönderir; onaylarsanız komutu **aynen, kabuksuz ve bir kez** çalıştırır.
-
-| Seviye | Komutlar |
+| Düzey | Kapsamı |
 |---|---|
-| ✅ Onayla yeter | olağan `git push` (dal, etiket, `--tags`), `gh release create/upload/edit`, `gh repo fork`, `gh workflow run` |
-| Onayla + 4 haneli kod | zorla/silen/ayna `git push` (`-f`, `--force*`, `+ref`, `:ref`, `--delete`, `--mirror`, `--prune`), `gh release delete`, `gh repo create/edit/rename/archive/transfer/sync/delete`, `gh workflow enable/disable`, yazan her `gh api` |
-| Hiç sorulmaz (yalnız siz) | `gh auth`, `secret`, `variable`, `ssh-key`, `gpg-key`, `gist`, `codespace`, `alias`, `extension`; tanınmayan her şey |
+| Onaysız | okuma, proje içi düzenleme, test, yerel commit ve dal işleri, hafıza yazma, vault senkronu, kendi GitHub hesabının deposuna olağan `git push`, geçici, yeniden üretilebilir ya da git'in geri getirebildiği dosyaları silmek |
+| Tek dokunuş | geri alınabilir ama geniş etkili: başkasının deposuna gönderim, `gh release create/upload/edit`, `gh repo fork/rename/archive`, `gh workflow …`, gizli depo açan `gh repo create`, vault'ta git işlemleri, `commit --onayla`, öneri kararları, cihaz ve otomatik senkron ayarı, resmi depodan paket, hedefi çözülemeyen özyinelemeli silme |
+| PIN | root komutu, geri alınamaz silme, uzaktaki geçmişi yeniden yazan ya da silen gönderim, depo silmek ya da görünürlüğünü değiştirmek, sırrı ya da vault içeriğini dışarı göndermek, ödeme, onay sisteminin kendisini gevşetmek (`policy.json`, ajan kancaları, `is izin`, `cihaz yonetici-ol`, `cihaz ozel ac`) |
 
-- Uzak onay **kapalıyken** hiçbir şey değişmez: ajan komutu size verir, kendi terminalinizde çalıştırırsınız.
-- Uzak onay açıkken ajanın kabuğundan GitHub uzağına zorla/silen `git push` da RET'tir ve aynı yola (kod ile) yönlenir.
-  Olağan `git push` ve GitHub dışı uzaklar eskisi gibidir.
-- Yalnız `gh` ve `git push` çalışır; git'in genel seçenekleri (`-c`, `-C`, `--git-dir`) ve `--receive-pack`/`--exec`
-  reddedilir. Vault deposu bu yoldan gönderilmez (vault `bellek senkron` ile gider).
-- Komut bir sır dosyasını (`~/.ssh/…`, `.env`, `*.pem`…) ya da vault içindeki bir yolu içeriyorsa sorulmadan reddedilir;
-  `git push`ta gönderim kapısının gizlilik taraması aynen uygulanır.
-- Onay tek kullanımlıktır ve gösterilen komuta bağlıdır; her onay ve ret denetime (`github_yaz`) yazılır.
-- Kalan risk: onayladığınız komutun etkisi gerçektir (ör. açık depoya sürüm). Mesajdaki komutu okuyun; emin değilseniz
-  ❌ Reddet.
+Kararsız iş tek dokunuşa, geri alınamıyorsa PIN'e girer.
 
-## Tehdit modeli
+## Ajan nasıl sorar: `bellek iste`
 
-Korunan: ajanın (ya da istem enjeksiyonuyla yönlendirilen bir modelin) kendi isteğini kendisi onaylaması; başka bir
-isteğin onayının bu isteğe taşınması; eski bir onayın yeniden kullanılması; izinli olmayan bir sohbetten onay.
+Kabuk kapısı onaysız komutu geçirir. Üstündeki her şeyde doğrudan çağrıyı reddeder ve ajana sormasını söyler:
 
-Kalan riskler (dürüstçe):
-- **Kod bildiğiniz bir sır değildir.** Aynı sohbete gönderilip oraya yazıldığı için yalnız o Telegram sohbetine
-  erişimi kanıtlar. Kilidi açık telefonunuzu ya da Telegram oturumunuzu ele geçiren biri root onayları dahil her
-  şeyi onaylayabilir. 0.87–0.90'daki PIN buna karşı korurdu; S-142 bunu kullanıcı isteğiyle bıraktı. Telegram'da iki
-  adımlı doğrulamayı ve telefon kilidini açık tutun.
-- **Bot belirteci** artık `/etc/bellek-uzak-onay.json`da da durur (dosya 0640, grubunuz okur). Yönlendiricinin kendi
-  belirteç dosyası zaten aynı kullanıcıya okunurdur. Belirteci ele geçiren, düğmeli mesajları göremez ama bot adına
-  mesaj gönderebilir; onay vermek için düğmedeki anahtarı bilmesi gerekir. Belirteci sır gibi saklayın.
-- Aynı kullanıcı olarak **keyfi kod çalıştırabilen** bir süreç motorun değiştirilmiş bir kopyasını çalıştırabilir ya
-  da belirteçle botun güncellemelerini okumaya çalışabilir (yönlendiriciyle yarışarak). Bu, masaüstü penceresine
-  otomasyonla tıklayabilmesine denktir; savunma kabuk kapısıdır.
-- Çok kullanıcılı bir makinede hesaplar ortak birincil grup kullanıyorsa (ör. `users`), o gruptaki öteki kullanıcılar
-  ayar dosyasını (belirteç dahil) okuyabilir. Böyle bir makinede hesabınıza özel birincil grup kullanın.
-- Ajan sokete yanlış yanıt yollayarak kanalı kilitleyebilir: bu yalnız hizmet engellemedir, onay vermez; masaüstü ve
-  terminal yolu çalışmaya devam eder.
-- Kiralık bir uzak PC'nin sahibi (root) her şeyi görebilir; bu kanal ona karşı koruma sağlamaz.
+```
+./bellek iste --neden "<neden>" -- <komut>
+```
+
+bellek komutu kendisi sınıflandırır ve açık olan her kanaldan sorar: masaüstü penceresi, terminaliniz ve Telegram. İlk
+gelen yanıt kazanır, ötekiler kapanır. Onaydan sonra komut bir kez çalışır. Çalışan şey gördüğünüz şeydir: gönderim
+gösterilen commit'lere, `gh` gösterilen depoya (`GH_REPO` verilmiş olsa da) sabitlenir, komutta adı geçen dosyaların
+özeti alınır ve yanıttan sonra hepsi yeniden hazırlanıp karşılaştırılır. Arada bir şey değiştiyse çalışmaz. `gh auth`,
+`codespace`, `alias`, `config` ve `extension` hiç sorulmaz; gönderim önce gizli bilgi taramasından geçer; vault bu yoldan
+gönderilmez. `./bellek github-yaz --neden "<neden>" -- <komut>` aynı komutun eski adıdır.
+
+Seçtiğiniz depoların sürümlerini ajan sormadan yayımlasın isterseniz depoları `policy.json`a siz eklersiniz:
+`"onaysiz_yayin": ["sahip/depo"]`. Yalnız `gh release create`, `upload` ve `edit`i kapsar.
+
+## PIN
+
+Bir kez, kendi terminalinizde kurulur: `./bellek pin kur` (değiştirmek için de bu), `./bellek pin durum`,
+`./bellek pin kaldir`. 6-12 rakamdır ve root'a ait küçük bir yardımcı (`/usr/local/libexec/bellek-pin`) doğrular: sizin
+kullanıcınızla çalışan ajan saklanan özeti okuyamaz, PIN'i çevrimdışı deneyemez. Beş yanlış PIN 15 dakika kilitler; süre
+her seferinde uzar, en çok 24 saat. `kur` ayrıca ajanın istediği root komutlarının PIN'le çalışıp çalışamayacağını
+sorar; varsayılan hayırdır.
+
+PIN'i masaüstü penceresine, terminal sorusuna ya da bellek'in Telegram'a gönderdiği düğmeli tuş takımına girersiniz.
+Tuşlar yalnız o istek için üretilmiş rastgele kodlar taşır: PIN sohbete mesaj olarak yazılmaz, yönlendirici bastığınız
+tuşları saklamaz ve günlüğe yazmaz. PIN'i sohbete asla yazmayın.
+
+PIN kurulana kadar PIN düzeyindeki işler Telegram'dan onaylanamaz (nedeni söylenir); masaüstünde ve terminalde uyarıyla
+birlikte evet/hayır olarak sorulur.
+
+## Telegram onayını açmak
+
+Varsayılan kapalıdır. Yalnız kendi terminalinizde: `./bellek uzak-onay kur --sohbet <sohbet kimliği>`,
+`./bellek uzak-onay durum`, `./bellek uzak-onay kapat` (`--sohbet` verilmezse `kur` bilinen sohbetleri listeler);
+`./bellek uzak-onay bekleyenler` yanıt bekleyen istekleri gösterir. telegram-yonlendirici 0.8.0 ya da sonrası, PIN tuş
+takımı için 0.9.0 ya da sonrası gerekir. Ayar root'a ait `/etc/bellek-uzak-onay.json` dosyasındadır (S-141); ortam
+değişkeni yerini değiştiremez. İsteğe bağlı `--omur 60…1800` istek ömrünü saniye olarak ayarlar.
+
+İstekler tek kullanımlıktır, süresi dolar (varsayılan 10 dakika), içeriğinin SHA-256 özetine bağlıdır ve yalnız izinli
+sohbetten yanıt alır. Üç yanlış PIN isteği yakar. 15 dakikada beş yanlış anahtar kanalı 15 dakika kilitler. Onay metni
+kesilmez: uzunsa birden çok mesaja bölünür, 14.000 karakteri aşarsa uzaktan sorulmaz. Her olay denetime
+(`~/.local/state/bellek/uzak-onay/denetim.jsonl` ve `uzak_onay` sayacı) yazılır; hiçbir istek kendiliğinden onaylanmaz.
+
+## Neyi korumaz
+
+- Tek dokunuş, onay kanalına erişimi kanıtlar; bildiğiniz bir sırrı değil. Sizin kullanıcınızla keyfi kod çalıştırabilen
+  bir süreç bot belirtecini okuyup düğme basımı için yönlendiriciyle yarışabilir ya da masaüstü yanıtını taklit edebilir.
+  Tek dokunuş bu yüzden yalnız geri alınabilir işler içindir.
+- Böyle bir süreç PIN'li işi tek başına onaylayamaz, ama siz girerken PIN'i çalmayı deneyebilir: Telegram her basışı tuş
+  takımıyla birlikte bildirir, bot belirtecini okuyup yönlendiriciyle yarışan onu görebilir; sahte bir tuş takımı ya da
+  bellek'in değiştirilmiş bir kopyası da PIN isteyebilir. PIN'i yalnız beklediğiniz bir istek için girin; bilgisayarda
+  girilen PIN bot belirtecine hiç uğramaz. Şüphede `./bellek pin kur` ile değiştirin.
+- Onayladığınız betik dosyasının içeriği mesajda görünmez; adı ve özeti görünür, özet sabitlenir.
+- Ajan bilerek yanlış girip PIN'i kilitleyebilir; `./bellek pin kur` yeniden çalıştırılınca açılır.
+- Kilidi açık telefonunuzu ele geçiren tek dokunuşluk işleri onaylayabilir, PIN'li işleri onaylayamaz.
+- Ortak birincil grup kullanan çok kullanıcılı makinede o gruptakiler ayar dosyasını (belirteç dahil) okuyabilir.
+- Kiralık uzak PC'nin sahibi (root) her şeyi görebilir; bu kanal ona karşı koruma sağlamaz.
 
 ## Protokol v2 (motor ↔ yönlendirici)
 
 Kuyruk: hesabın ev dizininde `~/.local/state/bellek/uzak-onay/` (0700; ortam değişkeniyle taşınamaz). İstek dosyası
-`istek-<id>.json`: `surum, id, baslik, metin, baglam, cihaz, seviye, olusturma, bitis, bitis_ts, ozet_sha256, soket`;
-sır içermez. Soket dinlemeye başladıktan sonra yazılır, karar ya da süre sonunda silinir. Motor mesajı Bot API ile
-kendisi gönderir (`sendMessage`, sonuçta `editMessageText`; `getUpdates` çağırmaz). Düğmelerin `callback_data`sı
-`uo2|<id>|e|<anahtar>` ve `uo2|<id>|h|<anahtar>` (anahtar 22 karakter, `[A-Za-z0-9_-]`). Yönlendirici düğmeye basılınca
-sokete tek satır JSON yollar: `{"surum":2,"id","karar":"evet"|"hayir","anahtar","sohbet":<int>}`; kod yazılınca
-`{"surum":2,"id","karar":"kod","anahtar","kod":"NNNN","sohbet":<int>}`. Yanıt:
-`{"sonuc":"onaylandi|reddedildi|kod_gonderildi|yanlis_kod|suresi_doldu|kilitli|gecersiz|kapandi","kalan_deneme":N}`.
-`ozet_sha256` = `surum, id, baslik, metin, baglam, cihaz, seviye, olusturma, bitis` alanlarının sıralı anahtarlı,
-boşluksuz JSON'unun SHA-256'sı.
+`istek-<id>.json`: `surum, id, baslik, metin, baglam, cihaz, seviye, olusturma, bitis, bitis_ts, ozet_sha256, soket`; sır
+içermez. `seviye` `dugme` ya da `pin`dir (0.91-0.92'deki `kod` kalktı). Soket dinlemeye başladıktan sonra yazılır, karar
+ya da süre sonunda silinir. Motor mesajı Bot API ile kendisi gönderir (`protect_content` açık; `getUpdates` çağırmaz).
+Düğmelerin `callback_data`sı `uo2|<id>|e|<anahtar>` ve `uo2|<id>|h|<anahtar>` biçimindedir (anahtar 22 karakter,
+`[A-Za-z0-9_-]`); tuş takımının tuşları da `e` düğmesidir, yönlendirici onlara ayrı davranmaz (Telegram basışla birlikte tuş takımını da bildirir). Yönlendirici basılan düğmeyi
+sokete tek satır JSON olarak yollar: `{"surum":2,"id","karar":"evet"|"hayir","anahtar","sohbet":<int>}`. Yanıt:
+`{"sonuc":"onaylandi|reddedildi|pin_istendi|tus|yanlis_pin|suresi_doldu|kilitli|gecersiz|kapandi","kalan_deneme":N,"hane":N}`.
+`ozet_sha256` = `surum, id, baslik, metin, baglam, cihaz, seviye, olusturma, bitis` alanlarının sıralı anahtarlı, boşluksuz
+JSON'unun SHA-256'sı.

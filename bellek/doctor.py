@@ -1143,6 +1143,30 @@ def _git_history(root: Path, report: dict) -> None:
                                       "`bellek commit --onayla taban`")
 
 
+def kabul_et(root: Path, rel: str, now: str, neden: str) -> bool:
+    """Commit'lenmiş, kökeni tutmayan notun ŞİMDİKİ sürümünü kullanıcının onayıyla yeni köken yapar (`commit --onayla`,
+    S-144): günlüğe dosyanın özetiyle `op=adopt` satırı eklenir, eski satır durur. Silinmiş not için satır yazılmaz."""
+    import hashlib
+    p = Path(root) / rel
+    if not p.exists():
+        return True
+    try:
+        data = p.read_bytes()
+        meta, body = frontmatter.parse(index._decode(data))
+        schema.validate(meta, body)
+    except (OSError, UnicodeDecodeError, frontmatter.FrontmatterError, schema.ValidationError):
+        return False
+    if p.stem != meta.get("id"):
+        return False
+    audit.log_event(root, now, {"turn_id": f"onay-{now}", "op": "adopt", "id": p.stem, "path": rel,
+                                "content_hash": schema.content_hash(meta, body),
+                                "file_sha256": hashlib.sha256(data).hexdigest(),
+                                "policy_sha256": gate.policy_sha256(root), "kind": meta.get("kind"),
+                                "authored_by": meta.get("authored_by"), "previous_reason": neden})
+    index.catch_up(Path(root), now, refresh_sources=False)
+    return True
+
+
 def adopt(root: Path, nids: list[str], now: str) -> list[dict]:
     """Log karşılığı OLMAYAN karantina notunu kullanıcının açık kararıyla benimser: `op=adopt` log
     satırı (dosyanın bayt özetiyle) yazılır, not indekse girer. Yalnız yetim içindir (yazım dosyayı koyup

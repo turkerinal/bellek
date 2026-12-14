@@ -632,10 +632,11 @@ class KabukKapisi(Base):
                                                "tool_input": {"command": "gh repo create x/y --private"},
                                                "session_id": "s"}, None, NOW)
         self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")
-        # Mesaj gerçek nedeni ve kullanıcıya sunma yolunu söyler; "vault yolu" demez (S-63).
+        # Mesaj gerçek nedeni ve onay yolunu söyler (S-144); "vault yolu" demez (S-63).
         reason = json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"]
-        self.assertIn("writes to GitHub (gh repo create)", reason)
-        self.assertIn("```bash", reason)
+        self.assertIn("gh repo create", reason)
+        self.assertIn("tek dokunuş", reason)
+        self.assertIn("bellek iste --neden", reason)
         self.assertNotIn("vault yoluna", reason)
 
 

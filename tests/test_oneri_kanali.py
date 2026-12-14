@@ -12,7 +12,7 @@ import os
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
-from bellek import audit, cli, index, night, shellgate
+from bellek import audit, cli, index, night, shellgate, yetki
 from bellek.hosts import hook
 
 from .helpers import NOW, ONAY_ANI, VaultCase, draft
@@ -142,9 +142,23 @@ class ProposalChannel(VaultCase):
         self.assertEqual(len(night.list_proposals(self.root)), 1)
 
     def test_without_channel_non_interactive_still_blocked(self):
-        code, err = self.run_cli("approve", CLEAN, kanal=None, kimlik=None)
+        with mock.patch("bellek.yetki.ask_consent", side_effect=yetki.YetkiError("kanal yok")):
+            code, err = self.run_cli("approve", CLEAN, kanal=None, kimlik=None)
         self.assertEqual(code, 1)
         self.assertEqual(len(night.list_proposals(self.root)), 1)
+
+    def test_agent_request_is_asked_to_the_user(self):
+        """S-144: ajan ister, kullanıcı tek dokunuşla karar verir; ret hiçbir şeyi değiştirmez."""
+        with mock.patch("bellek.yetki.ask_consent", return_value=False) as ask:
+            code, _ = self.run_cli("approve", {**CLEAN, "CLAUDECODE": "1"}, kanal=None, kimlik=None)
+        self.assertEqual(code, 1)
+        self.assertEqual(ask.call_args.kwargs["baglam"], {"tur": "oneri", "oneri": self.pid})
+        self.assertIn(self.pid, ask.call_args[0][1])
+        self.assertEqual(self._states()[self.a], "active")
+        with mock.patch("bellek.yetki.ask_consent", return_value=True):
+            code, err = self.run_cli("approve", {**CLEAN, "CLAUDECODE": "1"}, kanal=None, kimlik=None)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self._states()[self.a], "archived")
 
     def test_list_json_has_summary_lines(self):
         args = argparse.Namespace(vault=str(self.root), op="list", id=None, reason=None, cmd="proposals", json=True,
@@ -167,20 +181,24 @@ class HookBlocksProposalDecision(VaultCase):
                                                  "cwd": str(self.root), "tool_name": "Bash",
                                                  "tool_input": {"command": cmd}}, None, NOW)
 
-    def test_agent_shell_decision_denied(self):
-        for cmd in ("./bellek proposals approve dup-x", "bellek proposals reject dup-x --reason y",
-                    "env -u OPENCODE -u CLAUDECODE ./bellek proposals approve dup-x --kanal telegram --kimlik 1",
-                    "python3 -m bellek pro'posals' appr\\ove dup-x", "bash -c \"bellek proposals approve x\"",
-                    "bellek proposals \\\n  approve x", "bellek proposals approve x --kan=telegram --kimlik 1"):
+    def test_agent_shell_channel_impersonation_denied(self):
+        for cmd in ("env -u OPENCODE -u CLAUDECODE ./bellek proposals approve dup-x --kanal telegram --kimlik 1",
+                    "python3 -m bellek pro'posals' appr\\ove dup-x --kanal tele'gram' --kimlik 1",
+                    "bash -c \"bellek proposals approve x --kanal telegram --kimlik 1\"",
+                    "bellek proposals \\\n  approve x --kanal telegram", "bellek proposals approve x --kan=telegram --kimlik 1"):
             out = self.pre(cmd)
             self.assertTrue(denied(out), cmd)
             self.assertIn("kullanıcı", json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"])
+
+    def test_plain_decision_reaches_the_cli_that_asks_the_user(self):
+        self.assertFalse(denied(self.pre("./bellek proposals approve dup-x")))
 
     def test_read_only_proposal_commands_pass(self):
         for cmd in ("./bellek proposals list --json", "./bellek proposals show dup-x", "grep approve README.md"):
             self.assertEqual(json.loads(self.pre(cmd)), {}, cmd)
 
     def test_detector_unit(self):
-        self.assertTrue(shellgate.proposal_decision("bellek proposals approve x"))
+        self.assertTrue(shellgate.proposal_decision("bellek proposals approve x --kanal telegram"))
+        self.assertFalse(shellgate.proposal_decision("bellek proposals approve x"))
         self.assertFalse(shellgate.proposal_decision("bellek proposals list"))
         self.assertFalse(shellgate.proposal_decision(None))

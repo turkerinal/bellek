@@ -118,9 +118,17 @@ Optional add-ons live in a separate public repository, [bellek-extra](https://gi
 
 Optional: lets the agent run a fixed list of maintenance commands without a password, with your approval each time. See [docs/sudo.md](docs/sudo.md).
 
-## Remote approval from Telegram (`bellek uzak-onay`)
+## Three approval levels, also from Telegram (`bellek iste`)
 
-Optional, off by default: the approvals bellek asks for on screen (sudo maintenance actions, GitHub backup and auto-sync, device roles, `commit --onayla`) are also sent to Telegram. Simple approvals take one button; root actions and device roles take the button and a 4-digit code that bellek sends to the same chat. Enable it only in your own terminal with `./bellek uzak-onay kur`; needs telegram-yonlendirici 0.8.0 or later from [bellek-extra](https://github.com/turkerinal/bellek-extra). See [docs/uzak-onay.md](docs/uzak-onay.md). With it on, an agent's blocked GitHub write (for example publishing a release) can also be asked for on Telegram with `./bellek github-yaz`.
+Most agent work needs no approval, reversible but far-reaching jobs take one tap, and only jobs that cannot be undone take your PIN. The levels are the same in OpenCode, Claude Code, agy and on Telegram:
+
+| Level | What it covers |
+|---|---|
+| No approval | reading, editing inside a project, tests, local commits and branches, writing memory, vault sync, a plain `git push` to a repository of your own GitHub account, deleting temporary, regenerable or git-restorable files |
+| One tap | reversible but far-reaching: a push to someone else's repository, `gh release create/upload/edit`, `gh repo fork/rename/archive`, `gh workflow …`, a private `gh repo create`, git operations in the vault, `commit --onayla`, proposal decisions, device and auto-sync settings, a package from the official repository, a recursive delete whose target cannot be resolved |
+| PIN | root commands, irreversible deletes, a push that rewrites or deletes remote history, deleting a repository or changing its visibility, sending a secret or vault content out, payments, loosening the approval system itself (`policy.json`, agent hooks, `is izin`, `cihaz yonetici-ol`, `cihaz ozel ac`) |
+
+The agent asks with `./bellek iste --neden "<why>" -- <command>`; you answer on screen or on Telegram, and bellek runs exactly what it showed, once. Set the PIN in your own terminal with `./bellek pin kur`. Telegram approval is optional and off by default: `./bellek uzak-onay kur` turns it on, with telegram-yonlendirici 0.8.0 or later (0.9.0 for the PIN keypad) from [bellek-extra](https://github.com/turkerinal/bellek-extra). See [docs/uzak-onay.md](docs/uzak-onay.md).
 
 ## Default layout
 

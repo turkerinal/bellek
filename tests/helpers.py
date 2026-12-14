@@ -196,3 +196,12 @@ def assert_mode(tc: unittest.TestCase, path, mode: int) -> None:
         return
     tc.assertEqual(oct(stat.S_IMODE(Path(path).stat().st_mode)), oct(mode), str(path))
 
+
+
+KANAL_YOK = object()  # onay penceresi, terminal ve Telegram yok
+
+
+def onay_taklidi(onay) -> dict:
+    """`yetki.ask_consent` için mock anahtarları: True/False kararı ya da KANAL_YOK."""
+    from bellek import yetki
+    return {"side_effect": yetki.YetkiError("onay alınamadı")} if onay is KANAL_YOK else {"return_value": onay}
