@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.92.0 — 2026-12-14
+
+- **An agent can ask you on Telegram to write to GitHub (S-143).** The shell gate still blocks an agent's GitHub writes
+  (`gh release create`, `gh repo delete`, writing `gh api` calls…). When remote approval is on, the block message now
+  tells the agent to ask instead: `./bellek github-yaz --neden "<why>" -- <the same command>`. bellek shows you the
+  exact command, the repository and the reason on Telegram (and on screen if you are at the PC; the first answer wins)
+  and runs the command once, without a shell, only after you approve. Releases (`gh release create|upload|edit`), plain
+  `git push` and `gh workflow run` take the Onayla button; force pushes, deletes, `gh repo create|edit|rename|delete`
+  and writing `gh api` calls also need the 4-digit code. Account and secret commands (`gh auth`, `secret`, `ssh-key`,
+  `gist`…) are never offered. A command that names a secret file or a vault path is refused before asking, and
+  `git push` still goes through the push gate's secret scan.
+- **With remote approval on, a force/delete `git push` to GitHub from the agent's shell is blocked** and routed to the
+  same Telegram approval with the code. Plain pushes and pushes to non-GitHub remotes are unchanged.
+- With remote approval off nothing changes: the agent gives you the command to run yourself.
 - The README (English and Turkish) has a short section on remote approval from Telegram, linking docs/uzak-onay.md.
 
 ## 0.91.0 — 2026-12-14

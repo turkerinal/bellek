@@ -61,6 +61,7 @@ COUNTERS = {
     "baslangic_cekim": "oturum başında uzak değişiklikler kart kurulmadan çekildi (S-69; etiket: sonuç)",
     "github_kur": "GitHub kurulumu/otomatik senkron onayı sonucu (onaylandı/reddedildi/hata)",
     "uzak_onay": "uzak onay (Telegram düğme / düğme + kod) olayı: açıldı/onaylandı/reddedildi/yanlış kod/kilit/süre doldu",
+    "github_yaz": "S-143: ajanın GitHub yazımı uzak onayla soruldu (sonuç onay/ret, seviye düğme/kod)",
     "proposal_decided": "öneri etkileşimsiz insan kanalından (Telegram düğmesi) onaylandı/reddedildi",
 }
 

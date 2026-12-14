@@ -120,7 +120,7 @@ Vault klasörünü proje olarak açmak yeter; `.opencode/plugins/bellek.js` ekle
 
 ## Telegram'dan uzak onay (`bellek uzak-onay`)
 
-İsteğe bağlı, varsayılan kapalı: bellek'in ekranda sorduğu onaylar (sudo bakım eylemleri, GitHub yedeği ve otomatik senkron, cihaz rolleri, `commit --onayla`) Telegram'a da gelir. Basit onaylar tek düğmeyle verilir; root eylemleri ve cihaz rolleri düğmeden sonra bellek'in aynı sohbete gönderdiği 4 haneli kodu ister. Yalnız kendi terminalinde `./bellek uzak-onay kur` ile açılır; [bellek-extra](https://github.com/turkerinal/bellek-extra)'daki telegram-yonlendirici 0.8.0 ya da sonrası gerekir. Bkz. [docs/uzak-onay.tr.md](docs/uzak-onay.tr.md).
+İsteğe bağlı, varsayılan kapalı: bellek'in ekranda sorduğu onaylar (sudo bakım eylemleri, GitHub yedeği ve otomatik senkron, cihaz rolleri, `commit --onayla`) Telegram'a da gelir. Basit onaylar tek düğmeyle verilir; root eylemleri ve cihaz rolleri düğmeden sonra bellek'in aynı sohbete gönderdiği 4 haneli kodu ister. Yalnız kendi terminalinde `./bellek uzak-onay kur` ile açılır; [bellek-extra](https://github.com/turkerinal/bellek-extra)'daki telegram-yonlendirici 0.8.0 ya da sonrası gerekir. Bkz. [docs/uzak-onay.tr.md](docs/uzak-onay.tr.md). Açıkken ajanın engellenen GitHub yazımı (ör. sürüm yayını) da `./bellek github-yaz` ile Telegram'dan sorulabilir.
 
 ## Varsayılan düzen
 

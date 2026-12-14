@@ -56,7 +56,7 @@ ISTEK_DENEME = 3
 KILIT_HATA = 5
 KILIT_PENCERE = 900
 KILIT_SURE = 900
-KOD_TURLERI = frozenset({"yetki", "cihaz"})  # root ve cihaz güveni: düğme + 4 haneli kod; geri kalanı yalnız düğme
+KOD_TURLERI = frozenset({"yetki", "cihaz", "github_kod"})  # root ve cihaz güveni: düğme + 4 haneli kod; geri kalanı yalnız düğme
 KOD_GONDERIM = 3  # Onayla'ya yeniden basınca yeni kod; en çok bu kadar
 ANAHTAR_RE = r"[A-Za-z0-9_-]{22}"
 KOD_RE = r"[0-9]{4}"
@@ -170,6 +170,11 @@ def ayar_surumu() -> int | None:
 
 def etkin() -> bool:
     return destekleniyor() and ayar() is not None
+
+
+def omur() -> int:
+    """Etkin ayardaki istek ömrü (sn); ayar yoksa varsayılan."""
+    return _omur(ayar() or {})
 
 
 def _omur(cfg: dict) -> int:

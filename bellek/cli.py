@@ -1743,6 +1743,24 @@ def _uzak_onay_sohbet_sec(adaylar: list[tuple[int, str]]) -> list[int] | None:
     return secim
 
 
+def cmd_github_yaz(args) -> int:
+    """S-143: ajanın GitHub yazımı (`gh release create`, `git push --force`…) uzak onay açıkken kullanıcıya Telegram'dan
+    sorulur; onay gelirse komut aynen, kabuksuz, bir kez çalışır. Uzak onay kapalıysa RET (bugünkü davranış)."""
+    from . import githubyaz
+    komut = list(args.komut or [])
+    if komut[:1] == ["--"]:
+        komut = komut[1:]
+    try:
+        root = find_vault(args.vault)
+    except SystemExit:
+        root = None
+    try:
+        return githubyaz.calistir(komut, os.getcwd(), root, args.neden, utcnow())
+    except githubyaz.GithubYazError as e:
+        print(f"bellek github-yaz: {e}", file=sys.stderr)
+        return 2
+
+
 def cmd_uzak_onay(args) -> int:
     """S-139/S-142 uzak onay: ekrandaki onayları Telegram'dan vermek (basit onay düğme, root düğme + 4 haneli kod). Açmak/kapatmak YALNIZ kullanıcının
     kendi etkileşimli terminalinden (ajan kendine onay kanalı kuramaz, kanalı da susturamaz)."""
@@ -4697,6 +4715,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("op", choices=("durum", "kur", "kapat", "bekleyenler"))
     s.add_argument("--sohbet", action="append", help="kur: izinli Telegram sohbet kimliği (tekrarlanabilir)")
     s.add_argument("--omur", type=int, help="kur: istek ömrü, saniye (60–1800, varsayılan 600)")
+    s = p("github-yaz", cmd_github_yaz, "GitHub'a yazan komutu (gh release create, git push…) kullanıcıya uzak onayla "
+                                         "(Telegram) sordurup onaylanırsa bir kez çalıştırır; uzak onay kapalıysa RET")
+    s.add_argument("--neden", help="onay mesajında gösterilecek somut gerekçe (zorunlu)")
+    s.add_argument("komut", nargs=argparse.REMAINDER, help="`--` sonrası komut: gh … ya da git push … (kabuk yok)")
     s = p("yetki", cmd_yetki, "dar sudo yetkisi: durum | kur | calistir | kaldir | denetle; onaylı bakım "
                               "komutları şifresiz (şifre saklanmaz)")
     s.add_argument("op", choices=("durum", "kur", "calistir", "kaldir", "denetle"))

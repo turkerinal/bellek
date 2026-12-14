@@ -742,6 +742,9 @@ def _pre_tool(host: str, root: Path, payload: dict, now: str) -> str:
             out = _push_gate(host, root, payload, script, cwd, now)
             if out is not None:
                 return out
+            out = _riskli_push_gate(host, root, payload, script, cwd, now)
+            if out is not None:
+                return out
         if not patch:
             out = _sudo_gate(host, root, payload, script, now)
             if golge_red and not _is_deny(out):
@@ -853,6 +856,48 @@ def _push_gate(host: str, root: Path, payload: dict, script: str, cwd: str, now:
     return _deny(host, reason)
 
 
+def _uzak_onay_acik() -> bool:
+    """S-143: uzak onay (Telegram) açık mı? Okunamazsa kapalı sayılır (kapı bugünkü gibi davranır)."""
+    from .. import uzakonay
+    try:
+        return uzakonay.etkin()
+    except Exception:  # noqa: BLE001 — ayar okunamadı: bugünkü davranış
+        return False
+
+
+def _riskli_push_gate(host: str, root: Path, payload: dict, script: str, cwd: str, now: str) -> str | None:
+    """S-143: uzak onay AÇIKKEN GitHub uzağına zorla/silen/ayna `git push` ajan kabuğundan RET'tir; ajan aynı komutu
+    `bellek github-yaz` ile ister, kullanıcı Telegram'dan düğme + 4 haneli kodla onaylar. Uzak onay kapalıyken hiçbir
+    şey değişmez. Sezgi arızası çağrıyı durdurmaz (fail-open, sayılır)."""
+    if "push" not in script:
+        return None
+    from .. import githubyaz, pushgate
+    try:
+        calls = shellgate.push_calls(script, cwd, root)
+        riskli = [(top, args) for top, args in calls if top is not None and not pushgate._in_vault(top, root)
+                  and githubyaz.git_push_riskli(args)]
+        if not riskli or not _uzak_onay_acik():
+            return None
+        if not any(pushgate.github_slug(pushgate.resolve_target(top, args)[1]) for top, args in riskli):
+            return None
+    except Exception as e:  # noqa: BLE001
+        print(f"bellek: riskli gönderim kapısı çözümleyemedi: {type(e).__name__}: {e}", file=sys.stderr)
+        audit.count(root, now, "failopen_total", where="riskli_push_gate", error=type(e).__name__)
+        return None
+    key = session.session_key(str(payload.get("session_id") or payload.get("conversationId") or "anon"))
+    audit.count(root, now, "gate_blocked", reason="riskli_push", via="shell")
+    try:
+        audit.log_event(root, now, {"turn_id": f"{key}-{now}", "op": "gate", "id": "gate:push", "path": "-",
+                                    "content_hash": "-", "policy_sha256": gate.policy_sha256(root), "permit": False,
+                                    "reason": "riskli_push", "session": key})
+    except Exception as e:  # noqa: BLE001 — karar üretildi; iz yazılamadı diye karar değişmez
+        print(f"bellek: kapı kaydı yazılamadı: {e}", file=sys.stderr)
+    return _deny(host, "bellek gate: blocked. This `git push` rewrites or deletes history on GitHub (force, delete, "
+                       "mirror or +/: refspec). Remote approval is on, so ask the user: run it as "
+                       "`./bellek github-yaz --neden \"<why>\" -- git push ...` (same arguments, from the repo folder); "
+                       "the user approves on Telegram with the button and a 4-digit code. Do NOT retry it another way.")
+
+
 def _sudo_gate(host: str, root: Path, payload: dict, script: str | None, now: str) -> str:
     """S-48: sudo'ya şifre besleme her zaman RET; `bellek yetki` etkinse izin listesi dışı sudo RET. Asıl sınır
     sudoers'tır; bu katman erken ve açıklamalı RET + iz verir. Sezgi arızası çağrıyı durdurmaz (fail-open)."""
@@ -908,7 +953,16 @@ def _gate_targets(host: str, root: Path, payload: dict, tool: str, targets: list
     if shell and ".git/(gh " in dec.reason:
         # Ağa yazan `gh` (S-61) vault'a değil GitHub'a yazar; işaret yalnız kapıyı tetiklemek için `.git` altındadır.
         # Eski mesaj "korumalı vault yolu" diyordu ve vault dışı projede yanlış alarm sanıldı (S-63).
-        return _deny(host, f"bellek gate: blocked. This command writes to GitHub ({dec.reason.split('(', 1)[-1].rstrip(')')}). "
+        ne = dec.reason.split('(', 1)[-1].rstrip(')')
+        if _uzak_onay_acik() and not ne.startswith(("gh auth", "gh secret", "gh variable", "gh ssh-key", "gh gpg-key",
+                                                     "gh gist", "gh codespace")):
+            # S-143: uzak onay açık: ajan aynı komutu kullanıcıya Telegram'dan sordurur (kapı gevşemez; onaysız RET).
+            return _deny(host, f"bellek gate: blocked. This command writes to GitHub ({ne}). The agent may not write "
+                               "to GitHub directly. Remote approval is on, so ask the user instead: run the SAME command "
+                               "as `./bellek github-yaz --neden \"<why>\" -- gh ...` from the same folder. The user "
+                               "approves on Telegram (button; risky deletes/rewrites also need a 4-digit code). If it is "
+                               "refused, do NOT retry it another way.")
+        return _deny(host, f"bellek gate: blocked. This command writes to GitHub ({ne}). "
                            "The agent may not write to GitHub (create/delete repos, releases, secrets, credentials), "
                            "from any folder. Do NOT retry it another way. Instead: end your reply with ONE ```bash "
                            "block holding the command for the user to run, and stop the turn.")
