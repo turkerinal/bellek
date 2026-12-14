@@ -1906,6 +1906,7 @@ def _fx_in_vault(word: str, cwd: str | None, vault) -> str | None:
         return None
     try:
         rv = Path(vault).resolve()
+        p = re.split(f"/(?:{_FX_SUZULEN}|{_FX_GENIS})", p)[0]
         hit = [p] if os.path.lexists(p) else (glob.glob(p)[:1] if any(ch in p for ch in "*?[") else [])
         if not hit:
             return None
@@ -2185,6 +2186,9 @@ def _fx_cikis_hedefi(word: str, cwd: str | None, vault, out: list, neden: str, t
     görmez, vault içindeyse burada yakalanır."""
     if cwd:
         word = re.sub(r"\$(?:PWD\b|\{PWD\})", lambda _m: cwd, word)
+    if cwd and re.search(f"{_FX_SUZULEN}|{_FX_GENIS}", cwd) and not word.startswith(("/", "~")):
+        word = os.path.join(cwd, word)
+        cwd = re.split(f"/(?:{_FX_SUZULEN}|{_FX_GENIS})", cwd)[0] or "/"
     m = re.search(f"{_FX_SUZULEN}|{_FX_GENIS}", word)
     if m:  # türetilmiş hedef: gerçek adı bilinmez, "öyle bir yol yok" diye serbest sayılmaz
         bas, kalan, turemis = word[:m.start()] or ".", word[m.end():].split("/"), True
@@ -2192,7 +2196,7 @@ def _fx_cikis_hedefi(word: str, cwd: str | None, vault, out: list, neden: str, t
         if ".git" in kalan or ".git" in bas.split("/"):
             out.append(("yikici_silme", "depo_silme", gate_label(bas.rstrip("/") + "/…/.git")))
             return
-        if m[0] == _FX_SUZULEN and ".." not in kalan and got is not None and cwd and _proje_dizini(cwd) \
+        if (m[0] == _FX_SUZULEN or kalan[-1] in URETILEN) and ".." not in kalan and got is not None and cwd and _proje_dizini(cwd) \
                 and "/" + "/".join(got[0]) == os.path.normpath(cwd) and not (vault is not None and _vault_ici(cwd, vault)):
             return
         word = os.path.join(bas, "..") if ".." in kalan else bas

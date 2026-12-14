@@ -1458,7 +1458,7 @@ metni sessizce kesiliyordu; `GH_REPO` verilince onayda başka depo görünüyord
 silme denetimi `x=$(…); rm -rf …` satırında silmeyi görmüyordu. `commit --onayla` artık commit'lenmiş not bulgusunu da
 kapatır ([@z6fk]); çalışma ağacındaki not değişikliği yine yalnız `--geri-al` ile döner. Gölge sınıflarından
 `yikici_silme`, `disari_gonderim`, `odeme` ve yeni `sir_sizdirma` varsayılan olarak zorlanır (ret = onay yolu); `sir_okuma`
-gölgede kalır. Yayın öncesi beş tur bağımsız inceleme 41 bulgu
+gölgede kalır. Yayın öncesi altı tur bağımsız inceleme 45 bulgu
 verdi, hepsi kapandı (`tests/test_duzey_inceleme*.py`): `iste` başka kasa gösterilerek atlatılamaz; bileşik betikte
 gönderim taraması ve insan kapıları çalışır; root komutu kullanıcının yazabildiği kodu çalıştıramaz; `gh`de okuma izin
 listesi vardır (tanınmayan iş sorulur); vault'ta izin/kanca dosyasına dokunan git işi PIN'dir; çoklu `pushurl` ve gizli
