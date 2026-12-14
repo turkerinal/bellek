@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+## 0.93.0 — 2026-12-14
+
+Fewer interruptions, and a real PIN for the few jobs that cannot be undone (S-144).
+
+- **Three approval levels, the same in OpenCode, Claude Code, agy and on Telegram.** Most work needs no approval,
+  reversible but far-reaching jobs take one tap, and irreversible ones take your PIN. The table is in
+  docs/uzak-onay.md. Out of 66 commands the gate had refused in a week, 49 now run without asking, 13 take one tap and 4
+  take the PIN.
+- **`bellek iste --neden "<why>" -- <command>`: the agent asks instead of handing you a command to paste.** You answer
+  on screen, in your terminal or on Telegram; bellek runs exactly what it showed, once. `github-yaz` still works as the
+  old name.
+- **`bellek pin kur` sets a PIN (6 to 12 digits).** It is checked by a root-owned helper that counts attempts, so an
+  agent cannot read or guess it. On Telegram you enter it on a button keypad, never as a message. The 4-digit code of
+  0.91 and 0.92 is gone.
+- **Action needed for root, device-role and force-push approvals from Telegram:** update telegram-yonlendirici to 0.9.0
+  and run `./bellek pin kur` once in your own terminal. Until then those jobs can only be approved at the computer;
+  one-tap approvals keep working with router 0.8.0.
+- **A plain `git push` to your own GitHub account is no longer asked about;** the secret scan still runs. A push to
+  another account takes one tap. `"onaysiz_yayin": ["owner/repo"]` in `policy.json` lets the agent publish releases of
+  those repositories without asking.
+- `commit --onayla`, proposal decisions and device settings can now be requested by the agent; you decide with one tap.
+- **`commit --onayla` can close a finding on a note that is already committed.** Before, no command could.
+- **The gate no longer refuses commands that only read or only mention something:** `git fetch`, `git branch -r`, text in
+  a heredoc, Python code that names a path.
+
+Security fixes in the approval path:
+
+- Shortened git options (`git push --del`, `--mir`, `--forc`) were not recognised as delete, mirror and force pushes.
+- A long command was silently cut in the approval message. It is now split into several messages or refused.
+- With `GH_REPO` set, the approval showed a different repository from the one that would be written to.
+- Commits made while an approval was waiting could be pushed with it. The approved commits are now pinned.
+- The delete check missed `rm -rf` after a command substitution on the same line.
+- Sending a secret file or vault content out, recursive deletes outside the project, and payment commands are now asked
+  about by default instead of only being logged.
+
 ## 0.92.0 — 2026-12-14
 
 - **An agent can ask you on Telegram to write to GitHub (S-143).** The shell gate still blocks an agent's GitHub writes

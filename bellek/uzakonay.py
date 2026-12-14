@@ -10,21 +10,23 @@ XDG onu değiştiremez; yoksa, sahibi ya da izni yanlışsa, sembolik bağsa ya 
 (`unshare -r` sahte "root" dosyası gösterebilir) özellik KAPALI sayılır. Kullanıcının yazabildiği eski ayar
 (`~/.config/bellek/uzak-onay.json`) hiç okunmaz. Testler yolu yalnız süreç içinden (mock) değiştirir.
 
-Akış (protokol v2, S-142; telegram-yonlendirici 0.8.0+ ile ortak; PIN yok):
+Akış (protokol v2; telegram-yonlendirici 0.9.0+ ile ortak):
 1. Onay gerektiğinde motor kuyruk dizininde rastgele 128 bitlik kimlikli bir istek açar: önce isteğe özel Unix
    soketini dinlemeye başlar, SONRA `istek-<id>.json`u atomik yazar (başlık, metin, bağlam, cihaz, bitiş, özet,
    seviye). Bu dosyada SIR YOKTUR.
 2. Motor Telegram mesajını KENDİSİ gönderir (Bot API, `uzak_telegram`): ✅ Onayla / ❌ Reddet düğmelerinin
    `callback_data`sında isteğe özel rastgele anahtar durur. Anahtar hiçbir dosyaya ya da sokete yazılmaz; aynı
-   kullanıcıyla çalışan ajan kuyruğu ve soketi görse de anahtarı bilmeden onay veremez.
-3. Seviye: `dugme` (basit onaylar) Onayla'yla biter. `kod` (root: `yetki`, cihaz işleri) Onayla'dan sonra motor
-   o sohbete rastgele 4 haneli kod gönderir; kullanıcı aynısını yazınca (yönlendirici anahtar + kodu iletir)
-   onaylanır. İstek başına 3 yanlış kod isteği yakar; 15 dakikada toplam 5 hata (yanlış anahtar/kod) kanalı
-   15 dk kilitler. Kod yalnız bu isteği onaylar; root yetkisi yine yalnız katalogdaki sabit eylem içindir (S-48).
+   kullanıcıyla çalışan ajan kuyruğu ve soketi görse de anahtarı bilmeden onay veremez. Mesajlar iletmeye kapalıdır
+   (`protect_content`): belirteci okuyan ajan onları kendi sohbetine iletip içeriğini okuyamaz.
+3. Seviye (`duzey`, S-144): `dugme` Onayla'yla biter. `pin` Onayla'dan sonra motorun gönderdiği satır içi tuş
+   takımıyla PIN ister: her tuşun anahtarı isteğe özel ve rastgeledir, PIN mesaj olarak yazılmaz. Telegram basışı tuş
+   takımıyla birlikte bildirir: belirteçle güncellemeleri okuyan süreç girilen PIN'i görebilir (RESIDUAL-RISK OC-2). PIN'i root yardımcısı
+   doğrular (`pin`, `pinkok`). İstek başına 3 yanlış PIN isteği yakar. PIN kurulu değilse bu seviyede uzak istek açılmaz.
 4. İstek tek kullanımlıktır (ilk geçerli karar soketi kapatır, dosyayı siler), kısa ömürlüdür (varsayılan 10 dk).
-   Karar verilince motor kendi mesajlarını düzenler (sonuç yazılır, düğmeler kalkar).
+   Karar verilince motor kendi mesajlarını düzenler (sonuç yazılır, düğmeler kalkar). Onay metni KESİLMEZ: uzunsa
+   birden çok mesaja bölünür, sınırı (METIN_AZAMI) aşarsa uzak istek açılmaz (kullanıcı görmediğini onaylamasın).
 5. Masaüstü penceresi ya da terminal varsa onlar da aynı anda sorar: İLK GELEN KAZANIR; öteki kapatılır.
-6. Her açılış, onay, ret, yanlış kod, süre dolumu ve kilit `denetim.jsonl`e (kuyruk dizini) ve vault verilmişse
+6. Her açılış, onay, ret, yanlış PIN, süre dolumu ve kilit `denetim.jsonl`e (kuyruk dizini) ve vault verilmişse
    denetim sayacına (`uzak_onay`) yazılır.
 
 Tehdit modeli ve kurulum: docs/uzak-onay.tr.md. Hiçbir onay türü sessizce/otomatik onaylanmaz.
@@ -49,17 +51,16 @@ from pathlib import Path
 
 from ._io import O_BINARY
 
-SURUM = 2  # S-142: düğme / düğme + 4 haneli kod; 1 (PIN'li) ayar kapalı sayılır
+SURUM = 2  # S-142; 1 (PIN türevi ayar dosyasında) kapalı sayılır. S-144 `pin` seviyesi aynı ayarla çalışır
 OMUR_VARSAYILAN = 600
 OMUR_ARALIK = (60, 1800)
-ISTEK_DENEME = 3
 KILIT_HATA = 5
 KILIT_PENCERE = 900
 KILIT_SURE = 900
-KOD_TURLERI = frozenset({"yetki", "cihaz", "github_kod"})  # root ve cihaz güveni: düğme + 4 haneli kod; geri kalanı yalnız düğme
-KOD_GONDERIM = 3  # Onayla'ya yeniden basınca yeni kod; en çok bu kadar
+METIN_AZAMI = 14000  # onay metni; daha uzunu uzak kanaldan sorulmaz (kesilmez)
+PARCA = 3500  # tek Telegram mesajı (sınır 4096)
+TUS_EKRANI = 5  # PIN ekranı en çok bu kadar kez açılır (Onayla'ya yeniden basmak)
 ANAHTAR_RE = r"[A-Za-z0-9_-]{22}"
-KOD_RE = r"[0-9]{4}"
 _YANIT_AZAMI = 4096
 
 
@@ -397,7 +398,7 @@ def kilitli_mi(simdi: float | None = None) -> bool:
 
 
 def _hata_say(simdi: float) -> bool:
-    """Hatayı (yanlış anahtar ya da kod) kaydeder; pencerede KILIT_HATA'ya ulaşıldıysa kanalı kilitler. Kilitlendiyse True."""
+    """Hatayı (yanlış anahtar) kaydeder; pencerede KILIT_HATA'ya ulaşıldıysa kanalı kilitler. Kilitlendiyse True."""
     kl = _kilit_oku()
     hatalar = [t for t in kl.get("hatalar", []) if isinstance(t, (int, float)) and simdi - t < KILIT_PENCERE]
     hatalar.append(simdi)
@@ -432,9 +433,19 @@ def _tg_duzenle(token: str, sohbet: int, mesaj_id: int, metin: str) -> bool:
 
 
 def seviye_bul(baglam: dict | None) -> str:
-    """Root ve cihaz güveni işlerinde düğme + 4 haneli kod; geri kalan onaylar tek düğme."""
-    tur = baglam.get("tur") if isinstance(baglam, dict) else None
-    return "kod" if isinstance(tur, str) and tur in KOD_TURLERI else "dugme"
+    """İsteğin düzeyi ortak tablodan (`duzey`): `dugme` ya da `pin`."""
+    from . import duzey
+    return duzey.baglam_duzeyi(baglam)
+
+
+def parcala(metin: str, boy: int = PARCA) -> list[str]:
+    """Metni satır sınırında, hiçbir karakter düşürmeden parçalara böler."""
+    out, kalan = [], metin
+    while len(kalan) > boy:
+        k = kalan.rfind("\n", 1, boy) + 1 or boy
+        out.append(kalan[:k])
+        kalan = kalan[k:]
+    return [*out, kalan]
 
 
 def _saat_metni(ts: float) -> str:
@@ -449,10 +460,20 @@ class Istek:
     """Tek kullanımlık uzak onay isteği. `with Istek(...) as i: karar = i.bekle(60)`."""
 
     def __init__(self, baslik: str, metin: str, baglam: dict | None = None, root: Path | None = None,
-                 saat=time.time):
+                 saat=time.time, dogrulayici=None):
         cfg = ayar()
         if cfg is None or not destekleniyor():
             raise UzakOnayError("uzak onay etkin değil")
+        self.seviye = seviye_bul(baglam)
+        if len(str(metin)) > METIN_AZAMI:
+            raise UzakOnayError(f"onay metni uzak kanal için çok uzun ({len(str(metin))} karakter; sınır {METIN_AZAMI}): "
+                                "kesilerek sorulmaz, işi küçük parçalara böl ya da bilgisayarda onayla")
+        if self.seviye == "pin":
+            from . import pin
+            if not pin.kurulu():
+                raise UzakOnayError("bu iş PIN ister ve PIN kurulu değil: kullanıcı kendi terminalinde "
+                                    "`bellek pin kur` çalıştırmalı (ya da bilgisayarda onaylamalı)")
+            self.dogrulayici = dogrulayici or pin.Dogrulayici()
         self.cfg, self.saat, self.root = cfg, saat, root
         self.id = secrets.token_hex(16)
         self.dizin = kuyruk_dizini()
@@ -466,18 +487,17 @@ class Istek:
             raise UzakOnayError("kuyruk dizini güvenli değil (sembolik bağ ya da başka kullanıcı)")
         simdi = saat()
         self.bitis_ts = simdi + _omur(cfg)
-        self.seviye = seviye_bul(baglam)
-        self.deneme = ISTEK_DENEME
         self.karar: bool | None = None
         self.kapali = False
         # Sırlar YALNIZ bu süreçte ve Telegram düğmesinde: dosyaya, sokete, denetime yazılmaz.
         self._anahtar_e = secrets.token_urlsafe(16)
         self._anahtar_h = secrets.token_urlsafe(16)
-        self._kod: str | None = None
-        self._kod_sohbet: int | None = None
-        self._kod_gonderim = 0
+        self._tuslar: dict[str, str] = {}  # opak anahtar → "0".."9", "sil", "tamam"
+        self._girilen = ""
+        self._tus_sohbet: int | None = None
+        self._tus_ekrani = 0
         self._mesajlar: list[tuple[int, int, str]] = []  # (sohbet, mesaj_id, tür)
-        icerik = {"surum": SURUM, "id": self.id, "baslik": str(baslik)[:200], "metin": str(metin)[:4000],
+        icerik = {"surum": SURUM, "id": self.id, "baslik": str(baslik)[:200], "metin": str(metin),
                   "baglam": dict(baglam or {}), "cihaz": socket.gethostname()[:100], "seviye": self.seviye,
                   "olusturma": _iso(simdi), "bitis": _iso(self.bitis_ts)}
         self.icerik = icerik
@@ -500,40 +520,70 @@ class Istek:
     # -- Telegram
     def _duyuru_metni(self) -> str:
         c = self.icerik
-        ek = ("\n\n🔐 Bu bir ROOT/cihaz onayı: Onayla'dan sonra 4 haneli bir kod gelecek, aynısını yazın."
-              if self.seviye == "kod" else "")
-        return (f"🔔 {c['baslik']}\n\n{c['metin'][:3000]}\n\nCihaz: {c['cihaz']} · Son: "
+        ek = ("\n\n🔐 Bu iş PIN ister: Onayla'dan sonra tuş takımı gelecek. PIN'i sohbete YAZMAYIN."
+              if self.seviye == "pin" else "")
+        return (f"🔔 {c['baslik']}\n\n{c['metin']}\n\nCihaz: {c['cihaz']} · Son: "
                 f"{_saat_metni(self.bitis_ts)} · Özet: {self.ozet[:12]}{ek}")
 
     def _duyur(self) -> None:
         dugmeler = [("✅ Onayla", f"uo2|{self.id}|e|{self._anahtar_e}"),
                     ("❌ Reddet", f"uo2|{self.id}|h|{self._anahtar_h}")]
+        *bas, son = parcala(self._duyuru_metni())
+        self._son_parca = son
         for soh in self.cfg["sohbetler"]:
-            mid = _tg_gonder(self.cfg["token"], soh, self._duyuru_metni(), dugmeler)
-            if mid is not None:
-                self._mesajlar.append((soh, mid, "duyuru"))
+            for k, parca in enumerate(bas, 1):  # düğme yalnız SON parçada: hepsi ulaşmadan onay istenmez
+                if _tg_gonder(self.cfg["token"], soh, f"({k}/{len(bas) + 1})\n{parca}") is None:
+                    break
+            else:
+                mid = _tg_gonder(self.cfg["token"], soh, son, dugmeler)
+                if mid is not None:
+                    self._mesajlar.append((soh, mid, "duyuru"))
         if not self._mesajlar:
             _denetim("gonderilemedi", self.root, id=self.id[:12])
             print("bellek uzak-onay: Telegram'a onay mesajı gönderilemedi (ağ ya da token); ekrandan yanıtlanabilir",
                   file=sys.stderr)
 
-    def _kod_gonder(self, soh: int) -> bool:
-        self._kod = f"{secrets.randbelow(10000):04d}"
-        self._kod_sohbet = soh
-        self._kod_gonderim += 1
+    def _tus_takimi(self, soh: int) -> bool:
+        """PIN ekranını açar: her tuşun anahtarı yeni ve rastgele."""
+        self._tuslar, self._girilen, self._tus_sohbet = {}, "", soh
+        self._tus_ekrani += 1
+
+        def tus(etiket: str, anlam: str) -> tuple[str, str]:
+            k = secrets.token_urlsafe(16)
+            self._tuslar[k] = anlam
+            return etiket, f"uo2|{self.id}|e|{k}"
+        satirlar = [[tus(x, x) for x in satir] for satir in ("123", "456", "789")]
+        satirlar.append([tus("⌫", "sil"), tus("0", "0"), tus("✅ Tamam", "tamam")])
+        satirlar.append([("❌ Reddet", f"uo2|{self.id}|h|{self._anahtar_h}")])
         mid = _tg_gonder(self.cfg["token"], soh,
-                         f"🔐 Onay kodu: {self._kod}\nAynı 4 haneyi buraya yazın ({_saat_metni(self.bitis_ts)}'e kadar). "
-                         f"/iptal vazgeçer.")
+                         f"🔐 PIN — {self.icerik['baslik']} · Özet: {self.ozet[:12]}\nRakamlara basın, sonra ✅ Tamam "
+                         f"({_saat_metni(self.bitis_ts)}'e kadar). PIN'i mesaj olarak yazmayın.", satirlar)
         if mid is None:
-            self._kod = None
+            self._tuslar = {}
             return False
-        self._mesajlar.append((soh, mid, "kod"))
+        self._mesajlar.append((soh, mid, "tus"))
         return True
+
+    def _tusa_basildi(self, anlam: str) -> tuple[str, dict]:
+        if anlam == "sil":
+            self._girilen = self._girilen[:-1]
+        elif anlam != "tamam":
+            if len(self._girilen) < 12:
+                self._girilen += anlam
+        else:
+            girilen, self._girilen = self._girilen, ""
+            s = self.dogrulayici.dene(girilen)
+            if s == "dogru":
+                return "onaylandi", {}
+            if s == "yanlis":
+                return "yanlis_pin", {"kalan_deneme": max(0, self.dogrulayici.kalan)}
+            return ("kilitli", {}) if s == "kilitli" else ("gecersiz", {})
+        return "tus", {"hane": len(self._girilen)}
 
     def _mesajlari_kapat(self) -> None:
         sonuc = _SONUC_METNI[self.karar]
         for soh, mid, tur in self._mesajlar:
-            metin = (f"{self._duyuru_metni()}\n\n{sonuc}" if tur == "duyuru" else f"🔐 Kod artık geçersiz. {sonuc}")
+            metin = f"{self._son_parca}\n\n{sonuc}" if tur == "duyuru" else f"🔐 PIN ekranı kapandı. {sonuc}"
             try:
                 _tg_duzenle(self.cfg["token"], soh, mid, metin)
             except Exception as e:  # noqa: BLE001 — düzenleme süs: onay sonucu değişmez, ama sessiz değil
@@ -557,7 +607,7 @@ class Istek:
         if self.kapali:
             return
         self.kapali = True
-        self._kod = None
+        self._tuslar, self._girilen = {}, ""
         try:
             self.sock.close()
         except OSError:
@@ -579,7 +629,7 @@ class Istek:
             pass
 
     def _hata(self, simdi: float, sonuc: str = "gecersiz", **ek) -> tuple[str, dict]:
-        """Yanlış anahtar/kod: genel kilit sayacına işler."""
+        """Yanlış anahtar: genel kilit sayacına işler."""
         if _hata_say(simdi):
             return "kilitli", {}
         return sonuc, ek
@@ -591,7 +641,7 @@ class Istek:
         if simdi >= self.bitis_ts:
             return "suresi_doldu", {}
         if (not isinstance(msj, dict) or msj.get("surum") != SURUM or msj.get("id") != self.id
-                or msj.get("karar") not in ("evet", "hayir", "kod")):
+                or msj.get("karar") not in ("evet", "hayir")):
             return "gecersiz", {}
         soh = msj.get("sohbet")
         if not isinstance(soh, int) or isinstance(soh, bool) or soh not in self.cfg["sohbetler"]:
@@ -605,24 +655,16 @@ class Istek:
             return self._hata(simdi)
         if kilitli_mi(simdi):
             return "kilitli", {}
+        anlam = next((v for k, v in self._tuslar.items() if hmac.compare_digest(anahtar, k)), None)
+        if anlam is not None:
+            return self._tusa_basildi(anlam) if soh == self._tus_sohbet else ("gecersiz", {})
         if not hmac.compare_digest(anahtar, self._anahtar_e):
             return self._hata(simdi)
-        if msj["karar"] == "evet":
-            if self.seviye == "dugme":
-                return "onaylandi", {}
-            if self._kod_gonderim >= KOD_GONDERIM:
-                return "gecersiz", {}
-            if not self._kod_gonder(soh):
-                return "gecersiz", {}
-            return "kod_gonderildi", {"kalan_deneme": self.deneme}
-        # karar == "kod"
-        kod = msj.get("kod")
-        if self.seviye != "kod" or self._kod is None or soh != self._kod_sohbet:
-            return "gecersiz", {}
-        if isinstance(kod, str) and re.fullmatch(KOD_RE, kod) and hmac.compare_digest(kod, self._kod):
+        if self.seviye == "dugme":
             return "onaylandi", {}
-        self.deneme -= 1
-        return self._hata(simdi, "yanlis_kod", kalan_deneme=max(0, self.deneme))
+        if self._tus_ekrani >= TUS_EKRANI or not self._tus_takimi(soh):
+            return "gecersiz", {}
+        return "pin_istendi", {"kalan_deneme": max(0, self.dogrulayici.kalan)}
 
     def _baglanti(self, conn) -> None:
         conn.settimeout(5.0)
@@ -645,16 +687,16 @@ class Istek:
             self.karar = True
         elif sonuc == "reddedildi":
             self.karar = False
-        elif sonuc == "yanlis_kod" and self.deneme <= 0:
+        elif sonuc == "yanlis_pin" and self.dogrulayici.kalan <= 0:
             self.karar = False
         elif sonuc == "kilitli":
             self.karar = False
         self._yanitla(conn, sonuc, **ek)
-        if sonuc not in ("suresi_doldu", "kapandi"):
+        if sonuc not in ("suresi_doldu", "kapandi", "tus"):
             _denetim(sonuc, self.root, id=self.id[:12], ozet=self.ozet[:12],
                      sohbet=soh if isinstance(soh, int) and not isinstance(soh, bool) else None)
         if self.karar is not None:
-            self.kapat("yanit_kilit_ya_da_deneme_bitti" if sonuc in ("yanlis_kod", "kilitli") else None)
+            self.kapat("yanit_kilit_ya_da_deneme_bitti" if sonuc in ("yanlis_pin", "kilitli") else None)
 
     def isle(self, sure: float) -> bool | None:
         """En çok `sure` saniye bağlantı bekler ve gelenleri işler. Karar verildiyse True/False, yoksa None."""
@@ -693,10 +735,10 @@ class Istek:
 
 
 def sor(baslik: str, metin: str, baglam: dict | None = None, timeout: float | None = None,
-        root: Path | None = None) -> bool:
+        root: Path | None = None, dogrulayici=None) -> bool:
     """Yalnız uzak kanaldan sorar (masaüstü/terminal yokken ya da kabuk kapısı gibi çağıranlar için).
     Etkin değilse UzakOnayError. Süre dolumu ve her belirsizlik RET'tir."""
-    with Istek(baslik, metin, baglam, root=root) as i:
+    with Istek(baslik, metin, baglam, root=root, dogrulayici=dogrulayici) as i:
         return i.bekle(timeout) is True
 
 

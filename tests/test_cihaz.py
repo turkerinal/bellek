@@ -17,7 +17,7 @@ from unittest import mock
 
 from bellek import cihaz, cli, gate, vcs
 
-from .helpers import NOW, VaultCase, draft
+from .helpers import KANAL_YOK, NOW, VaultCase, draft, onay_taklidi
 
 LATER = "2026-11-13T09:00:00Z"
 
@@ -43,7 +43,7 @@ class CihazCase(VaultCase):
     def run_cli(self, *argv, human=False, onay=True):
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.object(cli, "_interactive_human", return_value=human), \
-                mock.patch("bellek.yetki.ask_consent", return_value=onay) as ask, \
+                mock.patch("bellek.yetki.ask_consent", **onay_taklidi(onay)) as ask, \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = cli.main(["cihaz", *argv, "--vault", str(self.root)])
         return rc, out.getvalue(), err.getvalue(), ask
@@ -293,11 +293,15 @@ class Komut(CihazCase):
 
     def test_onaysiz_yonetici_degisikligi_reddedilir(self):
         self.run_cli("tanit", "--ad", "cihaz-ornek-a")
-        rc, _, err, ask = self.run_cli("yonetici-ol", human=False)
+        rc, _, err, ask = self.run_cli("yonetici-ol", human=False, onay=KANAL_YOK)
         self.assertEqual(rc, 1)
         self.assertIn("insan onayı", err)
         self.assertIn("./bellek cihaz yonetici-ol", err)
-        ask.assert_not_called()
+        self.assertNotIn("cihazlar", self.policy())
+        # S-144: kanal varsa ajan oturumundan da sorulur; kararı kullanıcı verir, düzey PIN'dir.
+        rc, _, _, ask = self.run_cli("yonetici-ol", human=False, onay=False)
+        self.assertEqual(rc, 1)
+        self.assertEqual(ask.call_args.kwargs["baglam"]["duzey"], "pin")
         self.assertNotIn("cihazlar", self.policy())
 
     def test_reddedilen_onay_yazmaz(self):
@@ -329,14 +333,14 @@ class Komut(CihazCase):
         rc, _, _, _ = self.run_cli("ozel", "kapat", human=False)
         self.assertEqual(rc, 0)
         self.assertFalse(cihaz.ozel_izinli(self.root))
-        rc, _, err, _ = self.run_cli("ozel", "ac", human=False)
+        rc, _, err, _ = self.run_cli("ozel", "ac", human=False, onay=KANAL_YOK)
         self.assertEqual(rc, 1)
         self.assertFalse(cihaz.ozel_izinli(self.root))
         rc, _, err, _ = self.run_cli("mod", "dalli", human=True)
         self.assertEqual(rc, 1)
         self.assertIn("yönetici", err)
         self.run_cli("yonetici-ol", human=True)
-        rc, _, err, _ = self.run_cli("mod", "dalli", human=False)
+        rc, _, err, _ = self.run_cli("mod", "dalli", human=False, onay=KANAL_YOK)
         self.assertEqual(rc, 1)
         self.assertEqual(cihaz.mod(self.root), "tek-dal")
         rc, _, err, _ = self.run_cli("mod", "dalli", human=True)
@@ -347,7 +351,7 @@ class Komut(CihazCase):
         self.run_cli("tanit", "--ad", "cihaz-ornek-a")
         other = {"id": "c-bbbbbbbb", "ad": "cihaz-ornek-b", "durum": "etkin"}
         (self.root / "cihazlar" / "c-bbbbbbbb.json").write_text(json.dumps(other), encoding="utf-8", newline="")
-        rc, _, _, _ = self.run_cli("cikar", "cihaz-ornek-b", human=False)
+        rc, _, _, _ = self.run_cli("cikar", "cihaz-ornek-b", human=False, onay=KANAL_YOK)
         self.assertEqual(rc, 1)
         self.assertEqual(cihaz.kayit_oku(self.root, "c-bbbbbbbb")["durum"], "etkin")
         rc, out, err, _ = self.run_cli("cikar", "cihaz-ornek-b", human=True)

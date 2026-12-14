@@ -1703,18 +1703,68 @@ _FX_ODEME_HOST = re.compile(
 _FX_ODEME_STRIPE = frozenset({"charges", "payment_intents", "refunds", "payouts", "transfers", "invoices",
                               "subscriptions", "checkout"})
 _FX_ODEME_FIIL = frozenset({"create", "confirm", "capture", "pay", "cancel"})
+_FX_IKAME = "$__IKAME__"
 _FX_TMP = ("/tmp", "/var/tmp", "/dev/shm")
 
 
 def effects(script: str, cwd: str, vault: Path | None = None) -> list[dict]:
     """Betiğin etkileri: `[{"sinif": yikici_silme|disari_gonderim|odeme, "neden": …, "yol": etiket}]`. Sıra korunur,
     tekrar yok. Ayrıştırılamayan parça sessizce atlanır (gölge sezgi; asla istisna yükseltmez)."""
-    out: list[tuple[str, str, str]] = []
+    out: list[tuple[str, ...]] = []
     try:
-        _fx_script(script or "", cwd, vault, out, 0)
+        for s in _degisken_ac(script or ""):
+            _fx_script(s, cwd, vault, out, 0)
     except Exception:  # noqa: BLE001 — en iyi çaba: ayrıştırma hatası bulgu üretmez
         pass
-    return [{"sinif": s, "neden": n, "yol": y} for s, n, y in dict.fromkeys(out)]
+    return [{"sinif": b[0], "neden": b[1], "yol": b[2], **({"tam": b[3]} if len(b) > 3 else {})} for b in dict.fromkeys(out)]
+
+
+_FX_ATAMA = re.compile(r"""(?:^|[;&|({\n]|\b(?:then|do|else|export|local|readonly)\b)[ \t]*([A-Za-z_]\w*)="""
+                       r"""("(?:\\.|[^"\\])*"|'[^']*'|\$\([^()]*\)|[^\s;&|<>()"'`]*)""")
+_FX_DONGU = re.compile(r"\bfor[ \t]+([A-Za-z_]\w*)[ \t]+in[ \t]+([^;\n]*)")
+_FX_OKUMA = re.compile(r"\b(?:read|mapfile|readarray|printf[ \t]+-v)\b([^;&|\n]*)")
+_FX_DEG = re.compile(r"\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))")
+
+
+def _degisken_ac(script: str) -> list[str]:
+    """Betikte atanan değişkenlerle kurulan yolları açar (`P=/tmp/x; rm -rf "$P/a"`): 14 gölge eşleşmesinin çoğu buydu.
+    Aynı ada birden çok değer (atama, `for x in a b`) verildiyse her değer için ayrı betik döner (hepsi denetlenir);
+    değeri çözülemeyen ad açılmaz ve hedef çözülemeyen kalır."""
+    if "$" not in script:
+        return [script]
+    deger: dict[str, list[str]] = {}
+    bozuk = {w for m in _FX_OKUMA.finditer(script) for w in re.findall(r"[A-Za-z_]\w*", m.group(1))}
+
+    def ekle(ad: str, ham: str) -> None:
+        if ham[:1] == "'":
+            v = ham[1:-1]
+        else:
+            v = ham[1:-1] if ham[:1] == '"' else ham
+            if re.fullmatch(r"\$\(\s*mktemp(?:\s+-d)?\s*\)", v):
+                v = "/tmp/mktemp"
+            v = _FX_DEG.sub(lambda m: deger[m[1] or m[2]][0] if len(deger.get(m[1] or m[2], ())) == 1
+                            and (m[1] or m[2]) not in bozuk else m[0], v)
+            if re.search(r"\$(?!HOME\b|\{HOME\})|`", v):
+                bozuk.add(ad)
+                return
+        if v not in deger.setdefault(ad, []):
+            deger[ad].append(v)
+    for m in sorted([*_FX_ATAMA.finditer(script), *_FX_DONGU.finditer(script)], key=lambda m: m.start()):
+        if m.re is _FX_DONGU:
+            for w in _tokens(m[2]):
+                ekle(m[1], "'" + w + "'" if not re.search(r"[$`]", w) else w)
+        else:
+            ekle(m[1], m[2])
+    for ad in bozuk:
+        deger.pop(ad, None)
+    betikler = [script]
+    for ad, ds in deger.items():
+        if not re.search(r"\$(?:\{%s\}|%s\b)" % (ad, ad), script):
+            continue
+        if len(betikler) * len(ds) > 64:
+            break  # açılmayan ad çözülemeyen kalır (onay ister)
+        betikler = [re.sub(r"\$(?:\{%s\}|%s\b)" % (ad, ad), lambda _m, d=d: d, b) for b in betikler for d in ds]
+    return betikler
 
 
 def _fx_script(script: str, cwd: str | None, vault, out: list, depth: int) -> str | None:
@@ -1752,6 +1802,8 @@ def _fx_line(line: str, cwd: str | None, vault, out: list, depth: int) -> str | 
         if inner.strip():
             _fx_script(inner, cwd, vault, out, depth + 1)
             inner_words += [w for w in _tokens(inner) if w and not w.startswith("-")]
+    # İkame yer tutucuya iner: `P=$(cat y); rm -rf ~/x` satırında ayrıştırıcı ikameden sonrasını tek sözcük sanıyordu.
+    line = _SUBST.sub(_FX_IKAME, line)
     for segs in _sir_pipelines(_tokens(line)):
         parsed: list[tuple[str, list[str], list[str]]] = []
         for seg in segs:
@@ -1829,7 +1881,7 @@ def _fx_net_sources(name: str, args: list[str], infile: list[str]) -> tuple[bool
             k += 1
             if flag is None:
                 continue
-            if "$(" in v or "`" in v:
+            if "$(" in v or "`" in v or _FX_IKAME in v:
                 stdin = True
                 continue
             if flag in _FX_DOSYA:
@@ -1886,6 +1938,17 @@ def _fx_exfil(name: str, args: list[str], infile: list[str], pool: list[str], cw
 
 
 def _fx_cikis_hedefi(word: str, cwd: str | None, vault, out: list, neden: str) -> None:
+    bas = re.sub(r"^\$(?:HOME|\{HOME\})(?=/|$)", "~", word)
+    if "$" in bas or "`" in bas:  # çözülemeyen ad: yalnız önündeki sabit dizine göre karar verilir (`/tmp/x/$ad`)
+        sabit = re.split(r"[$`]", bas)[0].rpartition("/")[0]
+        got = _sir_parts(sabit, cwd) if sabit else None
+        onek: list = [1]
+        if got is not None:
+            onek = []
+            _fx_cikis_hedefi(sabit, cwd, vault, onek, neden)
+        if onek:
+            out.append(("yikici_silme", "cozulemeyen_hedef", gate_label(word.replace(_FX_IKAME, "$(…)"))))
+        return
     got = _sir_parts(word, cwd)
     if got is None:
         out.append(("yikici_silme", "cozulemeyen_hedef", gate_label(word)))
@@ -1904,9 +1967,10 @@ def _fx_cikis_hedefi(word: str, cwd: str | None, vault, out: list, neden: str) -
         c = os.path.normpath(cwd)
         home = os.path.normpath(_home())
         genis = c == "/" or c == home or home.startswith(c.rstrip("/") + "/") or c.count("/") < 2
-        if not genis and p.startswith(c.rstrip("/") + "/"):
-            return  # çalışma dizininin altı: sıradan temizlik (`rm -rf build`)
-    out.append(("yikici_silme", neden, label))
+        if not genis and p.startswith(c.rstrip("/") + "/") and ".git" not in parts \
+                and not os.path.lexists(os.path.join(p, ".git")):
+            return  # çalışma dizininin altı: sıradan temizlik (`rm -rf build`); depo geçmişi değil
+    out.append(("yikici_silme", neden, label, p))
 
 
 def tempfile_dir() -> str:

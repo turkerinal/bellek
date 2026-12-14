@@ -307,10 +307,10 @@ class Onay(Run):
 
         def fake(cmd, **kw):
             calls.append(cmd)
-            return subprocess.CompletedProcess(cmd, 0)
+            return mock.Mock(poll=lambda: 0, stdout=None)
         with mock.patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-1"}), \
                 mock.patch.object(yetki.os, "access", return_value=True), \
-                mock.patch.object(yetki.subprocess, "run", side_effect=fake):
+                mock.patch.object(yetki.subprocess, "Popen", side_effect=fake):
             self.assertTrue(yetki.ask_user("paket-onbellek", "önbellek <script> 25 GB & büyüyor"))
         cmd = calls[0]
         self.assertTrue(cmd[0].startswith("/usr/bin/"), "PATH'teki sahte araç değil")
@@ -322,10 +322,12 @@ class Onay(Run):
     def test_dialog_no_or_timeout_is_rejection(self):
         with mock.patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-1"}), \
                 mock.patch.object(yetki.os, "access", return_value=True):
-            with mock.patch.object(yetki.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)):
+            with mock.patch.object(yetki.subprocess, "Popen", return_value=mock.Mock(poll=lambda: 1, stdout=None)):
                 self.assertFalse(yetki.ask_user("paket-onbellek", NEDEN))
-            with mock.patch.object(yetki.subprocess, "run", side_effect=subprocess.TimeoutExpired("x", 1)):
-                self.assertFalse(yetki.ask_user("paket-onbellek", NEDEN))
+            acik = mock.Mock(poll=lambda: None, stdout=None)
+            with mock.patch.object(yetki.subprocess, "Popen", return_value=acik):
+                self.assertFalse(yetki.ask_user("paket-onbellek", NEDEN, timeout=-5))
+            acik.terminate.assert_called_once()  # süresi dolan pencere ekranda kalmaz
 
     def test_no_channel_refuses(self):
         env = {k: v for k, v in os.environ.items() if k not in ("WAYLAND_DISPLAY", "DISPLAY")}

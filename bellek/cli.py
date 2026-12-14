@@ -265,6 +265,21 @@ def _interactive_human() -> bool:
     return sys.stdin.isatty() and sys.stdout.isatty() and not _agent_env() and not _agent_env_ancestor()
 
 
+def _insan_onayi(root: Path, now: str, baslik: str, metin: str, baglam: dict, yok: str, sayac: str) -> bool:
+    """Ajanın istediği işi kullanıcıya sorar (S-144: pencere, terminal ya da Telegram; düzeyi `duzey` belirler). Hiçbir
+    kanal yoksa `yok` yazılır ve RET."""
+    from . import uzakonay, yetki
+    try:
+        ok = yetki.ask_consent(baslik, metin, timeout=max(yetki.ONAY_TIMEOUT, uzakonay.omur()), root=root, baglam=baglam)
+    except yetki.YetkiError as e:
+        print(f"bellek: {yok} (ajan oturumundan sorulamadı: {e})", file=sys.stderr)
+        audit.count(root, now, "gate_blocked", reason=sayac)
+        return False
+    if not ok:
+        print("bellek: kullanıcı onaylamadı; hiçbir şey değişmedi. Başka yoldan deneme.", file=sys.stderr)
+    return ok
+
+
 def _scope(args, root: Path) -> str:
     if getattr(args, "scope", None):
         return args.scope
@@ -1640,10 +1655,21 @@ def cmd_proposals(args) -> int:
         # OpenChamber Run düğmesi / OpenCode `!komut`: kullanıcının tıkladığı etkileşimsiz insan kanalı.
         kanal, ref = "run", f"opencode-run:proposal:{args.id}"
     else:
-        print("bellek: öneri onayı/reddi yalnız kullanıcı tarafından yapılır: etkileşimli terminal, OpenChamber Run "
-              "düğmesi ya da Telegram /oneriler düğmeleri (ajan kabuğundan reddedildi)", file=sys.stderr)
-        audit.count(root, now, "gate_blocked", reason="proposal_non_interactive")
-        return 1
+        # S-144: ajan ister, kararı kullanıcı verir (pencere ya da Telegram, tek dokunuş). Ajan kendine onay veremez.
+        fiil = "ONAYLANSIN" if args.op == "approve" else "REDDEDİLSİN"
+        metin = (f"Ajan şu bellek önerisinin {fiil} mı diye soruyor:\n\n{meta['id']} [{meta['action']}] "
+                 f"{meta.get('targets')}\n{meta.get('rationale') or ''}\n" + "\n".join(_proposal_lines(p))
+                 + "\n\nOnaylıyor musunuz?")
+        ozet = p.read_bytes()
+        if not _insan_onayi(root, now, "bellek — öneri kararı", metin, {"tur": "oneri", "oneri": meta["id"]},
+                            "öneri onayı/reddi yalnız kullanıcı tarafından yapılır: etkileşimli terminal, OpenChamber Run "
+                            "düğmesi ya da Telegram", "proposal_non_interactive"):
+            return 1
+        if not p.is_file() or p.read_bytes() != ozet:
+            print("bellek: öneri onay beklenirken değişti; karar uygulanmadı", file=sys.stderr)
+            return 1
+        now = utcnow()
+        kanal, ref = "iste", f"bellek-onay:proposal:{args.id}"
     action = "approve" if args.op == "approve" else "reject"
     already = False
     if action == "approve":
@@ -1743,10 +1769,11 @@ def _uzak_onay_sohbet_sec(adaylar: list[tuple[int, str]]) -> list[int] | None:
     return secim
 
 
-def cmd_github_yaz(args) -> int:
-    """S-143: ajanın GitHub yazımı (`gh release create`, `git push --force`…) uzak onay açıkken kullanıcıya Telegram'dan
-    sorulur; onay gelirse komut aynen, kabuksuz, bir kez çalışır. Uzak onay kapalıysa RET (bugünkü davranış)."""
-    from . import githubyaz
+def cmd_iste(args) -> int:
+    """S-144: onay gereken komut (`bellek iste --neden "…" -- <komut>`); eski adı `github-yaz`. Düzeyi `duzey` belirler,
+    onayı kullanıcı verir (pencere, terminal, Telegram), motor komutu bir kez çalıştırır."""
+    from . import iste
+    from .hosts import bridgegate
     komut = list(args.komut or [])
     if komut[:1] == ["--"]:
         komut = komut[1:]
@@ -1755,15 +1782,54 @@ def cmd_github_yaz(args) -> int:
     except SystemExit:
         root = None
     try:
-        return githubyaz.calistir(komut, os.getcwd(), root, args.neden, utcnow())
-    except githubyaz.GithubYazError as e:
-        print(f"bellek github-yaz: {e}", file=sys.stderr)
+        return iste.calistir(komut, os.getcwd(), root, args.neden, utcnow(), bridgegate.check)
+    except iste.IsteError as e:
+        print(f"bellek iste: {e}", file=sys.stderr)
         return 2
 
 
+def cmd_pin(args) -> int:
+    """S-144 PIN: geri alınamaz işlerin onayı. Kurmak, değiştirmek ve kaldırmak YALNIZ kullanıcının kendi terminalinden."""
+    import getpass
+    from . import pin, pinkok
+    if args.op == "durum":
+        d = pin.durum()
+        _out(args, d, f"PIN: {'kurulu' if d['kurulu'] else 'kurulu değil (kendi terminalinde: ./bellek pin kur)'}"
+             + (f" · PIN'le root komutu: {'açık' if d['calistir'] else 'kapalı'}" if d["kurulu"] else "")
+             + (f" · KİLİTLİ ({d['bekle_sn']} sn)" if d["bekle_sn"] else ""))
+        return 0
+    if not _interactive_human():
+        print(f"bellek pin {args.op}: yalnız kullanıcının kendi terminalinden çalışır; ajan oturumundan reddedildi. "
+              f"Kendi terminalinde: ./bellek pin {args.op}", file=sys.stderr)
+        return 1
+    try:
+        if args.op == "kaldir":
+            pin.kaldir()
+            print("PIN kaldırıldı; PIN düzeyindeki işler Telegram'dan onaylanamaz")
+            return 0
+        print("PIN: 6-12 rakam. Root komutları, geri alınamaz silme, geçmişi yeniden yazan gönderim ve izin sistemini\n"
+              "gevşeten işler bu PIN'i ister (ekranda, terminalde ve Telegram'ın tuş takımında).")
+        a = getpass.getpass("Yeni PIN: ").strip()
+        if pinkok.zayif(a):
+            print("bellek pin: 6-12 rakam olmalı; ardışık ya da tekrar eden rakamlar kabul edilmez", file=sys.stderr)
+            return 1
+        if getpass.getpass("Yeniden: ").strip() != a:
+            print("bellek pin: iki giriş aynı değil", file=sys.stderr)
+            return 1
+        print("Ajanın istediği root komutları PIN'inizle çalıştırılabilsin mi? Evet derseniz PIN'i bilen, bu bilgisayarda "
+              "sudo şifresi olmadan root komutu çalıştırabilir.")
+        ac = input("[e/H]: ").strip().lower() in ("e", "evet", "y", "yes")
+        pin.kur(a, ac)
+    except (pin.PinError, EOFError, KeyboardInterrupt) as e:
+        print(f"bellek pin: {e or 'vazgeçildi'}", file=sys.stderr)
+        return 1
+    print(f"PIN kuruldu · PIN'le root komutu: {'açık' if ac else 'kapalı'}")
+    return 0
+
+
 def cmd_uzak_onay(args) -> int:
-    """S-139/S-142 uzak onay: ekrandaki onayları Telegram'dan vermek (basit onay düğme, root düğme + 4 haneli kod). Açmak/kapatmak YALNIZ kullanıcının
-    kendi etkileşimli terminalinden (ajan kendine onay kanalı kuramaz, kanalı da susturamaz)."""
+    """S-139/S-144 uzak onay: ekrandaki onayları Telegram'dan vermek (tek dokunuş; PIN düzeyinde tuş takımı).
+    Açmak/kapatmak YALNIZ kullanıcının kendi etkileşimli terminalinden (ajan kendine onay kanalı kuramaz, kanalı da susturamaz)."""
     import getpass
     from . import uzakonay
     if args.op in ("durum", "bekleyenler"):
@@ -1824,8 +1890,8 @@ def cmd_uzak_onay(args) -> int:
         return 1
     _out(args, res, f"uzak onay AÇIK · sohbetler: {', '.join(map(str, res['sohbetler']))} · istek ömrü "
          f"{res['omur_sn']} sn\nOnay mesajını bellek kendisi gönderir; Telegram yönlendiricisi 0.8.0+ düğmeleri "
-         "iletir. Basit onaylar tek düğme; root ve cihaz onaylarında Onayla'dan sonra 4 haneli kod gelir, aynısını "
-         "yazarsın. Kapatmak: ./bellek uzak-onay kapat")
+         "iletir. Geri alınabilir işler tek düğme; geri alınamaz işler Onayla'dan sonra PIN ister (yönlendirici 0.9.0+ "
+         "ve bir kez ./bellek pin kur gerekir). Kapatmak: ./bellek uzak-onay kapat")
     return 0
 
 
@@ -2852,6 +2918,31 @@ def _commit_restore(args, root: Path) -> int:
     return 0 if (done or planned) and ok and not refused_all else 1
 
 
+def _commit_onay_metni(root: Path, ok: list, sus: dict, past: list) -> str:
+    import subprocess
+    satirlar = []
+    for w in ok:
+        neden = [why for p, why in sus.items() if p == w or p.startswith(w + "/")]
+        neden += [f"commit {e['commit'][:12]}: {e['reason']}" for e in past
+                  if e["path"] == w or e["path"].startswith(w + "/")]
+        satirlar.append(f"• {w}: {'; '.join(neden)[:300] or '-'}")
+    try:
+        fark = subprocess.run(["git", "-C", str(root), "diff", "--stat", "HEAD", "--", *ok], capture_output=True,
+                              text=True, encoding="utf-8", errors="replace", timeout=20).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        fark = ""
+    return ("bellek, korumalı/şüpheli değişikliği commit'e almak için onay istiyor:\n\n" + "\n".join(satirlar)
+             + (f"\n\nDeğişiklik özeti:\n{fark[-1500:]}" if fark else "")
+             + "\n\nBilerek yaptıysanız onaylayın; bilmiyorsanız reddedin.")
+
+
+def _commit_duzeyi(sus: dict, past: list) -> str:
+    """Onay/izin sisteminin kendisi (politika, motor, başlatıcı, kanca, ajan yapılandırması) PIN; gerisi tek dokunuş."""
+    from . import duzey, vcs
+    yollar = [*sus, *(e["path"] for e in past)]
+    return duzey.PIN if any(vcs.guard_class(p) not in (None, "log") for p in yollar) else duzey.DUGME
+
+
 def _commit_uzak_onay(root: Path, now: str, ok: list, sus: dict, past: list, kimlik) -> bool:
     """S-139/S-142: Telegram düğmesi uzak onay açıksa yetmez; bellek'in kendi gönderdiği onay düğmesi istenir. Uzak onay
     kurulmamışsa eski tek düğmeli kanal aynen çalışır (geri uyumluluk)."""
@@ -2867,23 +2958,11 @@ def _commit_uzak_onay(root: Path, now: str, ok: list, sus: dict, past: list, kim
                   "olmadığı bilinemiyor; Telegram'dan commit onayı reddedildi", file=sys.stderr)
             return False
         return True
-    satirlar = []
-    for w in ok:
-        neden = [why for p, why in sus.items() if p == w or p.startswith(w + "/")]
-        neden += [f"commit {e['commit'][:12]}: {e['reason']}" for e in past
-                  if e["path"] == w or e["path"].startswith(w + "/")]
-        satirlar.append(f"• {w}: {'; '.join(neden)[:300] or '-'}")
-    try:
-        fark = subprocess.run(["git", "-C", str(root), "diff", "--stat", "HEAD", "--", *ok], capture_output=True,
-                              text=True, encoding="utf-8", errors="replace", timeout=20).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        fark = ""
-    metin = ("bellek, korumalı/şüpheli değişikliği commit'e almak için onay istiyor:\n\n" + "\n".join(satirlar)
-             + (f"\n\nDeğişiklik özeti:\n{fark[-1500:]}" if fark else "")
-             + "\n\nBilerek yaptıysanız onaylayın; bilmiyorsanız reddedin.")
+    metin = _commit_onay_metni(root, ok, sus, past)
     try:
         onay_ = uzakonay.sor("bellek — commit onayı", metin,
-                             {"tur": "commit_onayla", "yollar": ok, "kimlik": str(kimlik)}, root=root)
+                             {"tur": "commit_onayla", "yollar": ok, "kimlik": str(kimlik),
+                              "duzey": _commit_duzeyi(sus, past)}, root=root)
     except (uzakonay.UzakOnayError, OSError) as e:
         print(f"bellek: uzak onay sorulamadı: {e}", file=sys.stderr)
         return False
@@ -2893,12 +2972,32 @@ def _commit_uzak_onay(root: Path, now: str, ok: list, sus: dict, past: list, kim
     return onay_
 
 
+def _ozetler(root: Path, yollar: list[str]) -> dict:
+    import hashlib
+    out = {}
+    for y in yollar:
+        try:
+            out[y] = hashlib.sha256((root / y).read_bytes()).hexdigest()
+        except OSError:
+            out[y] = None
+    return out
+
+
+def _bas(root: Path) -> str | None:
+    """HEAD'deki ağaç (kimlik): onay beklenirken geçmişe giren değişiklik görülsün. Günlük commit'i de ağacı değiştirir;
+    yalnız not ve korumalı yollar karşılaştırılır."""
+    from . import vcs
+    r = vcs._git(root, "ls-tree", "HEAD", "--", "notes", "policy.json", "bellek", ".bellek", ".claude", ".git")
+    return r.stdout if r.returncode == 0 else None
+
+
 def _commit_approve(args, root: Path, now: str) -> int:
     """Kullanıcının BİLEREK yaptığı değişikliği commit'e alır: korumalı yapılandırma (politika, günlük, motor,
     kanca, başlatıcı), gizli bilgi taşıyan/taranamayan dosya, motor dışı commit'in HEAD'e soktuğu şüpheli ve
-    `taban` (HEAD'in geçmişinde olmayan güvenilen taban: yeni tabanı kabul). `doctor --adopt` ile aynı çıta:
-    yalnız etkileşimli terminal; ajanın kabuğu kendi kurcalamasını onaylayamaz. Notlar buradan onaylanmaz
-    (D14: değişen not geri alınır, yeni not `doctor --adopt` ile benimsenir)."""
+    `taban` (HEAD'in geçmişinde olmayan güvenilen taban: yeni tabanı kabul). Kararı her zaman kullanıcı verir: kendi
+    terminali, Run düğmesi, Telegram ya da ajan istediğinde açılan onay sorusu (S-144; yapılandırma dosyasında PIN).
+    Notlar: commit'lenmiş D14 bulgusu onaylanabilir (HEAD'deki sürüm günlüğe `adopt` satırıyla yeni köken olur);
+    commit'lenmemiş not değişikliği onaylanmaz (`--geri-al`), yeni not `doctor --adopt` ile benimsenir."""
     from . import vcs
     from .locking import WriteLock
     kanal = getattr(args, "kanal", None)
@@ -2912,13 +3011,12 @@ def _commit_approve(args, root: Path, now: str) -> int:
         if not str(getattr(args, "kimlik", "") or "").isdigit():
             print("bellek: kanal için sayısal --kimlik gerekir", file=sys.stderr)
             return 2
-    elif not (_interactive_human() or _opencode_user_shell()):
-        print("bellek: --onayla yalnız kullanıcıdan çalışır (etkileşimli terminal, OpenChamber Run düğmesi ya da "
-              "Telegram); ajan oturumundan reddedildi", file=sys.stderr)
-        return 1
     want = [x.strip().strip("/") for x in args.onayla]
     try:
-        hist = [e for e in vcs.history_check(root) if not e["path"].startswith(vcs.IMMUTABLE_DIRS)]
+        hist = vcs.history_check(root)
+        bekleyen = set(vcs.tampered(root))
+        hist = [e for e in hist if e["path"] not in bekleyen]  # çalışma ağacında ayrıca değişmiş not: önce geri al
+        hist += [e for e in vcs.committed_d14(root, want) if e["path"] not in {h["path"] for h in hist} | bekleyen]
         sus = dict(vcs.guarded(root))
         sus.update((p, why) for p, why in vcs.secret_suspects(root, skip=list(sus))
                    if not p.startswith(vcs.IMMUTABLE_DIRS))
@@ -2934,19 +3032,39 @@ def _commit_approve(args, root: Path, now: str) -> int:
         past += [e for e in old if e not in past]
     notes = [w for w in refused if w.startswith(vcs.IMMUTABLE_DIRS) or w + "/" == vcs.IMMUTABLE_DIRS[0]]
     if notes:
-        # [@z6fk]: notlar onaylanmaz (D14, değişmezlik); değişen not geri alınır, düzeltme yeni kayıtla yapılır.
-        print(f"bellek: notlar onaylanmaz (D14): {notes} — değişen notu `bellek commit --geri-al <yol>` geri alır "
-              "(commit'lenmiş olsa da); düzeltme `bellek write --supersedes <id>` ile yeni kayıttır", file=sys.stderr)
+        # [@z6fk]: commit'lenmiş not bulgusu onaylanabilir; çalışma ağacındaki değişiklik onaylanmaz (D14).
+        print(f"bellek: bu notlarda onaylanacak commit'lenmiş bulgu yok: {notes} — commit'lenmemiş not değişikliğini "
+              "`bellek commit --geri-al <yol>` geri alır; düzeltme `bellek write --supersedes <id>` ile yeni kayıttır",
+              file=sys.stderr)
     if not ok:
         print(f"bellek: onaylanacak şüpheli yol yok: {refused}", file=sys.stderr)
         return 1
-    if kanal and not _commit_uzak_onay(root, now, ok, sus, past, getattr(args, "kimlik", "")):
-        return 1
+    secili = {p: sus[p] for p in trusted}
+    if kanal:
+        if not _commit_uzak_onay(root, now, ok, secili, past, getattr(args, "kimlik", "")):
+            return 1
+    elif not (_interactive_human() or _opencode_user_shell()):
+        once = _ozetler(root, trusted), _bas(root)
+        if not _insan_onayi(root, now, "bellek — commit onayı", "Ajan şunu soruyor: "
+                            + _commit_onay_metni(root, ok, secili, past),
+                            {"tur": "commit_onayla", "yollar": ok, "duzey": _commit_duzeyi(secili, past)},
+                            "--onayla yalnız kullanıcıdan çalışır (etkileşimli terminal, OpenChamber Run düğmesi ya da "
+                            "Telegram); ajan oturumundan reddedildi", "approve_non_interactive"):
+            return 1
+        if (_ozetler(root, trusted), _bas(root)) != once:
+            print("bellek: onay beklenirken içerik değişti; commit atılmadı, yeniden iste", file=sys.stderr)
+            return 1
+        now = utcnow()
     try:
         pol_hash = gate.policy_sha256(root)
     except (OSError, ValueError):
         pol_hash = "unavailable"
     closed = vcs.approve_history(root, [e["path"] for e in past]) if past else []
+    closed += [e for e in past if e not in closed and e["kind"] == vcs.D14]
+    from . import doctor
+    for e in {e["path"]: e for e in closed if e["path"].startswith(vcs.IMMUTABLE_DIRS)}.values():
+        if not doctor.kabul_et(root, e["path"], now, e["reason"]):
+            print(f"bellek: {e['path']} yeni köken olarak yazılamadı (not yok ya da geçersiz)", file=sys.stderr)
     # İz: kim neyi neden onayladı (günlüğe eklenir, aynı commit'e girer). Neden yalnız desen adı/kuraldır.
     for p, why in [*((p, sus[p]) for p in trusted), *((e["path"], f"commit {e['commit'][:12]}: {e['reason']}")
                                                      for e in closed)]:
@@ -4224,33 +4342,17 @@ def cmd_is(args) -> int:
 # Kimlik, kayıt ve rol. Yöneticiyi, modu ve özel kayıt iznini AÇMAK insan onayıdır (etkileşimli terminal + onay
 # penceresi); ajan kendini yönetici yapamaz. Tanıtmak, ad değiştirmek ve özel kaydı KAPATMAK onaysızdır.
 
+_CIHAZ_PIN = ("is izin", "cihaz yonetici-ol", "cihaz ozel ac")
+
+
 def _cihaz_onay(root: Path, now: str, baslik: str, metin: str, komut: str) -> bool:
-    from . import uzakonay
-    if not _interactive_human() and uzakonay.etkin():
-        # S-139/S-142: terminal yok ama kullanıcı uzak onayı açmış: aynı soru Telegram'dan (düğme + kod) sorulur.
-        try:
-            ok = uzakonay.sor(baslik, metin, {"tur": "cihaz", "komut": komut}, root=root)
-        except (uzakonay.UzakOnayError, OSError) as e:
-            print(f"bellek cihaz: uzak onay sorulamadı: {e}", file=sys.stderr)
-            return False
-        if not ok:
-            print("bellek cihaz: kullanıcı onaylamadı (Telegram)", file=sys.stderr)
-        return ok
-    if not _interactive_human():
-        print(f"bellek cihaz: bu değişiklik insan onayı ister; ajan oturumundan reddedildi.\n"
-              f"  Kendi terminalinde çalıştır: ./bellek {komut}", file=sys.stderr)
-        audit.count(root, now, "gate_blocked", reason="cihaz_non_interactive")
-        return False
-    from . import yetki
-    try:
-        ok = yetki.ask_consent(baslik, metin, timeout=yetki.ONAY_TIMEOUT, root=root,
-                               baglam={"tur": "cihaz", "komut": komut})
-    except yetki.YetkiError as e:
-        print(f"bellek cihaz: onay sorulamadı: {e}", file=sys.stderr)
-        return False
-    if not ok:
-        print("bellek cihaz: kullanıcı onaylamadı", file=sys.stderr)
-    return ok
+    """Geri alınabilir cihaz ayarı tek dokunuş; yönetici olmak ve öbür cihazlara komut izni açmak (izin sisteminin
+    gevşemesi) PIN. Ajan oturumundan da istenebilir: kararı kullanıcı verir (pencere, terminal ya da Telegram)."""
+    from . import duzey
+    return _insan_onayi(root, now, baslik, metin, {
+        "tur": "cihaz", "komut": komut, "duzey": duzey.PIN if komut.startswith(_CIHAZ_PIN) else duzey.DUGME},
+        f"bellek cihaz: bu değişiklik insan onayı ister; kendi terminalinde çalıştır: ./bellek {komut}",
+        "cihaz_non_interactive")
 
 
 def _cihaz_satir(d: dict) -> str:
@@ -4709,16 +4811,22 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("id", nargs="?")
     s.add_argument("--path", action="append")
     s.add_argument("--title")
-    s = p("uzak-onay", cmd_uzak_onay, "ekrandaki onayları Telegram'dan vermek (düğme; root için düğme + kod): "
+    s = p("uzak-onay", cmd_uzak_onay, "ekrandaki onayları Telegram'dan vermek (tek dokunuş; geri alınamaz işlerde PIN): "
                                        "durum | kur | kapat | bekleyenler; varsayılan kapalı, yalnız kullanıcı "
                                        "terminalinden açılır")
     s.add_argument("op", choices=("durum", "kur", "kapat", "bekleyenler"))
     s.add_argument("--sohbet", action="append", help="kur: izinli Telegram sohbet kimliği (tekrarlanabilir)")
     s.add_argument("--omur", type=int, help="kur: istek ömrü, saniye (60–1800, varsayılan 600)")
-    s = p("github-yaz", cmd_github_yaz, "GitHub'a yazan komutu (gh release create, git push…) kullanıcıya uzak onayla "
-                                         "(Telegram) sordurup onaylanırsa bir kez çalıştırır; uzak onay kapalıysa RET")
-    s.add_argument("--neden", help="onay mesajında gösterilecek somut gerekçe (zorunlu)")
-    s.add_argument("komut", nargs=argparse.REMAINDER, help="`--` sonrası komut: gh … ya da git push … (kabuk yok)")
+    for ad_ in ("iste", "github-yaz"):
+        s = p(ad_, cmd_iste, "onay gereken komutu kullanıcıya sorar (pencere, terminal ya da Telegram; düzeyi motor "
+                             "belirler: onaysız / tek dokunuş / PIN), onaylanırsa bir kez çalıştırır"
+              if ad_ == "iste" else "`iste`nin eski adı")
+        s.add_argument("--neden", help="onay sorusunda gösterilecek somut gerekçe (zorunlu)")
+        s.add_argument("komut", nargs=argparse.REMAINDER,
+                       help="`--` sonrası komut; bileşik kabuk komutu tek (tırnaklı) argüman olarak verilir")
+    s = p("pin", cmd_pin, "geri alınamaz işlerin PIN'i: durum | kur (ilk kurulum ve değiştirme) | kaldir; kur/kaldir yalnız "
+                          "kullanıcının kendi terminalinden")
+    s.add_argument("op", choices=("durum", "kur", "kaldir"))
     s = p("yetki", cmd_yetki, "dar sudo yetkisi: durum | kur | calistir | kaldir | denetle; onaylı bakım "
                               "komutları şifresiz (şifre saklanmaz)")
     s.add_argument("op", choices=("durum", "kur", "calistir", "kaldir", "denetle"))

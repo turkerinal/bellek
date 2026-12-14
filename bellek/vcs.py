@@ -1361,6 +1361,27 @@ def approve_history(root: Path, want: list[str]) -> list[dict]:
         return hit
 
 
+D14 = "d14"
+
+
+def committed_d14(root: Path, want: list[str]) -> list[dict]:
+    """Tam yolu verilen notlardan HEAD'deki sürümü köken satırıyla TUTMAYANLAR (motor dışı commit kaydı kapanmış olsa
+    da doctor'un D14 gösterdiği hâl)."""
+    out = []
+    for rel in dict.fromkeys(w for w in want if w.startswith(IMMUTABLE_DIRS) and w.endswith(".md")):
+        row = note_provenance(root, rel)
+        head = _cat_batch(root, [f"HEAD:{rel}"]).get(f"HEAD:{rel}") if row else None
+        if head and head[3] is not None and not _note_matches(row, head[3]):
+            out.append({"kind": D14, "path": rel, "base": "", "commit": _introduced_head(root, rel),
+                        "reason": "authored note changed after it was written (D14)"})
+    return out
+
+
+def _introduced_head(root: Path, rel: str) -> str:
+    r = _git(root, "log", "-1", "--format=%H", "--", f":(literal){rel}")
+    return r.stdout.strip() or "-"
+
+
 # ---------------------------------------------------------------- bulguyu geri alma (S-140)
 # Motor dışı commit'in bulgusu (ya da commit'lenmiş D14) kabuk kapısını gevşetmeden, motorun kendi komutuyla
 # geri alınır (`bellek commit --geri-al <yol>`). Hedef yalnız GÜVENİLEN içeriktir: not için HEAD günlüğündeki köken

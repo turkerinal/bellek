@@ -710,48 +710,47 @@ def dialog_var() -> bool:
 
 
 
+_PIN_YOK = ("\n\nUYARI: bu iş PIN düzeyindedir ama PIN kurulu değil; bu pencere kimliğinizi doğrulamaz. Kurmak için kendi "
+            "terminalinizde: ./bellek pin kur")
+
+
 def ask_consent(baslik: str, metin: str, timeout: int | None = ONAY_TIMEOUT, *,
-                yok_mesaji: str | None = None, baglam: dict | None = None, root=None) -> bool:
+                yok_mesaji: str | None = None, baglam: dict | None = None, root=None, dogrulayici=None) -> bool:
     """Modelin cevaplayamayacağı kanaldan evet/hayır sorar: masaüstü penceresi (kdialog/zenity, MUTLAK yol;
     PATH'e konan sahte araç çağrılmaz), yoksa ajan dışı etkileşimli terminal. Zaman aşımı ve her belirsizlik
     RET'tir. `timeout=None`: pencere KAPANANA kadar bekler (kullanıcı telefonundan dönene kadar onay
     kaybolmaz; yalnız ayrık süreçte kullanılır). Ne masaüstü penceresi ne terminal varsa `YetkiError`:
     çağıran komut kullanıcıya terminalde çalıştıracağı komutu söyler (ajan kendine onay veremez).
 
-    S-139: kullanıcı `bellek uzak-onay kur` ile uzak onayı açtıysa aynı soru Telegram'dan da (düğme; root için düğme + 4 haneli kod)
-    yanıtlanabilir; masaüstü/terminal ile aynı anda sorulur, İLK GELEN KAZANIR. İkisi de yoksa yalnız uzak kanal
-    sorar (kiralık uzak PC); uzak isteğin ömrü dolunca RET."""
+    S-139: kullanıcı `bellek uzak-onay kur` ile uzak onayı açtıysa aynı soru Telegram'dan da yanıtlanabilir;
+    masaüstü/terminal ile aynı anda sorulur, İLK GELEN KAZANIR. İkisi de yoksa yalnız uzak kanal sorar; uzak isteğin
+    ömrü dolunca RET.
+
+    S-144: işin düzeyi bağlamdan gelir (`duzey.baglam_duzeyi`). PIN düzeyinde her kanal PIN ister (pencere parola
+    kutusu, terminal gizli giriş, Telegram tuş takımı; deneme hakkı ortaktır). PIN kurulu değilse uzak kanal açılmaz,
+    ekran bugünkü onayı uyarıyla sorar. `dogrulayici`: çağıran doğrulanmış PIN'le root komutu çalıştıracaksa verir."""
+    from . import duzey, pin
     text = _plain(metin)
-    uzak = _uzak_istek(baslik, text, baglam, root)
+    pinli = None
+    if duzey.baglam_duzeyi(baglam) == duzey.PIN:
+        if pin.kurulu():
+            pinli = dogrulayici or pin.Dogrulayici()
+        else:
+            text += _PIN_YOK
+    uzak = _uzak_istek(baslik, _plain(metin), baglam, root, pinli)
+    son = None if timeout is None else time.monotonic() + timeout + 5
     try:
         if os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"):
             for tool in _DIALOGS:
                 if not os.access(tool, os.X_OK):
                     continue
-                if tool.endswith("kdialog"):
-                    cmd = [tool, "--title", baslik, "--warningyesno", text, "--yes-label", "Onayla", "--no-label",
-                           "Reddet"]
-                else:
-                    cmd = [tool, "--question", "--title", baslik, "--text", text, "--ok-label", "Onayla",
-                           "--cancel-label", "Reddet", "--width", "560", "--no-markup"]
-                    if timeout is not None:
-                        cmd.append(f"--timeout={timeout}")
-                if uzak is None:
-                    try:
-                        r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True,
-                                           timeout=None if timeout is None else timeout + 5)
-                    except subprocess.TimeoutExpired:
-                        return False
-                    except OSError:
-                        continue
-                    return r.returncode == 0
                 try:
-                    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                            stderr=subprocess.DEVNULL)
+                    return _pencere_sor(tool, baslik, text, timeout, son, uzak, pinli)
                 except OSError:
                     continue
-                return _ilk_gelen_pencere(proc, uzak, timeout)
         if _human_tty():
+            if pinli is not None:
+                return _terminal_pin(text, uzak, timeout, pinli)
             prompt = text.replace("Onaylıyor musunuz?", "Onaylıyorsanız 'evet' yazın:") + " "
             if uzak is not None:
                 return _ilk_gelen_terminal(prompt, uzak, timeout)
@@ -772,7 +771,7 @@ def ask_consent(baslik: str, metin: str, timeout: int | None = ONAY_TIMEOUT, *,
                 return False
             return ans.strip().lower() == "evet"
         if uzak is not None:
-            # Masaüstü de terminal de yok (kiralık uzak PC, ajan oturumu): yalnız Telegram (düğme / düğme + kod).
+            # Masaüstü de terminal de yok (kiralık uzak PC, ajan oturumu): yalnız Telegram.
             sure = None if timeout is None else max(timeout, ONAY_TIMEOUT)
             return uzak.bekle(sure) is True
         raise YetkiError(yok_mesaji or "onay alınamadı: masaüstü penceresi açılamadı ve etkileşimli terminal yok")
@@ -781,33 +780,68 @@ def ask_consent(baslik: str, metin: str, timeout: int | None = ONAY_TIMEOUT, *,
             uzak.kapat("ekrandan_yanitlandi" if uzak.karar is None and not uzak.kapali else None)
 
 
-def _uzak_istek(baslik: str, text: str, baglam: dict | None, root):
+def _uzak_istek(baslik: str, text: str, baglam: dict | None, root, dogrulayici=None):
     """Uzak onay etkinse bu soru için tek kullanımlık istek açar; değilse (ya da açılamazsa) None."""
     from . import uzakonay
     if not uzakonay.etkin():
         return None
     try:
-        return uzakonay.Istek(baslik, text, baglam, root=root)
-    except (uzakonay.UzakOnayError, OSError) as e:
+        return uzakonay.Istek(baslik, text, baglam, root=root, **({"dogrulayici": dogrulayici} if dogrulayici else {}))
+    except uzakonay.UzakOnayError as e:
+        print(f"bellek: Telegram'dan sorulamıyor: {e}", file=sys.stderr)
+    except OSError as e:
         print(f"bellek: uzak onay isteği açılamadı ({type(e).__name__}); yalnız ekrandan sorulacak", file=sys.stderr)
-        return None
+    return None
 
 
-def _ilk_gelen_pencere(proc, uzak, timeout) -> bool:
-    """Pencere ve uzak istek birlikte bekler; ilk gelen karar geçerlidir, öteki kapatılır."""
-    son = None if timeout is None else time.monotonic() + timeout + 5
+def _pencere_sor(tool: str, baslik: str, text: str, timeout: int | None, son: float | None, uzak, pinli) -> bool:
+    """Masaüstü penceresi. PIN düzeyinde parola kutusu; yanlışta yeniden sorar (hak bitene dek)."""
+    kd = tool.endswith("kdialog")
+
+    def evet_hayir() -> list[str]:
+        if kd:
+            return [tool, "--title", baslik, "--warningyesno", text, "--yes-label", "Onayla", "--no-label", "Reddet"]
+        return [tool, "--question", "--title", baslik, "--text", text, "--ok-label", "Onayla", "--cancel-label",
+                "Reddet", "--width", "560", "--no-markup", *([] if timeout is None else [f"--timeout={timeout}"])]
+    if pinli is None:
+        return _pencere(evet_hayir(), uzak, son)[0]
+    uyari = ""
+    if not kd:  # zenity'nin gizli giriş kutusu metni biçimlendirir: ayrıntı düz metin penceresinde gösterilir
+        ok, _ = _pencere(evet_hayir(), uzak, son)
+        if not ok or (uzak is not None and uzak.karar):
+            return ok
+    while True:
+        cmd = ([tool, "--title", baslik, "--password", f"{text}\n\n{uyari}PIN:"] if kd else
+               [tool, "--entry", "--hide-text", "--title", baslik, "--text", f"{uyari}PIN:"])
+        ok, girilen = _pencere(cmd, uzak, son)
+        if not ok or (uzak is not None and uzak.karar):
+            return ok
+        sonuc = pinli.dene(girilen.strip())
+        if sonuc == "dogru":
+            return True
+        if sonuc != "yanlis" or pinli.kalan <= 0:
+            print("bellek: PIN doğrulanamadı" + (" (kilitli; `bellek pin durum`)" if pinli.kilitli else ""), file=sys.stderr)
+            return False
+        uyari = f"Yanlış PIN ({pinli.kalan} deneme kaldı). "
+
+
+def _pencere(cmd: list[str], uzak, son: float | None) -> tuple[bool, str]:
+    """Pencere (ve varsa uzak istek) birlikte bekler; ilk gelen karar geçerlidir, öteki kapatılır. (onay, yazılan)."""
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     try:
         while True:
             rc = proc.poll()
             if rc is not None:
-                return rc == 0
-            k = uzak.isle(0.2) if not uzak.kapali else None
-            if k is not None:
-                return k
-            if uzak.kapali:
+                cikti = proc.stdout.read(4096) if getattr(proc, "stdout", None) else b""
+                return rc == 0, (cikti or b"").decode("utf-8", "replace")
+            if uzak is not None and not uzak.kapali:
+                k = uzak.isle(0.2)
+                if k is not None:
+                    return k, ""
+            else:
                 time.sleep(0.2)
             if son is not None and time.monotonic() >= son:
-                return False
+                return False, ""
     finally:
         if proc.poll() is None:
             proc.terminate()
@@ -818,22 +852,55 @@ def _ilk_gelen_pencere(proc, uzak, timeout) -> bool:
 
 
 def _ilk_gelen_terminal(prompt: str, uzak, timeout) -> bool:
+    """Terminal 'evet'i ya da Telegram kararı; ilk gelen."""
+    satir, k = _satir_bekle(prompt + "(Telegram'dan da yanıtlanabilir) ", uzak,
+                            None if timeout is None else time.monotonic() + timeout)
+    return k if k is not None else bool(satir) and satir.strip().lower() == "evet"
+
+
+def _satir_bekle(prompt: str, uzak, son: float | None) -> tuple[str | None, bool | None]:
+    """(terminalden okunan satır | None, uzak karar | None). Süre dolarsa (None, None)."""
     import select
-    sys.stdout.write(prompt + "(Telegram'dan da yanıtlanabilir) ")
+    sys.stdout.write(prompt)
     sys.stdout.flush()
-    son = None if timeout is None else time.monotonic() + timeout
     while True:
         if son is not None and time.monotonic() >= son:
-            return False
-        okunan = select.select([sys.stdin], [], [], 0.2)[0]
-        if okunan:
-            ans = sys.stdin.readline()
-            return bool(ans) and ans.strip().lower() == "evet"
-        if not uzak.kapali:
+            return None, None
+        if select.select([sys.stdin], [], [], 0.2)[0]:
+            return sys.stdin.readline() or None, None
+        if uzak is not None and not uzak.kapali:
             k = uzak.isle(0.0)
             if k is not None:
                 sys.stdout.write("\n(Telegram'dan yanıtlandı)\n")
+                return None, k
+
+
+def _terminal_pin(text: str, uzak, timeout, pinli) -> bool:
+    """Terminalde yankısız PIN girişi; Telegram da aynı anda yanıtlayabilir."""
+    import termios
+    son = None if timeout is None else time.monotonic() + timeout
+    fd = sys.stdin.fileno()
+    eski = termios.tcgetattr(fd)
+    yeni = termios.tcgetattr(fd)
+    yeni[3] &= ~termios.ECHO
+    prompt = text + "\n\nOnaylıyorsanız PIN'i yazın (boş = reddet): "
+    try:
+        termios.tcsetattr(fd, termios.TCSAFLUSH, yeni)
+        while True:
+            satir, k = _satir_bekle(prompt, uzak, son)
+            if k is not None:
                 return k
+            if not (satir or "").strip():
+                return False
+            s = pinli.dene(satir.strip())
+            if s == "dogru":
+                return True
+            if s != "yanlis" or pinli.kalan <= 0:
+                return False
+            prompt = f"\nYanlış PIN ({pinli.kalan} deneme kaldı): "
+    finally:
+        termios.tcsetattr(fd, termios.TCSAFLUSH, eski)
+        sys.stdout.write("\n")
 
 
 def _human_tty() -> bool:
@@ -921,6 +988,8 @@ def _match(words: list[str], allowed: list[str]) -> str | None:
     if not w or w[0].startswith("-"):
         return None
     for n in allowed:
+        if n not in CATALOG:
+            continue
         argv = CATALOG[n]["argv"]
         head_ok = w[0] == argv[0] or ("/" not in w[0] and w[0] == Path(argv[0]).name)
         if head_ok and (w[1:] == argv[1:] or (CATALOG[n].get("args") and w[1:])):

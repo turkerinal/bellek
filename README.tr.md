@@ -118,9 +118,17 @@ Vault klasörünü proje olarak açmak yeter; `.opencode/plugins/bellek.js` ekle
 
 İsteğe bağlı: ajan sabit bir bakım komutu listesini şifresiz, her seferinde senin onayınla çalıştırabilir. Bkz. [docs/sudo.tr.md](docs/sudo.tr.md).
 
-## Telegram'dan uzak onay (`bellek uzak-onay`)
+## Üç onay düzeyi, Telegram'dan da (`bellek iste`)
 
-İsteğe bağlı, varsayılan kapalı: bellek'in ekranda sorduğu onaylar (sudo bakım eylemleri, GitHub yedeği ve otomatik senkron, cihaz rolleri, `commit --onayla`) Telegram'a da gelir. Basit onaylar tek düğmeyle verilir; root eylemleri ve cihaz rolleri düğmeden sonra bellek'in aynı sohbete gönderdiği 4 haneli kodu ister. Yalnız kendi terminalinde `./bellek uzak-onay kur` ile açılır; [bellek-extra](https://github.com/turkerinal/bellek-extra)'daki telegram-yonlendirici 0.8.0 ya da sonrası gerekir. Bkz. [docs/uzak-onay.tr.md](docs/uzak-onay.tr.md). Açıkken ajanın engellenen GitHub yazımı (ör. sürüm yayını) da `./bellek github-yaz` ile Telegram'dan sorulabilir.
+Ajan işlerinin çoğu onay istemez, geri alınabilir ama geniş etkili işler tek dokunuş ister, yalnız geri alınamayan işler PIN ister. Düzeyler OpenCode'da, Claude Code'da, agy'de ve Telegram'da aynıdır:
+
+| Düzey | Kapsamı |
+|---|---|
+| Onaysız | okuma, proje içi düzenleme, test, yerel commit ve dal işleri, hafıza yazma, vault senkronu, kendi GitHub hesabının deposuna olağan `git push`, geçici, yeniden üretilebilir ya da git'in geri getirebildiği dosyaları silmek |
+| Tek dokunuş | geri alınabilir ama geniş etkili: başkasının deposuna gönderim, `gh release create/upload/edit`, `gh repo fork/rename/archive`, `gh workflow …`, gizli depo açan `gh repo create`, vault'ta git işlemleri, `commit --onayla`, öneri kararları, cihaz ve otomatik senkron ayarı, resmi depodan paket, hedefi çözülemeyen özyinelemeli silme |
+| PIN | root komutu, geri alınamaz silme, uzaktaki geçmişi yeniden yazan ya da silen gönderim, depo silmek ya da görünürlüğünü değiştirmek, sırrı ya da vault içeriğini dışarı göndermek, ödeme, onay sisteminin kendisini gevşetmek (`policy.json`, ajan kancaları, `is izin`, `cihaz yonetici-ol`, `cihaz ozel ac`) |
+
+Ajan `./bellek iste --neden "<neden>" -- <komut>` ile sorar; ekrandan ya da Telegram'dan yanıtlarsın, bellek gösterdiği komutu aynen ve bir kez çalıştırır. PIN'i kendi terminalinde `./bellek pin kur` ile kurarsın. Telegram onayı isteğe bağlıdır ve varsayılan kapalıdır: `./bellek uzak-onay kur` ile açılır, [bellek-extra](https://github.com/turkerinal/bellek-extra)'daki telegram-yonlendirici 0.8.0 ya da sonrası (PIN tuş takımı için 0.9.0) gerekir. Bkz. [docs/uzak-onay.tr.md](docs/uzak-onay.tr.md).
 
 ## Varsayılan düzen
 

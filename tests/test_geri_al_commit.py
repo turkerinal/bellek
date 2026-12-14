@@ -203,8 +203,34 @@ class GeriAlCommit(VcsCase):
         self.assertEqual(d["permissionDecision"], "deny")
         self.assertIn("./bellek commit --geri-al", d["permissionDecisionReason"])
 
-    def test_onayla_on_note_points_to_geri_al(self):
+    def test_onayla_closes_committed_note_finding(self):
+        """S-144 [@z6fk]: commit'lenmiş not bulgusunun meşru onay yolu; kararı kullanıcı verir, içerik korunur."""
+        from bellek import doctor
         self.tamper_note_commit()
+        yol = self.root / self.rec.path
+        onceki = yol.read_bytes()
+        self.assertIn(self.rec.path, [e["path"] for e in doctor.check(self.root, NOW)["info"]["history"]])
+
+        def onayla(karar):
+            with mock.patch.object(cli, "_interactive_human", return_value=False), \
+                    mock.patch.object(cli, "_opencode_user_shell", return_value=False), \
+                    mock.patch("bellek.yetki.ask_consent", **karar) as ask, \
+                    contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                return cli.main(["commit", "--onayla", self.rec.path, "--vault", str(self.root)]), ask
+        rc, ask = onayla({"return_value": False})
+        self.assertEqual(rc, 1)
+        self.assertIn(self.rec.path, ask.call_args[0][1], "kullanıcı hangi notu onayladığını görür")
+        self.assertEqual(ask.call_args.kwargs["baglam"]["duzey"], "dugme")
+        self.assertIn(self.rec.path, [e["path"] for e in doctor.check(self.root, NOW)["info"]["history"]])
+        rc, _ = onayla({"return_value": True})
+        self.assertEqual(rc, 0)
+        self.assertEqual(yol.read_bytes(), onceki)
+        self.assertEqual([e["path"] for e in doctor.check(self.root, NOW)["info"]["history"]], [])
+        self.assertEqual([e for e in vcs.history_check(self.root) if e["path"] == self.rec.path], [])
+
+    def test_onayla_uncommitted_note_change_points_to_geri_al(self):
+        yol = self.root / self.rec.path
+        yol.write_bytes(yol.read_bytes() + b"\nelle eklenen\n")
         err = io.StringIO()
         with mock.patch.object(cli, "_interactive_human", return_value=True), contextlib.redirect_stderr(err), \
                 contextlib.redirect_stdout(io.StringIO()):
