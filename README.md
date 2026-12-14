@@ -118,6 +118,10 @@ Optional add-ons live in a separate public repository, [bellek-extra](https://gi
 
 Optional: lets the agent run a fixed list of maintenance commands without a password, with your approval each time. See [docs/sudo.md](docs/sudo.md).
 
+## Remote approval from Telegram (`bellek uzak-onay`)
+
+Optional, off by default: the approvals bellek asks for on screen (sudo maintenance actions, GitHub backup and auto-sync, device roles, `commit --onayla`) are also sent to Telegram. Simple approvals take one button; root actions and device roles take the button and a 4-digit code that bellek sends to the same chat. Enable it only in your own terminal with `./bellek uzak-onay kur`; needs telegram-yonlendirici 0.8.0 or later from [bellek-extra](https://github.com/turkerinal/bellek-extra). See [docs/uzak-onay.md](docs/uzak-onay.md).
+
 ## Default layout
 
 ```
