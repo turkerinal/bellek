@@ -76,6 +76,9 @@ CONSTANTS: dict[str, dict] = {
     # S-65 (2026-11-16): kart 8400 — canlı vault'ta 7000'de ders 6/8, karar 1/5, oturum 1/3'tü. Kuyruk en
     # uzun hâliyle (64 karakterlik kapsam + PROJE_GIT + KULLANICI_KOMUT) 1069 karakter; 8400 + 2 + 1069 = 9471.
     "recall_budget_chars": {"value": 3500, "class": "BASLANGIC", "ref": "fixture:budget"},
+    # Tur ekinde adı geçen konuların toplam payı; kalanı aramaya ayrılır. 2/3: ~1600-1900 karakterlik konular (8-9 kural)
+    # yine tam gelir, aramaya en az 2-3 kayıtlık yer kalır (gerçek kasa ölçümü 2026-12-14).
+    "topic_share_max": {"value": 0.67, "class": "BASLANGIC", "ref": "test:test_tur_eki_kesinlik.KalabalikKonu"},
     # S-73 (0.24.0): İngilizce üstbilgi +253, kural metinleri sıkılaştırıldı, kuyruk (dil kuralı dahil) 1096
     # karakter; kart 8400 kalır: 8400 + 2 + 1096 + 220 = 9718 ≤ 9720 (`hook_output_max_chars`). Vault kökünde kuyruk kısalır.
     "card_budget_chars": {"value": 8400, "class": "BASLANGIC", "ref": "fixture:budget"},
