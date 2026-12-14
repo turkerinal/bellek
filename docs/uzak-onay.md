@@ -8,7 +8,7 @@ Telegram alone asks. Needs telegram-yonlendirici 0.7.1 or later (0.7.0 reads the
 nothing); the chat id is `chat_id` in `~/.local/state/telegram-yonlendirici/durum.json`.
 
 Enable/disable in your own terminal only: `./bellek uzak-onay kur --sohbet <chat id>`, `./bellek uzak-onay durum`,
-`./bellek uzak-onay kapat`; `./bellek uzak-onay bekleyenler` lists the requests still waiting for an answer. Off by
+`./bellek uzak-onay kapat` (without `--sohbet`, `kur` lists the known chats to pick from by number); `./bellek uzak-onay bekleyenler` lists the requests still waiting for an answer. Off by
 default. Requests are single-use, expire (default 10 min), are bound to a SHA-256 digest of their full content, and
 accept answers only from allow-listed chats. The settings live
 in the root-owned `/etc/bellek-uzak-onay.json` (S-141): `kur` asks for your sudo password, the location cannot be
