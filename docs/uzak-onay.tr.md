@@ -7,9 +7,12 @@ agy'de ve Telegram'da aynıdır.
 
 | Düzey | Kapsamı |
 |---|---|
-| Onaysız | okuma, proje içi düzenleme, test, yerel commit ve dal işleri, hafıza yazma, vault senkronu, kendi GitHub hesabının deposuna olağan `git push`, geçici, yeniden üretilebilir ya da git'in geri getirebildiği dosyaları silmek |
-| Tek dokunuş | geri alınabilir ama geniş etkili: başkasının deposuna gönderim, `gh release create/upload/edit`, `gh repo fork/rename/archive`, `gh workflow …`, gizli depo açan `gh repo create`, vault'ta git işlemleri, `commit --onayla`, öneri kararları, cihaz ve otomatik senkron ayarı, resmi depodan paket, hedefi çözülemeyen özyinelemeli silme |
+| Onaysız | okuma, proje içi düzenleme, test, yerel commit ve dal işleri, hafıza yazma, vault senkronu, kendi GitHub hesabının deposuna olağan `git push`, kendi depolarınızda geri alınabilir `gh` işleri (PR, konu, etiket, yeniden çalıştırma), geçici, yeniden üretilebilir ya da git'in geri getirebildiği dosyaları silmek |
+| Tek dokunuş | geri alınabilir ama geniş etkili: başkasının deposuna gönderim ya da `gh` ile yazma, `gh release create/upload/edit`, `gh repo fork/rename/archive`, `gh workflow …`, gizli depo açan `gh repo create`, vault'ta izin ve kanca dosyalarına dokunmayan git işlemleri, `commit --onayla`, öneri kararları, cihaz ve otomatik senkron ayarı, resmi depodan paket, hedefi çözülemeyen özyinelemeli silme |
 | PIN | root komutu, geri alınamaz silme, uzaktaki geçmişi yeniden yazan ya da silen gönderim, depo silmek ya da görünürlüğünü değiştirmek, sırrı ya da vault içeriğini dışarı göndermek, ödeme, onay sisteminin kendisini gevşetmek (`policy.json`, ajan kancaları, `is izin`, `cihaz yonetici-ol`, `cihaz ozel ac`) |
+
+Root komutu ajanın değiştirebileceği kodu çalıştıramaz: sizin kullanıcınızın yazabildiği betik, program, Makefile ya da
+çalışma klasörü reddedilir; böyle bir komut, kendiniz çalıştırmanız için size verilir.
 
 Kararsız iş tek dokunuşa, geri alınamıyorsa PIN'e girer.
 

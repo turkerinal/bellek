@@ -64,3 +64,5 @@ The three levels (`bellek/duzey.py`) decide who has to say yes; the shell gate t
 | OC-4 | An agent can burn PIN attempts and lock it (15 minutes, doubling up to 24 hours) | denial of service only; `bellek pin kur` in the user's terminal resets it |
 | OC-5 | If `pin kur` enabled root commands, anyone who knows the PIN can run root commands without the sudo password | off by default, stated in the setup question |
 | OC-6 | With no PIN installed, desktop and terminal ask PIN-level jobs as yes/no with a warning; Telegram refuses them | keeps an installation without a PIN working as before |
+| OC-7 | A root command may read a data file the user can write (`cp a.conf /etc/…`). Its hash is compared again after approval, but a process of the same user can still swap it in the milliseconds before root opens it | code files, programs and working directories are refused outright; what is copied is shown by name and hash |
+| OC-8 | Deletes and pushes hidden behind names the parser does not expand (a git alias, a shell function from a profile, a remote `ssh` command, `trash`) are not classified | best-effort parser, same class as OC-3 |
