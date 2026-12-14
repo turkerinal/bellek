@@ -284,6 +284,10 @@ _DEGERLI = frozenset({"-b", "--body", "-t", "--title", "-F", "--body-file", "-c"
                       "--type"})
 
 
+# Aynı harfin değer ALMADIĞI işler: `gh pr review -a <adres>` onaylar, `gh pr merge -m <adres>` birleştirir.
+_DEGERSIZ = {"review": {"-a", "-c", "-r", "--comment"}, "merge": {"-m", "-r"}, "develop": {"-c"}}
+
+
 def _konum_depo(argv: list[str]) -> str | None:
     """`gh issue comment https://github.com/o/r/issues/3`: konumsal adres `-R`den önce gelir. Seçenek değerindeki (gövde,
     başlık) adres ve konum almayan `create` sayılmaz."""
@@ -293,7 +297,7 @@ def _konum_depo(argv: list[str]) -> str | None:
         return None
     i = 0
     while i < len(kalan):
-        if kalan[i] in _DEGERLI:
+        if kalan[i] in _DEGERLI and kalan[i] not in _DEGERSIZ.get(islem, ()):
             i += 2
             continue
         m = re.match(r"https?://(?:www\.)?github\.com/([\w.-]+/[\w.-]+)/(?:issues|pull)/\d", kalan[i], re.I)
@@ -377,11 +381,20 @@ def dosya_ozetleri(words: list[str], cwd: str) -> dict[str, str]:
     return out
 
 
+# Değeri dosya değil düz metin olan seçenekler: başlıkta geçen `.env` sözü dosya göndermek değildir.
+_METIN = frozenset({"-t", "--title", "-b", "--body", "-n", "--notes", "--subject", "--comment", "--description"})
+
+
 def _dosya_denetimi(argv: list[str], cwd: str, vault: Path | None) -> None:
     """`gh` argümanındaki dosya sır dosyası ya da vault içindeyse RET (sürüm eki/notu olarak dışarı gitmesin)."""
     from . import shellgate
+    from .duzey import _gh_ayikla
+    alt, islem, _ = _gh_ayikla(argv) if argv[:1] == ["gh"] else ("", "", [])
+    metin = _METIN - _DEGERSIZ.get(islem, set()) if alt in ("pr", "issue", "release") else frozenset()
     adaylar = []
-    for a in argv[1:]:
+    for k, a in enumerate(argv[1:], 1):
+        if argv[k - 1] in metin or a.startswith("--") and a.split("=", 1)[0] in metin:
+            continue
         for parca in (a, a.split("=", 1)[1] if a.startswith("-") and "=" in a else None,
                       a.split("=", 1)[1].lstrip("@") if "=@" in a else None, a.lstrip("@") if a.startswith("@") else None,
                       a.split("#", 1)[0] if "#" in a else None,

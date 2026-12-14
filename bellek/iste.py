@@ -39,6 +39,7 @@ _KOD_DOSYASI = frozenset({"pacman", "dpkg", "rpm", "apt", "apt-get", "dnf", "zyp
 _VERI = frozenset({"cp", "install", "mv", "ln", "rsync", "chmod", "chown", "chgrp", "rm", "rmdir", "mkdir", "ls", "stat", "cat", "tar",
                    "tee", "touch", "file", "du", "df", "echo", "printf", "sha256sum", "md5sum", "cmp", "diff", "readlink",
                    "realpath", "head", "tail", "grep", "chattr", "lsattr", "restorecon", "test", "["})
+_PACMAN_YOL = frozenset({"--config", "--hookdir", "--root", "-r", "--dbpath", "-b", "--sysroot", "--gpgdir", "--cachedir"})
 _KOPYA = frozenset({"cp", "install", "mv", "rsync", "tar"})
 _DIZIN_SINIRI = 5000  # özeti alınacak dizindeki en çok dosya
 _ORTAM_KOD = re.compile(r"(?:^|[\s;&|'\"(])(LD_\w+|PATH|PYTHON\w*|PERL5\w*|BASH_ENV|ENV|NODE_\w+|RUBY\w*|GIT_\w+|IFS)=")
@@ -77,7 +78,7 @@ def _root_denetle(calis: list[str], cwd: str) -> None:
             continue
         d, ad = d or cwd, shellgate._cmd(w[0]) or w[0]  # `.` (source) yol adı olarak boştur
         taban = re.sub(r"[-\d.]+$", "", ad)  # `python3.14`, `perl5.40`
-        ad = taban if taban in shellgate.INTERPRETERS else ad
+        ad = taban if taban in _KOD_DIZINI else ad
         if "$" in w[0] or "`" in w[0]:
             raise IsteError(f"root komutunda çalışacak program belirsiz: {w[0]}.{yol}")
         prog = os.path.join(d, w[0]) if "/" in w[0] else pinkok.program_bul(w[0])
@@ -93,9 +94,10 @@ def _root_denetle(calis: list[str], cwd: str) -> None:
                     raise IsteError(f"`{ad}` kullanıcının yazabildiği `{a}` dosyasını root olarak çalıştırır.{yol}")
         if ad not in _VERI:
             kesin = ad in _KOD_DIZINI | _KOD_DOSYASI | _KABUKLAR
-            for a in (y for x in w[1:] for y in dict.fromkeys((x, *_parcala(x)))):
+            for once, a in ((o, y) for o, x in zip(w, w[1:]) for y in dict.fromkeys((x, *_parcala(x)))):
                 y = os.path.join(d, a.split("=", 1)[-1])
-                if ad in ("systemctl", "pacman") and "/" not in a and ".pkg.tar" not in a \
+                if ad in ("systemctl", "pacman") and not a.startswith("-") and once not in _PACMAN_YOL \
+                        and "/" not in a and ".pkg.tar" not in a \
                         and not any(re.fullmatch(r"-\w*U\w*|--upgrade", x) for x in w[1:]):
                     continue  # birim ya da paket adı: aynı adlı klasör rastlantıdır
                 if a and "\0" not in a and len(a) < 4096 and os.path.lexists(y) and not pinkok.kok_denetimli(y) \
