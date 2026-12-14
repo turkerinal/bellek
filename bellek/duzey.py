@@ -64,7 +64,8 @@ class Karar:
 _GH_OKU = frozenset({"list", "view", "status", "checks", "diff", "download", "watch", "checkout", "clone", "browse", "verify",
                      "verify-asset", "trusted-root", "get", "logs", "field-list", "item-list", "show", "check", "search",
                      "set-default", "gitignore", "license"})
-_GH_OKU_ALT = frozenset({"", "search", "browse", "status", "help", "version", "completion", "licenses"})
+_GH_OKU_ALT = frozenset({"", "search", "browse", "status", "help", "version", "completion", "licenses", "co"})
+_GH_ESAD_ALT = {"ext": "extension", "extensions": "extension", "cs": "codespace"}
 _GH_ESAD = {"new": "create", "remove": "delete", "ls": "list", "co": "checkout"}
 # Geri alınabilir günlük işler: kendi hesabının deposunda onaysız, başkasınınkinde tek dokunuş (`gh_izinli`).
 GH_GERI = {
@@ -103,6 +104,7 @@ def _gh_ayikla(words: list[str]) -> tuple[str, str, list[str]]:
         if len(konum) == 1 and words[konum[0]] == "api":
             break
     alt = words[konum[0]] if konum else ""
+    alt = _GH_ESAD_ALT.get(alt, alt)
     if alt == "api":
         return alt, "", words[konum[0] + 1:]
     islem = words[konum[1]] if len(konum) > 1 else ""
@@ -115,11 +117,14 @@ def _gh_api_duzeyi(kalan: list[str]) -> tuple[str, str]:
     alanlar = [v for ad, v in ops if ad in ("--field", "--raw-field")]
     girdi = any(ad == "--input" for ad, _ in ops)
     ad = f"gh api {y}: GitHub'a doğrudan yazan çağrı"
-    if "graphql" in konum:
-        # GraphQL hep POST'tur: metni görünen ve değişiklik içermeyen sorgu okumadır.
-        if girdi or any(re.search(r"\bmutation\b", v) for v in alanlar):
+    if any(re.fullmatch(r"(?:https?://[^/]+)?/?graphql/?(?:\?.*)?", k, re.I) for k in konum):
+        # GraphQL hep POST'tur: yalnız metni TAMAMEN görünen ve değişiklik içermeyen sorgu okumadır (`$ad` sorgunun kendi
+        # değişkeni de olabilir: metin `query`/`{` ile başlıyorsa öyle sayılır).
+        sorgu = [v.split("=", 1)[1].strip() for v in alanlar if v.startswith("query=")]
+        gizli = any(v.startswith("@") or "$(" in v or "`" in v or not re.match(r"query\b|\{|fragment\b", v) for v in sorgu)
+        if girdi or gizli or any(re.search(r"\bmutation\b", v) for v in alanlar):
             return PIN, ad
-        return (DUGME if any("=@" in v for v in alanlar) else ONAYSIZ), ad
+        return (ONAYSIZ if sorgu else DUGME), ad
     if y not in _GH_API_YAZ and y in ("GET", "HEAD"):
         return ONAYSIZ, ad
     return (PIN if y == "DELETE" or girdi or _API_PIN.search(" ".join([*konum, *alanlar])) else DUGME), ad
@@ -180,18 +185,50 @@ def gh_izinli(words: list[str], cwd: str, vault: Path | None) -> bool:
     from . import githubyaz
     alt, islem, kalan = _gh_ayikla(words)
     if (alt, islem) in _YAYIN:
-        return izinli_depo(vault, githubyaz.gh_etkin_depo(words, cwd))
-    if islem not in GH_GERI.get(alt, ()) or "--admin" in kalan:
+        # Çözülemeyen sözcük (`"$DOSYA"`) hangi dosyanın gideceğini gizler: kalıcı izin yalnız görünen dosyalar içindir.
+        metin = {"-n", "--notes", "-t", "--title"}
+        gizli = any(re.search(r"[$`]", a) for k, a in enumerate(kalan) if not (k and kalan[k - 1] in metin)
+                    and not a.startswith(("--notes=", "--title=")))
+        return not gizli and izinli_depo(vault, githubyaz.gh_etkin_depo(words, cwd))
+    secenek = {a.split("=", 1)[0] for a in kalan if a.startswith("-")}
+    if islem not in GH_GERI.get(alt, ()) or "--admin" in secenek or islem == "close" and secenek & {"-d", "--delete-branch"}:
         return False
     kendi = kendi_sahip(vault)
-    depo = githubyaz._konum_depo(words) or githubyaz.gh_etkin_depo(words, cwd)
-    return kendi is None or bool(depo) and depo.split("/", 1)[0].lower() == kendi
+    konum, acik = githubyaz._konum_depo(words), githubyaz.gh_depo_secenegi(words)
+    depolar = [konum, acik] if konum and acik else [konum or githubyaz.gh_etkin_depo(words, cwd)]
+    return kendi is None or all(d and d.split("/")[-2:][0].lower() == kendi for d in depolar)
 
 
 def gh_betik_onaysiz(script: str, cwd: str, vault: Path | None) -> bool:
     """Betikteki bütün `gh` çağrıları onaysız düzeyde mi (kapı, yazma işaretini buna göre bırakır ya da kaldırır)?"""
-    return all(_gh_cagri_duzeyi(w, d or cwd, script, vault)[0] == ONAYSIZ
-               for w, d in shellgate.commands(script, cwd) if shellgate._cmd(w[0]) == "gh")
+    return all(d == ONAYSIZ and not yasak for d, _ne, yasak, _w in _gh_cagrilari(script, cwd, vault))
+
+
+def _gh_cagrilari(script: str, cwd: str, vault: Path | None) -> list[tuple[str, str, str | None, list[str]]]:
+    """Betikteki `gh` çağrıları: (düzey, açıklama, yasak nedeni, sözcükler). Betikte atanan değişkenler açılır
+    (`F=.env; gh release upload v1 $F`); yazan çağrının dosyaları sır ve vault denetiminden geçer."""
+    from . import githubyaz
+    out = []
+    for b in shellgate._degisken_ac(script, cwd) if "gh" in script else []:
+        cagrilar = shellgate.commands(b, cwd)
+        for w, d in cagrilar:
+            if shellgate._cmd(w[0]) != "gh":
+                continue
+            d = d or cwd
+            duz, ne = _gh_cagri_duzeyi(w, d, script, vault)
+            yasak = None
+            if gh_duzeyi(w)[0] != ONAYSIZ:
+                # Dosya ikame (`"$(cat .env)"`) ya da boru (`cat .env | gh … -F -`) ile de girebilir.
+                sozcuk = [*w, *(x for a in w[1:] if "<<" not in a for m in shellgate._SUBST.findall(a)
+                                for x in shellgate._tokens(m[0] or m[1]))]
+                if any(a == "-" or a.endswith("=-") for a in w[1:]):
+                    sozcuk += [x for c, _ in cagrilar if c is not w for x in c[1:]]
+                try:
+                    githubyaz._dosya_denetimi(sozcuk, d, vault)
+                except githubyaz.GithubYazError as e:
+                    yasak = str(e)
+            out.append((duz, ne, yasak, w))
+    return out
 
 
 def _gh_cagri_duzeyi(w: list[str], cwd: str, script: str, vault: Path | None) -> tuple[str, str]:
@@ -231,9 +268,6 @@ def push_duzeyi(top: Path, args: list[str], vault: Path | None) -> tuple[str, st
 
 # ---------------------------------------------------------------- silme
 
-_URETILEN = shellgate.URETILEN
-
-
 def _git_geri_alinir(p: str) -> bool:
     """Yol bir git deposunun İÇİNDE (kökü değil), izlenen ve temiz mi (`git checkout` geri getirir)?"""
     from . import pushgate
@@ -267,8 +301,7 @@ def silme_duzeyi(yol: str, neden: str) -> str:
     if p == ev or ev.startswith(p.rstrip("/") + "/") or ".git" in p.split("/") \
             or os.path.lexists(os.path.join(p, ".git")):
         return PIN
-    parca = [x for x in p.split("/") if x]
-    if p.startswith(ev + "/") and (_URETILEN & set(parca[len([x for x in ev.split("/") if x]):]) or f"{ev}/.cache/" in p + "/" and p != f"{ev}/.cache"):
+    if p.startswith(ev + "/") and (shellgate.uretilen_alti(p, ev) or f"{ev}/.cache/" in p + "/" and p != f"{ev}/.cache"):
         return ONAYSIZ
     return ONAYSIZ if _git_geri_alinir(p) else PIN
 
@@ -285,13 +318,20 @@ _GEVSETME = re.compile(r"(^|/)(policy\.json|\.claude(/|$)|\.codex(/|$)|\.opencod
                        r"\.gemini(/|$)|AGENTS\.md|CLAUDE\.md|\.bellek(/|$)|bellek$|\.git/(hooks|config))")
 
 
-def _vault_git_duzeyi(words: list[str], vault: Path) -> tuple[str, str]:
+# Dosya değiştiren git işlerinde anlamı bilinen seçenekler; ötekiler (değeri çözülemeyebilir) PIN'dir.
+_GIT_SECENEK = frozenset({"--", "-", "-q", "--quiet", "-b", "-c", "--staged", "-S", "--worktree", "-W", "--no-edit", "--ff-only",
+                          "--ff", "--no-ff", "-s", "--source", "-r", "--cached", "-f", "--force", "--index", "--detach", "-m",
+                          "--message", "--stat", "--no-commit", "-n"})
+
+
+def _vault_git_duzeyi(words: list[str], vault: Path, dizin: str | None = None) -> tuple[str, str]:
     """Vault'ta tek bir `git` çağrısı → (alt komut, düzey). Tek dokunuş, yalnız izin/kanca/motor dosyasına dokunmayan
     iş içindir: dokunulan yollar git'e sorulur, öğrenilemezse PIN."""
     from . import pushgate
     i, agir = 1, False
     while i < len(words) and words[i].startswith("-"):
         if words[i] == "-C":
+            dizin = os.path.join(dizin or str(vault), os.path.expanduser(words[i + 1])) if i + 1 < len(words) else dizin
             i += 2
         elif words[i] in ("-c", "--git-dir", "--work-tree", "--exec-path", "--namespace"):  # başka ayar/depo/program
             i, agir = i + 2, True
@@ -307,9 +347,26 @@ def _vault_git_duzeyi(words: list[str], vault: Path) -> tuple[str, str]:
     def git(*a: str) -> list[str] | None:
         s = pushgate._git(vault, "-c", "core.quotePath=false", *a)
         return None if s is None else [x for x in s.splitlines() if x]
-    konum = [a for a in rest if not a.startswith("-")]
+    kaynak = [a.split("=", 1)[1] for a in rest if a.startswith("--source=")]
+    if any(a.startswith("-") and a not in _GIT_SECENEK and not a.startswith("--source=") for a in rest) \
+            or any(k.startswith("-") for k in kaynak):
+        return sub, PIN
+    if "-m" in rest or "--message" in rest:
+        if sub not in ("merge", "stash"):
+            return sub, PIN
+        rest = [a for k, a in enumerate(rest) if not (k and rest[k - 1] in ("-m", "--message"))]
+    onceki = {"-": "@{-1}"}  # `git checkout -`: önceki dal
+    konum = [onceki.get(a, a) for a in rest if a == "-" or not a.startswith("-")]
+    if sub == "merge" and not konum:
+        konum = ["@{u}"]
+
+    def yol(a: str) -> str:
+        """Yolu vault köküne göre yazar; desen ya da git "magic" yolu bütün ağaçtır."""
+        if a.startswith(":") or re.search(r"[*?\[]", a):
+            return "."
+        return os.path.relpath(os.path.join(os.path.realpath(dizin or vault), a), os.path.realpath(vault))
     refler = [a for a in konum if ":" not in a and pushgate._git(vault, "rev-parse", "--verify", "--quiet", a + "^{commit}")]
-    yollar = [a for a in konum if a not in refler]
+    yollar = [yol(a) for a in konum if a not in refler]
     listeler: list = []
     if sub == "stash":
         islem = konum[0] if konum else "push"
@@ -317,20 +374,20 @@ def _vault_git_duzeyi(words: list[str], vault: Path) -> tuple[str, str]:
             listeler = [git("stash", "show", "--name-only", "--include-untracked", *konum[1:2])]
         elif islem in ("push", "save"):
             listeler = [git("diff", "--name-only", "HEAD")]
+        elif islem in ("list", "show"):
+            listeler = [[]]
         yollar = []
     elif sub in ("merge", "cherry-pick", "revert"):
         listeler = [git("diff", "--name-only", f"HEAD...{r}") if sub == "merge" else git("show", "--format=", "--name-only", r)
                     for r in refler] + ([None] if yollar else [])
     elif sub in ("rm", "mv"):
-        listeler = [git("ls-files", "--", y) for y in konum]
+        listeler = [git("ls-files", "--", yol(y)) for y in konum]
     else:
-        kaynak = next((a.split("=", 1)[1] for a in rest if a.startswith("--source=")), None)
-        listeler = [git("diff", "--name-only", r) for r in [*refler, *([kaynak] if kaynak else [])] or ["HEAD"]]
-        if yollar:  # yalnız verilen yollar değişir (dizin ya da desen de olabilir)
-            secili = [x for y in yollar for x in (git("ls-files", "--", y) or [])] + yollar
-            listeler = [None if l is None else [x for x in l if x in secili or any(x.startswith(y.rstrip("/") + "/") for y in yollar)]
+        listeler = [git("diff", "--name-only", "--end-of-options", r, "--") for r in [*refler, *kaynak] or ["HEAD"]]
+        if yollar and "." not in yollar and not {"-b", "-c"} & set(rest):  # yalnız verilen yollar (ya da altları) değişir
+            listeler = [None if l is None else [x for x in l if any(x == y or x.startswith(y + "/") for y in yollar)]
                         for l in listeler]
-    if any(l is None for l in listeler) or any(_GEVSETME.search(x) for l in [*listeler, yollar] for x in l):
+    if not listeler or any(l is None for l in listeler) or any(_GEVSETME.search(x) for l in [*listeler, yollar] for x in l):
         return sub, PIN
     return sub, DUGME
 
@@ -345,20 +402,21 @@ def degerlendir(script: str, cwd: str, vault: Path | None, kopru, hedefler: list
         return k
     if yetki.check(script, ["-"], direct_ok=False)[0]:
         k.ekle(PIN, "root yetkisiyle komut")
-    git_cagri: list[list[str]] = []
+    git_cagri: list[tuple[list[str], str | None]] = []
     for w, _d in shellgate.commands(script, cwd):
         ad = shellgate._cmd(w[0])
         if ad == "git":
-            git_cagri.append(w)
+            git_cagri.append((w, _d))
         if ad in ("pkexec", "run0", "doas", "su"):
             k.ekle(PIN, f"root yetkisiyle komut ({ad})")
-        elif ad == "gh":
-            d, ne = _gh_cagri_duzeyi(w, _d or cwd, script, vault)
-            if d != ONAYSIZ:
-                alt = _gh_ayikla(w)[0]
-                if alt in GH_YASAK:
-                    k.yasak = f"`gh {alt}` ({GH_YASAK[alt]}) bu yoldan çalıştırılmaz; kullanıcı kendi terminalinde yapar"
-                k.ekle(d, ne)
+    for d, ne, yasak, w in _gh_cagrilari(script, cwd, vault):
+        alt = _gh_ayikla(w)[0]
+        if yasak:
+            k.yasak = yasak
+        elif d != ONAYSIZ and alt in GH_YASAK:
+            k.yasak = f"`gh {alt}` ({GH_YASAK[alt]}) bu yoldan çalıştırılmaz; kullanıcı kendi terminalinde yapar"
+        if d != ONAYSIZ:
+            k.ekle(d, ne)
     for top, args in shellgate.push_calls(script, cwd, vault):
         if top is None:
             k.yasak = "gönderilecek depo çözülemedi; `git -C <klasör> push …` biçiminde açık yaz"
@@ -381,8 +439,8 @@ def degerlendir(script: str, cwd: str, vault: Path | None, kopru, hedefler: list
             sub = m.group(2)
             if sub in _VAULT_GIT_YASAK:
                 k.yasak = "vault deposu buradan gönderilmez; `bellek senkron` yolundan gider"
-            d = en_yuksek(*(y for a, y in (_vault_git_duzeyi(w, Path(vault)) for w in git_cagri) if a == sub)) \
-                if any(sub in w for w in git_cagri) else PIN
+            d = en_yuksek(*(y for a, y in (_vault_git_duzeyi(w, Path(vault), _d or cwd) for w, _d in git_cagri) if a == sub)) \
+                if any(sub in w for w, _d in git_cagri) else PIN
             k.ekle(d, f"vault deposunda `git {sub}`" + (" (geçmişe ya da izin/kanca dosyasına dokunabilir)" if d == PIN else ""))
             continue
         try:

@@ -1,0 +1,225 @@
+"""S-144 ikinci bağımsız incelemesinin 16 bulgusu: her biri düzeltmeden önce başarısızdı. Ağ, root ve gerçek PIN yok."""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+from bellek import githubyaz, iste, shellgate
+from bellek.githubyaz import GithubYazError
+
+from .test_duzey_inceleme import Duzenek
+from .test_iste import D, O, P, _git
+from .uzak_ortam import pin_kur
+
+
+class Taban(Duzenek):
+    def yasak(self, *betikler, cwd=None):
+        for b in betikler:
+            self.assertTrue(self.duzey(b, cwd).yasak, b)
+
+    def kapi(self, cmd, cwd=None):
+        from bellek.hosts import hook
+
+        from .helpers import NOW
+        return hook._is_deny(hook.handle("claude", self.root, {
+            "hook_event_name": "PreToolUse", "session_id": "gy2", "cwd": str(cwd or self.repo), "tool_name": "Bash",
+            "tool_input": {"command": cmd}}, None, NOW))
+
+
+class TestGhDosyasi(Taban):
+    """1: izinli ya da günlük `gh` yazımı sır ve kasa dosyasını dışarı taşıyamaz."""
+
+    def setUp(self):
+        super().setUp()
+        pol = json.loads((self.root / "policy.json").read_text(encoding="utf-8"))
+        pol["onaysiz_yayin"] = ["ben/proje"]
+        (self.root / "policy.json").write_text(json.dumps(pol), encoding="utf-8", newline="")
+        (self.repo / ".env").write_text("A=1\n", encoding="utf-8", newline="\n")
+
+    def test_sir_ve_kasa_dosyasi(self):
+        r = self.root
+        for b in ("gh release upload v1 .env", "gh release upload v1 ~/.ssh/id_rsa", f"gh release upload v1 {r}/policy.json",
+                  "true; gh release upload v1 .env", "F=.env; gh release upload v1 $F", f"gh issue comment 3 --body-file {r}/policy.json",
+                  'gh issue comment 3 --body "$(cat .env)"', "cat .env | gh issue comment 3 -F -",
+                  f"cat {r}/policy.json | gh pr create -t x --body-file=-"):
+            self.yasak(b)
+            self.assertTrue(self.kapi(b), b)
+        with self.assertRaises(GithubYazError):
+            self.calistir("true; gh release upload v1 .env", ask=lambda: True)
+
+    def test_olagan_is_gecer(self):
+        (self.repo / "x.zip").write_text("x", encoding="utf-8", newline="\n")
+        for b in ("gh release upload v1 x.zip", "V=v1; gh release create \"$V\" --notes x", "gh pr create -t x --body \"$(cat <<'E'\n.env metni\nE\n)\"",
+                  "gh pr create -t x -F - <<'E'\n.env dosyası\nE"):
+            k = self.duzey(b)
+            self.assertEqual((k.duzey, k.yasak), (O, None), b)
+            self.assertFalse(self.kapi(b), b)
+        self.bekle(D, 'gh release upload v1 "$BILINMEZ"')
+
+
+class TestGraphql(Taban):
+    """2: metni görünmeyen GraphQL çağrısı onaysız geçmez; okuma sorgusu geçer."""
+
+    def test_duzey(self):
+        self.bekle(P, 'gh api graphql -f query="$(cat m.graphql)"', "Q='mutation {x}'; gh api graphql -f query=\"$Q\"",
+                   'gh api graphql -f query="$Q"', "gh api /graphql -f query='mutation{x}'", "gh api graphql -F query=@m.graphql",
+                   "gh api https://api.github.com/graphql -f query='mutation{x}'", "gh api repos/a/graphql -X DELETE",
+                   "gh api graphql -f query='query{a}' --input m.json")
+        self.bekle(O, "gh api graphql -f query='query($o:String!){x}' -f o=\"$O\"", "gh api graphql -f query='{viewer{login}}'")
+
+
+class TestFind(Taban):
+    """3, 4, 5, 11, 16: `find` süzgeci, sırası, parantezleri ve alt kabuğu."""
+
+    def test_kacanlar(self):
+        (self.ev / "X" / "d.bak").write_text("x", encoding="utf-8", newline="\n")
+        self.bekle(P, "find ~/X -name '*.bak' | while read -r f; do rm -rf \"$f\"; done",
+                   "cd ~ && find . -name '*.bak' | while read -r f; do rm -rf \"$f\"; done",
+                   "find . -delete -name '*.pyc'", "find . -exec rm -rf {} + -name '*.pyc'",
+                   "find ~/X \\( -name '*.txt' -o -name '*.md' \\) -delete", "find ~/X '(' -name '*.txt' ')' -exec rm -rf {} +",
+                   "find . \\( -name '*.pyc' -o -name '*' \\) -delete", "find . -path './*' -delete",
+                   "find ~/X -exec sh -c 'rm -rf \"$1\"' _ {} \\;", "find ~/X -exec bash -c 'for f; do rm -f \"$f\"; done' _ {} +",
+                   "find ~/X -type f -print0 | xargs -0 rm -f", "find ~/X -type f | xargs -n1 sh -c 'rm -f \"$0\"'",
+                   "find . -print -name '*.pyc' | xargs rm -rf")
+
+    def test_olagan_temizlik(self):
+        self.bekle(O, "find . -name '*.pyc' -o -name '*.pyo' -delete", "find . -path '*/__pycache__/*' -delete",
+                   "find . \\( -name '*.pyc' -o -name '*.pyo' \\) -delete", "find . -type f \\( -name '*.o' \\) -print0 | xargs -0 rm -f",
+                   "find . -name '*.pyc' | while read -r f; do rm -rf \"$f\"; done",
+                   f"cd {self.repo} && find . -name '*.o' | while read -r f; do rm -rf \"$f\"; done",
+                   "find ~/X -type f | xargs grep -l x", "find ~/X -name '*.py' -exec sh -c 'wc -l \"$1\"' _ {} \\;")
+
+
+class TestSilme(Taban):
+    """10, 11, 12, 16: üretilen klasör adı, süslü ayraç aralığı, gizli desen, node `rm`, TMPDIR, `ls`/`git ls-files`."""
+
+    def test_uretilen_ad_altindaki_depo(self):
+        proje = self.ev / "build" / "proje"
+        (proje / "src").mkdir(parents=True)
+        (proje / "src" / "a.py").write_text("x", encoding="utf-8", newline="\n")
+        _git(proje, "init", "-q")
+        (self.ev / "build" / "cikti").mkdir()
+        self.bekle(P, "rm -rf ~/build/proje/src", "cd ~ && rm -rf build/proje/src")
+        self.bekle(P, "rm -rf build/proje/src", cwd=self.ev)
+        self.bekle(O, "rm -rf ~/build/cikti")
+
+    def test_acilimlar(self):
+        (self.ev / "X" / "1").mkdir()
+        self.bekle(P, "rm -rf ~/X/{1..2}", "rm -rf ~/X/{a..c}", "rm -rf .* *", "rm -rf .??*", "rm -rf {*,.*}", "rm -rf ./.g*",
+                   "node -e 'require(\"fs\").promises.rm(\"" + str(self.ev) + "/X\",{recursive:true})'",
+                   "node -e 'const {rm}=require(\"fs/promises\"); rm(\"" + str(self.ev) + "/X\", {recursive: true})'")
+        self.bekle(O, "rm -rf *.egg-info", "rm -rf .pytest* .mypy*", "rm -rf out{1..3}")
+
+    def test_tmpdir_ev_dizinini_acmaz(self):
+        with mock.patch.object(shellgate, "tempfile_dir", self.asil_tempfile_dir):
+            for t in (str(self.ev), str(self.ev / "X"), str(self.d), "/"):
+                with mock.patch.object(tempfile, "gettempdir", return_value=t):
+                    self.bekle(P, "rm -rf ~/X/a")
+            (self.ev / ".cache" / "t" / "y").mkdir(parents=True)
+            with mock.patch.object(tempfile, "gettempdir", return_value=str(self.ev / "tmp")):
+                (self.ev / "tmp" / "y").mkdir(parents=True)
+                self.bekle(O, "rm -rf ~/tmp/y")
+
+    asil_tempfile_dir = staticmethod(shellgate.tempfile_dir)
+
+    def test_gereksiz_engel(self):
+        (self.repo / "a.tmp").write_text("x", encoding="utf-8", newline="\n")
+        self.bekle(O, "ls *.tmp | xargs rm -rf", "git ls-files -o | xargs rm -rf", "git ls-files -o -z | xargs -0 rm -rf",
+                   "python3 - <<'E'\nimport shutil\nfrom pathlib import Path\nfor p in Path('.').rglob('__pycache__'):\n    shutil.rmtree(p)\nE")
+        self.bekle(D, "ls | xargs rm -rf", "git -C ~/X ls-files -o | xargs rm -rf")
+        (self.ev / "X" / "d").mkdir()
+        self.bekle(P, "python3 - <<'E'\nimport shutil\nfrom pathlib import Path\nfor p in (Path.home() / 'X').glob('*'):\n    shutil.rmtree(p)\nE")
+
+
+class TestGhHedef(Taban):
+    """7, 13, 14, 15: depo metinden alınmaz; bayrak ve takma adlar."""
+
+    def test_metindeki_adres_depo_degildir(self):
+        self.bekle(D, "gh issue create -R baskasi/p -t x -b https://github.com/ben/q/issues/3",
+                   "gh issue comment 3 -R baskasi/p -b https://github.com/ben/q/issues/3",
+                   "gh pr merge --squash https://github.com/baskasi/p/pull/3", "gh issue comment https://github.com/baskasi/p/issues/3 -b x")
+        self.bekle(O, "gh issue comment https://github.com/ben/q/issues/3 -b x", "gh pr merge --squash https://github.com/ben/q/pull/3",
+                   "gh issue create -t x -b 'bkz. https://github.com/baskasi/q/issues/3'")
+        h = githubyaz.gh_hazirla(["gh", "release", "create", "v1", "-R", "baskasi/p", "--notes", "https://github.com/ben/q/issues/3"],
+                                 str(self.repo), self.root)
+        self.assertEqual((h["url"], h["env"]["GH_REPO"]), ("baskasi/p", "baskasi/p"))
+        h = githubyaz.gh_hazirla(["gh", "issue", "comment", "3", "-b", "https://github.com/ben/q/issues/3"], str(self.repo), self.root)
+        self.assertEqual(h["env"]["GH_REPO"], "ben/proje")
+
+    def test_bayrak_ve_takma_ad(self):
+        self.bekle(D, "gh pr merge 3 --admin=true", "gh pr close 3 -d", "gh pr close 3 --delete-branch")
+        self.bekle(O, "gh pr close 3", "gh co 3", "gh pr merge 3 -d")
+        self.yasak("gh ext install a/b", "gh cs ssh", "gh extensions install a/b")
+
+
+class TestKasaGit2(Taban):
+    """6, 8: kasadaki git denetimi dosya yazmaz ve dolaylı adları da çözer."""
+
+    def setUp(self):
+        super().setUp()
+        _git(self.root, "add", "-A")
+        _git(self.root, "commit", "-q", "-m", "bir")
+        _git(self.root, "checkout", "-q", "-b", "ek")
+        (self.root / ".claude").mkdir(exist_ok=True)
+        (self.root / ".claude" / "yeni.json").write_text("{}\n", encoding="utf-8", newline="\n")
+        _git(self.root, "add", "-f", ".claude/yeni.json")
+        _git(self.root, "commit", "-q", "-m", "kanca")
+        _git(self.root, "checkout", "-q", "main")
+        _git(self.root, "branch", "-q", "--set-upstream-to=ek")
+
+    def test_denetim_dosya_yazmaz(self):
+        once = (self.root / "policy.json").read_bytes()
+        self.bekle(P, "git restore --source=--output=policy.json README.md", "git restore -s--output=policy.json README.md", cwd=self.root)
+        self.assertEqual((self.root / "policy.json").read_bytes(), once)
+
+    def test_dolayli_adlar(self):
+        self.bekle(P, "git checkout -", "git switch -", "git merge -", "git merge", "git merge --ff-only", "git checkout ek -- .",
+                   "git restore --source=ek .", "git restore -s ek .", "git restore -sek .", "git checkout ek -- '*.json'",
+                   "git checkout ek -- .claude", "git stash branch x", "cd .claude && git checkout ek -- yeni.json",
+                   cwd=self.root)
+        self.bekle(D, "git checkout -b yeni", "git checkout -- index.md", cwd=self.root)
+        self.bekle(O, "git stash list", cwd=self.root)
+
+
+class TestRootKodu(Taban):
+    """9, 16: kullanıcının yazabildiği kod hiçbir programla root olarak çalışmaz; ad çakışması engellemez."""
+
+    def setUp(self):
+        super().setUp()
+        pin_kur(self, calistir=True)
+        for ad in ("kur.sh", "kur.py"):
+            (self.repo / ad).write_text("#!/bin/sh\necho x\n", encoding="utf-8", newline="\n")
+            (self.repo / ad).chmod(0o755)
+        (self.repo / "d").mkdir()
+        (self.repo / "d" / "x").write_text("1", encoding="utf-8", newline="\n")
+        (self.repo / "docker").mkdir()
+        (self.repo / "bellek").mkdir()
+
+    def test_ret(self):
+        for b in ("sudo python3.14 kur.py", f"sudo systemd-run {self.repo}/kur.sh", "sudo strace ./kur.sh", "sudo unshare ./kur.sh",
+                  "sudo watch ./kur.sh", "sudo script -c ./kur.sh", "sudo script -c './kur.sh a'", "sudo runuser -u root ./kur.sh",
+                  "sudo dkms install .", "sudo awk -f kur.py", "sudo systemd-run --unit=x ./kur.sh"):
+            with self.assertRaisesRegex(GithubYazError, "root", msg=b):
+                self.hazirla(b)
+
+    def test_ad_cakismasi_ve_kopyalama(self):
+        for b in ("sudo systemctl restart bellek", "sudo pacman -S docker", "sudo cp kur.sh /usr/local/bin/kur",
+                  "sudo install -m755 kur.sh /usr/local/bin/kur"):
+            self.assertEqual(self.hazirla(b)["duzey"], P, b)
+
+    def test_dizin_icerigi_sabitlenir(self):
+        h = self.hazirla("sudo cp -r d /opt/d")
+        (self.repo / "d" / "x").write_text("2", encoding="utf-8", newline="\n")
+        self.assertNotEqual(h["dosyalar"], self.hazirla("sudo cp -r d /opt/d")["dosyalar"])
+        with mock.patch.object(iste, "_DIZIN_SINIRI", 0), self.assertRaisesRegex(GithubYazError, "root"):
+            self.hazirla("sudo cp -r d /opt/d")
+
+
+del Duzenek
+
+if __name__ == "__main__":
+    unittest.main()
