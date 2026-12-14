@@ -7,9 +7,12 @@ in OpenCode, Claude Code, agy and on Telegram.
 
 | Level | What it covers |
 |---|---|
-| No approval | reading, editing inside a project, tests, local commits and branches, writing memory, vault sync, a plain `git push` to a repository of your own GitHub account, deleting temporary, regenerable or git-restorable files |
-| One tap | reversible but far-reaching: a push to someone else's repository, `gh release create/upload/edit`, `gh repo fork/rename/archive`, `gh workflow …`, a private `gh repo create`, git operations in the vault, `commit --onayla`, proposal decisions, device and auto-sync settings, a package from the official repository, a recursive delete whose target cannot be resolved |
+| No approval | reading, editing inside a project, tests, local commits and branches, writing memory, vault sync, a plain `git push` to a repository of your own GitHub account, reversible `gh` work in your own repositories (pull requests, issues, labels, re-runs), deleting temporary, regenerable or git-restorable files |
+| One tap | reversible but far-reaching: a push or a `gh` write to someone else's repository, `gh release create/upload/edit`, `gh repo fork/rename/archive`, `gh workflow …`, a private `gh repo create`, git operations in the vault that do not touch its permission or hook files, `commit --onayla`, proposal decisions, device and auto-sync settings, a package from the official repository, a recursive delete whose target cannot be resolved |
 | PIN | root commands, irreversible deletes, a push that rewrites or deletes remote history, deleting a repository or changing its visibility, sending a secret or vault content out, payments, loosening the approval system itself (`policy.json`, agent hooks, `is izin`, `cihaz yonetici-ol`, `cihaz ozel ac`) |
+
+Root commands may not run code the agent can change: a script, program, Makefile or working directory you can write to is
+refused, and such a command is handed to you to run yourself.
 
 An unclear job takes one tap; an unclear job that cannot be undone takes the PIN.
 
