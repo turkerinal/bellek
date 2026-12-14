@@ -232,32 +232,74 @@ def _gh_stdin(betik: str) -> list[str] | None:
                 belge = bool({"<<", "<<-"} & set(seg))
                 if not belge and not yazi and not girdi and (not once or {"}", "done", "fi"} & set(once)):
                     return None
-                if once and (re.search(r"\(\s*\)\s*\{|\bfunction\b", betik) or re.search(r"(?<![0-9&<])>(?!&|\s*/dev/null)", betik)):
-                    return None  # işlev ya da aynı betikte yazılan ara dosya: kaynağı sözcüklerde görünmez
-                out += [*once, *girdi, *_ikame_sozcukleri([*once, " ".join(once), " ".join(yazi), *(govdeler.get(no, []) if belge else [])],
+                if once and re.search(r"\(\s*\)\s*\{|\bfunction\b", betik):
+                    return None  # işlev: kaynağı sözcüklerde görünmez
+                govde = [x.replace("\\`", "ˋ").replace("\\$", "＄") for x in govdeler.get(no, [])] if belge else []
+                out += [*once, *girdi, *_ikame_sozcukleri([*once, " ".join(once), " ".join(yazi), *govde],
                                                           bool(re.search(_TIRNAKLI_BELGE, satir)))]
     return out if bulundu else None
+
+
+def _ara_dosya_kaynagi(betik: str, sozcukler: list[str]) -> list[str] | None:
+    """Sözcüklerde adı geçen, AYNI betikte yazılmış dosyaların (`>`, `tee`, `cp`) kaynak sözcükleri, zincirleme. Yazan
+    parça ayrıştırılamıyorsa (`{ …; } > f`) None."""
+    yazan: dict[str, list[str] | None] = {}
+
+    def ad(x: str) -> str:
+        return os.path.normpath(x.rsplit("=", 1)[-1].lstrip("@") or ".")
+    for satir in shellgate._strip_heredocs(betik.replace("\\\n", " "))[0]:
+        for hat in shellgate._sir_pipelines(shellgate._tokens(satir)):
+            for i, seg in enumerate(hat):
+                soz = [x for s in hat[:i + 1] for x in s]
+                hedef = [seg[j + 1] for j, t in enumerate(seg[:-1]) if shellgate._REDIR.match(t) and ">" in t]
+                prog = shellgate._cmd(shellgate._unwrap(seg)[0]) if shellgate._unwrap(seg) else ""
+                if prog == "tee":
+                    hedef += seg[1:]
+                elif prog in ("cp", "mv", "install", "ln") and len(seg) > 2:
+                    hedef.append(seg[-1])
+                for h in hedef:
+                    if {"}", "done", "fi", "esac"} & set(seg) or not shellgate._fx_split(seg)[0]:
+                        yazan[ad(h)] = None
+                    elif yazan.get(ad(h), []) is not None:
+                        yazan[ad(h)] = [*yazan.get(ad(h), []), *soz, *_ikame_sozcukleri([*soz, " ".join(soz)])]
+    out, sira, gor = [], list(sozcukler), set()
+    while sira:
+        x = ad(sira.pop())
+        if x in gor or x not in yazan:
+            continue
+        gor.add(x)
+        if yazan[x] is None:
+            return None
+        out += yazan[x]
+        sira += yazan[x]
+    return out
 
 
 def _duz_metin(betik: str) -> str:
     """Kabuğun çalıştırmadığı ikame işaretlerini (tek tırnak içi, kaçışlı) benzer karaktere çevirir: markdown metnindeki
     `'dosya `.env` eklendi'` komut sayılmasın. Heredoc'tan sonrasına dokunmaz (gövdede tırnak dengesi yoktur)."""
-    out, q, i, n = [], "", 0, len(betik)
+    out, tirnak, i, n = [], "", 0, len(betik)
     while i < n:
         c, iki = betik[i], betik[i:i + 2]
-        if q != "'" and c == "\\":
+        if c == "#" and not tirnak and (i == 0 or betik[i - 1] in " \t\n;&|("):
+            son = betik.find("\n", i)
+            son = n if son < 0 else son
+            out.append(betik[i:son])  # yorum: içindeki kesme işareti (`PR'a`) tırnak açmaz
+            i = son
+            continue
+        if tirnak != "'" and c == "\\":
             out.append({"\\`": "ˋ", "\\$": "＄"}.get(iki, iki))
             i += 2
             continue
-        if q == "'" and (c == "`" or iki == "$("):
+        if tirnak == "'" and (c == "`" or iki == "$("):
             c = "ˋ" if c == "`" else "＄"
-        elif c in "'\"" and q in ("", c):
-            q = "" if q else c
-        elif not q and iki == "<<" and betik[i + 2:i + 3] != "<" and betik[i - 1:i] != "<":
+        elif c in "'\"" and tirnak in ("", c):
+            tirnak = "" if tirnak else c
+        elif not tirnak and iki == "<<" and betik[i + 2:i + 3] != "<" and betik[i - 1:i] != "<":
             return "".join(out) + betik[i:]
         out.append(c)
         i += 1
-    return "".join(out)
+    return betik if tirnak else "".join(out)  # dengesiz tırnak: hiçbir şey düz metin sayılmaz
 
 
 def _ikame_sozcukleri(metinler: list[str], tirnakli: bool = False) -> list[str]:
@@ -292,9 +334,11 @@ def _gh_cagrilari(script: str, cwd: str, vault: Path | None) -> list[tuple[str, 
             if gh_duzeyi(w)[0] != ONAYSIZ:
                 # Dosya ikame (`"$(cat .env)"`) ya da boru (`cat .env | gh … -F -`) ile de girebilir.
                 ek = _ikame_sozcukleri([*w[1:], " ".join(w[1:])])
-                if any(a == "-" or a.endswith("=-") for a in w[1:]):
-                    akan = _gh_stdin(b)
-                    ek += akan if akan is not None else [x for c, _ in cagrilar if c is not w for x in c[1:]]
+                akan = _gh_stdin(b) if any(a == "-" or a.endswith("=-") for a in w[1:]) else []
+                # Aynı betikte yazılan ara dosya (`cat x > o.txt; gh … -F o.txt`): içeriğini yazan komuta bakılır.
+                ara = None if akan is None else _ara_dosya_kaynagi(b, [*w[1:], *akan])
+                akan = None if ara is None else [*akan, *ara]
+                ek += akan if akan is not None else [x for c, _ in cagrilar if c is not w for x in c[1:]]
                 try:
                     githubyaz._dosya_denetimi(["gh", *w[1:]], d, vault)
                     githubyaz._dosya_denetimi(["", *ek], d, vault)
@@ -361,7 +405,7 @@ def silme_duzeyi(yol: str, neden: str) -> str:
     """Özyinelemeli silme hedefi (`shellgate.effects` etiketi; `~` ev dizinidir)."""
     if neden == "cozulemeyen_hedef":
         return DUGME
-    if neden in ("cihaz_yazma", "vault_silme"):
+    if neden in ("cihaz_yazma", "vault_silme", "depo_silme"):
         return PIN
     p = os.path.normpath(os.path.expanduser(yol))
     if not os.path.isabs(p):

@@ -288,7 +288,7 @@ class _Cozum:
     def _desen(self, n, gor: frozenset) -> list[str] | None:
         """`kok.rglob(desen)` / `glob.glob(yol)`: eşleşenlerin yeri. Dar desen `find -name` gibi işaretlenir (kök proje klasörünün
         kendisiyse sıradan temizlik), değilse kökün kendisi (altındaki her şey gidebilir)."""
-        from .shellgate import _FX_SUZULEN, _find_dar
+        from .shellgate import _FX_GENIS, _FX_SUZULEN, _find_dar
         desen = _sabit(n.args[0])
         if isinstance(n.func, ast.Attribute) and _sahip(n.func) != "glob":
             kok = self.yol(n.func.value, gor)
@@ -301,9 +301,9 @@ class _Cozum:
         if kok is None:
             return None
         if any(fnmatch.fnmatchcase(".git", x) and x.startswith(".") for x in (_sabit(n.args[0]) or "").split("/")):
-            return [k if ".git" in k.split("/") else k.rstrip("/") + "/.git" for k in kok]
+            return [k.rstrip("/") + f"/{_FX_GENIS}/.git" for k in kok]
         dar = desen is not None and "/" not in desen and _find_dar([".", "-name", desen])
-        return [k.rstrip("/") + "/" + _FX_SUZULEN if dar else k or "/" for k in kok]
+        return [k.rstrip("/") + "/" + (_FX_SUZULEN if dar else _FX_GENIS) for k in kok]
 
     def yol(self, n, gor: frozenset = frozenset()) -> list[str] | None:
         """İfadenin alabileceği sabit yollar (`Path("a") / "b"`, `expanduser("~/x")`, `mkdtemp()`); bilinmiyorsa None."""
