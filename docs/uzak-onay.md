@@ -4,7 +4,8 @@ When enabled, every question that bellek asks through the desktop dialog or the 
 with `bellek yetki calistir`, GitHub backup and auto-sync, device roles) and a Telegram-button `commit --onayla` is also sent to Telegram. It is
 answered in two steps: a button (✅ Onayla / ❌ Reddet) showing the request summary, then a PIN that bellek itself
 verifies. The first answer wins; the other channel is closed. Without a desktop or terminal (a rented remote PC),
-Telegram alone asks.
+Telegram alone asks. Needs telegram-yonlendirici 0.7.1 or later (0.7.0 reads the old settings path and announces
+nothing); the chat id is `chat_id` in `~/.local/state/telegram-yonlendirici/durum.json`.
 
 Enable/disable in your own terminal only: `./bellek uzak-onay kur --sohbet <chat id>`, `./bellek uzak-onay durum`,
 `./bellek uzak-onay kapat`; `./bellek uzak-onay bekleyenler` lists the requests still waiting for an answer. Off by

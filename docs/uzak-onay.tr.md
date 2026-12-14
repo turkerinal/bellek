@@ -25,8 +25,9 @@ Ne masaüstü ne terminal varsa (kiralık uzak PC, yalnız Telegram) soru yalnı
 `kur` PIN'i iki kez sorar (12–64 karakter, harf ve rakam karışık, en az 6 farklı karakter, boşluksuz), ardından
 root adımı için sudo kendi hesap şifrenizi ister (bellek şifreyi görmez, saklamaz). 0.87–0.88 ile kurduysanız eski
 ayar artık okunmaz, uzak onay kapalı görünür: `kur`u bir kez yeniden çalıştırın; eski dosya silinir. Sohbet kimliği, yönlendiricinin
-eşleştiği sohbettir (yönlendiricinin `kontrol` çıktısında görünür). İsteğe bağlı `--omur 60…1800` istek ömrünü
-saniye olarak ayarlar (varsayılan 600 = 10 dk). Telegram yönlendiricisi 0.7.0 ya da sonrası gerekir; başka ayar
+eşleştiği sohbettir (`~/.local/state/telegram-yonlendirici/durum.json` içindeki `chat_id`; `kontrol` yalnız
+eşleşip eşleşmediğini söyler). İsteğe bağlı `--omur 60…1800` istek ömrünü
+saniye olarak ayarlar (varsayılan 600 = 10 dk). Telegram yönlendiricisi 0.7.1 ya da sonrası gerekir (0.7.0 eski ayar yolunu okur ve istekleri duyurmaz); başka ayar
 gerekmez. `kur` ve `kapat` ajan oturumundan çalışmaz.
 
 ## Güvenlik özellikleri
