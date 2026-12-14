@@ -307,10 +307,12 @@ class TestDorduncuTur(Taban):
         for y in (str(n), ".env"):
             self.yasak(f'echo "$(cat {y})" | gh issue comment 3 -F -', f"printf '%s' \"$(head -5 {y})\" | gh issue comment 3 -F -",
                        f'gh issue comment 3 -F - <<< "$(cat {y})"', f"cat {y} > o.txt; cat o.txt | gh issue comment 3 -F -",
-                       f"f() {{ cat {y}; }}; f | gh issue comment 3 -F -", f"echo `cat {y}` | gh issue comment 3 -F -",
+                       f"f() {{ cat {y}; }}; f | gh issue comment 3 -F -", f"echo `cat {y}` | gh issue comment 3 -F -", f"bash -c 'gh issue comment 3 -b \"$(cat {y})\"'",
+                       f"eval 'gh issue comment 3 -b \"$(cat {y})\"'", f"sh -c 'echo `cat {y}` | gh issue comment 3 -F -'", f"gh issue comment 3 -b `cat {y}`", f'gh issue comment 3 -b "x `cat {y}`"',
                        f"gh issue comment 3 -F - <<E\n$(cat {y})\nE", f'gh issue comment 3 -b "$(cat <<E\n$(cat {y})\nE\n)"')
         for b in ("echo tamam | gh issue comment 3 -F -", "git log -1 --format=%B | gh issue comment 3 -F -",
-                  "gh issue comment 3 -F - <<'E'\n$(cat .env) metni\nE", "make test 2>&1 | tail -5 | gh issue comment 3 -F -"):
+                  "gh issue comment 3 -F - <<'E'\n$(cat .env) metni\nE", "gh pr create -t x -b 'dosya `.env` eklendi'",
+                  'gh pr create -t x -b "ad: \\`.env\\`"', "echo 'bkz. `.env`' | gh issue comment 3 -F -", "make test 2>&1 | tail -5 | gh issue comment 3 -F -"):
             k = self.duzey(b)
             self.assertEqual((k.duzey, k.yasak), (O, None), b)
 

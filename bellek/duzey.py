@@ -234,9 +234,30 @@ def _gh_stdin(betik: str) -> list[str] | None:
                     return None
                 if once and (re.search(r"\(\s*\)\s*\{|\bfunction\b", betik) or re.search(r"(?<![0-9&<])>(?!&|\s*/dev/null)", betik)):
                     return None  # işlev ya da aynı betikte yazılan ara dosya: kaynağı sözcüklerde görünmez
-                out += [*once, *girdi, *_ikame_sozcukleri([*once, *yazi, *(govdeler.get(no, []) if belge else [])],
+                out += [*once, *girdi, *_ikame_sozcukleri([*once, " ".join(once), " ".join(yazi), *(govdeler.get(no, []) if belge else [])],
                                                           bool(re.search(_TIRNAKLI_BELGE, satir)))]
     return out if bulundu else None
+
+
+def _duz_metin(betik: str) -> str:
+    """Kabuğun çalıştırmadığı ikame işaretlerini (tek tırnak içi, kaçışlı) benzer karaktere çevirir: markdown metnindeki
+    `'dosya `.env` eklendi'` komut sayılmasın. Heredoc'tan sonrasına dokunmaz (gövdede tırnak dengesi yoktur)."""
+    out, q, i, n = [], "", 0, len(betik)
+    while i < n:
+        c, iki = betik[i], betik[i:i + 2]
+        if q != "'" and c == "\\":
+            out.append({"\\`": "ˋ", "\\$": "＄"}.get(iki, iki))
+            i += 2
+            continue
+        if q == "'" and (c == "`" or iki == "$("):
+            c = "ˋ" if c == "`" else "＄"
+        elif c in "'\"" and q in ("", c):
+            q = "" if q else c
+        elif not q and iki == "<<" and betik[i + 2:i + 3] != "<" and betik[i - 1:i] != "<":
+            return "".join(out) + betik[i:]
+        out.append(c)
+        i += 1
+    return "".join(out)
 
 
 def _ikame_sozcukleri(metinler: list[str], tirnakli: bool = False) -> list[str]:
@@ -259,6 +280,9 @@ def _gh_cagrilari(script: str, cwd: str, vault: Path | None) -> list[tuple[str, 
     out = []
     for b in shellgate._degisken_ac(script, cwd) if "gh" in script else []:
         cagrilar = shellgate.commands(b, cwd)
+        if not any(shellgate._cmd(w[0]) in shellgate.SHELLS | shellgate.INTERPRETERS | {"eval", "xargs", "find", "ssh"} for w, _ in cagrilar):
+            b = _duz_metin(b)  # iç içe kabuk yoksa tek tırnaklı metin kod değildir
+            cagrilar = shellgate.commands(b, cwd)
         for w, d in cagrilar:
             if shellgate._cmd(w[0]) != "gh":
                 continue
@@ -267,7 +291,7 @@ def _gh_cagrilari(script: str, cwd: str, vault: Path | None) -> list[tuple[str, 
             yasak = None
             if gh_duzeyi(w)[0] != ONAYSIZ:
                 # Dosya ikame (`"$(cat .env)"`) ya da boru (`cat .env | gh … -F -`) ile de girebilir.
-                ek = _ikame_sozcukleri(w[1:])
+                ek = _ikame_sozcukleri([*w[1:], " ".join(w[1:])])
                 if any(a == "-" or a.endswith("=-") for a in w[1:]):
                     akan = _gh_stdin(b)
                     ek += akan if akan is not None else [x for c, _ in cagrilar if c is not w for x in c[1:]]
