@@ -327,6 +327,42 @@ class TestDorduncuTur(Taban):
                        f"python3 -c 'import shutil\nfrom pathlib import Path\nfor p in Path(\".\").glob(\"{d}\"): shutil.rmtree(p)'")
 
 
+
+class TestBesinciTur(Taban):
+    """Türetilmiş silme hedefi, yorumdaki kesme işareti, ara dosya izleme."""
+
+    def test_desenden_gelen_hedef_serbest_sayilmaz(self):
+        (self.ev / "isler" / "p1" / ".git").mkdir(parents=True)
+        (self.ev / "isler" / "p1" / "src").mkdir()
+        for dongu, sil in (("Path.home().rglob('.git')", "p"), ("Path('~/isler').expanduser().glob('*/.git')", "p"), ("Path('..').rglob('.git')", "p"),
+                           ("glob.glob('../*/.git')", "p"), ("Path('~/isler').expanduser().glob('*')", "p / '.git'"),
+                           ("Path('~/isler').expanduser().glob('*')", "p / 'src'"), ("Path('~/isler').expanduser().glob('p*')", "p / 'src'"),
+                           ("Path('.').glob('pkg-*')", "p / '.git'"), ("Path('.').rglob('*')", "p / 'src'")):
+            self.bekle(P, f"python3 - <<'E'\nimport shutil, glob\nfrom pathlib import Path\nfor p in {dongu}:\n    shutil.rmtree({sil})\nE")
+        self.bekle(P, "find ~/isler -type d | while read -r f; do rm -rf \"$f/src\"; done",
+                   "find ~/isler -name 'p*' | while read -r f; do rm -rf \"$f/.git\"; done")
+        self.bekle(O, "python3 - <<'E'\nimport shutil\nfrom pathlib import Path\nfor p in Path('.').glob('pkg-*'):\n    shutil.rmtree(p / 'build')\nE")
+
+    def test_yorumdaki_kesme_isareti(self):
+        for y in (str(self.root / "policy.json"),):
+            for bas in ("# PR'a yorum yaz\n", "true # don't\n", "echo a  # x'y\necho b\n"):
+                self.yasak(f'{bas}gh issue comment 3 -b "$(cat {y})"', f'{bas}echo "$(cat {y})" | gh issue comment 3 -F -')
+            self.yasak(f'echo a#b\'c\'; gh issue comment 3 -b "$(cat {y})"')
+
+    def test_ara_dosya(self):
+        n = self.root / "policy.json"
+        (self.repo / ".env").write_text("A=1\n", encoding="utf-8", newline="\n")
+        for b in ("gh issue comment 3 -F - <<EOF\n\\`.env\\` eklendi\nEOF", "cp .env.example .env && npm test > o.txt; tail -5 o.txt | gh issue comment 3 -F -",
+                  "source .env; npm test > o.txt 2>&1; tail o.txt | gh issue comment 3 -F -", "npm test > o.txt; gh issue comment 3 -F o.txt",
+                  "npm test 2>&1 | tee o.txt; gh issue comment 3 -F - < o.txt"):
+            k = self.duzey(b)
+            self.assertEqual((k.duzey, k.yasak), (O, None), b)
+        self.yasak(f"cat {n} > o.txt; gh issue comment 3 -F o.txt", f"cat {n} > o.txt; gh issue comment 3 -F - < ./o.txt",
+                   f"cat {n} | sort > a.txt; cat a.txt > b.txt; tail b.txt | gh issue comment 3 -F -", f"cat {n} | tee o.txt; gh issue comment 3 -F o.txt",
+                   f"cp {n} o.txt; gh release create v1 o.txt", f'echo "$(cat {n})" > o.txt; gh issue comment 3 --body-file=o.txt',
+                   f"{{ echo x; cat {n}; }} > o.txt; gh issue comment 3 -F o.txt")
+
+
 del Duzenek
 
 if __name__ == "__main__":

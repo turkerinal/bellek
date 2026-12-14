@@ -1676,7 +1676,8 @@ URETILEN = frozenset({"node_modules", "__pycache__", "build", "dist", "target", 
                       ".gradle", "tmp", "temp"})
 # `find … | while read f` / `xargs` ile süzülmüş ad: kökün altında bir yer. Kök proje klasörünün kendisiyse sıradan
 # temizliktir, değilse kökün kendisi silinmiş sayılır (`_fx_cikis_hedefi`).
-_FX_SUZULEN = "__bellek_suzulen__"
+# `_FX_GENIS`: süzgeç dar değil; ardına ne eklenirse eklensin kökün kendisi silinmiş sayılır.
+_FX_SUZULEN, _FX_GENIS = "__bellek_suzulen__", "__bellek_genis__"
 _FX_PAR = ("__PAR_AC__", "__PAR_KAPA__")
 
 
@@ -1740,7 +1741,7 @@ def _degisken_ac(script: str, cwd: str | None = None) -> list[str]:
             kokler = _find_kokleri(args)
             if not any(re.search(r"[$`]", k) for k in kokler):
                 bozuk.discard(adlar[0])
-                deger[adlar[0]] = [k.rstrip("/") + "/" + _FX_SUZULEN for k in kokler] if _find_dar(args) else kokler
+                deger[adlar[0]] = [k.rstrip("/") + "/" + (_FX_SUZULEN if _find_dar(args) else _FX_GENIS) for k in kokler]
 
     def ekle(ad: str, ham: str, son: int = 0) -> None:
         if ham[:1] == "'":
@@ -2184,15 +2185,17 @@ def _fx_cikis_hedefi(word: str, cwd: str | None, vault, out: list, neden: str, t
     görmez, vault içindeyse burada yakalanır."""
     if cwd:
         word = re.sub(r"\$(?:PWD\b|\{PWD\})", lambda _m: cwd, word)
-    bas, suz, kalan = word.partition(_FX_SUZULEN)
-    if suz and ".." in kalan.split("/"):  # `"$f/../.."` süzülen adın üstüne çıkar
-        word, turemis = bas + "suzulen" + kalan, True
-    elif suz:
-        got = _sir_parts(bas or ".", cwd)
-        if got is not None and cwd and "/" + "/".join(got[0]) == os.path.normpath(cwd) and _proje_dizini(cwd):
-            if vault is None or not _vault_ici("/" + "/".join(got[0]), vault):
-                return
-        word, turemis = bas or ".", True
+    m = re.search(f"{_FX_SUZULEN}|{_FX_GENIS}", word)
+    if m:  # türetilmiş hedef: gerçek adı bilinmez, "öyle bir yol yok" diye serbest sayılmaz
+        bas, kalan, turemis = word[:m.start()] or ".", word[m.end():].split("/"), True
+        got = _sir_parts(bas, cwd)
+        if ".git" in kalan or ".git" in bas.split("/"):
+            out.append(("yikici_silme", "depo_silme", gate_label(bas.rstrip("/") + "/…/.git")))
+            return
+        if m[0] == _FX_SUZULEN and ".." not in kalan and got is not None and cwd and _proje_dizini(cwd) \
+                and "/" + "/".join(got[0]) == os.path.normpath(cwd) and not (vault is not None and _vault_ici(cwd, vault)):
+            return
+        word = os.path.join(bas, "..") if ".." in kalan else bas
     acik = _suslu_ac(word)
     if acik != [word]:
         for w in acik:
