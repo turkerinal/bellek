@@ -15,7 +15,6 @@ yazılır). Kabuk çözümlemesi en iyi çabadır (`shellgate`, RESIDUAL-RISK); 
 
 from __future__ import annotations
 
-import fnmatch
 import glob
 import os
 import re
@@ -214,11 +213,10 @@ def gh_betik_onaysiz(script: str, cwd: str, vault: Path | None) -> bool:
 _TIRNAKLI_BELGE = r"(?<!<)<<(?!<)-?\s*['\"\\]"
 
 
-def _gh_stdin(betik: str) -> list[str] | None:
+def _gh_stdin(betik: str) -> list[str]:
     """`gh … -F -`nin standart girdisini besleyen sözcükler: borudaki önceki komutlar ve `<` dosyaları; heredoc metni dosya
-    değildir. Kaynak belirlenemezse (alt kabuk, iç içe betik) None: çağıran betiğin bütün komutlarına bakar."""
+    değildir. Burada görünmeyen kaynağı (işlev, alt kabuk) `_dolayli_kaynak` yakalar."""
     out: list[str] = []
-    bulundu = False
     satirlar, govdeler = shellgate._strip_heredocs(betik.replace("\\\n", " "))
     for no, satir in enumerate(satirlar):
         for hat in shellgate._sir_pipelines(shellgate._tokens(satir)):
@@ -227,64 +225,45 @@ def _gh_stdin(betik: str) -> list[str] | None:
                 soz = shellgate._unwrap(soz)
                 if not soz or shellgate._cmd(soz[0]) != "gh":
                     continue
-                bulundu = True
                 once = [x for s in hat[:i] for x in s]
                 yazi = [seg[j + 1] for j, x in enumerate(seg[:-1]) if x == "<<<"]
                 belge = bool({"<<", "<<-"} & set(seg))
-                if not belge and not yazi and not girdi and (not once or {"}", "done", "fi"} & set(once)):
-                    return None
-                if once and re.search(r"\(\s*\)\s*\{|\bfunction\b", betik):
-                    return None  # işlev: kaynağı sözcüklerde görünmez
                 govde = [re.sub(r"\\(.)", lambda m: {"`": "ˋ", "$": "＄"}.get(m[1], m[0]), x)
                          for x in govdeler.get(no, [])] if belge else []
                 out += [*once, *girdi, *_ikame_sozcukleri([*once, " ".join(once), " ".join(yazi), *govde],
                                                           bool(re.search(_TIRNAKLI_BELGE, satir)))]
-    return out if bulundu else None
-
-
-def _ara_dosya_kaynagi(betik: str, sozcukler: list[str]) -> list[str] | None:
-    """Sözcüklerde adı geçen, AYNI betikte yazılmış dosyaların (`>`, `tee`, `cp`) kaynak sözcükleri, zincirleme. Yazan
-    parça ayrıştırılamıyorsa (`{ …; } > f`, iç içe kabuk) None. Dosyalar adıyla ve desenle (`*.txt`) eşleşir."""
-    yazan: dict[str, list[str] | None] = {}
-    dizin: list[str] = []
-
-    def ad(x: str) -> str:
-        return os.path.normpath(x.rsplit("=", 1)[-1].lstrip("@") or ".")
-    for satir in shellgate._strip_heredocs(betik.replace("\\\n", " "))[0]:
-        for hat in shellgate._sir_pipelines(shellgate._tokens(satir)):
-            for i, seg in enumerate(hat):
-                soz = [x for s in hat[:i + 1] for x in s]
-                hedef = [seg[j + 1] for j, t in enumerate(seg[:-1]) if shellgate._REDIR.match(t) and ">" in t]
-                prog = shellgate._cmd(shellgate._unwrap(seg)[0]) if shellgate._unwrap(seg) else ""
-                if prog == "tee":
-                    hedef += seg[1:]
-                elif prog in ("cp", "mv", "install", "ln") and len(seg) > 2:
-                    hedef.append(seg[-1])
-                if prog in shellgate.SHELLS | {"eval", "exec"} and ">" in " ".join(seg):
-                    yazan["*"] = None  # iç betik hangi dosyaya yazdı, bilinmiyor
-                if prog in ("cd", "pushd"):
-                    dizin += seg[1:]
-                if prog in ("echo", "printf"):
-                    soz = [x for s in hat[:i] for x in s]  # düz metin basar, dosya okumaz
-                for h in hedef:
-                    if {"}", "done", "fi", "esac"} & set(seg) or not shellgate._fx_split(seg)[0]:
-                        yazan[ad(h)] = None
-                    elif yazan.get(ad(h), []) is not None:
-                        yazan[ad(h)] = [*yazan.get(ad(h), []), *soz, *dizin, *_ikame_sozcukleri([*seg, " ".join(seg), *soz, " ".join(soz)])]
-    out, sira, gor = [], list(sozcukler), set()
-    while sira:
-        x = ad(sira.pop())
-        if x in gor:
-            continue
-        gor.add(x)
-        for h, k in yazan.items():
-            a1, b1 = os.path.basename(x), os.path.basename(h)
-            if a1 and (fnmatch.fnmatchcase(b1, a1) or fnmatch.fnmatchcase(a1, b1)) and (h != "*" or "." in x or "/" in x or "$" in x):
-                if k is None:
-                    return None
-                out += k
-                sira += k
     return out
+
+
+# Adı geçse de içeriğini çıktıya taşımayan komutlar.
+_OKUMAZ = frozenset({"source", ".", "chmod", "ls", "rm", "touch", "test", "[", "echo", "printf", "cd", "pushd", "mkdir", "stat"})
+_GIRDI = re.compile(r"""(?<![<&])<(?![<(&])\s*["']?([^\s;|&<>()"']+)""")
+
+
+def _okunan(c: list[str], betik: str) -> list[str]:
+    """Komutun içeriğini okuyabileceği dosya adayları."""
+    prog = shellgate._cmd(c[0])
+    if prog in ("echo", "printf") and "xargs" in betik:
+        return c[1:]  # adı boruyla okuyan komuta geçer
+    if prog in _OKUMAZ or prog == "git" and c[1:2] and c[1] in ("add", "rm", "check-ignore", "commit"):
+        return []
+    if prog in ("cp", "mv", "install", "ln"):
+        return c[1:-1]
+    return [x for i, x in enumerate(c) if i and c[i - 1] != "--env-file" and not x.startswith("--env-file=")]
+
+
+def _dolayli_kaynak(betik: str, cagrilar: list, cwd: str, vault: Path | None) -> str | None:
+    """Betikte `gh` dışındaki bir komut sır ya da kasa dosyası okuyor mu? İçerik ara dosya, değişken, işlev ya da iç kabukla
+    `gh`ye geçebilir; hangi yoldan geçtiği izlenmez, kullanıcıya sorulur (tek dokunuş)."""
+    from . import githubyaz
+    girdi = _GIRDI.findall(betik)
+    isler = [(_okunan(c, betik), d or cwd) for c, d in cagrilar if shellgate._cmd(c[0]) != "gh"]
+    for soz, d in [*isler, *((girdi, d) for d in dict.fromkeys([cwd, *(d or cwd for _c, d in cagrilar)]))]:
+        try:
+            githubyaz._dosya_denetimi(["", *soz], d, vault)
+        except githubyaz.GithubYazError as e:
+            return str(e).split(";")[0]
+    return None
 
 
 def _duz_metin(betik: str) -> str:
@@ -346,17 +325,15 @@ def _gh_cagrilari(script: str, cwd: str, vault: Path | None) -> list[tuple[str, 
             if gh_duzeyi(w)[0] != ONAYSIZ:
                 # Dosya ikame (`"$(cat .env)"`) ya da boru (`cat .env | gh … -F -`) ile de girebilir.
                 ek = _ikame_sozcukleri([*w[1:], " ".join(w[1:])])
-                akan = _gh_stdin(b) if any(a == "-" or a.endswith("=-") for a in w[1:]) else []
-                # Aynı betikte yazılan ara dosya (`cat x > o.txt; gh … -F o.txt`): içeriğini yazan komuta bakılır.
-                ara = None if akan is None else _ara_dosya_kaynagi(b, [*w[1:], *akan])
-                akan = None if ara is None else [*akan, *ara]
-                ek += akan if akan is not None else [x for c, _ in cagrilar if c is not w and shellgate._cmd(c[0]) not in ("source", ".")
-                                                     for x in c[1:]]
+                if any(a == "-" or a.endswith("=-") for a in w[1:]):
+                    ek += _gh_stdin(b)
                 try:
                     githubyaz._dosya_denetimi(["gh", *w[1:]], d, vault)
                     githubyaz._dosya_denetimi(["", *ek], d, vault)
                 except githubyaz.GithubYazError as e:
                     yasak = str(e)
+                if duz == ONAYSIZ and not yasak and (neden := _dolayli_kaynak(b, cagrilar, cwd, vault)):
+                    duz, ne = DUGME, f"{ne} ({neden})"
             out.append((duz, ne, yasak, w))
     return out
 
