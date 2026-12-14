@@ -64,7 +64,7 @@ Rules:
 - Use `--authored-by user` only with the user's own words as `--quote`.
 - `--text` is one sentence, at most 500 characters; put details in `--body`.
 - Search matches words: add 2-5 synonym `--tag` values.
-- A preference or rule about one tool, account or project (not about the user in general): add `--topic <slug>` (e.g. `agy`, `webapp`); it stays off the card and arrives in full when the topic comes up. List: `./bellek konu`.
+- A preference or rule about one tool, account or project (not about the user in general): add `--topic <slug>` (e.g. `agy`, `webapp`); it stays off the card and arrives when the topic comes up (a crowded topic: only the matching records). List: `./bellek konu`.
 - NEVER edit files under `notes/` by hand.
 - {LANGUAGE_RULE}
 - The vault is tracked by git: every write and every turn end makes a local commit (`./bellek git status`). Never run `git push`; the remote is the user's job.
