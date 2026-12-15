@@ -6,7 +6,7 @@ en iyi çaba bir ÖNLEME katmanı koyar. Sezgiseldir ve bilinçli olarak sınır
 - Görülenler: yönlendirmeler (`>`, `>>`, `&>`, `N>`, `>|`), yazan komutlar (touch, rm, mv, cp, ln, tee,
   truncate, mkdir, chmod…, `sed -i`, `perl -i`, `dd of=`, `sort -o`, `curl -o`, `wget -O`, `unzip -d`),
   `find … -delete/-exec`, `xargs <yazan komut>`, sarmalayıcılar (sudo, env, timeout, nohup…), `cd`/`pushd`
-  ile değişen dizin, `bash -c` / `$(…)` / ters tırnak içi komutlar (özyinelemeli), heredoc gövdeleri
+  ile değişen dizin, `bash -c` / `$(…)` / ters tırnak içi komutlar ve `bellek devret --test` komutu (özyinelemeli), heredoc gövdeleri
   (kabuk ya da yorumlayıcı kodu), yorumlayıcı satır içi kodu (`python3 -c`, `node -e`…: yazma belirtisi +
   korumalı yol dizgesi), vault deposunda çalışma ağacını ya da `.git`'i değiştiren git alt komutları,
   ağa yazan `gh` alt komutları (`gh repo create`, `gh api -X POST`…; S-61: ağ yazımı yalnız onaylı motor
@@ -745,7 +745,8 @@ def _unwrap(words: list[str], ctx: "_Ctx | None" = None, chdir: list | None = No
                 w[0] = "sh"
             continue
         if _cmd(w[0]) not in WRAPPERS:
-            return w
+            ic = _devret_test(w)
+            return ["sh", "-c", ic] if ic is not None else w
         name, w = _cmd(w[0]), w[1:]
         while w and w[0].startswith("-"):
             opt, w = w[0], w[1:]
@@ -790,6 +791,74 @@ def _unwrap(words: list[str], ctx: "_Ctx | None" = None, chdir: list | None = No
             if len(w) >= 2 and w[0] in ("-c", "--command"):
                 return ["sh", "-c", w[1]]
     return w
+
+
+def _bellek_args(w: list[str]) -> list[str] | None:
+    """`bellek …`, `./bin/bellek …`, `python3 [-I] bin/bellek …`, `python3 -m bellek[.cli] …`, `python3 bellek/cli.py …`:
+    bellek'in kendi argümanları; bellek çağrısı değilse None."""
+    name = _cmd(w[0])
+    if name == "bellek":
+        return w[1:]
+    if not (name in ("python", "python3", "pypy", "pypy3") or re.fullmatch(r"python\d(\.\d+)?", name)):
+        return None
+    k = 1
+    while k < len(w) and w[k].startswith("-") and w[k] != "-":
+        a = w[k]
+        if a.startswith("-m"):
+            mod = a[2:] or (w[k + 1] if k + 1 < len(w) else "")
+            return w[k + (1 if a[2:] else 2):] if mod in ("bellek", "bellek.cli", "bellek.__main__") else None
+        if a.startswith("-c"):  # satır içi kod: bellek çağrısı değil (kod `_code` ile taranır)
+            return None
+        k += 2 if a in ("-W", "-X") else 1
+    if k < len(w) and _cmd(w[k]) in ("bellek", "cli.py"):
+        return w[k + 1:]
+    return None
+
+
+def _devret_test(w: list[str]) -> str | None:
+    """`bellek devret --review --test KOMUT`: KOMUT proje klasöründe KABUKLA çalışır (`inceleme.run_tests`). Kapı onu
+    `flock -c` gibi iç kabuk kodu sayar; yoksa yıkıcı komut onaysız geçerdi (`--test "rm -rf notes"`). Dönen kod dış
+    bellek çağrısını (`--test`siz) ve `cd <--dir|--cwd>` ardından test komutlarını taşır: ikisi de taranır. Bilinçli
+    olarak geniş: `--review` yoksa da, kısaltma ya da birden çok `--test` varsa da hepsi kod sayılır."""
+    args = _bellek_args(w)
+    if not args or "devret" not in args:
+        return None
+    i = args.index("devret")
+    head, rest = args[:i + 1], args[i + 1:]
+    kalan, testler, dizin, cwd_ = [], [], None, None
+    k = 0
+    while k < len(rest):
+        a = rest[k]
+        if a == "--":
+            kalan += rest[k:]
+            break
+        key, eq, val = a.partition("=")
+        if not a.startswith("--") and a.startswith("-d") and a != "-d":
+            key, eq, val = "-d", "=", a[2:]  # `-dKLASÖR`
+        if key in ("--test", "-d", "--dir") or (len(key) > 2 and "--cwd".startswith(key)):
+            if not eq:
+                if k + 1 >= len(rest):
+                    kalan.append(a)
+                    break
+                val, k = rest[k + 1], k + 1
+            if key == "--test":
+                testler.append(val)
+            else:
+                kalan += [key, val]
+                if key.startswith("--c"):
+                    cwd_ = val
+                else:
+                    dizin = val
+        else:
+            kalan.append(a)
+        k += 1
+    if not testler:
+        return None
+    hedef = dizin or cwd_
+    satirlar = [shlex.join([*w[:len(w) - len(args)], *head, *kalan])]
+    if hedef:
+        satirlar.append(f"cd {shlex.quote(hedef)}")
+    return "\n".join(satirlar + testler)
 
 
 # tar kısa seçenekleri arasında argüman alanlar: kümede ardından gelen karakterler değerdir (`-tf/a.tar.xz`'teki
