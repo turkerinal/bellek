@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Security fixes in the approval path:
+
+- The test command of `bellek devret --review --test "<command>"` runs in a shell, but the gate did not look inside it:
+  `--test "rm -rf notes"` ran without asking, while `rm -rf notes` on its own was caught. The gate now checks it like
+  any `bash -c` code, in the folder given by `--dir` or `--cwd`, at the same approval level as the command written alone.
+
 ## 0.93.0 — 2026-12-14
 
 Fewer interruptions, and a real PIN for the few jobs that cannot be undone (S-144).
