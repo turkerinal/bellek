@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.93.1 — 2026-12-15
+
 Security fixes in the approval path:
 
 - The test command of `bellek devret --review --test "<command>"` runs in a shell, but the gate did not look inside it:
