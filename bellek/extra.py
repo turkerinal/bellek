@@ -58,13 +58,26 @@ def _kurulu_yolu(root: Path) -> Path:
     return _dizin(root) / "kurulu.json"
 
 
-def kurulu(root: Path) -> dict:
-    """`kur` ile kopyalanan paketler: {ad: hedef}. Yoksa/bozuksa boş."""
+def kurulu_kayitlar(root: Path) -> dict:
+    """`kur` kayıtları: {ad: {"hedef": str, "surum": str|None}}. Eski biçim ({ad: hedef}) da okunur."""
     try:
         d = json.loads(_kurulu_yolu(root).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return d if isinstance(d, dict) else {}
+    if not isinstance(d, dict):
+        return {}
+    out = {}
+    for ad, v in d.items():
+        if isinstance(v, str):
+            out[ad] = {"hedef": v, "surum": None}
+        elif isinstance(v, dict) and isinstance(v.get("hedef"), str):
+            out[ad] = {"hedef": v["hedef"], "surum": v.get("surum") if isinstance(v.get("surum"), str) else None}
+    return out
+
+
+def kurulu(root: Path) -> dict:
+    """`kur` ile kopyalanan paketler: {ad: hedef}. Yoksa/bozuksa boş."""
+    return {ad: v["hedef"] for ad, v in kurulu_kayitlar(root).items()}
 
 
 def _kurulu_mu(root: Path, ad: str, kayit: dict) -> bool:
@@ -374,8 +387,8 @@ def kur(root: Path, ad: str, hedef: Path | None, *, guncelle_var: bool = False,
     except OSError as e:
         raise ExtraError(f"kopyalanamadı ({hedef}): {type(e).__name__}", 1) from None
     try:
-        k = kurulu(root)
-        k[ad] = str(hedef.resolve())
+        k = kurulu_kayitlar(root)
+        k[ad] = {"hedef": str(hedef.resolve()), "surum": p.get("surum")}
         _yaz(_kurulu_yolu(root), k)
     except OSError:
         pass

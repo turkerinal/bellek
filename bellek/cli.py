@@ -765,6 +765,17 @@ def cmd_extra(args) -> int:
                      f"kaynak: {k.get('depo') or extra.kaynak()}"]
             _out(args, {**p, "depo": k.get("depo") or extra.kaynak()}, "\n".join(lines))
             return 0
+        if args.op == "otomatik":
+            from . import extra_oto
+            res = extra_oto.calistir(root, now)
+            for b in res["basarisiz"]:
+                print(f"bellek extra: UYARI: {b.get('ad')}: {b.get('neden')}", file=sys.stderr)
+            satir = [f"ek paket güncellemesi: {res['durum']}"]
+            satir += [f"- {g['ad']} {g['eski']} → {g['yeni']}" + (f" (servis {g['servis']})" if g["servis"] else "")
+                      for g in res["guncellenen"]]
+            satir += [f"- atlandı {a['ad']}: {a['neden']}" for a in res["atlanan"]]
+            _out(args, res, "\n".join(satir))
+            return 1 if res["basarisiz"] else 0
         # kur
         if not args.ad:
             print("bellek: kullanım: bellek extra kur <ad> [--hedef DIR]", file=sys.stderr)
@@ -4736,8 +4747,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--esik", type=int, help="liste: bu uzunluk ve üstü (varsayılan chain_depth_warn)")
     s.add_argument("--uygula", action="store_true", help="birlestir: planı yaz (yoksa yalnız gösterir)")
 
-    s = p("extra", cmd_extra, "isteğe bağlı ek paketler: guncelle | liste | ara <sözcük...> | goster <ad> | kur <ad>")
-    s.add_argument("op", choices=("guncelle", "liste", "ara", "goster", "kur"))
+    s = p("extra", cmd_extra, "isteğe bağlı ek paketler: guncelle | liste | ara <sözcük...> | goster <ad> | kur <ad> | otomatik")
+    s.add_argument("op", choices=("guncelle", "liste", "ara", "goster", "kur", "otomatik"))
     s.add_argument("ad", nargs="?")
     s.add_argument("words", nargs="*")
     s.add_argument("--hedef", help="kur: kopyalanacak klasör (varsayılan: projeler klasörü/<ad>)")
