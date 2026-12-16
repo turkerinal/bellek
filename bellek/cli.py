@@ -1810,7 +1810,7 @@ def cmd_pin(args) -> int:
     from . import pin, pinkok
     if args.op == "durum":
         d = pin.durum()
-        _out(args, d, f"PIN: {'kurulu' if d['kurulu'] else 'kurulu değil (kendi terminalinde: ./bellek pin kur)'}"
+        _out(args, d, f"PIN: {'kurulu' if d['kurulu'] else 'kurulu değil (isteğe bağlı: kendi terminalinde ./bellek pin kur)'}"
              + (f" · PIN'le root komutu: {'açık' if d['calistir'] else 'kapalı'}" if d["kurulu"] else "")
              + (f" · KİLİTLİ ({d['bekle_sn']} sn)" if d["bekle_sn"] else ""))
         return 0
@@ -1821,10 +1821,11 @@ def cmd_pin(args) -> int:
     try:
         if args.op == "kaldir":
             pin.kaldir()
-            print("PIN kaldırıldı; PIN düzeyindeki işler Telegram'dan onaylanamaz")
+            print("PIN kaldırıldı; PIN düzeyindeki işler masaüstünde evet/hayır, Telegram'da rastgele kodla onaylanır")
             return 0
         print("PIN: 6-12 rakam. Root komutları, geri alınamaz silme, geçmişi yeniden yazan gönderim ve izin sistemini\n"
-              "gevşeten işler bu PIN'i ister (ekranda, terminalde ve Telegram'ın tuş takımında).")
+              "gevşeten işler bu PIN'i ister (ekranda ve terminalde). Telegram PIN istemez: o kanalda her istek için "
+              "rastgele 4 haneli kod gelir; PIN kurmak isteğe bağlıdır.")
         a = getpass.getpass("Yeni PIN: ").strip()
         if pinkok.zayif(a):
             print("bellek pin: 6-12 rakam olmalı; ardışık ya da tekrar eden rakamlar kabul edilmez", file=sys.stderr)
@@ -1844,7 +1845,7 @@ def cmd_pin(args) -> int:
 
 
 def cmd_uzak_onay(args) -> int:
-    """S-139/S-144 uzak onay: ekrandaki onayları Telegram'dan vermek (tek dokunuş; PIN düzeyinde tuş takımı).
+    """S-139/S-146 uzak onay: ekrandaki onayları Telegram'dan vermek (tek dokunuş; PIN düzeyinde rastgele 4 haneli kod).
     Açmak/kapatmak YALNIZ kullanıcının kendi etkileşimli terminalinden (ajan kendine onay kanalı kuramaz, kanalı da susturamaz)."""
     import getpass
     from . import uzakonay
@@ -1905,9 +1906,9 @@ def cmd_uzak_onay(args) -> int:
         print(f"bellek uzak-onay: {e}", file=sys.stderr)
         return 1
     _out(args, res, f"uzak onay AÇIK · sohbetler: {', '.join(map(str, res['sohbetler']))} · istek ömrü "
-         f"{res['omur_sn']} sn\nOnay mesajını bellek kendisi gönderir; Telegram yönlendiricisi 0.8.0+ düğmeleri "
-         "iletir. Geri alınabilir işler tek düğme; geri alınamaz işler Onayla'dan sonra PIN ister (yönlendirici 0.9.0+ "
-         "ve bir kez ./bellek pin kur gerekir). Kapatmak: ./bellek uzak-onay kapat")
+         f"{res['omur_sn']} sn\nOnay mesajını bellek kendisi gönderir. Geri alınabilir işler tek düğme; PIN düzeyindeki "
+         "işler Onayla'dan sonra Telegram'a gelen rastgele 4 haneli kodu ister (yönlendirici 0.10.0+ gerekir; PIN "
+         "kurmanız gerekmez). Kapatmak: ./bellek uzak-onay kapat")
     return 0
 
 

@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+## 0.94.0 — 2026-12-16
+
+On Telegram, jobs that need the PIN now ask for a random 4-digit code instead, so you do not have to set a PIN (S-146).
+Update telegram-yonlendirici to 0.10.0; an older router must not be paired with this engine.
+
+- **PIN-level jobs on Telegram: ✅ Onayla, then a random 4-digit code in the same chat.** Type the same digits into the
+  chat or tap them on the keypad under the code. The code is new for every request, works once, lives 5 minutes, and is
+  tied to that request and chat. 3 wrong codes (typed and keypad together) cancel the request; Onayla again does not
+  renew the code or the tries. The comparison is constant-time.
+- **The agent never sees the code.** bellek sends it itself, only to your chat. It is not in the agent's output, the request
+  file, the socket answer, the audit or any memory record, and the code message is edited when the request closes.
+- **Fail closed.** If Telegram cannot be reached, nothing is approved: without a desktop window or terminal the agent gets
+  an error instead of waiting. The Onayla button alone never approves a PIN-level job, and a PIN is no longer required
+  (`bellek pin kur` stays optional for the desktop window and terminal).
+- A root command through `bellek iste` still needs the real PIN helper, so it is asked at the computer only.
+- The desktop warning for a missing PIN now says Telegram will ask for a code instead of telling you to set a PIN.
+- Known limit: the code proves access to your Telegram chat, not a secret. See docs/uzak-onay.md and OC-2 in
+  docs/RESIDUAL-RISK.md.
+
 ## 0.93.1 — 2026-12-15
 
 Security fixes in the approval path:

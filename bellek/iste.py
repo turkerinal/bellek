@@ -227,7 +227,8 @@ def calistir(argv: list[str], cwd: str, vault: Path | None, neden: str | None, n
         dogr = pin.Dogrulayici() if h["duzey"] == duzey.PIN and pin.kurulu() else None
         sor = ask or (lambda: yetki.ask_consent(
             h["baslik"], h["metin"], timeout=max(yetki.ONAY_TIMEOUT, uzakonay.omur()), root=vault, dogrulayici=dogr,
-            baglam={"tur": "iste", "duzey": h["duzey"], "komut": h["betik"][:500], "dizin": cwd}))
+            baglam={"tur": "iste", "duzey": h["duzey"], "komut": h["betik"][:500], "dizin": cwd,
+                    "root_pin": bool(h["root"])}))
         try:
             ok = sor()
         except yetki.YetkiError as e:

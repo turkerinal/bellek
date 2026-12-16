@@ -715,8 +715,9 @@ def dialog_var() -> bool:
 
 
 
-_PIN_YOK = ("\n\nUYARI: bu iş PIN düzeyindedir ama PIN kurulu değil; bu pencere kimliğinizi doğrulamaz. Kurmak için kendi "
-            "terminalinizde: ./bellek pin kur")
+_PIN_YOK = ("\n\nUYARI: bu iş PIN düzeyindedir (çok tehlikeli ya da geri alınamaz); bu pencere yalnız evet/hayır sorar. "
+            "Telegram'dan onaylarsanız bellek sohbetinize rastgele 4 haneli bir kod gönderir ve aynısını yazmanızı ister "
+            "(PIN kurmanız gerekmez).")
 
 
 def ask_consent(baslik: str, metin: str, timeout: int | None = ONAY_TIMEOUT, *,
@@ -731,9 +732,12 @@ def ask_consent(baslik: str, metin: str, timeout: int | None = ONAY_TIMEOUT, *,
     masaüstü/terminal ile aynı anda sorulur, İLK GELEN KAZANIR. İkisi de yoksa yalnız uzak kanal sorar; uzak isteğin
     ömrü dolunca RET.
 
-    S-144: işin düzeyi bağlamdan gelir (`duzey.baglam_duzeyi`). PIN düzeyinde her kanal PIN ister (pencere parola
-    kutusu, terminal gizli giriş, Telegram tuş takımı; deneme hakkı ortaktır). PIN kurulu değilse uzak kanal açılmaz,
-    ekran bugünkü onayı uyarıyla sorar. `dogrulayici`: çağıran doğrulanmış PIN'le root komutu çalıştıracaksa verir."""
+    S-144: işin düzeyi bağlamdan gelir (`duzey.baglam_duzeyi`). PIN düzeyinde masaüstü penceresi ve terminal, PIN
+    kuruluysa PIN ister (kurulu değilse uyarıyla evet/hayır sorar). S-146: Telegram PIN düzeyinde PIN'e dayanmaz: motor
+    yetkili sohbete isteğe özel rastgele 4 haneli kod gönderir, aynısı yazılınca ya da tuşlanınca onaylanır. Telegram'a
+    iletilemezse (yalnız uzak kanal varsa) açık hata: sessizce düğmeyle onaylanmaz. `baglam["root_pin"]`: çağıran
+    doğrulanmış PIN'le root yardımcısını çalıştıracaksa Telegram sorulmaz (kod PIN'i sağlayamaz).
+    `dogrulayici`: o PIN doğrulayıcısı (masaüstü/terminal)."""
     from . import duzey, pin
     text = _plain(metin)
     pinli = None
@@ -742,7 +746,7 @@ def ask_consent(baslik: str, metin: str, timeout: int | None = ONAY_TIMEOUT, *,
             pinli = dogrulayici or pin.Dogrulayici()
         else:
             text += _PIN_YOK
-    uzak = _uzak_istek(baslik, _plain(metin), baglam, root, pinli)
+    uzak = None if (baglam or {}).get("root_pin") else _uzak_istek(baslik, _plain(metin), baglam, root)
     son = None if timeout is None else time.monotonic() + timeout + 5
     try:
         if os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"):
@@ -777,6 +781,9 @@ def ask_consent(baslik: str, metin: str, timeout: int | None = ONAY_TIMEOUT, *,
             return ans.strip().lower() == "evet"
         if uzak is not None:
             # Masaüstü de terminal de yok (kiralık uzak PC, ajan oturumu): yalnız Telegram.
+            if not uzak.ulasti:  # fail closed: kimsenin göremediği isteği beklemek yerine açık hata
+                raise YetkiError("onay mesajı Telegram'a iletilemedi (ağ ya da bot ayarı) ve masaüstü/terminal yok: "
+                                 "bilgisayarda onaylayın ya da sonra yeniden deneyin")
             sure = None if timeout is None else max(timeout, ONAY_TIMEOUT)
             return uzak.bekle(sure) is True
         raise YetkiError(yok_mesaji or "onay alınamadı: masaüstü penceresi açılamadı ve etkileşimli terminal yok")
@@ -785,13 +792,13 @@ def ask_consent(baslik: str, metin: str, timeout: int | None = ONAY_TIMEOUT, *,
             uzak.kapat("ekrandan_yanitlandi" if uzak.karar is None and not uzak.kapali else None)
 
 
-def _uzak_istek(baslik: str, text: str, baglam: dict | None, root, dogrulayici=None):
+def _uzak_istek(baslik: str, text: str, baglam: dict | None, root):
     """Uzak onay etkinse bu soru için tek kullanımlık istek açar; değilse (ya da açılamazsa) None."""
     from . import uzakonay
     if not uzakonay.etkin():
         return None
     try:
-        return uzakonay.Istek(baslik, text, baglam, root=root, **({"dogrulayici": dogrulayici} if dogrulayici else {}))
+        return uzakonay.Istek(baslik, text, baglam, root=root)
     except uzakonay.UzakOnayError as e:
         print(f"bellek: Telegram'dan sorulamıyor: {e}", file=sys.stderr)
     except OSError as e:

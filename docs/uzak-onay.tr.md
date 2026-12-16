@@ -34,31 +34,38 @@ gönderilmez. `./bellek github-yaz --neden "<neden>" -- <komut>` aynı komutun e
 Seçtiğiniz depoların sürümlerini ajan sormadan yayımlasın isterseniz depoları `policy.json`a siz eklersiniz:
 `"onaysiz_yayin": ["sahip/depo"]`. Yalnız `gh release create`, `upload` ve `edit`i kapsar.
 
-## PIN
+## Telegram'da PIN düzeyindeki işler: rastgele 4 haneli kod (S-146)
 
-Bir kez, kendi terminalinizde kurulur: `./bellek pin kur` (değiştirmek için de bu), `./bellek pin durum`,
-`./bellek pin kaldir`. 6-12 rakamdır ve root'a ait küçük bir yardımcı (`/usr/local/libexec/bellek-pin`) doğrular: sizin
-kullanıcınızla çalışan ajan saklanan özeti okuyamaz, PIN'i çevrimdışı deneyemez. Beş yanlış PIN 15 dakika kilitler; süre
-her seferinde uzar, en çok 24 saat. `kur` ayrıca ajanın istediği root komutlarının PIN'le çalışıp çalışamayacağını
-sorar; varsayılan hayırdır.
+PIN gerekmez. PIN düzeyindeki bir iş Telegram'dan sorulunca ✅ Onayla'ya basarsınız ve bellek **aynı sohbete rastgele 4
+haneli bir kod** gönderir. Aynı dört rakamı sohbete yazarsınız ya da kodun altındaki tuş takımından girip ✅ Tamam'a
+basarsınız. Yönlendirici yazdığınız rakamları siler; asistana ve günlüğe hiç iletmez.
 
-PIN'i masaüstü penceresine, terminal sorusuna ya da bellek'in Telegram'a gönderdiği düğmeli tuş takımına girersiniz.
-Tuşlar yalnız o istek için üretilmiş rastgele kodlar taşır: PIN sohbete mesaj olarak yazılmaz, yönlendirici bastığınız
-tuşları saklamaz ve günlüğe yazmaz. PIN'i sohbete asla yazmayın.
+- Kod yalnız o istek ve o sohbet için, kriptografik rastgele üretilir. Bir kez geçer, en çok 5 dakika yaşar; süre dolunca
+  istek iptal olur.
+- 3 yanlış kod (yazı ve tuş takımı birlikte sayılır) isteği iptal eder. Onayla'ya yeniden basmak kodu da hakkı da
+  yenilemez. 15 dakikada beş yanlış anahtar ya da kod kanalı 15 dakika kilitler. Karşılaştırma sabit zamanlıdır.
+- Kodu bellek kendisi, yalnız izinli sohbete gönderir; isteği açan ajana asla: çıktısına, istek dosyasına, soket yanıtına,
+  denetime ve hiçbir bellek kaydına girmez. İstek kapanınca kod mesajı düzenlenir, kod sohbette kalmaz.
+- Telegram'a ulaşılamazsa onay çıkmaz: masaüstü penceresi ya da terminal de yoksa ajan açık hata alır, siz bilgisayardan
+  onaylarsınız. Düğme PIN düzeyindeki işi tek başına asla onaylamaz.
+- `bellek iste` ile istenen root komutu gerçek PIN'li root yardımcısını kullanır: yalnız bilgisayarda sorulur,
+  Telegram'dan sorulmaz.
 
-PIN kurulana kadar PIN düzeyindeki işler Telegram'dan onaylanamaz (nedeni söylenir); masaüstünde ve terminalde uyarıyla
-birlikte evet/hayır olarak sorulur.
+İsteğe bağlı PIN (`./bellek pin kur`, `./bellek pin durum`, `./bellek pin kaldir`) masaüstü penceresi, terminal ve `bellek iste` root
+komutları için durur. 6-12 rakamdır ve root'a ait küçük bir yardımcı (`/usr/local/libexec/bellek-pin`) doğrular; beş yanlış
+PIN 15 dakika kilitler, sonra süre uzar. PIN yokken PIN düzeyindeki işler masaüstünde ve terminalde uyarıyla birlikte düz
+evet/hayır olarak sorulur.
 
 ## Telegram onayını açmak
 
 Varsayılan kapalıdır. Yalnız kendi terminalinizde: `./bellek uzak-onay kur --sohbet <sohbet kimliği>`,
 `./bellek uzak-onay durum`, `./bellek uzak-onay kapat` (`--sohbet` verilmezse `kur` bilinen sohbetleri listeler);
-`./bellek uzak-onay bekleyenler` yanıt bekleyen istekleri gösterir. telegram-yonlendirici 0.8.0 ya da sonrası, PIN tuş
-takımı için 0.9.0 ya da sonrası gerekir. Ayar root'a ait `/etc/bellek-uzak-onay.json` dosyasındadır (S-141); ortam
+`./bellek uzak-onay bekleyenler` yanıt bekleyen istekleri gösterir. telegram-yonlendirici tek dokunuşluk işler için 0.8.0 ya da
+sonrası, PIN düzeyindeki işler için 0.10.0 ya da sonrası gerekir (eski yönlendirici bu motorla eşlenmemeli). Ayar root'a ait `/etc/bellek-uzak-onay.json` dosyasındadır (S-141); ortam
 değişkeni yerini değiştiremez. İsteğe bağlı `--omur 60…1800` istek ömrünü saniye olarak ayarlar.
 
 İstekler tek kullanımlıktır, süresi dolar (varsayılan 10 dakika), içeriğinin SHA-256 özetine bağlıdır ve yalnız izinli
-sohbetten yanıt alır. Üç yanlış PIN isteği yakar. 15 dakikada beş yanlış anahtar kanalı 15 dakika kilitler. Onay metni
+sohbetten yanıt alır. Üç yanlış kod isteği yakar. 15 dakikada beş yanlış anahtar kanalı 15 dakika kilitler. Onay metni
 kesilmez: uzunsa birden çok mesaja bölünür, 14.000 karakteri aşarsa uzaktan sorulmaz. Her olay denetime
 (`~/.local/state/bellek/uzak-onay/denetim.jsonl` ve `uzak_onay` sayacı) yazılır; hiçbir istek kendiliğinden onaylanmaz.
 
@@ -67,13 +74,16 @@ kesilmez: uzunsa birden çok mesaja bölünür, 14.000 karakteri aşarsa uzaktan
 - Tek dokunuş, onay kanalına erişimi kanıtlar; bildiğiniz bir sırrı değil. Sizin kullanıcınızla keyfi kod çalıştırabilen
   bir süreç bot belirtecini okuyup düğme basımı için yönlendiriciyle yarışabilir ya da masaüstü yanıtını taklit edebilir.
   Tek dokunuş bu yüzden yalnız geri alınabilir işler içindir.
-- Böyle bir süreç PIN'li işi tek başına onaylayamaz, ama siz girerken PIN'i çalmayı deneyebilir: Telegram her basışı tuş
-  takımıyla birlikte bildirir, bot belirtecini okuyup yönlendiriciyle yarışan onu görebilir; sahte bir tuş takımı ya da
-  bellek'in değiştirilmiş bir kopyası da PIN isteyebilir. PIN'i yalnız beklediğiniz bir istek için girin; bilgisayarda
-  girilen PIN bot belirtecine hiç uğramaz. Şüphede `./bellek pin kur` ile değiştirin.
+- **Kod, bildiğiniz bir sırrı değil, Telegram sohbetine erişimi kanıtlar.** Kod yanıtladığınız sohbete gelir. Sizin
+  kullanıcınızla çalışan, bot belirtecini okuyup `getUpdates` için yönlendiriciyle yarışan bir süreç düğme basışını ve
+  sonra yazdığınız rakamları görür, önce davranıp gönderebilir. Bununla yalnız sizin yanıtladığınız isteğin kendisini
+  onaylatabilir (anahtar, kod, sohbet ve özet o isteğe bağlıdır); başka bir isteği onaylatamaz, siz harekete geçmeden
+  kodu öğrenemez (botun kendi mesajları `getUpdates` ile gelmez) ve kaba kuvvet deneyemez: denemek için bile anahtar
+  gerekir ve 3 hak vardır. Kilidi açık Telegram'ınızı ele geçiren onaylayabilir. Yalnız beklediğiniz isteği yanıtlayın,
+  önce mesajdaki komutu okuyun.
 - Onayladığınız betik dosyasının içeriği mesajda görünmez; adı ve özeti görünür, özet sabitlenir.
-- Ajan bilerek yanlış girip PIN'i kilitleyebilir; `./bellek pin kur` yeniden çalıştırılınca açılır.
-- Kilidi açık telefonunuzu ele geçiren tek dokunuşluk işleri onaylayabilir, PIN'li işleri onaylayamaz.
+- Bot belirtecini bilen bir ajan yanlış anahtar göndererek hakları yakabilir ya da kanalı 15 dakika kilitleyebilir: bu
+  hizmet engellemedir, onay değil. İsteğe bağlı PIN de aynı yolla kilitlenir; `./bellek pin kur` açar.
 - Ortak birincil grup kullanan çok kullanıcılı makinede o gruptakiler ayar dosyasını (belirteç dahil) okuyabilir.
 - Kiralık uzak PC'nin sahibi (root) her şeyi görebilir; bu kanal ona karşı koruma sağlamaz.
 
@@ -81,11 +91,12 @@ kesilmez: uzunsa birden çok mesaja bölünür, 14.000 karakteri aşarsa uzaktan
 
 Kuyruk: hesabın ev dizininde `~/.local/state/bellek/uzak-onay/` (0700; ortam değişkeniyle taşınamaz). İstek dosyası
 `istek-<id>.json`: `surum, id, baslik, metin, baglam, cihaz, seviye, olusturma, bitis, bitis_ts, ozet_sha256, soket`; sır
-içermez. `seviye` `dugme` ya da `pin`dir (0.91-0.92'deki `kod` kalktı). Soket dinlemeye başladıktan sonra yazılır, karar
+içermez. `seviye` `dugme` ya da `kod`dur (0.94.0; 0.93'teki `pin` tuş takımı kalktı). Soket dinlemeye başladıktan sonra yazılır, karar
 ya da süre sonunda silinir. Motor mesajı Bot API ile kendisi gönderir (`protect_content` açık; `getUpdates` çağırmaz).
 Düğmelerin `callback_data`sı `uo2|<id>|e|<anahtar>` ve `uo2|<id>|h|<anahtar>` biçimindedir (anahtar 22 karakter,
-`[A-Za-z0-9_-]`); tuş takımının tuşları da `e` düğmesidir, yönlendirici onlara ayrı davranmaz (Telegram basışla birlikte tuş takımını da bildirir). Yönlendirici basılan düğmeyi
-sokete tek satır JSON olarak yollar: `{"surum":2,"id","karar":"evet"|"hayir","anahtar","sohbet":<int>}`. Yanıt:
-`{"sonuc":"onaylandi|reddedildi|pin_istendi|tus|yanlis_pin|suresi_doldu|kilitli|gecersiz|kapandi","kalan_deneme":N,"hane":N}`.
+`[A-Za-z0-9_-]`); kod mesajının tuş takımının tuşları da `e` düğmesidir ve yönlendirici onları sırayla ve eksiksiz iletir. Yönlendirici basılan düğmeyi
+sokete tek satır JSON olarak yollar: `{"surum":2,"id","karar":"evet"|"hayir","anahtar","sohbet":<int>}`; yazılan kod için
+`{"surum":2,"id","karar":"kod","anahtar":<Onayla anahtarı>,"kod":"dddd","sohbet":<int>}`. Yanıt:
+`{"sonuc":"onaylandi|reddedildi|kod_gonderildi|tus|yanlis_kod|suresi_doldu|kilitli|gecersiz|kapandi","kalan_deneme":N,"hane":N}`.
 `ozet_sha256` = `surum, id, baslik, metin, baglam, cihaz, seviye, olusturma, bitis` alanlarının sıralı anahtarlı, boşluksuz
 JSON'unun SHA-256'sı.

@@ -269,107 +269,31 @@ class TestDugme(Ortam):
             self.assertIn(b"gecersiz", s["v"])
 
 
-class TestPin(Ortam):
-    """PIN düzeyi (S-144): Onayla'dan sonra motorun tuş takımı; PIN'i root yardımcısı (burada sahte) doğrular."""
+class TestSeviye(Ortam):
+    """Düzey tablosu → Telegram seviyesi (S-146: PIN düzeyi = Onayla + rastgele 4 haneli kod; ayrıntı test_uzak_kod.py)."""
 
     ROOT = {"tur": "yetki", "eylem": "sistem-guncelle"}
 
     def setUp(self):
         super().setUp()
         self.kur()
-        pin_kur(self)
-
-    def bas(self, ist, girilen, **kw):
-        return [self.yanit(ist, anahtar=k, **kw) for k in self.tg.tuslar(girilen)]
 
     def test_seviye(self):
-        self.assertEqual(uzakonay.seviye_bul(self.ROOT), "pin")
-        self.assertEqual(uzakonay.seviye_bul({"tur": "iste", "duzey": "pin"}), "pin")
+        self.assertEqual(uzakonay.seviye_bul(self.ROOT), "kod")
+        self.assertEqual(uzakonay.seviye_bul({"tur": "iste", "duzey": "pin"}), "kod")
         for b in ({"tur": "onay"}, {"tur": "cihaz"}, {"tur": "commit_onayla"}, {}, None, {"tur": ["yetki"]},
                   {"tur": "yetki", "eylem": "resmi-paket-kur"}):
             self.assertEqual(uzakonay.seviye_bul(b), "dugme", b)
 
-    def test_tus_takimiyla_onay_pin_hicbir_yerde_yok(self):
-        t, s = self.arka_planda(lambda: uzakonay.sor("root", "pacman -Syu", self.ROOT, timeout=10))
-        ist = self.istek_dosyasi()
-        self.assertEqual(ist["seviye"], "pin")
-        self.assertEqual(self.yanit(ist), {"sonuc": "pin_istendi", "kalan_deneme": 3})
-        r = self.bas(ist, DOGRU_PIN)
-        self.assertEqual([x["sonuc"] for x in r], ["tus"] * 6 + ["onaylandi"])
-        self.assertEqual(r[2], {"sonuc": "tus", "hane": 3})
-        t.join(5)
-        self.assertIs(s["v"], True)
-        hepsi = self.dosyalardaki_her_sey() + json.dumps(self.tg.mesajlar + self.tg.duzenlemeler) + json.dumps(r)
-        self.assertNotIn(DOGRU_PIN, hepsi)
-        self.assertTrue(any("PIN ekranı kapandı" in d["metin"] for d in self.tg.duzenlemeler))
-
-    def test_onayla_tek_basina_yetmez_ve_sonuc_kisa(self):
-        with uzakonay.Istek("b", "m", self.ROOT) as i:
+    def test_onaylar_callback_sinirinda(self):
+        with mock.patch("bellek.pin._dokumu_kapat", lambda: None), uzakonay.Istek("b", "m", self.ROOT) as i:
             ist = self.istek_dosyasi()
             t, _ = self.arka_planda(lambda: self.yanit(ist))
             self.assertIsNone(i.isle(3))
             t.join(5)
-            for e, cb in self.tg.mesajlar[-1]["dugmeler"]:
-                self.assertLessEqual(len(cb.encode()), 64, e)  # Telegram callback_data sınırı
-
-    def test_tuslar_istege_ozel_ve_rastgele(self):
-        with uzakonay.Istek("b", "m", self.ROOT) as i:
-            ist = self.istek_dosyasi()
-            goruldu = []
-            for _ in range(uzakonay.TUS_EKRANI):
-                t, s = self.arka_planda(lambda: self.yanit(ist))
-                i.isle(3)
-                t.join(5)
-                self.assertEqual(s["v"]["sonuc"], "pin_istendi")
-                goruldu += self.tg.tuslar("0123456789")
-            self.assertEqual(len(goruldu), len(set(goruldu)))
-            self.assertNotIn(goruldu[0], i._tuslar)  # eski ekranın tuşları geçersiz
-            t, s = self.arka_planda(lambda: self.yanit(ist))
-            i.isle(3)
-            t.join(5)
-            self.assertEqual(s["v"]["sonuc"], "gecersiz")
-
-    def test_yanlis_pin_uc_kez_yakar(self):
-        t, s = self.arka_planda(lambda: uzakonay.sor("b", "m", self.ROOT, timeout=10))
-        ist = self.istek_dosyasi()
-        self.yanit(ist)
-        self.assertEqual(self.bas(ist, "111222")[-1], {"sonuc": "yanlis_pin", "kalan_deneme": 2})
-        self.assertEqual(self.bas(ist, "12")[-1]["kalan_deneme"], 1)
-        self.assertEqual(self.bas(ist, "999888")[-1]["kalan_deneme"], 0)
-        t.join(5)
-        self.assertIs(s["v"], False)
-        self.assertEqual(self.yanit(ist)["sonuc"], "kapandi")
-
-    def test_sil_tusu(self):
-        t, s = self.arka_planda(lambda: uzakonay.sor("b", "m", self.ROOT, timeout=10))
-        ist = self.istek_dosyasi()
-        self.yanit(ist)
-        sil = next(cb.split("|")[3] for e, cb in self.tg.mesajlar[-1]["dugmeler"] if e == "⌫")
-        self.yanit(ist, anahtar=self.tg.tuslar("7")[0])
-        self.assertEqual(self.yanit(ist, anahtar=sil)["hane"], 0)
-        self.assertEqual(self.bas(ist, DOGRU_PIN)[-1]["sonuc"], "onaylandi")
-        t.join(5)
-        self.assertIs(s["v"], True)
-
-    def test_baska_sohbet_ve_uydurma_tus_gecmez(self):
-        uzakonay.kur([SOHBET, 777], TOKEN)
-        t, s = self.arka_planda(lambda: uzakonay.sor("b", "m", self.ROOT, timeout=10))
-        ist = self.istek_dosyasi()
-        self.yanit(ist)
-        self.assertEqual({x["sonuc"] for x in self.bas(ist, DOGRU_PIN, sohbet=777)}, {"gecersiz"})
-        self.assertEqual(self.yanit(ist, anahtar="y" * 22)["sonuc"], "gecersiz")
-        self.assertEqual(self.yanit(ist, karar="kod", kod="1234")["sonuc"], "gecersiz")  # eski protokol
-        self.assertEqual(self.yanit(ist, karar="hayir")["sonuc"], "reddedildi")
-        t.join(5)
-        self.assertIs(s["v"], False)
-
-    def test_pin_kurulu_degilse_uzak_istek_acilmaz(self):
-        with mock.patch("bellek.pin.kurulu", return_value=False):
-            with self.assertRaisesRegex(uzakonay.UzakOnayError, "PIN kurulu değil"):
-                uzakonay.Istek("b", "m", self.ROOT)
-            with uzakonay.Istek("b", "m", {"tur": "onay"}):
-                pass
-        self.assertEqual(len(self.tg.mesajlar), 1)
+            for m in self.tg.mesajlar:
+                for e, cb in m["dugmeler"]:
+                    self.assertLessEqual(len(cb.encode()), 64, e)  # Telegram callback_data sınırı
 
     def test_uydurma_anahtar_kanali_kilitler(self):
         t, s = self.arka_planda(lambda: uzakonay.sor("b", "m", timeout=10))
@@ -450,18 +374,6 @@ class TestAskConsent(Ortam):
         os.environ.pop("DISPLAY", None)
         os.environ.pop("WAYLAND_DISPLAY", None)
 
-    def test_yalniz_uzak_kanal_root_pinle(self):
-        pin_kur(self)
-        with mock.patch.object(yetki, "_human_tty", return_value=False):
-            t, s = self.arka_planda(lambda: yetki.ask_consent("b", "metin", timeout=5, baglam={"tur": "yetki"}))
-            ist = self.istek_dosyasi()
-            self.assertEqual(self.yanit(ist)["sonuc"], "pin_istendi")
-            for k in self.tg.tuslar(DOGRU_PIN):
-                r = self.yanit(ist, anahtar=k)
-            self.assertEqual(r["sonuc"], "onaylandi")
-            t.join(8)
-        self.assertIs(s["v"], True)
-
     def _pencere_taklidi(self, yanitlar):
         """Sahte kdialog: her açılışta sıradaki (çıkış kodu, yazılan). Komutları döndürür."""
         import io
@@ -498,13 +410,14 @@ class TestAskConsent(Ortam):
         self._pencere_taklidi([(1, "")])
         self.assertFalse(yetki.ask_consent("b", "m", timeout=5, baglam={"tur": "yetki"}))
 
-    def test_pin_kurulu_degilken_pencere_uyarir_uzak_kapali(self):
+    def test_pin_kurulu_degilken_pencere_uyarir_telegram_kodla_acik(self):
         cmds = self._pencere_taklidi([(0, "")])
         with mock.patch("bellek.pin.kurulu", return_value=False):
             self.assertTrue(yetki.ask_consent("b", "m", timeout=5, baglam={"tur": "yetki"}))
         self.assertIn("--warningyesno", cmds[0])
-        self.assertIn("PIN kurulu değil", " ".join(cmds[0]))
-        self.assertEqual(self.tg.mesajlar, [])
+        self.assertIn("kod", " ".join(cmds[0]))
+        self.assertNotIn("pin kur", " ".join(cmds[0]))
+        self.assertEqual(len(self.tg.mesajlar), 1)  # Telegram'a da (kodlu) soruldu; pencere önce yanıtlandı, istek kapandı
 
     def test_uzak_kapaliyken_eski_davranis(self):
         uzakonay.kapat()
