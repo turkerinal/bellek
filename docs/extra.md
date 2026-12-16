@@ -21,7 +21,7 @@ All commands accept `--vault <dir>` and `--json`.
 | Command | What it does |
 | --- | --- |
 | `bellek extra guncelle` | Clones or updates the catalog repository, validates the catalog and writes `<vault>/.bellek/extra/katalog.json`. This is the only group of commands that uses the network. |
-| `bellek extra liste` | Lists packages as `name (version) — summary`. The summary is Turkish when `LANG` starts with `tr`, English otherwise (falls back to whichever exists). If no catalog note exists yet, it runs `guncelle` first. |
+| `bellek extra liste` | Lists packages as `name (version) — summary`. The summary is Turkish when `LANG` starts with `tr`, English otherwise (falls back to whichever exists). `liste`, `ara` and `goster` refresh the catalog by themselves when the note is missing or older than 1 hour (0.95.0), so a stale cache never shows an old version; with no network they use the cache and say so on stderr. Setup and `bellek update`/`guncelleme uygula` also pull the catalog. `BELLEK_EXTRA=0` turns all of this off. |
 | `bellek extra ara <words...>` | Searches names, trigger words, summaries and descriptions (Turkish-folded, case-insensitive). Prints matches like `liste`; no match is not an error. |
 | `bellek extra goster <name>` | Shows the full details: summary, description, requirements, setup file and source repository. |
 | `bellek extra kur <name> [--hedef DIR]` | Updates the catalog, then copies the package to `DIR` (default: the projects folder plus the package name). Refuses an existing target unless `--guncelle` is given; with it, only files that come from the package are overwritten and your own files stay. `.git` is never copied. Prints where it was copied and the next step for the agent. |

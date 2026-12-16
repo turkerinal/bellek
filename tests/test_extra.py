@@ -89,9 +89,11 @@ class Guncelle(ExtraCase):
         self.assertTrue(note.get("guncellendi"))
         self.assertNotIn("kacis", json.dumps(note, ensure_ascii=False))
 
-    def test_catalog_missing_guides(self):
-        out = self.cli("extra", "goster", "demo-paket", code=1)
-        self.assertEqual(out, "")
+    def test_catalog_missing_fetches_automatically(self):
+        """0.95.0: katalog yoksa `goster` kendiliğinden çeker; elle `guncelle` gerekmez."""
+        out = self.cli("extra", "goster", "demo-paket")
+        self.assertIn("demo-paket (1.2.3)", out)
+        self.assertTrue((self.root / ".bellek" / "extra" / "katalog.json").exists())
 
 
 class Komutlar(ExtraCase):
@@ -271,7 +273,7 @@ class KontrolCagrisi(ExtraCase):
                 mock.patch.object(extra, "tazele_gerekirse", return_value={"tazelendi": True, "neden": "yok"}) as t:
             rc, out = self._kontrol("--json")
         self.assertEqual(rc, 0)
-        t.assert_called_once_with(self.root.resolve(), mock.ANY)
+        t.assert_called_once_with(self.root.resolve(), mock.ANY, max_yas_saat=1)
         self.assertEqual(json.loads(out)["extra"], {"tazelendi": True, "neden": "yok"})
 
     def test_bellek_extra_zero_skips(self):

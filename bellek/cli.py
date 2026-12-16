@@ -724,11 +724,11 @@ def cmd_extra(args) -> int:
             _out(args, res["katalog"], f"{len(res['paketler'])} paket · katalog güncellendi ({res['kaynak']})")
             return 0
         if args.op == "liste":
-            if extra.katalog(root) is None:
-                res = extra.guncelle(root, now)
-                for w in res["uyarilar"]:
-                    print(f"bellek extra: {w}", file=sys.stderr)
-            k = extra.katalog(root) or {"paketler": []}
+            try:
+                k = extra._katalog_gerekli(root, now)
+            except extra.ExtraError as e:
+                print(f"bellek extra: {e}", file=sys.stderr)
+                k = {"paketler": []}
             paketler = k.get("paketler") or []
             lang = extra.dil()
             _out(args, paketler, "\n".join(
@@ -2157,6 +2157,9 @@ def cmd_setup(args) -> int:
     from .hosts import skills_builtin
     print(f"  motor: {install.EMBED_DIR}/ · hostlar: {', '.join(hosts)} · skill: {', '.join(skills_builtin.SKILLS)}")
     print("  Bu klasörde `claude`, `opencode`, `pi` ya da `omp` açmak yeterli. Codex için /hooks ile güven onayı ver.")
+    _kt = _katalog_oto_tazele(root)
+    if _kt:
+        print(f"  {_kt}")
     from . import senkron as _senkron
     if _senkron.otomatik_etkin(root) and _senkron.list_remotes(root):
         _sy = senkron_durum(root, utcnow())
@@ -2359,6 +2362,21 @@ def _update_kasa_tasi(root: Path) -> dict:
         return {"durum": "ertelendi", "neden": f"çalıştırılamadı ({type(e).__name__}); elle: bellek kasa tasi"}
 
 
+def _katalog_oto_tazele(root: Path) -> str:
+    """Kurulum ve sürüm güncellemesinde ek paket kataloğunu kendiliğinden çeker (0.95.0). Ağ yoksa önbellekten
+    sürer ve bunu söyler; hiçbir zaman komutu düşürmez. `BELLEK_GUNCELLEME=0` / `BELLEK_EXTRA=0` kapatır."""
+    from . import guncelleme
+    if os.environ.get("BELLEK_EXTRA", "").strip() == "0" or not guncelleme.ayar()["kontrol"]:
+        return ""
+    try:
+        d = extra.hazirla(root, utcnow(), max_yas_saat=0)
+    except Exception:  # noqa: BLE001
+        return ""
+    if d.get("tazelendi"):
+        return "ek paket kataloğu güncellendi"
+    return "ek paket kataloğu: " + (extra.onbellek_notu(d) or "ağ yok, katalog çekilemedi")
+
+
 def cmd_update(args) -> int:
     from .hosts import install
     from . import vcs
@@ -2394,6 +2412,7 @@ def cmd_update(args) -> int:
                 active_root = Path(kasa_res["yeni"])
         res["openchamber"] = _update_openchamber(active_root)
         res["ortak"] = _update_ortak(active_root)
+        res["katalog"] = _katalog_oto_tazele(active_root)
     hosts_line = ""
     if res.get("refreshed") is not None:
         n = len(res["refreshed"])
@@ -2410,6 +2429,8 @@ def cmd_update(args) -> int:
         hosts_line += f"\n  {res['openchamber']}"
     if res.get("ortak"):
         hosts_line += f"\n  {res['ortak']}"
+    if res.get("katalog"):
+        hosts_line += f"\n  {res['katalog']}"
     if not args.check:
         # S-131: en sonda, yeni kasanın motoruyla: bu süreç eski klasördeki motordan çalışıyor olabilir.
         from . import kasa
@@ -3264,6 +3285,13 @@ def cmd_sync(args) -> int:
         if cd["mod"] != _vcs.MOD_DALLI or cd["rol"] != _vcs.ROL_YONETICI:
             return 0
         args.otomatik = True
+    if (not human and not args.kontrol and not args.no_push and not getattr(args, "otomatik", False)
+            and senkron.otomatik_etkin(root)):
+        # 0.95.0: etkileşimsiz ortam (ajan, zamanlayıcı, servis) TTY aranmadan otomatik yoldan gönderir:
+        # private doğrulaması + fast-forward; ayar `senkron.otomatik=false` ile açıkça kapatılmadıkça.
+        args.otomatik = True
+        args.gecikme = 0
+        args._elle_oto = True
     if getattr(args, "otomatik", False):
         gecikme = max(0, min(int(getattr(args, "gecikme", 0) or 0), 600))
         if gecikme:
@@ -3291,6 +3319,9 @@ def cmd_sync(args) -> int:
         elif not res.get("ok"):
             print(f"bellek sync --otomatik: {res.get('push_hata') or res.get('push_engellendi') or 'başarısız'}",
                   file=sys.stderr)
+        elif getattr(args, "_elle_oto", False):
+            print("senkron: " + ("gönderildi" if res.get("push") else res.get("gonderim_gereksiz") or "güncel")
+                  + f" · {res.get('remote', '')}/{res.get('branch', '')}")
         return 0 if res.get("ok") else 1
     if not args.kontrol:
         _cihaz_yedek_oto(root)
@@ -3623,7 +3654,7 @@ def cmd_guncelleme(args) -> int:
         if guncelleme.ayar()["kontrol"] and os.environ.get("BELLEK_EXTRA", "").strip() != "0":
             # S-116: ek paket katalog notu günde en çok bir kez tazelenir; ayrık süreçte, en iyi çaba.
             try:
-                res = {**res, "extra": extra.tazele_gerekirse(find_vault(args.vault), now)}
+                res = {**res, "extra": extra.tazele_gerekirse(find_vault(args.vault), now, max_yas_saat=1)}
             except Exception:  # noqa: BLE001 — arka plan işi komutun çıkışını değiştirmez
                 pass
         _out(args, res, f"kontrol: {res}")

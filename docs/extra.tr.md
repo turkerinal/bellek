@@ -20,7 +20,7 @@ Bütün komutlar `--vault <dir>` ve `--json` kabul eder.
 | Komut | Ne yapar |
 | --- | --- |
 | `bellek extra guncelle` | Katalog deposunu klonlar/günceller, katalogu doğrular ve `<vault>/.bellek/extra/katalog.json` dosyasına yazar. Ağa çıkan tek komut grubu budur. |
-| `bellek extra liste` | Paketleri `ad (sürüm) — özet` biçiminde listeler. Özet, `LANG` `tr` ile başlıyorsa Türkçe, değilse İngilizce (hangisi varsa ona düşer). Katalog notu yoksa önce `guncelle` çalışır. |
+| `bellek extra liste` | Paketleri `ad (sürüm) — özet` biçiminde listeler. Özet, `LANG` `tr` ile başlıyorsa Türkçe, değilse İngilizce (hangisi varsa ona düşer). `liste`, `ara` ve `goster` katalog notu yoksa ya da 1 saatten eskiyse kataloğu kendiliğinden tazeler (0.95.0): bayat önbellek eski sürümü göstermez; ağ yoksa önbellekten çalışır ve bunu stderr'e yazar. Kurulum ve `bellek update`/`guncelleme uygula` da katalogu çeker. `BELLEK_EXTRA=0` hepsini kapatır. |
 | `bellek extra ara <sözcük...>` | Ad, tetik sözcükleri, özetler ve açıklamalarda arar (Türkçe katlamalı, büyük/küçük harf duyarsız). Eşleşmeleri `liste` gibi basar; eşleşmemek hata değildir. |
 | `bellek extra goster <ad>` | Ayrıntıların tamamını gösterir: özet, açıklama, gerekenler, kurulum dosyası ve kaynak depo. |
 | `bellek extra kur <ad> [--hedef DIR]` | Katalogu günceller, sonra paketi `DIR`'e (varsayılan: projeler klasörü + paket adı) kopyalar. Hedef varsa `--guncelle` verilmeden reddeder; verilince yalnız paketten gelen dosyaların üzerine yazar, senin dosyaların kalır. `.git` asla kopyalanmaz. Nereye kopyalandığını ve ajanın sonraki adımını basar. |

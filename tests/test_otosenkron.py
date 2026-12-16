@@ -176,7 +176,7 @@ class Kur(Base):
                 githubkur.kur(self.root, NOW, sahip="sahip", depo="depo")
         self.assertIn("PUBLIC", str(ctx.exception))
         self.assertEqual(senkron.list_remotes(self.root), [])
-        self.assertFalse(senkron.otomatik_etkin(self.root))
+        self.assertIsNone(__import__("bellek.gate", fromlist=["gate"]).load_policy_file(self.root).get("senkron"))  # 0.95.0: ayar yazılmadı (varsayılan açık, gönderim kapılarla korunur)
 
     def test_unknown_state_aborts(self):
         # gh yok, token yok → durum "bilinmiyor": kurulum başlamaz.
@@ -234,7 +234,7 @@ class Kur(Base):
             with self.assertRaises(githubkur.KurError) as ctx:
                 githubkur.kur(self.root, NOW, sahip="sahip", depo="depo")
         self.assertIn("gizlilik", str(ctx.exception))
-        self.assertFalse(senkron.otomatik_etkin(self.root))
+        self.assertIsNone(__import__("bellek.gate", fromlist=["gate"]).load_policy_file(self.root).get("senkron"))  # 0.95.0: ayar yazılmadı (varsayılan açık, gönderim kapılarla korunur)
         tip = git(self.bare, "rev-parse", "--verify", "-q", f"refs/heads/{self.branch}")
         self.assertNotEqual(tip.returncode, 0, "sır varken hiçbir şey gönderilmez")
 
@@ -269,6 +269,7 @@ class Otomatik(Base):
     def test_sync_auto_refused_when_disabled(self):
         self.write("Elle gönderilecek kayıt.")
         senkron.set_remote(self.root, str(self.bare))
+        senkron.otomatik_yaz(self.root, False, "origin")  # 0.95.0: varsayılan açık; yalnız açık kapatma reddeder
         with self.assertRaises(senkron.SyncError) as ctx:
             senkron.run_auto(self.root, NOW)
         self.assertIn("otomatik senkron açık değil", str(ctx.exception))
@@ -398,6 +399,8 @@ class Kanca(Base):
 
     def test_no_spawn_when_disabled_or_no_remote(self):
         calls, popen = self.fake_popen()
+        self.assertEqual(senkron.spawn_auto(self.root, NOW, popen=popen)["neden"], "uzak yok")  # varsayılan açık
+        senkron.otomatik_yaz(self.root, False, "origin")
         self.assertEqual(senkron.spawn_auto(self.root, NOW, popen=popen)["neden"], "kapalı")
         senkron.otomatik_yaz(self.root, True, "origin")
         self.assertEqual(senkron.spawn_auto(self.root, NOW, popen=popen)["neden"], "uzak yok")
@@ -548,7 +551,7 @@ class OnayAkisi(Base):
         self.assertEqual(rc, 0)
         st = onay.durum(self.root)
         self.assertEqual(st["durum"], "reddedildi")
-        self.assertFalse(senkron.otomatik_etkin(self.root))
+        self.assertIsNone(__import__("bellek.gate", fromlist=["gate"]).load_policy_file(self.root).get("senkron"))  # 0.95.0: ayar yazılmadı (varsayılan açık, gönderim kapılarla korunur)
         self.assertTrue(any(c["name"] == "github_kur" and c["labels"].get("sonuc") == "reddedildi"
                             for c in __import__("bellek.audit", fromlist=["audit"]).read_counters(self.root)))
 
@@ -937,6 +940,7 @@ class Gecis(Base):
 
     # ---- sınırlar ve hata yolları
     def test_pull_off_when_auto_disabled(self):
+        senkron.otomatik_yaz(self.root, False, "origin")
         self.assertEqual(senkron.baslangic_cek(self.root, NOW)["neden"], "kapalı")
 
     def test_pull_skipped_when_remote_unreachable_and_start_still_works(self):
