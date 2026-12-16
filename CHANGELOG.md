@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+## 0.96.0 — 2026-12-17
+
+Installed extra packages now update themselves, by default, with no command left for you to run.
+
+- **`bellek extra otomatik`** (run by the bellek-servis timer, never by a hook): for each package installed with
+  `bellek extra kur`, if the catalog's stable `X.Y.Z` is numerically higher than the installed one, the package is updated.
+  Equal, older, pre-release (`1.2.0-rc1`) and malformed versions are ignored. Copies that contain `.git` (development
+  copies) and folders `kur` never recorded are never touched.
+- **Safe apply.** Only the files about to be overwritten are backed up (`.bellek/extra/yedek/<ad>`); every copied file is
+  verified byte for byte. Any copy or verification failure restores the previous files automatically.
+- **Services.** A user service whose `WorkingDirectory` is inside the package is restarted and checked twice; if it does
+  not come up, files and service return to the previous version. For `telegram-yonlendirici` the update is postponed while
+  the job-tracking state (`durum.json`) is unreadable.
+- **Notices.** One short message per package and version (success or failure), queued by bellek-servis for Telegram.
+  Failures retry after 1 h, at most 3 times per version. No network: silent skip, tried again next round.
+- **Default on**, from first install and on existing installs. Off: `"extra_otomatik": false` in
+  `~/.config/bellek/guncelleme.json`, or `BELLEK_EXTRA=0` / `BELLEK_GUNCELLEME=0`.
+- `kurulu.json` now records `{hedef, surum}` per package (the old `{ad: hedef}` form is still read; copies recorded without a
+  version are not auto-updated until reinstalled with `kur --guncelle`).
+- Needs a human: OpenChamber plug-in packages load when OpenChamber restarts; that restart is left to you.
+
 ## 0.95.0 — 2026-12-16
 
 Routine automation is on by default, from first install, with no commands left for you to run by hand.
