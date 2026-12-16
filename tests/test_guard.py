@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+import unittest
 from pathlib import Path
 from unittest import mock
 
@@ -475,6 +476,8 @@ class Approve(VcsCase):
         self.w(draft("Sunucu portu 2222 zeplin."))
         vcs.init(self.root, NOW)
 
+    @unittest.skipIf(os.path.lexists("/etc/bellek-uzak-onay.json"),
+                     "alt süreç gerçek /etc uzak onay ayarını görür ve kullanıcının Telegram'ına istek gönderirdi")
     def test_cli_refused_without_terminal(self):
         write_policy(self.root, loosened())
         env = {**os.environ, **ISOLATED, "BELLEK_VAULT": str(self.root)}

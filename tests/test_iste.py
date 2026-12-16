@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import subprocess
 import tempfile
@@ -339,6 +340,12 @@ class TestIste(Ortam):
 class TestTelegram(Ortam):
     """Uçtan uca: ajan ister → Telegram'da düğme / PIN tuş takımı → motor bir kez çalıştırır."""
 
+    def setUp(self):
+        super().setUp()
+        m = mock.patch.object(pin, "_dokumu_kapat", lambda: None)  # gerçek prctl test sürecini körleştirir
+        m.start()
+        self.addCleanup(m.stop)
+
     def iste(self, *argv):
         uzakonay.kur([SOHBET], TOKEN)
         sonuc = {}
@@ -366,29 +373,55 @@ class TestTelegram(Ortam):
         self.assertEqual(sonuc["rc"], 0)
         self.assertEqual(self.izler()[1:], ["release", "create", "v1"])
 
-    def test_pin(self):
-        pin_kur(self)
-        t, sonuc, ist = self.iste("gh", "repo", "delete", "ben/proje", "--yes")
-        self.assertEqual(ist["seviye"], "pin")
-        self.assertEqual(self.bas(ist, self.tg.anahtar(ist["id"])), "pin_istendi")
-        self.assertIsNone(self.izler())
-        for a in self.tg.tuslar(DOGRU_PIN):
-            son = self.bas(ist, a)
-        self.assertEqual(son, "onaylandi")
-        t.join(10)
+    def kod(self, iid):
+        for m in reversed(self.tg.mesajlar):
+            if "Onay kodu" in m["metin"] and any(f"|{iid}|" in cb for _, cb in m["dugmeler"]):
+                return re.search(r"Onay kodu: (\d{4})", m["metin"]).group(1)
+        self.fail("kod mesajı yok")
+
+    def tus(self, ist, girilen):
+        m = next(m for m in reversed(self.tg.mesajlar) if any(e == "✅ Tamam" for e, _ in m["dugmeler"]))
+        harita = {e: cb.split("|")[3] for e, cb in m["dugmeler"]}
+        return [self.bas(ist, harita[c]) for c in [*girilen, "✅ Tamam"]]
+
+    def test_pin_duzeyi_pin_kurulmadan_telegram_kodla(self):
+        """PIN kurulu DEĞİL: Onayla + Telegram'a gelen rastgele kod; ajanın çıktısında kod yok."""
+        import contextlib
+        import io
+        err, out = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+            t, sonuc, ist = self.iste("gh", "repo", "delete", "ben/proje", "--yes")
+            self.assertEqual(ist["seviye"], "kod")
+            self.assertEqual(self.bas(ist, self.tg.anahtar(ist["id"])), "kod_gonderildi")
+            self.assertIsNone(self.izler())  # Onayla tek başına çalıştırmaz
+            kod = self.kod(ist["id"])
+            self.assertEqual(self.tus(ist, kod)[-1], "onaylandi")
+            t.join(10)
         self.assertEqual(sonuc["rc"], 0)
         self.assertEqual(self.izler()[1:], ["repo", "delete", "ben/proje", "--yes"])
+        self.assertNotRegex(err.getvalue() + out.getvalue() + str(sonuc), rf"(?<![0-9A-Za-z_-]){kod}(?![0-9A-Za-z_-])")
 
-    def test_belirteci_bilen_ajan_pinsiz_onaylayamaz(self):
-        """Bot belirteciyle mesajı (Onayla anahtarını) gören süreç: PIN düzeyinde onay çıkmaz, 3 denemede istek yanar."""
-        pin_kur(self)
+    def test_belirteci_bilen_ajan_kodsuz_onaylayamaz(self):
+        """Bot belirteciyle mesajı (Onayla anahtarını) gören süreç: kod olmadan onay çıkmaz, 3 denemede istek yanar."""
         t, sonuc, ist = self.iste("gh", "repo", "delete", "ben/proje", "--yes")
         self.bas(ist, self.tg.anahtar(ist["id"]))
-        yanit = [self.bas(ist, a) for dene in ("000000", "111111", "222222") for a in self.tg.tuslar(dene)]
+        kod = self.kod(ist["id"])
+        yanlis = [f"{n:04d}" for n in range(3) if f"{n:04d}" != kod]
+        yanit = [self.tus(ist, d)[-1] for d in (yanlis + ["9999"])[:3]]
         self.assertNotIn("onaylandi", yanit)
         t.join(10)
         self.assertEqual(sonuc["rc"], 1)
         self.assertIsNone(self.izler())
+
+    def test_root_pin_komutu_telegramdan_sorulmaz(self):
+        """`iste` root komutu PIN'li yardımcıyı kullanır: Telegram kodu PIN sağlayamaz, istek hiç açılmaz."""
+        pin_kur(self, calistir=True)
+        uzakonay.kur([SOHBET], TOKEN)
+        with mock.patch.object(yetki, "_human_tty", return_value=False), \
+                mock.patch.dict(os.environ, {"DISPLAY": "", "WAYLAND_DISPLAY": ""}):
+            with self.assertRaises(GithubYazError):
+                self.calistir("sudo", "-n", "pacman", "-Syu")
+        self.assertEqual(self.tg.mesajlar, [])
 
 
 class TestKapi(Ortam):

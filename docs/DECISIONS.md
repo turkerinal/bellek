@@ -1465,6 +1465,23 @@ listesi vardır (tanınmayan iş sorulur); vault'ta izin/kanca dosyasına dokuna
 karakterler onayda görünür. Reddedilen seçenek: kapıları kaldırıp yalnız Telegram'a güvenmek; tek dokunuş aynı kullanıcıdaki süreçten
 taklit edilebildiği için geri alınamaz işlerde yetmez. Kalan riskler: docs/RESIDUAL-RISK.md "Approval channel".
 
+**S-146: Telegram'da PIN düzeyi rastgele 4 haneli kodla, PIN kurmadan (2026-12-16, 0.94.0).** Kullanıcı sabit PIN'i kendisinin
+belirlemesini istemedi (güvenlik olayı yok, yalnız kullanım): PIN düzeyindeki işte Telegram'a rastgele 4 haneli kod gelsin,
+aynısını yazınca (ya da tuşlayınca) onaylansın. Geçmiş: S-142 (0.91) aynı fikri getirmişti; S-144 (0.93) kaldırdı, çünkü kod
+aynı sohbete gelip oraya yazıldığından belirteci okuyan ajana karşı bir şey kanıtlamıyordu ve PIN kurulu değilken Telegram
+bu işleri hiç onaylamıyordu. Karar: kullanıcının istediği akış geri geldi ama 0.91'in açıklarını taşımadan. Motor kodu
+KENDİ üretir (`secrets.randbelow`), yalnız izinli sohbete gönderir, ajana hiçbir yerden vermez (çıktı, istek dosyası, soket
+yanıtı, denetim, bellek kaydı), kod mesajı kapanışta düzenlenip sohbetten silinir; kod tek kullanımlık, 5 dakikalık, isteğe ve
+sohbete bağlı, istek başına 3 deneme (yazı ve tuş takımı ortak; Onayla'ya yeniden basmak kodu da hakkı da yenilemez),
+sabit zamanlı karşılaştırma; kodu tutan süreç `PR_SET_DUMPABLE=0` yapılır. Telegram'a ulaşılamazsa onay çıkmaz; yalnız uzak
+kanal varsa açık hata (sessiz bekleme yok). Onayla düğmesi PIN düzeyinde asla tek başına onaylamaz. `seviye` artık `dugme`
+ya da `kod`; 0.93'ün PIN tuş takımı Telegram'dan kalktı (PIN yalnız masaüstü/terminal ve `iste` root komutları için isteğe
+bağlı). `iste` root komutu gerçek PIN'li yardımcıyı kullandığından Telegram'dan sorulmaz (`baglam.root_pin`). Kabul edilen
+risk (OC-2): kod, sohbete erişimi kanıtlar; belirteci okuyup `getUpdates` yarışını kazanan süreç yazılan rakamı görüp önce
+gönderebilir, ama yalnız kullanıcının zaten yanıtladığı isteği onaylatır (anahtar+kod+sohbet+özet o isteğe bağlı); başka bir
+isteği onaylatamaz, kodu kullanıcı yazmadan öğrenemez. Yönlendirici 0.10.0 gerekir; eski yönlendirici bu motorla eşlenmez.
+MINOR sürüm: protokol seviyesi ve kullanıcıya görünen onay akışı değişti.
+
 **S-145: tur ekinde konuların payı sınırlı (2026-12-14, 0.93.0).** Ölçüm (gerçek mesajlar, kasa kopyasında yeniden
 oynatma): mesajda adı geçen kalabalık konu (27 kural) eki en yeni kurallarıyla dolduruyor, 421 turun 98'inde arama
 bütçesiz kalıyordu. Karar: konular bütçenin en çok 0,67'sini alır (`topic_share_max`); sığmayan konunun kuralları aramada

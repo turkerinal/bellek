@@ -36,30 +36,39 @@ same command.
 To let the agent publish releases of chosen repositories without asking, add them to `policy.json` yourself:
 `"onaysiz_yayin": ["owner/repo"]`. It covers only `gh release create`, `upload` and `edit`.
 
-## PIN
+## PIN-level jobs on Telegram: a random 4-digit code (S-146)
 
-Set it once, in your own terminal: `./bellek pin kur` (also changes it), `./bellek pin durum`, `./bellek pin kaldir`.
-It is 6 to 12 digits and is checked by a small root-owned helper (`/usr/local/libexec/bellek-pin`), so an agent running
-as you can neither read the stored hash nor try PINs offline. Five wrong PINs lock it for 15 minutes, then longer each
-time, up to 24 hours. `kur` also asks whether root commands requested by the agent may run with the PIN; the default is
-no.
+No PIN is needed. When a PIN-level job asks on Telegram, you press ✅ Onayla and bellek sends **a random 4-digit code to
+that same chat**. Type the same four digits into the chat, or tap them on the keypad under the code and press ✅ Tamam.
+The router deletes the digits you typed and never passes them to the assistant or the log.
 
-You enter the PIN in the desktop window, at the terminal prompt, or on a button keypad that bellek sends to Telegram.
-The keys carry random codes made for that one request, so the PIN is never a chat message, and the router neither stores
-nor logs what you press. Never type the PIN into the chat.
+- The code is made for that one request and that one chat, with a cryptographic random generator. It works once, for
+  5 minutes at most; after that the request is cancelled.
+- 3 wrong codes (typed and keypad count together) cancel the request. Pressing Onayla again does not renew the code or the
+  tries. Five wrong keys or codes in 15 minutes lock the channel for 15 minutes. The comparison is constant-time.
+- bellek sends the code itself, only to the allow-listed chat, and never to the agent that asked: not in its output, the
+  request file, the socket answer, the audit or any memory record. When the request closes, the code message is edited
+  and the code is gone from the chat.
+- If Telegram cannot be reached, no approval comes out: with no desktop window or terminal the agent gets an error and you
+  approve at the computer. A button never approves a PIN-level job by itself.
+- A root command run through `bellek iste` uses the root PIN helper, which needs a real PIN: it is asked only at the
+  computer, never on Telegram.
 
-Until a PIN is set, PIN-level jobs cannot be approved from Telegram (the message says why); on the desktop and in the
-terminal they are asked as a plain yes/no with a warning.
+An optional PIN (`./bellek pin kur`, `./bellek pin durum`, `./bellek pin kaldir`) still exists for the desktop window, the terminal and
+root commands through `bellek iste`. It is 6 to 12 digits and is checked by a small root-owned helper
+(`/usr/local/libexec/bellek-pin`); five wrong PINs lock it for 15 minutes, then longer. Without a PIN, PIN-level jobs are
+asked at the desktop and in the terminal as a plain yes/no with a warning.
 
 ## Turning Telegram approval on
 
 Off by default. In your own terminal only: `./bellek uzak-onay kur --sohbet <chat id>`, `./bellek uzak-onay durum`,
 `./bellek uzak-onay kapat` (without `--sohbet`, `kur` lists the known chats to pick from); `./bellek uzak-onay bekleyenler`
-lists waiting requests. It needs telegram-yonlendirici 0.8.0 or later; the PIN keypad needs 0.9.0 or later.
+lists waiting requests. It needs telegram-yonlendirici 0.8.0 or later for one-tap jobs; PIN-level jobs need 0.10.0 or later (older routers cannot
+use the keypad and must not be paired with this engine).
 The settings live in the root-owned `/etc/bellek-uzak-onay.json` (S-141).
 
 Requests are single-use, expire (default 10 minutes), are bound to a SHA-256 digest of their content and accept answers
-only from allow-listed chats. Three wrong PINs burn a request. Five wrong keys in 15 minutes lock the channel for 15
+only from allow-listed chats. Three wrong codes burn a request. Five wrong keys in 15 minutes lock the channel for 15
 minutes. The approval text is never cut: a long one is split into several messages, and one over 14,000 characters is not
 asked remotely. Every event is audited and nothing is approved by itself.
 
@@ -68,11 +77,15 @@ asked remotely. Every event is audited and nothing is approved by itself.
 - A one-tap approval proves access to the approval channel, not knowledge of a secret. A process running as you that
   already executes arbitrary code can read the bot token and race the router for a button press, or fake a desktop
   answer. One-tap jobs are limited to reversible ones for that reason.
-- Such a process cannot approve a PIN job on its own, but it could steal the PIN while you enter it: Telegram reports each
-  press together with the keypad, so whoever holds the bot token and races the router can read it, and a fake keypad or a
-  modified copy of bellek can ask for it. Enter the PIN only for a request you expect; entering it at the computer keeps
-  it away from the bot token. If in doubt, change it with `./bellek pin kur`.
+- **The code proves access to the Telegram chat, not a secret you know.** The code arrives in the same chat you answer in.
+  A process that runs as you, reads the bot token and races the router for `getUpdates` sees the button press and then
+  the digits you type, and can submit them first. What it gets that way is only approval of the very request you were
+  answering (the key, the code, the chat and the digest are bound to it); it cannot approve another request, cannot learn
+  the code before you act (bot messages are never delivered through `getUpdates`), and cannot brute-force: the key is
+  needed to even try and there are 3 tries. Anyone holding your unlocked Telegram can approve. Answer only requests you
+  expect, and read the command in the message first.
 - An approved script file is shown by name and hash, not by content.
-- An agent can lock the PIN by failing on purpose; run `./bellek pin kur` again to clear it.
+- An agent that knows the bot token can burn tries or lock the channel for 15 minutes by sending wrong keys: a denial of
+  service, never an approval. The optional PIN can be locked the same way; `./bellek pin kur` clears it.
 
 Threat model and protocol in detail: [uzak-onay.tr.md](uzak-onay.tr.md).
