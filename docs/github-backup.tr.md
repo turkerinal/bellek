@@ -32,12 +32,12 @@ Her gönderimden önce deponun private olduğu yeniden doğrulanır (1 saat önb
 başarılı doğrulama 7 günden yeniyse gönderilir). Depo public çıkarsa gönderim durur, otomatik senkron
 kapanır ve `bellek doctor` HATA verir. Doğrulama platformdan bağımsızdır (elle `bellek sync` dahil): GitHub'da
 API, öteki sunucularda (GitLab, Gitea, kendi sunucun) ve API'ye ulaşılamadığında depo kimlik bilgisi olmadan okunmaya
-çalışılır; okunabiliyorsa depo herkese açıktır ve gönderilmez. Denetimsiz olan yalnız yerel yol/`file://` uzağıdır. Kapatmak: `./bellek senkron otomatik --kapat` (onaysız; güvenli).
+çalışılır; okunabiliyorsa depo herkese açıktır ve gönderilmez. Denetimsiz olan yalnız yerel yol/`file://` uzağıdır. Otomatik senkron **varsayılan açıktır** (yeni kurulumda ve var olan kasalarda): `policy.json`da `senkron` kaydı yoksa açık sayılır; yalnız açık `senkron.otomatik=false` kapatır. Zorla göndermez: uzakla çakışma açık hatadır; kimlik yoksa ya da uzağa erişilemezse iş bozulmaz, hata `bellek senkron durum` ve `bellek doctor`da görünür. Kapatmak: `./bellek senkron otomatik --kapat` (onaysız; güvenli).
 
 ```bash
 bellek gizlilik                 # push ÖNCESİ kontrol: sır, mutlak ev yolu, e-posta
 bellek gizlilik --path <dizin>  # aynı push öncesi kontrol herhangi bir git deposunda (vault gerekmez)
-bellek sync                     # elle: getir, birleştir, gönder (push yalnız terminalden)
+bellek sync                     # getir, birleştir, gönder (ajan/zamanlayıcı/servisten de, terminal gerekmez; yalnız fast-forward)
 bellek github durum             # onay durumu + son senkron
 ```
 

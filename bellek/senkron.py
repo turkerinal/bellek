@@ -453,8 +453,8 @@ def run(root: Path, now: str, *, kontrol: bool = False, push: bool = False, remo
     return res
 
 
-PUSH_ENGEL = ("gönderim (push) yalnız kullanıcının etkileşimli terminalinde yapılır; "
-              "bellek içeriği hazır, göndermek için terminalde `bellek sync`")
+PUSH_ENGEL = ("bu çağrıda gönderim yok: otomatik senkron kapalı (açıkça kapatılmış) ya da `--no-push`; "
+              "açmak için `bellek senkron otomatik --ac`, tek seferlik için terminalde `bellek sync`")
 
 
 def _gonder(root: Path, res: dict, rem: str, url: str | None, now: str, hedef: str) -> bool:
@@ -1029,7 +1029,9 @@ def save_state(root: Path, st: dict) -> None:
 
 
 def otomatik_ayar(root: Path) -> dict:
-    """`policy.json` → {"otomatik": bool, "uzak": "origin"}. Okunamayan politika = KAPALI (fail-closed)."""
+    """`policy.json` → {"otomatik": bool, "uzak": "origin"}. Anahtar YOKSA VARSAYILAN AÇIK (0.95.0: rutin otomasyon
+    en baştan açık; gönderim yine yalnız private doğrulanan uzağa, fast-forward). Yalnız açıkça `false` kapatır.
+    Okunamayan politika = KAPALI (fail-closed)."""
     from . import gate
     try:
         pol = gate.load_policy_file(root) or {}
@@ -1037,8 +1039,8 @@ def otomatik_ayar(root: Path) -> dict:
         return {"otomatik": False, "uzak": "origin", "hata": "policy.json okunamadı"}
     v = pol.get(AYAR)
     if not isinstance(v, dict):
-        return {"otomatik": False, "uzak": "origin"}
-    return {"otomatik": v.get("otomatik") is True,
+        return {"otomatik": True, "uzak": "origin", "varsayilan": True}
+    return {"otomatik": v.get("otomatik") is not False,
             "uzak": v.get("uzak") if isinstance(v.get("uzak"), str) and v.get("uzak") else "origin"}
 
 

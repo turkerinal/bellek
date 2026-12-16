@@ -33,12 +33,12 @@ Before every push, it re-verifies that the repository is private (1-hour cache, 
 successful verification is less than 7 days old). If the repository turns out to be public, pushing stops, automatic sync
 is turned off and `bellek doctor` reports an ERROR. Verification is platform-independent (including manual `bellek sync`): on GitHub via the
 API; on other servers (GitLab, Gitea, your own server) and when the API is unreachable, it tries to read the repository without credentials;
-if it can be read, the repository is public and nothing is pushed. Only a local path/`file://` remote is unchecked. To turn it off: `./bellek senkron otomatik --kapat` (no approval needed; safe).
+if it can be read, the repository is public and nothing is pushed. Only a local path/`file://` remote is unchecked. Automatic sync is **on by default** (from a fresh install and on existing vaults): no `senkron` entry in `policy.json` means on; only an explicit `senkron.otomatik=false` turns it off. It never force-pushes: a conflict with the remote is an explicit error, and a missing credential or unreachable remote shows as an error in `bellek senkron durum` and `bellek doctor` without breaking the work. To turn it off: `./bellek senkron otomatik --kapat` (no approval needed; safe).
 
 ```bash
 bellek gizlilik                 # check BEFORE push: secrets, absolute home paths, e-mail
 bellek gizlilik --path <dir>    # same pre-push check on any git repository (no vault required)
-bellek sync                     # manual: fetch, merge, push (push only from the terminal)
+bellek sync                     # fetch, merge, push (also from agent/timer/service: no terminal needed; fast-forward only)
 bellek github durum             # approval status + last sync
 ```
 

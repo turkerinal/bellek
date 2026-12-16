@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
@@ -258,10 +259,46 @@ def tazele_gerekirse(root: Path, now: str, max_yas_saat: float = 24) -> dict:
 
 
 
+ACIK_YAS_SAAT = 1  # açık komutlar (liste/ara/goster) katalog bundan eskiyse kendiliğinden tazeler
+
+
+def hazirla(root: Path, now: str, max_yas_saat: float = ACIK_YAS_SAAT) -> dict:
+    """Açık komutlar için kataloğu hazırlar (0.95.0): yok ya da `max_yas_saat`ten eskiyse tazeler. Ağ yoksa
+    önbellekten çalışır ve bunu söyler. `BELLEK_EXTRA=0` tazelemeyi kapatır.
+    Dönüş: {"tazelendi", "onbellekten", "neden", "yas_saat"?}; katalog hiç yoksa `onbellekten` False."""
+    root = Path(root)
+    k = katalog(root)
+    yas = _yas_saat(k.get("guncellendi"), now) if k is not None else None
+    if os.environ.get("BELLEK_EXTRA", "").strip() == "0":
+        return {"tazelendi": False, "onbellekten": k is not None, "neden": "kapalı"}
+    if k is not None and yas is not None and 0 <= yas < max_yas_saat:
+        return {"tazelendi": False, "onbellekten": False, "neden": "taze"}
+    try:
+        guncelle(root, now)
+    except Exception:  # noqa: BLE001 — ağ/depo hatası komutu düşürmez; önbellek varsa o kullanılır
+        return {"tazelendi": False, "onbellekten": k is not None, "neden": "ulaşılamadı",
+                **({"yas_saat": round(yas, 1)} if yas is not None else {})}
+    return {"tazelendi": True, "onbellekten": False, "neden": "yok" if k is None else "eski"}
+
+
+def onbellek_notu(durum: dict) -> str | None:
+    if durum.get("onbellekten") and durum.get("neden") == "ulaşılamadı":
+        yas = durum.get("yas_saat")
+        return ("katalog kaynağına ulaşılamadı; önbellekten gösteriliyor"
+                + (f" (yaş ~{yas} saat)" if yas is not None else ""))
+    return None
+
+
 def _katalog_gerekli(root: Path, now: str | None = None) -> dict:
+    now = now or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    durum = hazirla(root, now)
     k = katalog(root)
     if k is None:
-        raise ExtraError("ek paket kataloğu yok; önce `bellek extra guncelle` çalıştır", 1)
+        raise ExtraError("ek paket kataloğu alınamadı (ağ ya da kaynak yok); ağ gelince kendiliğinden denenir",
+                         1)
+    nt = onbellek_notu(durum)
+    if nt:
+        print(f"bellek extra: {nt}", file=sys.stderr)
     return k
 
 

@@ -209,18 +209,21 @@ class TwoDevices(SyncCase):
         self.assertEqual(self.tip(), tip)
         self.assertEqual(git(self.b, "status", "--porcelain").stdout.strip(), "")
 
-    def test_cli_sync_refuses_push_without_terminal(self):
+    def test_cli_sync_refuses_push_when_auto_explicitly_off(self):
+        """0.95.0: TTY şartı kalktı; gönderimi yalnız `senkron.otomatik=false` (açık kapatma) engeller."""
         self.write(self.a, "A terminal limanı.")
         self.sync(self.a, push=True)
         tip_before = self.tip()
         self.write(self.b, "B terminal feneri.")
+        senkron.otomatik_yaz(self.b, False, "origin")
+        vcs.commit(self.b, NOW, "bellek: otomatik kapalı", trusted=(vcs.POLICY_FILE,))
         env = {**os.environ, "BELLEK_VAULT": str(self.b)}
         env.pop("CLAUDECODE", None)
         env.pop("CODEX_SANDBOX", None)
         r = subprocess.run([sys.executable, str(BIN), "sync"], capture_output=True, text=True,
                            timeout=120, env=env, stdin=subprocess.DEVNULL)
         self.assertEqual(r.returncode, 0, r.stderr[-400:])
-        self.assertIn("yalnız kullanıcının etkileşimli terminalinde", r.stdout)
+        self.assertIn("otomatik senkron kapalı", r.stdout)
         self.assertEqual(self.tip(), tip_before)  # ajan/başsız oturum göndermedi
         self.assertNotEqual(git(self.b, "rev-parse", "HEAD").stdout.strip(), self.tip())
         self.assertEqual(self.doctor_errors(self.b), [])

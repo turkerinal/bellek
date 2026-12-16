@@ -285,6 +285,14 @@ class ProbeTest(SistemBase):
 
 
 class DetachedTriggerTest(SistemBase):
+    def setUp(self):
+        super().setUp()
+        # 0.95.0: otomatik senkron varsayılan açık; bu testler yalnız sistem taramasının ayrık tetiğini sayar.
+        from bellek import senkron
+        p = mock.patch.object(senkron, "otomatik_etkin", return_value=False)
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_session_start_spawns_detached_once_when_no_cache_and_never_blocks(self):
         calls = []
 

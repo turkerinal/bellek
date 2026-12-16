@@ -403,6 +403,15 @@ def uygula(root: Path, run=None) -> dict:
                             cwd=str(doc_root), timeout=300)
     out = {"tamam": tamam, "kaynak": str(src), "etiket": etiket, "imza": imza, "adimlar": adimlar,
            "uyarilar": uyarilar}
+    if tamam and run is subprocess.run and os.environ.get("BELLEK_EXTRA", "").strip() != "0":
+        # 0.95.0: sürüm güncellemesinde ek paket kataloğu da kendiliğinden çekilir (en iyi çaba; ağ yoksa önbellek).
+        try:
+            from . import extra
+            from datetime import datetime, timezone
+            d = extra.hazirla(doc_root, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), max_yas_saat=0)
+            out["katalog"] = "güncellendi" if d.get("tazelendi") else (extra.onbellek_notu(d) or d.get("neden"))
+        except Exception:  # noqa: BLE001
+            pass
     if kasa_yeni:
         out["kasa_yeni"] = kasa_yeni
     return out

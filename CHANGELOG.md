@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+## 0.95.0 — 2026-12-16
+
+Routine automation is on by default, from first install, with no commands left for you to run by hand.
+
+- **Vault push without a terminal.** `bellek sync` from an agent, timer or service now pushes through the automatic path
+  (private-repo check, fast-forward only, never force). The interactive-terminal requirement is gone. A conflict with the
+  remote is an explicit error; a missing credential or unreachable remote shows in `bellek senkron durum` and
+  `bellek doctor` and never breaks the work.
+- **`senkron.otomatik` defaults to on.** A missing entry in `policy.json` now means on (fresh installs and existing vaults);
+  only an explicit `false` (`bellek senkron otomatik --kapat`) turns it off. An unreadable policy still fails closed.
+  `--no-push` still skips the push.
+- **Extra-package catalog refreshes itself.** `bellek extra liste/ara/goster` refresh a missing or >1 h old catalog; without
+  network they use the cache and say so. Setup, `bellek update` and `bellek guncelleme uygula` pull the catalog too.
+  No more stale versions such as 0.8.0 shown from an old cache. `BELLEK_EXTRA=0` opts out.
+- Fix: `H-87745eb2` (NameError in `cli/setup`) came from an intermediate build of this change (missing import) and is fixed
+  with a regression test.
+- Not automated (needs a human): BotFather token, Telegram `/start`, device-lead approval in your own terminal. Updating
+  installed extra packages is not automated yet (proposal: separate change).
+
 ## 0.94.0 — 2026-12-16
 
 On Telegram, jobs that need the PIN now ask for a random 4-digit code instead, so you do not have to set a PIN (S-146).
