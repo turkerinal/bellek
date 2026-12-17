@@ -3332,6 +3332,9 @@ def cmd_git(args) -> int:
         except senkron.SyncError as e:
             print(f"bellek: {e}", file=sys.stderr)
             return 1
+        # S-151: adresi kullanıcı kendi terminalinden değiştirdi: eski sabit hedef silinir, ilk gönderimde yenisi
+        # sabitlenir.
+        res["sabit_hedef_silindi"] = senkron.hedef_sil(root)
         _out(args, res, f"uzak: {res['remote']} → {res['url']}\nUYARI: {res['uyari']}")
         return 0
     try:
@@ -3746,6 +3749,41 @@ def cmd_guncelleme(args) -> int:
     return 0
 
 
+def _senkron_hedef(args, root: Path, now: str) -> int:
+    """S-151: kasanın gönderildiği sabit depo. Göstermek serbest; `--sabitle` yalnız kullanıcının kendi terminalinden
+    (otonom mod dahil ajan oturumundan reddedilir, onay sorusu da sorulmaz)."""
+    from . import senkron, vcs as _vcs
+    if not _vcs.is_repo(root) or not senkron.list_remotes(root):
+        print("bellek senkron hedef: uzak depo yok; önce `bellek github kur`", file=sys.stderr)
+        return 1
+    try:
+        rem = senkron.resolve_remote(root, args.remote or senkron.otomatik_ayar(root)["uzak"])
+    except senkron.SyncError as e:
+        print(f"bellek senkron hedef: {e}", file=sys.stderr)
+        return 1
+    if not args.sabitle:
+        sabit = senkron.hedef_oku(root)
+        e = senkron.etkin_hedef(root, rem)
+        d = {"uzak": rem, "sabit": sabit, "simdiki": e["slug"], "adresler": e["urls"], "yerel": e["yerel"]}
+        sab = ("bozuk (gönderim durur)" if sabit and sabit.get("bozuk") else
+               sabit["slug"] if sabit else "yok (ilk gönderimde sabitlenir)")
+        uy = "" if not sabit or sabit.get("bozuk") or e["yerel"] or sabit["slug"] == e["slug"] else \
+            "\nUYARI: şimdiki hedef sabitten farklı; gönderim durur. Değişikliği sen yaptıysan: ./bellek senkron hedef --sabitle"
+        _out(args, d, f"sabit hedef: {sab}\nşimdiki hedef ({rem}): {e['slug'] or ('yerel' if e['yerel'] else '?')}{uy}")
+        return 0
+    if not _interactive_human():
+        print("bellek senkron hedef --sabitle: yalnız kullanıcının kendi terminalinden çalışır; ajan oturumundan "
+              "(otonom mod dahil) reddedildi. Kendi terminalinde: ./bellek senkron hedef --sabitle", file=sys.stderr)
+        return 1
+    try:
+        res = senkron.hedef_sabitle(root, rem, now)
+    except senkron.SyncError as e:
+        print(f"bellek senkron hedef: {e}", file=sys.stderr)
+        return 1
+    _out(args, res, f"gönderim hedefi sabitlendi: {res['sabit']['slug']} (kasa yalnız bu depoya gönderilir)")
+    return 0
+
+
 def cmd_senkron(args) -> int:
     """`bellek senkron otomatik|durum`: otomatik senkron onayı (S-61). Kapatmak onaysızdır (güvenli)."""
     from . import onay, senkron
@@ -3755,6 +3793,8 @@ def cmd_senkron(args) -> int:
         sy = senkron_durum(root, now)
         _out(args, sy, "\n".join(_senkron_lines(sy)))
         return 0
+    if args.op == "hedef":
+        return _senkron_hedef(args, root, now)
     if args.kapat:
         ayar = senkron.otomatik_ayar(root)
         if not ayar["otomatik"]:
@@ -5079,8 +5119,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="tasi: taşımadan sonra eski klasörü silme (BELLEK_KASA_ESKI_KALSIN=1 ile aynı)")
     s.add_argument("--izlenmeyen-kalsin", action="store_true",
                    help="tasi: git'in izlemediği dosyalar eski klasörde kalsın (yoksa taşıma durur)")
-    s = p("senkron", cmd_senkron, "otomatik senkron: durum | otomatik --ac (insan onayı) | --kapat")
-    s.add_argument("op", choices=("durum", "otomatik"))
+    s = p("senkron", cmd_senkron, "otomatik senkron: durum | otomatik --ac (insan onayı) | --kapat | hedef [--sabitle]")
+    s.add_argument("op", choices=("durum", "otomatik", "hedef"))
+    s.add_argument("--sabitle", action="store_true",
+                   help="hedef: şimdiki depoyu gönderim hedefi olarak sabitle (yalnız kendi terminalinden)")
     s.add_argument("--ac", action="store_true", help="otomatik senkronu AÇ (insan onayı: TTY ya da --bekle)")
     s.add_argument("--kapat", action="store_true", help="otomatik senkronu KAPAT (onaysız; kapatmak güvenli)")
     s.add_argument("--bekle", action="store_true", help="onay penceresini ayrık süreçte SÜRESİZ aç")

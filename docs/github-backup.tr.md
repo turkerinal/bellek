@@ -34,6 +34,8 @@ kapanır ve `bellek doctor` HATA verir. Doğrulama platformdan bağımsızdır (
 API, öteki sunucularda (GitLab, Gitea, kendi sunucun) ve API'ye ulaşılamadığında depo kimlik bilgisi olmadan okunmaya
 çalışılır; okunabiliyorsa depo herkese açıktır ve gönderilmez. Denetimsiz olan yalnız yerel yol/`file://` uzağıdır. Otomatik senkron **varsayılan açıktır** (yeni kurulumda ve var olan kasalarda): `policy.json`da `senkron` kaydı yoksa açık sayılır; yalnız açık `senkron.otomatik=false` kapatır. Zorla göndermez: uzakla çakışma açık hatadır; kimlik yoksa ya da uzağa erişilemezse iş bozulmaz, hata `bellek senkron durum` ve `bellek doctor`da görünür. Kapatmak: `./bellek senkron otomatik --kapat` (onaysız; güvenli).
 
+Kasa yalnız kendi deposuna gider (S-151). Depo ilk gönderimde sabitlenir; her gönderimden önce bellek, gönderimin gerçekten nereye gideceğini (`insteadOf` uygulanmış) git'e sorar ve sabit depo değilse soru sormadan, nedenini yazarak reddeder. Ortam değişkeniyle verilen git ayarları (`GIT_CONFIG_GLOBAL`, `HOME`, `XDG_CONFIG_HOME`, `GIT_SSH_COMMAND` gibi) kasa senkronuna uygulanmaz. Kasayı bilerek başka depoya taşımak için kendi terminalinde `./bellek senkron hedef --sabitle` çalıştır; ajan oturumu, otonom mod dahil, bunu yapamaz. `./bellek senkron hedef` sabit ve şimdiki hedefi gösterir.
+
 ```bash
 bellek gizlilik                 # push ÖNCESİ kontrol: sır, mutlak ev yolu, e-posta
 bellek gizlilik --path <dizin>  # aynı push öncesi kontrol herhangi bir git deposunda (vault gerekmez)

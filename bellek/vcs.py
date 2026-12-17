@@ -54,7 +54,7 @@ SAFE_CFG = ("-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=")
 
 # Depo/çalışma ağacı/indeks seçen ya da kod çalıştırabilen ortam değişkenleri alt sürece GEÇMEZ: bellek bir git
 # kancasından/alias'ından çağrılırsa `-C <vault>` GIT_DIR tarafından ezilir, vault dosyaları başka depoya commit
-# olurdu (S-74 B-1). `GIT_CONFIG_GLOBAL/NOSYSTEM`, `GIT_SSH_COMMAND`, `GIT_ASKPASS` kullanıcı ayarıdır: korunur.
+# olurdu (S-74 B-1). `GIT_CONFIG_GLOBAL/NOSYSTEM`, `GIT_SSH_COMMAND`, `GIT_ASKPASS` kullanıcı ayarıdır: korunur (kasa senkronu hariç, S-151).
 _DROP_ENV = frozenset({
     "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
     "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_EXTERNAL_DIFF", "GIT_CONFIG_COUNT",
@@ -129,16 +129,46 @@ def _need(seconds: float) -> None:
 _SSH_BATCH: dict[str, bool] = {}  # kök → BatchMode eklensin mi (kök başına önbellek)
 
 
-def _net_env(root: Path | str | None = None) -> dict:
+# S-151: kasanın ağ çağrılarını (fetch/push) başka depoya ya da başka komuta yönlendirebilen, ortamla verilen
+# ayarlar. Ortam değişkeni ajana hiçbir şeye mal olmaz (`X=… bellek sync`); kasa senkronu bunları yok sayar ve
+# yapılandırmayı yalnız kasanın `.git/config`inden ve kullanıcının GERÇEK ev dizininden (parola veritabanı) okur.
+KASA_DIS_ORTAM = frozenset({
+    "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "XDG_CONFIG_HOME", "GIT_SSH", "GIT_SSH_COMMAND",
+    "GIT_SSH_VARIANT", "GIT_PROXY_COMMAND", "GIT_SSL_NO_VERIFY",
+})
+
+
+def gercek_ev() -> str | None:
+    """Kullanıcının parola veritabanındaki ev dizini (HOME ortam değişkeni değil); bulunamazsa None."""
+    try:
+        import pwd
+        ev = pwd.getpwuid(os.getuid()).pw_dir
+    except (ImportError, KeyError, OSError, AttributeError):
+        return None
+    return ev if ev and os.path.isdir(ev) else None
+
+
+def kasa_env(e: dict) -> dict:
+    """`e`den kasa senkronunu yönlendirebilecek ortam ayarlarını çıkarır; HOME gerçek ev dizinine döner (S-151)."""
+    e = {k: v for k, v in e.items() if k not in KASA_DIS_ORTAM}
+    ev = gercek_ev()
+    if ev:
+        e["HOME"] = ev
+    return e
+
+
+def _net_env(root: Path | str | None = None, *, kasa: bool = False) -> dict:
     """Ağ çağrıları için: kullanıcı ssh'ı kendisi ayarlamadıysa (GIT_SSH/GIT_SSH_COMMAND/core.sshCommand yok) ssh
     BatchMode'da çalışır; parola/host-key istemi /dev/tty'ye düşüp kancayı bloklamaz (S-74 B-9). `core.sshCommand`
-    vault deposunun kendi yapılandırmasından (`git -C <kök>`) okunur."""
-    e = _env()
+    vault deposunun kendi yapılandırmasından (`git -C <kök>`) okunur. `kasa=True`: kasa senkronu (S-151,
+    `kasa_env`)."""
+    e = kasa_env(_env()) if kasa else _env()
     if "GIT_SSH_COMMAND" in e or "GIT_SSH" in e:
         return e
-    key = str(root) if root is not None else ""
+    key = ("kasa:" if kasa else "") + (str(root) if root is not None else "")
     if key not in _SSH_BATCH:
-        cmd = ["git", "-C", key, "config", "--get", "core.sshCommand"] if key else ["git", "config", "--get", "core.sshCommand"]
+        yer = str(root) if root is not None else ""
+        cmd = ["git", "-C", yer, "config", "--get", "core.sshCommand"] if yer else ["git", "config", "--get", "core.sshCommand"]
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
                                timeout=5, stdin=subprocess.DEVNULL, env=e)

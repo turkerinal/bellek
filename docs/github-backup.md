@@ -35,6 +35,8 @@ is turned off and `bellek doctor` reports an ERROR. Verification is platform-ind
 API; on other servers (GitLab, Gitea, your own server) and when the API is unreachable, it tries to read the repository without credentials;
 if it can be read, the repository is public and nothing is pushed. Only a local path/`file://` remote is unchecked. Automatic sync is **on by default** (from a fresh install and on existing vaults): no `senkron` entry in `policy.json` means on; only an explicit `senkron.otomatik=false` turns it off. It never force-pushes: a conflict with the remote is an explicit error, and a missing credential or unreachable remote shows as an error in `bellek senkron durum` and `bellek doctor` without breaking the work. To turn it off: `./bellek senkron otomatik --kapat` (no approval needed; safe).
 
+The vault goes only to its own repository (S-151). The repository is pinned on the first push; before every push bellek asks git where the push would really go (`insteadOf` applied) and refuses, with the reason and without a question, if it is not the pinned repository. Git settings given through environment variables (`GIT_CONFIG_GLOBAL`, `HOME`, `XDG_CONFIG_HOME`, `GIT_SSH_COMMAND` and the like) do not apply to vault sync. To move the vault to another repository on purpose, run `./bellek senkron hedef --sabitle` in your own terminal; an agent session cannot, autonomous mode included. `./bellek senkron hedef` shows the pinned and current target.
+
 ```bash
 bellek gizlilik                 # check BEFORE push: secrets, absolute home paths, e-mail
 bellek gizlilik --path <dir>    # same pre-push check on any git repository (no vault required)
