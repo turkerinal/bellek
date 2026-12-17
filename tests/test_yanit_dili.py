@@ -51,7 +51,7 @@ class ReplyLanguageLine(VaultCase):
         self.assertIn("Testler yeşil olmadan", card.text)
         self.assertEqual(card.sections["Kurallar ve dersler"], {"returned": 1, "omitted": 0})
         self.assertIn(rec.id, [i for i, _ in card.items])
-        self.assertEqual(card.candidates, len(card.items) + card.omitted)
+        self.assertEqual(card.candidates, len(card.items) + card.omitted_budget)
 
     def test_clipped_or_prefs_line_keeps_the_record_in_its_section(self):  # S-153
         uzun = "Yanıtlar Türkçe yazılır " + "ve teknik terimler korunur " * 9 + "SONSÖZ."

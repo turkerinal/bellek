@@ -170,11 +170,17 @@ class Cli(VaultCase):
         self.assertEqual(st[a.id], "superseded")
         # konuyu kaldırmak: çekirdeğe geri döner
         out2 = self.run_cli("konu", "ata", new, "--konu", "-", json_out=True)
+        self.assertEqual(out2[0]["status"], "written")  # S-153: no-op'un döndürdüğü eski kimlik başarı sanılmasın
         conn = index.connect(self.root)
         try:
             self.assertIsNone(conn.execute("SELECT topic FROM notes_meta WHERE id=?", (out2[0]["id"],)).fetchone()[0] or None)
+            st = index.validity(conn)
         finally:
             conn.close()
+        self.assertEqual((st[out2[0]["id"]], st[new], st[a.id]), ("active", "superseded", "superseded"))
+        # etkin kayda aynı konu yeniden atanırsa yine no-op: boş yere yeni halka üretilmez
+        out3 = self.run_cli("konu", "ata", out2[0]["id"], "--konu", "-", json_out=True)
+        self.assertEqual(out3[0]["status"], "noop")
 
     def test_assign_keeps_user_authorship(self):
         # Kullanıcının sözü olan tercih, konu atanınca da kullanıcının sözü kalır (metin ve alıntı değişmez).
