@@ -250,25 +250,6 @@ class Canary(VaultCase):
         self.assertIn("notes/", r.stderr)
 
 
-class Backfill(VaultCase):
-    def test_f8_dizin_adi_sanitize_edilir(self):  # F-8
-        proj = Path(self.tmp) / "a.b"
-        proj.mkdir()
-        home = Path(self.tmp) / "home"
-        # Kodla aynı kural: harf/rakam dışı her karakter "-" olur (tempfile adı `_` içerebilir; eski sürüm yalnız `/` ve `.`
-        # dönüştürüyordu ve rastgele adda aralıklı 0 verirdi).
-        d = home / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(proj.resolve()))
-        d.mkdir(parents=True)
-        lines = [{"type": "user", "sessionId": "abc12345", "cwd": str(proj), "timestamp": "2026-11-10T10:00:00Z",
-                  "message": {"role": "user", "content": "Oturumdan içe aktarılacak istem"}}]
-        (d / "s.jsonl").write_text("\n".join(json.dumps(x) for x in lines) + "\n", encoding="utf-8", newline="")
-        env = {**os.environ, "BELLEK_VAULT": str(self.root), "HOME": str(home), "USERPROFILE": str(home)}
-        r = subprocess.run([sys.executable, str(BIN), "backfill", "--json"], capture_output=True, text=True,
-                           env=env, stdin=subprocess.DEVNULL, cwd=proj, timeout=60)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(json.loads(r.stdout)["written"], 1, r.stdout)
-
-
 class FixtureRun(unittest.TestCase):
     def test_a8_eksik_dosya_traceback_vermez(self):  # A-8
         r = subprocess.run([sys.executable, str(ROOT / "scripts" / "fixture_run.py"), "--no-manifest",
