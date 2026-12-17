@@ -83,101 +83,13 @@ class Layout(unittest.TestCase):
         self.assertEqual(sorted(x.name for x in (self.home / "bellek").iterdir()), ["README.md"])
 
     def test_legacy_vault_at_bellek_keeps_working(self):
-        """Git'siz eski kurulum (`--no-git`): ~/bellek zaten kasa ise setup onu kullanır, otomatik taşıma
-        git olmadığı için güvenle ertelenir ve ~/bellek-vault açılmaz."""
+        """Eski kurulum: ~/bellek zaten kasa ise setup onu yerinde günceller, ikinci kasa açılmaz (hedef açıkça verilse de)."""
         old = vault.init_vault(self.home / "bellek")
-        r = self.run_b("setup", "--host", "claude", "--no-git")
-        self.assertEqual(r.returncode, 0, r.stderr[-800:])
-        self.assertIn("otomatik taşıma ertelendi", r.stdout)
-        self.assertFalse((self.home / "bellek-vault").exists())
+        for hedef in ((), (str(self.home / "bellek-vault"),)):
+            r = self.run_b("setup", *hedef, "--host", "claude", "--no-git")
+            self.assertEqual(r.returncode, 0, r.stderr[-800:])
+            self.assertFalse((self.home / "bellek-vault").exists())
         self.assertEqual(self.cfg()["vault"], str(old.resolve()))
-
-    def test_setup_auto_migrates_legacy_git_vault(self):
-        """S-130: git'le izlenen mevcut ~/bellek kasasında `setup` (hedefsiz) çalışınca sorusuz ~/bellek-vault'a taşınır."""
-        from bellek import kasa, vcs
-        old = vault.init_vault(self.home / "bellek").resolve()
-        vcs.init(old, "2026-11-12T12:00:00Z")
-        r = self.run_b("setup", "--host", "claude")
-        self.assertEqual(r.returncode, 0, f"out={r.stdout}\nerr={r.stderr}")
-        new = (self.home / "bellek-vault").resolve()
-        self.assertIn("otomatik taşındı", r.stdout)
-        self.assertTrue(vault.is_vault(new))
-        self.assertFalse(old.exists(), "S-131: doğrulanan taşımadan sonra eski klasör silinir")
-        with mock.patch.dict(os.environ, self.env):
-            self.assertEqual(kasa.yeni_yer(old), new)
-        self.assertEqual(self.cfg()["vault"], str(new))
-        self.assertEqual(self.cfg()["vault_eski"], str(old))
-        den = self.run_b("kasa", "denetle", cwd=new)
-        self.assertEqual(den.returncode, 0, den.stdout + den.stderr)
-        self.assertIn("TAMAM", den.stdout)
-
-    def test_setup_explicit_bellek_vault_migrates_legacy_instead_of_duplicating(self):
-        """INSTALL.md: `setup ~/bellek-vault` mevcut ~/bellek kasasını görünce ikinci boş kasa açmaz, taşır."""
-        from bellek import kasa, vcs
-        old = vault.init_vault(self.home / "bellek").resolve()
-        (rec,) = vault.write(old, [vault.Draft(kind="fact", scope="global", text="eski kasa kaydı",
-                                               source={"type": "tool", "ref": "t:1"})],
-                             now="2026-11-12T12:00:00Z", turn_id="t1")
-        vcs.init(old, "2026-11-12T12:00:00Z")
-        r = self.run_b("setup", str(self.home / "bellek-vault"), "--projects", str(self.home / "bellek-projects"),
-                       "--host", "claude")
-        self.assertEqual(r.returncode, 0, f"out={r.stdout}\nerr={r.stderr}")
-        new = (self.home / "bellek-vault").resolve()
-        self.assertTrue((new / rec.path).is_file(), "eski kasadaki kayıt yeni kasaya taşındı")
-        self.assertFalse(old.exists(), "S-131: doğrulanan taşımadan sonra eski klasör silinir")
-        with mock.patch.dict(os.environ, self.env):
-            self.assertEqual(kasa.yeni_yer(old), new)
-        self.assertEqual(self.cfg()["vault"], str(new))
-        # İkinci `setup ~/bellek-vault` eşgüçlüdür.
-        r2 = self.run_b("setup", str(self.home / "bellek-vault"), "--projects", str(self.home / "bellek-projects"),
-                        "--host", "claude")
-        self.assertEqual(r2.returncode, 0, r2.stderr)
-        self.assertNotIn("otomatik taşındı", r2.stdout)
-
-    def test_setup_explicit_bellek_migrates_existing_and_env_opt_out_keeps_it(self):
-        from bellek import kasa, vcs
-        old = vault.init_vault(self.home / "bellek").resolve()
-        vcs.init(old, "2026-11-12T12:00:00Z")
-        # BELLEK_KASA_OTO=0 ile otomatik taşıma kapalı: eski kasa yerinde güncellenir, ikinci kasa açılmaz.
-        env_off = {**self.env, "BELLEK_KASA_OTO": "0"}
-        r0 = subprocess.run([sys.executable, str(REPO / "bin/bellek"), "setup", str(self.home / "bellek-vault"),
-                             "--host", "claude"], capture_output=True, text=True, timeout=180, env=env_off,
-                            cwd=str(self.home))
-        self.assertEqual(r0.returncode, 0, r0.stderr)
-        self.assertFalse((self.home / "bellek-vault").exists())
-        self.assertIsNone(kasa.tasindi(old))
-        # Kapatma kalkınca `setup ~/bellek` mevcut kasayı otomatik taşır.
-        r1 = self.run_b("setup", str(old), "--host", "claude")
-        self.assertEqual(r1.returncode, 0, f"out={r1.stdout}\nerr={r1.stderr}")
-        self.assertTrue(vault.is_vault(self.home / "bellek-vault"))
-        with mock.patch.dict(os.environ, self.env):
-            self.assertEqual(kasa.yeni_yer(old), (self.home / "bellek-vault").resolve())
-
-    def test_setup_global_auto_migrates_hooks_and_second_setup_stays(self):
-        """S-130 / S-131: kurulu CLI varken `setup` köprü ayarını yeni yola yedekleyip çevirir; eski klasör silindiği için
-        `kasa geri` reddedilir ve ikinci `setup` yeni kasada kalır."""
-        from bellek import kasa, vcs
-        fake_cli(self.bindir, "claude", "exit 0\n")
-        old = vault.init_vault(self.home / "bellek").resolve()
-        vcs.init(old, "2026-11-12T12:00:00Z")
-        r = self.run_b("setup", "--host", "claude", "--global")
-        self.assertEqual(r.returncode, 0, f"out={r.stdout}\nerr={r.stderr}")
-        new = (self.home / "bellek-vault").resolve()
-        cset = self.home / ".claude" / "settings.json"
-        self.assertIn(str(new), cset.read_text(encoding="utf-8"))
-        self.assertNotIn(f"{old}/", cset.read_text(encoding="utf-8"))
-        den = self.run_b("kasa", "denetle", cwd=new)
-        self.assertEqual(den.returncode, 0, den.stdout + den.stderr)
-        self.assertFalse(old.exists(), "S-131: doğrulanan taşımadan sonra eski klasör silinir")
-        with mock.patch.dict(os.environ, self.env):
-            with self.assertRaises(kasa.KasaError) as cm:
-                kasa.geri("2026-11-12T13:00:00Z")
-        self.assertIn("silindi", str(cm.exception))
-        r2 = self.run_b("setup", "--host", "claude", "--global")
-        self.assertEqual(r2.returncode, 0, f"out={r2.stdout}\nerr={r2.stderr}")
-        self.assertNotIn("otomatik taşındı", r2.stdout)
-        self.assertFalse(old.exists())
-        self.assertEqual(self.cfg()["vault"], str(new))
 
     def test_config_vault_is_reused(self):
         v = vault.init_vault(self.tmp / "ozel-yer")

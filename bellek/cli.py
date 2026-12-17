@@ -1286,14 +1286,6 @@ def cmd_ortak(args) -> int:
     if args.uygula:
         res = ortak.uygula(vault=vault)
         satir = ortak.ozet(res)
-        sil = _kasa_eski_temizle(vault, yalniz_yeni=True) if vault else None
-        if sil:
-            # S-131: 0.79/0.80 `update`'inin YENİ motorla çalıştırdığı son adım budur; daha önce taşınmış kasanın
-            # bekleyen eski klasörü ilk güncellemede silinsin. Yalnız yeni kasada çalışırken (çağıran süreç eski
-            # klasörün motorundan çalışmıyor); taşıma burada yapılmaz.
-            from . import kasa
-            res["kasa_eski"] = sil
-            satir = [*satir, *kasa.silme_ozet(sil)]
         baslik = "ortak MCP/skill: " + (f"{len(res['eklenen'])} eklendi" if res["eklenen"] else "eklenecek bir şey yok")
         _out(args, {k: v for k, v in res.items() if k != "plan"} | {"rapor": res["plan"]["mcp"]["rapor"]},
              "\n".join([baslik, *satir]))
@@ -2109,9 +2101,9 @@ def cmd_skill(args) -> int:
 
 def _setup_target(path: str | None) -> Path:
     """`setup` hedefi: verilen yol; verilmezse içinde bulunulan vault; o da değilse yapılandırmadaki vault; o da
-    değilse eski varsayılan `~/bellek` (vault ise: güncellenip otomatik taşınır); hiçbiri değilse `~/bellek-vault`.
+    değilse eski varsayılan `~/bellek` (vault ise; yerinde güncellenir); hiçbiri değilse `~/bellek-vault`.
     `setup ~/bellek-vault` verildiğinde hedef henüz boş/yoksa ve eski `~/bellek` taşınmamış bir kasa ise ikinci
-    boş kasa açılmaz: eski kasa güncellenip `~/bellek-vault`'a otomatik taşınır (S-129, S-130).
+    boş kasa açılmaz: eski kasa yerinde güncellenir (S-129).
     Taşınmış (eski) kasa hedef olmaz: yeni yeri söyleyip durur."""
     from . import kasa
 
@@ -2359,15 +2351,6 @@ def cmd_setup(args) -> int:
     oto = getattr(args, "otonom", None) or (None if was_existing_vault else "dugme")
     if oto and oto != "kapali":
         _setup_otonom(root, oto, was_existing_vault)
-    if was_existing_vault:
-        from . import kasa
-        mig = kasa.otomatik_tasi(root, utcnow())
-        for ln in kasa.otomatik_ozet(mig):
-            print("  " + ln)
-        sil = _kasa_eski_temizle(root)  # S-131: taşıma doğrulanınca eski klasör silinir (bekleyen eski de)
-        if sil:
-            for ln in kasa.silme_ozet(sil):
-                print("  " + ln)
     if args.json:
         print(json.dumps(done, ensure_ascii=False, indent=2))
     return 0
@@ -2449,44 +2432,6 @@ def _update_ortak(root: Path) -> str:
     return f"ortak MCP/skill: {len(d.get('eklenen') or [])} eklendi" + (f", HATA: {d['hatalar'][0]}" if d.get("hatalar") else "")
 
 
-def _kasa_eski_temizle(root: Path, *, yalniz_yeni: bool = False) -> dict | None:
-    """S-131: bu kasanın (eski ya da yeni yeri) tamamlanmış taşımasından kalan eski klasörü, doğrulama geçerse
-    yeni kasanın motoruyla siler. Bekleyen bir şey yoksa None; arıza hiçbir akışı bozmaz."""
-    from . import kasa
-    try:
-        if not kasa.temizlik_gerekli():
-            return None
-        g = kasa._gunluk_oku() or {}
-        r = Path(root).expanduser().resolve()
-        yeni = Path(g["yeni"]).expanduser().resolve()
-        if r != yeni and (yalniz_yeni or r != Path(g["eski"]).expanduser().resolve()):
-            return None
-        return kasa.eski_sil_calistir(Path(g["yeni"]), utcnow())
-    except (OSError, KeyError, TypeError, ValueError) as e:
-        return {"durum": "ertelendi", "neden": f"{type(e).__name__}: {e}"}
-
-
-def _update_kasa_tasi(root: Path) -> dict:
-    """S-130: güncellemeden sonra eski `~/bellek` kasasını YENİ motorla `~/bellek-vault`'a otomatik taşır.
-    Aday değilse alt süreç açmaz (`gerek_yok`); arıza motor güncellemesini bozmaz."""
-    from . import kasa
-    aday, neden = kasa.otomatik_aday(root)
-    if not aday:
-        return {"durum": "gerek_yok", "kaynak": str(root), "neden": neden}
-    import subprocess
-    from .senkron import _launcher
-    motor = root / ".bellek" / "motor" / "bin" / "bellek"
-    launcher = [sys.executable, str(motor)] if motor.is_file() else _launcher()
-    try:
-        r = subprocess.run([*launcher, "kasa", "tasi", "--oto", "--json", "--vault", str(root)],
-                           capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           timeout=600, stdin=subprocess.DEVNULL, cwd=str(root))
-        d = json.loads(r.stdout)
-        return d if isinstance(d, dict) else {"durum": "ertelendi", "neden": "geçersiz yanıt"}
-    except (OSError, ValueError, subprocess.SubprocessError) as e:
-        return {"durum": "ertelendi", "neden": f"çalıştırılamadı ({type(e).__name__}); elle: bellek kasa tasi"}
-
-
 def _katalog_oto_tazele(root: Path) -> str:
     """Kurulum ve sürüm güncellemesinde ek paket kataloğunu kendiliğinden çeker (0.95.0). Ağ yoksa önbellekten
     sürer ve bunu söyler; hiçbir zaman komutu düşürmez. `BELLEK_GUNCELLEME=0` / `BELLEK_EXTRA=0` kapatır."""
@@ -2529,15 +2474,9 @@ def cmd_update(args) -> int:
         _engine_commit(root, utcnow(), f"bellek: motor {res['current']} → {res['available']}{who}", pre,
                        vcs.ENGINE_WRITES)  # 0.55.1'den beri vault kökü başlatıcısı da tazelenir
         res["policy"] = _policy_report(root)
-        kasa_res = _update_kasa_tasi(root)
-        active_root = root
-        if kasa_res.get("durum") != "gerek_yok":
-            res["kasa"] = kasa_res
-            if kasa_res.get("durum") == "tasindi":
-                active_root = Path(kasa_res["yeni"])
-        res["openchamber"] = _update_openchamber(active_root)
-        res["ortak"] = _update_ortak(active_root)
-        res["katalog"] = _katalog_oto_tazele(active_root)
+        res["openchamber"] = _update_openchamber(root)
+        res["ortak"] = _update_ortak(root)
+        res["katalog"] = _katalog_oto_tazele(root)
     hosts_line = ""
     if res.get("refreshed") is not None:
         n = len(res["refreshed"])
@@ -2546,24 +2485,12 @@ def cmd_update(args) -> int:
         hosts_line += f"\n  sürüm kaydı: {res['version_record']}"
     if res.get("policy"):
         hosts_line += f"\n  politika: {res['policy']}"
-    if isinstance(res.get("kasa"), dict):
-        from . import kasa
-        for ln in kasa.otomatik_ozet(res["kasa"]):
-            hosts_line += f"\n  {ln}"
     if res.get("openchamber"):
         hosts_line += f"\n  {res['openchamber']}"
     if res.get("ortak"):
         hosts_line += f"\n  {res['ortak']}"
     if res.get("katalog"):
         hosts_line += f"\n  {res['katalog']}"
-    if not args.check:
-        # S-131: en sonda, yeni kasanın motoruyla: bu süreç eski klasördeki motordan çalışıyor olabilir.
-        from . import kasa
-        sil = _kasa_eski_temizle(root)
-        if sil:
-            res["kasa_eski"] = sil
-            for ln in kasa.silme_ozet(sil):
-                hosts_line += f"\n  {ln}"
     _out(args, res, f"{res['status']}: {res['current']} → {res['available']} ({res['source']})" + hosts_line + (f"\n{res['error']}" if res.get("error") else ""))
     return 0 if res["status"] in ("updated", "up_to_date", "available") else 1
 
@@ -3693,8 +3620,6 @@ def cmd_guncelleme(args) -> int:
         res = guncelleme.uygula(find_vault(args.vault))
         lines = [f"{a['adim']}: {'ATLANDI' if a.get('uyari') else 'TAMAM' if a['kod'] == 0 else 'HATA'}" + (f"\n{a['cikti']}" if a["cikti"] else "")
                  for a in res["adimlar"]]
-        if res.get("kasa_yeni"):
-            lines.append(f"kasa otomatik taşındı → {res['kasa_yeni']} (açık oturumları yeni klasörde aç)")
         lines.append("güncelleme TAMAM" if res["tamam"]
                      else "güncelleme YARIDA KALDI: hiçbir şey sıfırlanmadı; çıktıyı kullanıcıya göster")
         _out(args, res, "\n".join(lines))
@@ -4539,94 +4464,6 @@ def cmd_cihaz(args) -> int:
     return 2
 
 
-def _kasa_kaynak(args) -> Path:
-    """`kasa tasi` kaynağı: --vault, BELLEK_VAULT, içinde bulunulan kasa ya da yapılandırma (taşınmış olsa da)."""
-    return _find_vault_raw(getattr(args, "vault", None))
-
-
-def cmd_kasa(args) -> int:
-    """`bellek kasa tasi [HEDEF] [--kuru | --oto] | denetle | geri | temizle` (S-129, S-130, S-131): eski adlı
-    kasayı ~/bellek-vault'a taşıma. Taşıma onay sormadan ve seçici çalışır; taşıma doğrulanınca eski klasör silinir."""
-    from . import kasa
-    now = utcnow()
-    if args.op == "temizle":
-        r = kasa.eski_sil(now)
-        _out(args, r, "\n".join(kasa.silme_ozet(r)) or f"silinecek eski klasör yok ({r.get('neden', '')})")
-        return 1 if r.get("durum") in ("ertelendi", "yarida") else 0
-    if args.op == "denetle":
-        d = kasa.denetle()
-        _out(args, d, kasa.denetim_metni(d))
-        return 0 if d["ok"] else 1
-    if args.op == "geri":
-        g = kasa._gunluk_oku()
-        if not g or g.get("durum") not in ("tamam", "yaziliyor"):
-            print("bellek kasa geri: geri alınacak bir kasa taşıması yok", file=sys.stderr)
-            return 1
-        if not _interactive_human():
-            print(f"bellek kasa geri: yalnız kullanıcının kendi terminalinde çalışır (son taşıma: {g['eski']} → "
-                  f"{g['yeni']}). Ajan bunu çalıştırmaz.", file=sys.stderr)
-            return 3
-        print(f"Son taşıma geri alınacak: kasa yeniden {g['eski']} olacak; {g['yeni']} silinmez, taşındı diye "
-              "işaretlenir. Ayar dosyaları yedeklerinden geri konur.")
-        if input("Onaylamak için GERI yaz: ").strip() != "GERI":
-            print("vazgeçildi; hiçbir şey değişmedi")
-            return 1
-        try:
-            r = kasa.geri(now)
-        except kasa.KasaError as e:
-            print(f"bellek kasa geri: {e}", file=sys.stderr)
-            return 1
-        lines = [f"geri alındı: kasa {r['kasa']}"] + [f"  geri konan: {x['yol']}" for x in r["geri_konan"]] \
-            + [f"  ELLE BAK: {x}" for x in r["elle"]] + [f"  {n}" for n in r["notlar"]]
-        _out(args, r, "\n".join(lines))
-        return 0
-    # tasi
-    try:
-        src = _kasa_kaynak(args)
-    except SystemExit as e:
-        print(e, file=sys.stderr)
-        return 1
-    hedef = Path(args.hedef) if args.hedef else None
-    if getattr(args, "oto", False):
-        r = kasa.otomatik_tasi(src, now, hedef=hedef)
-        ozet = "\n".join(kasa.otomatik_ozet(r)) or f"otomatik taşıma gerekmiyor ({r.get('neden', '')})"
-        if r.get("durum") == "gerek_yok":
-            # S-131: daha önce taşınmış kasanın bekleyen eski klasörü. Bu çağrı taşıma da yaptıysa silmez: çağıran
-            # (0.80 `update`) eski klasördeki motordan çalışıyor olabilir ve sonra o motordan modül yükler.
-            sil = _kasa_eski_temizle(src)
-            if sil:
-                r["kasa_eski"] = sil
-                ozet += "".join(f"\n{ln}" for ln in kasa.silme_ozet(sil))
-        _out(args, r, ozet)
-        return 1 if r.get("durum") == "yarida" else 0
-    p = kasa.plan(src, hedef, izlenmeyen_kalsin=args.izlenmeyen_kalsin)
-    if args.kuru:
-        _out(args, p, kasa.plan_metni(p))
-        return 1 if p["engeller"] else 0
-    if p["engeller"]:
-        _out(args, p, kasa.plan_metni(p))
-        return 1
-    try:
-        r = kasa.uygula(src, hedef, now, izlenmeyen_kalsin=args.izlenmeyen_kalsin)
-    except kasa.KasaError as e:
-        print(f"bellek kasa tasi: {e}", file=sys.stderr)
-        return 1
-    lines = [f"taşındı: {r['eski']} → {r['yeni']}", "yeni yola çevrilen ayar dosyaları (yedekli):"]
-    lines += [f"  - {k['yol']} ({k['ne']})" for k in r["dosyalar"]] or ["  (yok)"]
-    lines += [f"  {n}" for n in r["notlar"]]
-    lines += [f"uyarı: {u}" for u in r["uyarilar"]]
-    if args.eski_kalsin or kasa.eski_kalsin():
-        lines += ["", f"Eski klasör {r['eski']} istendiği için duruyor; silmek için: ./bellek kasa temizle",
-                  "Geri almak için: ./bellek kasa geri"]
-    else:
-        sil = kasa.eski_sil_calistir(Path(r["yeni"]), utcnow())
-        r["kasa_eski"] = sil
-        lines += [""] + kasa.silme_ozet(sil)
-    lines += [f"Şimdi: cd {r['yeni']} && ./bellek kasa denetle · açık ajan oturumlarını yeni klasörde yeniden aç."]
-    _out(args, r, "\n".join(lines))
-    return 0
-
-
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="bellek", description="Markdown-kanonik, deterministik ajan hafızası",
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -4940,17 +4777,6 @@ def build_parser() -> argparse.ArgumentParser:
           "yeni sürüm bildirimi: durum | kontrol | ac | kapat [--depo URL] | uygula (onaydan sonra pull + update + doctor)")
     s.add_argument("op", nargs="?", default="durum", choices=("durum", "kontrol", "ac", "kapat", "uygula"))
     s.add_argument("--depo", help="kontrol edilecek genel depo adresi (https://...)")
-    s = p("kasa", cmd_kasa, "kasa klasörü: tasi [HEDEF] (eski ~/bellek → ~/bellek-vault; --kuru plan, "
-                             "--oto otomatik geçiş) | denetle | geri | temizle (doğrulanan taşımanın eski klasörünü sil)")
-    s.add_argument("op", choices=("tasi", "denetle", "geri", "temizle"))
-    s.add_argument("hedef", nargs="?", help="tasi: yeni kasa yeri (varsayılan ~/bellek-vault)")
-    s.add_argument("--kuru", action="store_true", help="tasi: yalnız planı göster (hiçbir şeye yazmaz)")
-    s.add_argument("--oto", action="store_true",
-                   help="tasi: yalnız eski ~/bellek kasasını sorusuz otomatik taşı (aday değilse dokunmaz)")
-    s.add_argument("--eski-kalsin", action="store_true",
-                   help="tasi: taşımadan sonra eski klasörü silme (BELLEK_KASA_ESKI_KALSIN=1 ile aynı)")
-    s.add_argument("--izlenmeyen-kalsin", action="store_true",
-                   help="tasi: git'in izlemediği dosyalar eski klasörde kalsın (yoksa taşıma durur)")
     s = p("senkron", cmd_senkron, "otomatik senkron: durum | otomatik --ac (insan onayı) | --kapat | hedef [--sabitle]")
     s.add_argument("op", choices=("durum", "otomatik", "hedef"))
     s.add_argument("--sabitle", action="store_true",

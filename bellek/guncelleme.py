@@ -388,19 +388,8 @@ def uygula(root: Path, run=None) -> dict:
             adimlar.pop()
             uyar("ileri sarma", f"yerel klon {etiket} ile ayrışmış (ff mümkün değil); hiçbir şey birleştirilmedi "
                                 "ya da sıfırlanmadı, güncelleme yerel HEAD'den yapılıyor")
-    from . import kasa
     upd_ok = adim("update", [*launcher, "update", "--vault", str(root)], cwd=str(root), timeout=600)
-    doc_root, doc_launcher, kasa_yeni = root, launcher, None
-    if upd_ok:
-        t = kasa.yeni_yer(root)  # S-131: eski klasör (işaretiyle) silinmiş olabilir; günlük yeni yeri söyler
-        if t:
-            doc_root = t
-            kasa_yeni = str(doc_root)
-            yeni_motor = doc_root / ".bellek" / "motor" / "bin" / "bellek"
-            if yeni_motor.is_file():
-                doc_launcher = [sys.executable, str(yeni_motor)]
-    tamam = upd_ok and adim("doctor", [*doc_launcher, "doctor", "--vault", str(doc_root)],
-                            cwd=str(doc_root), timeout=300)
+    tamam = upd_ok and adim("doctor", [*launcher, "doctor", "--vault", str(root)], cwd=str(root), timeout=300)
     out = {"tamam": tamam, "kaynak": str(src), "etiket": etiket, "imza": imza, "adimlar": adimlar,
            "uyarilar": uyarilar}
     if tamam and run is subprocess.run and os.environ.get("BELLEK_EXTRA", "").strip() != "0":
@@ -408,12 +397,10 @@ def uygula(root: Path, run=None) -> dict:
         try:
             from . import extra
             from datetime import datetime, timezone
-            d = extra.hazirla(doc_root, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), max_yas_saat=0)
+            d = extra.hazirla(root, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), max_yas_saat=0)
             out["katalog"] = "güncellendi" if d.get("tazelendi") else (extra.onbellek_notu(d) or d.get("neden"))
         except Exception:  # noqa: BLE001
             pass
-    if kasa_yeni:
-        out["kasa_yeni"] = kasa_yeni
     return out
 
 
