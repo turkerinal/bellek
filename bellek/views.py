@@ -120,8 +120,6 @@ def load_prefs(root: Path) -> dict:
             raise ValueError("prefs.json: short_ids true ya da false olmalı")
         if "dikkat" in data and not isinstance(data["dikkat"], bool):
             raise ValueError("prefs.json: dikkat true ya da false olmalı")
-        if "sistem_kontrol" in data and not isinstance(data["sistem_kontrol"], bool):
-            raise ValueError("prefs.json: sistem_kontrol true ya da false olmalı")
         if "kart_ozet" in data and not isinstance(data["kart_ozet"], bool):
             raise ValueError("prefs.json: kart_ozet true ya da false olmalı")
         if "reply_language" in data and data["reply_language"] is not None:
@@ -131,10 +129,8 @@ def load_prefs(root: Path) -> dict:
         raise ValueError(f"prefs.json: bilinmeyen mod {mode!r}")
     # S-88 / S-107: kartta ve kanca bağlamında kısa kimlik (`[@xxxx]`); varsayılan AÇIK, `"short_ids": false` kapatır.
     # S-106: kartta bekleyen dikkat satırı (`dikkat`); varsayılan AÇIK, `"dikkat": false` kapatır.
-    # S-111: kartta tek seferlik GPU sistem kontrolü (`sistem_kontrol`); varsayılan AÇIK, `"sistem_kontrol": false` kapatır.
     return {"mode": mode, **PREF_MODES[mode], **{k: v for k, v in data.items() if k in ("card_chars", "recall_chars")},
             "short_ids": bool(data.get("short_ids", True)), "dikkat": bool(data.get("dikkat", True)),
-            "sistem_kontrol": bool(data.get("sistem_kontrol", True)),
             "kart_ozet": bool(data.get("kart_ozet", True)),  # S-154: kartta doğrulanmış kural özetleri; varsayılan AÇIK
             "reply_language": data.get("reply_language") or None}
 
@@ -154,9 +150,9 @@ def _check_reply_language(v) -> str:
 
 
 def save_prefs(root: Path, mode: str | None = None, short_ids: bool | None = None,
-               dikkat: bool | None = None, sistem_kontrol: bool | None = None,
+               dikkat: bool | None = None,
                reply_language: str | None = None) -> dict:
-    """Modu, kısa kimlik, dikkat ve/veya sistem kontrolü anahtarını yazar. Mod değişimi eskisi gibi
+    """Modu, kısa kimlik ve/veya dikkat anahtarını yazar. Mod değişimi eskisi gibi
     `card_chars`/`recall_chars` elle ayarlarını sıfırlar; öteki anahtarlar her iki yönde KORUNUR."""
     from .vault import _atomic_text
     if mode is not None and mode not in PREF_MODES:
@@ -171,7 +167,7 @@ def save_prefs(root: Path, mode: str | None = None, short_ids: bool | None = Non
     except ValueError:
         if p.exists():
             os.replace(p, p.with_name("prefs.json.bad"))
-        cur = {"mode": "normal", **PREF_MODES["normal"], "short_ids": True, "dikkat": True, "sistem_kontrol": True}
+        cur = {"mode": "normal", **PREF_MODES["normal"], "short_ids": True, "dikkat": True}
         data = {"mode": "normal"}
     if not isinstance(data, dict):
         data = {"mode": cur["mode"]}
@@ -189,11 +185,6 @@ def save_prefs(root: Path, mode: str | None = None, short_ids: bool | None = Non
         data.pop("dikkat", None)
     else:
         data["dikkat"] = False
-    keep_sistem = cur["sistem_kontrol"] if sistem_kontrol is None else sistem_kontrol
-    if keep_sistem:
-        data.pop("sistem_kontrol", None)
-    else:
-        data["sistem_kontrol"] = False
     if clear_lang:
         data.pop("reply_language", None)
     elif reply_language is not None:

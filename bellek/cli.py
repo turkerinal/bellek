@@ -939,7 +939,7 @@ def cmd_prefs(args) -> int:
     from . import views
     from .locking import WriteLock
     root = find_vault(args.vault)
-    if args.mode or args.short_ids or args.dikkat or args.sistem_kontrol or args.reply_language is not None:
+    if args.mode or args.short_ids or args.dikkat or args.reply_language is not None:
         try:
             with WriteLock(root / ".locks" / "write.lock"):
                 d = views.save_prefs(
@@ -947,7 +947,6 @@ def cmd_prefs(args) -> int:
                     args.mode,
                     None if not args.short_ids else args.short_ids == "on",
                     None if not args.dikkat else args.dikkat == "on",
-                    None if not args.sistem_kontrol else args.sistem_kontrol == "on",
                     args.reply_language,
                 )
         except ValueError as e:
@@ -2585,27 +2584,6 @@ def cmd_rollback(args) -> int:
         else:
             res["note"] = "geri alınan motor commit edilmedi; kullanıcı terminalden `bellek commit --onayla .bellek/motor`"
     _out(args, res)
-    return 0
-
-
-def cmd_sistem(args) -> int:
-    """S-111: donanım, GPU, vektör durumu ve S-83 kıyası (salt okunur; `--yeniden` önbelleği tazeler)."""
-    from . import sistem
-    now = utcnow()
-    try:
-        root = find_vault(args.vault)
-    except SystemExit:
-        if args.yeniden or args.tara:
-            raise
-        root = None
-    if args.tara:
-        sistem.refresh_cache(root, now=now, rearm=False)
-        return 0
-    if args.yeniden:
-        info = sistem.refresh_cache(root, now=now, rearm=True)
-    else:
-        info = sistem.probe(root, now=now)
-    _out(args, info, sistem.render(info))
     return 0
 
 
@@ -4754,7 +4732,6 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("mode", nargs="?", choices=("normal", "ekonomik", "manuel"))
     s.add_argument("--short-ids", choices=("on", "off"), help="kartta ve kanca bağlamında kısa kimlik [@xxxx] (S-88/S-107; varsayılan açık)")
     s.add_argument("--dikkat", choices=("on", "off"), help="kartta bekleyen dikkat satırı (S-106; varsayılan açık)")
-    s.add_argument("--sistem-kontrol", choices=("on", "off"), help="kartta tek seferlik GPU sistem kontrolü satırı (S-111; varsayılan açık)")
     s.add_argument("--reply-language", metavar="DİL",
                    help="yanıt dili (ör. Turkish): kartın en üst satırına girer, soru başka dilde olsa da uyulur; "
                         "off kaldırır (yoksa yanıt dilini belirten etiketli kayıttan bulunur)")
@@ -4771,11 +4748,6 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--strict", action="store_true", help="kancanın kullandığı sıkı kapı (varsayılan: açık sorgu modu)")
     s.add_argument("--include-private", action="store_true")
     s.add_argument("--no-vector", action="store_true", help="isteğe bağlı vektör katmanını bu sorguda kapat (S-79)")
-
-    s = p("sistem", cmd_sistem, "donanım, GPU, vektör durumu ve S-83 kıyası (salt okunur; --yeniden önbelleği tazeler) (S-111)")
-    s.add_argument("--yeniden", action="store_true",
-                   help="donanımı yeniden tara, .index/sistem.json önbelleğini güncelle ve tek seferlik kart notunu yeniden kur")
-    s.add_argument("--tara", action="store_true", help=argparse.SUPPRESS)
 
     s = p("vektor", cmd_vektor, "isteğe bağlı vektör (gömme) araması: kur / durum / serve / kapat / kaldir (S-79)")
     s.add_argument("op", choices=("kur", "durum", "serve", "kapat", "kaldir"))
