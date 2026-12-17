@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.98.0 — 2026-12-17
+
+Autonomous mode: bellek can run without anyone pressing Approve (remote server over SSH, the agent CLI's own remote mode,
+Telegram, your own agent).
+
+- **`bellek otonom ac [--pin] | kapat | durum`.** One setting in `policy.json` (`"otonom": "dugme"` or `"pin"`). While on,
+  every approval question at that level (`bellek iste`, commit approval, proposals, device and GitHub setup, root catalog
+  actions) is answered yes without a window, terminal or Telegram message, so headless servers no longer fail with
+  "no approval channel". Off by default; turning it off needs no approval.
+- **Turning it on.** From your own terminal (SSH counts) it is immediate; from an agent session it is asked once at PIN
+  level. `bellek setup --otonom dugme|pin` turns it on at install (new vault, or your own terminal).
+- **Trail.** Each auto-approval is counted as `otonom_onay` (secrets masked) and listed by `bellek otonom durum`;
+  PIN-level ones are sent to Telegram as a notice when remote approval is set up. `bellek doctor` shows an info line
+  while it is on. The gate message tells the agent the job runs at once.
+- **Unchanged:** forbidden jobs (`yasak`, e.g. pushing the vault with `git push`), root through the PIN helper, and the
+  terminal-only setup of `pin` and `uzak-onay`.
+
 ## 0.97.0 — 2026-12-17
 
 Fewer stops for the agent.

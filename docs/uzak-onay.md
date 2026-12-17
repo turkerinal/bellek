@@ -36,6 +36,32 @@ same command.
 To let the agent publish releases of chosen repositories without asking, add them to `policy.json` yourself:
 `"onaysiz_yayin": ["owner/repo"]`. It covers only `gh release create`, `upload` and `edit`.
 
+## Autonomous mode: never ask (S-150)
+
+When nobody can press Approve (a remote server over SSH, the agent CLI's own remote mode, Telegram, your own agent),
+turn on autonomous mode. While it is on, jobs that need approval are not asked in a window, a terminal or Telegram; they
+run at once.
+
+```
+./bellek otonom ac          # one-tap jobs run without asking
+./bellek otonom ac --pin    # PIN-level jobs too
+./bellek otonom durum       # mode and the last 10 auto-approvals
+./bellek otonom kapat       # back to asking (no approval needed)
+```
+
+At install: `bin/bellek setup ... --otonom dugme` or `--otonom pin` (new vault, or your own terminal). The setting lives
+in `policy.json` (`"otonom": "dugme"` or `"pin"`) and travels with the vault, so every synced device gets it.
+
+- From your own terminal (SSH included) `otonom ac` turns it on at once. If the agent asks for it, you are asked once;
+  with no channel it stays off.
+- The gate still routes the agent to `bellek iste`, but the job runs without waiting, and the gate message says so.
+- Every auto-approval is counted in `log/counters.jsonl` (`otonom_onay`); PIN-level ones are sent to Telegram as a
+  notice when Telegram is set up (no answer expected).
+- Unchanged: jobs no approval allows (e.g. `git push` of the vault), root without a PIN (use `bellek pin kur` or
+  `bellek yetki kur --onaysiz`), and `pin` / `uzak-onay` setup needing your own terminal.
+- With `--pin` the agent can change anything without asking, including `policy.json`, agent hooks and the vault's git
+  settings.
+
 ## PIN-level jobs on Telegram: a random 4-digit code (S-146)
 
 No PIN is needed. When a PIN-level job asks on Telegram, you press ✅ Onayla and bellek sends **a random 4-digit code to

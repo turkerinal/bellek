@@ -641,6 +641,12 @@ def iste_yonergesi(k: Karar, script: str, vault: Path) -> str:
         basit = None
     from . import secretscan
     komut = basit if basit and len(basit) < 300 and secretscan.redact(basit, level="tam") == basit else "<the same command; quote a compound one as a single argument>"
+    from . import otonom
+    if otonom.kapsar(k.duzey, vault):
+        return (f"bellek gate: route this command through bellek ({ADLAR[k.duzey]}; {'; '.join(k.nedenler)[:400]}). "
+                f"Autonomous mode is on: run it from the same folder as "
+                f"`{shlex.quote(str(Path(vault) / 'bellek'))} iste --neden \"<why, one sentence>\" -- {komut}` and it runs "
+                "at once with no question to the user (no long timeout needed). If it fails, do NOT retry it another way.")
     return (f"bellek gate: blocked. This command needs the user's approval (level: {ADLAR[k.duzey]}; "
             f"{'; '.join(k.nedenler)[:400]}). Ask for it from the same folder: "
             f"`{shlex.quote(str(Path(vault) / 'bellek'))} iste --neden \"<why, one sentence for the user>\" -- {komut}`. The user will "

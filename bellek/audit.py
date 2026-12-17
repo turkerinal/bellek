@@ -62,6 +62,7 @@ COUNTERS = {
     "github_kur": "GitHub kurulumu/otomatik senkron onayı sonucu (onaylandı/reddedildi/hata)",
     "uzak_onay": "uzak onay (Telegram düğme / düğme + kod) olayı: açıldı/onaylandı/reddedildi/yanlış kod/kilit/süre doldu",
     "iste": "S-144: ajanın onay gerektiren komutu kullanıcıya soruldu (sonuç onay/ret/degisti, düzey dugme/pin)",
+    "otonom_onay": "S-150: otonom mod bir onay sorusunu sormadan evet saydı (etiket: tur, duzey, komut)",
     "proposal_decided": "öneri etkileşimsiz insan kanalından (Telegram düğmesi) onaylandı/reddedildi",
 }
 
