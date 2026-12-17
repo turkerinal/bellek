@@ -573,9 +573,10 @@ HOST_SET = frozenset(p for ps in HOST_FILES.values() for p in ps)
 # Motorun kurduğu skill'ler (hosts/skills_builtin.SKILLS, SKILL_DIRS; test eşitliği denetler). Ajana
 # talimattır: motor dışında değişirse korumalı yapılandırma gibi ele alınır. `bellek*` adı motora ayrılmıştır
 # (skill.validate prosedür skill'ine bu adı vermez); kapıdaki `.claude/skills/bellek*/**` ile aynı kural.
-ENGINE_SKILLS = ("bellek", "bellek-doktor", "bellek-devir", "bellek-ses", "bellek-karar")
+ENGINE_SKILLS = ("bellek", "bellek-doktor", "bellek-devir", "bellek-ses")
+KALDIRILAN_SKILLS = ("bellek-karar",)  # güncelleme kurulu kopyayı siler; silme de motorun commit'ine girer
 ENGINE_SKILL_DIRS = (".claude/skills", ".agents/skills", ".opencode/skills", ".kiro/skills")
-SKILL_WRITES = tuple(f"{d}/{n}/" for d in ENGINE_SKILL_DIRS for n in ENGINE_SKILLS)
+SKILL_WRITES = tuple(f"{d}/{n}/" for d in ENGINE_SKILL_DIRS for n in (*ENGINE_SKILLS, *KALDIRILAN_SKILLS))
 # Host'un kendisinin de yazdığı dosya: yalnız kancaları değiştiren anahtarlar izlenir.
 HOST_KEY_FILES = {".claude/settings.local.json": ("hooks", "disableAllHooks")}
 # Motor komutlarının kendi commit'lerinde güvendiği yollar (`trust_except` ile daraltılır).
