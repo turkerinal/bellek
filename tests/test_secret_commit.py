@@ -13,7 +13,7 @@ from unittest import mock
 
 from bellek import audit, cli, doctor, filescan, secretscan, vcs
 
-from .helpers import NOW, draft
+from .helpers import NOW, draft, tamper_warned
 from .test_guard import head, run_cli, stop
 from .test_vcs import VcsCase, git
 
@@ -93,14 +93,14 @@ class SecretCommit(VcsCase):
         put(self.root, "deneme/oc-test.txt", f"deneme\nexport GH={GH}\n")
         put(self.root, "deneme/temiz.txt", "zararsız\n")
         out = stop(self.root)
-        self.assertEqual(out["decision"], "block")
-        self.assertIn('"deneme/oc-test.txt" (pattern: github_token)', out["reason"])
-        self.assertIn("--onayla", out["reason"])
-        self.assertIn(".gitignore", out["reason"])
-        self.assertNotIn(GH, out["reason"], "gizli değer iletiye girmez")
+        self.assertTrue(tamper_warned(out), out)
+        self.assertIn('"deneme/oc-test.txt" (pattern: github_token)', out["systemMessage"])
+        self.assertIn("--onayla", out["systemMessage"])
+        self.assertIn(".gitignore", out["systemMessage"])
+        self.assertNotIn(GH, out["systemMessage"], "gizli değer iletiye girmez")
         self.assertEqual(secret_counter(self.root), 1)
         again = stop(self.root)
-        self.assertNotIn("decision", again, "yol başına oturumda bir kez")
+        self.assertFalse(tamper_warned(again), "yol başına oturumda bir kez")
         self.assertEqual(secret_counter(self.root), 1)
         self.assertIn("deneme/temiz.txt", tracked(self.root), "diğer değişiklikler commit edildi")
         self.assertNotIn("deneme/oc-test.txt", tracked(self.root))
@@ -113,11 +113,11 @@ class SecretCommit(VcsCase):
 
     def test_new_pattern_in_same_file_warned_again(self):
         put(self.root, "a.txt", f"{GH}\n")
-        self.assertEqual(stop(self.root)["decision"], "block")
+        self.assertTrue(tamper_warned(stop(self.root)), stop(self.root))
         put(self.root, "a.txt", f"{GH}\n{AWS}\n")
         out = stop(self.root)
-        self.assertEqual(out["decision"], "block")
-        self.assertIn("aws_access_key", out["reason"])
+        self.assertTrue(tamper_warned(out), out)
+        self.assertIn("aws_access_key", out["systemMessage"])
 
     def test_dangerous_names_and_env_template(self):
         put(self.root, ".env", "DB_PASSWORD=hunter2abc\n")
@@ -126,10 +126,10 @@ class SecretCommit(VcsCase):
         put(self.root, "app.p12", b"\x30\x82\x00\x01\x00ikili")
         put(self.root, ".env.example", "DB_PASSWORD=\nAPI_URL=http://localhost\n")
         out = stop(self.root)
-        self.assertEqual(out["decision"], "block")
+        self.assertTrue(tamper_warned(out), out)
         for rel in (".env", "keys/id_rsa", "certs/srv.pem", "app.p12"):
-            self.assertIn(json.dumps(rel), out["reason"])
-        self.assertNotIn("hunter2abc", out["reason"])
+            self.assertIn(json.dumps(rel), out["systemMessage"])
+        self.assertNotIn("hunter2abc", out["systemMessage"])
         stop(self.root)
         t = tracked(self.root)
         self.assertIn(".env.example", t)
@@ -137,7 +137,7 @@ class SecretCommit(VcsCase):
 
     def test_binary_without_dangerous_name_committed(self):
         put(self.root, "img/a.png", b"\x89PNG\r\n\x1a\n\x00\x00" + bytes(range(256)) * 4)
-        self.assertNotIn("decision", stop(self.root))
+        self.assertFalse(tamper_warned(stop(self.root)))
         self.assertIn("img/a.png", tracked(self.root))
 
     def test_modified_binary_with_dangerous_name_flagged_and_benign_allowed(self):
@@ -162,11 +162,11 @@ class SecretCommit(VcsCase):
         with mock.patch.object(filescan, "MAX_BYTES", 1024):
             put(self.root, "buyuk.log.txt", "x" * 4096)
             out = stop(self.root)
-            self.assertEqual(out["decision"], "block")
-            self.assertIn("not scanned", out["reason"])
-            self.assertNotIn("decision", stop(self.root))
+            self.assertTrue(tamper_warned(out), out)
+            self.assertIn("not scanned", out["systemMessage"])
+            self.assertFalse(tamper_warned(stop(self.root)))
             put(self.root, "buyuk.log.txt", "x" * 9000)  # büyüyen dosya her turda yeniden uyarmaz
-            self.assertNotIn("decision", stop(self.root))
+            self.assertFalse(tamper_warned(stop(self.root)))
             self.assertNotIn("buyuk.log.txt", tracked(self.root))
             rep = doctor.check(self.root, NOW)
             self.assertTrue(any("taranamayan" in w and "buyuk.log.txt" in w for w in rep["warnings"]), rep["warnings"])
@@ -179,17 +179,17 @@ class SecretCommit(VcsCase):
                                          'password = "hunter2abc"\nTOKEN = os.environ["TOKEN_VALUE"]\n')
         put(self.root, "docs/kurulum.md", "Bağlantı: `postgres://user:password@localhost:5432/db`\n"
                                           "şifrem 'güneş' örnektir; api_key: ornek-degerim\n")
-        self.assertNotIn("decision", stop(self.root))
+        self.assertFalse(tamper_warned(stop(self.root)))
         self.assertTrue({"dev/secretscan_kopya.py", "dev/test_x.py", "docs/kurulum.md"} <= tracked(self.root))
 
     def test_pinned_scanned_with_all_patterns(self):
         put(self.root, "pinned/Core.md", "# Core\n\n- veritabanı parolam: Gizli!Kapı9\n")
         put(self.root, "pinned/Threads.md", f"# T\n\n- {GH}\n")
         out = stop(self.root)
-        self.assertEqual(out["decision"], "block")
-        self.assertIn('"pinned/Core.md" (pattern: password_phrase)', out["reason"])
-        self.assertIn('"pinned/Threads.md" (pattern: github_token)', out["reason"])
-        self.assertNotIn("Gizli!Kapı9", out["reason"])
+        self.assertTrue(tamper_warned(out), out)
+        self.assertIn('"pinned/Core.md" (pattern: password_phrase)', out["systemMessage"])
+        self.assertIn('"pinned/Threads.md" (pattern: github_token)', out["systemMessage"])
+        self.assertNotIn("Gizli!Kapı9", out["systemMessage"])
         stop(self.root)
         self.assertFalse(tracked(self.root) & {"pinned/Core.md", "pinned/Threads.md"})
 
@@ -225,14 +225,14 @@ class SecretCommit(VcsCase):
         put(self.root, ".env", "DB_PASSWORD=hunter2abc\n")
         gi = self.root / ".gitignore"
         gi.write_text(gi.read_text(encoding="utf-8") + ".env\n", encoding="utf-8", newline="")
-        self.assertNotIn("decision", stop(self.root))
+        self.assertFalse(tamper_warned(stop(self.root)))
         self.assertIn(".gitignore", tracked(self.root))
         self.assertNotIn(".env", tracked(self.root))
         self.assertEqual(vcs.secret_suspects(self.root), [])
 
     def test_onayla_commits_and_later_edits_scan_added_lines(self):
         put(self.root, "conf/prod.txt", f"anahtar {GH}\n")
-        self.assertEqual(stop(self.root)["decision"], "block")
+        self.assertTrue(tamper_warned(stop(self.root)), stop(self.root))
         with mock.patch.object(cli, "_interactive_human", return_value=True):
             self.assertEqual(run_cli("commit", "--onayla", "conf/prod.txt", "--vault", str(self.root)), 0)
         self.assertIn(GH.encode(), head(self.root, "conf/prod.txt"))

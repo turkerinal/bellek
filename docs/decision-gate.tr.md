@@ -31,6 +31,11 @@ Tetikleyici düzenlemenin kendisidir, anahtar sözcük değil; her dilde çalı�
 (`pyproject.toml`, `.env`) ve veri klasörleri (`~/.cache`, `~/.local`) tetiklemez. Kapatmak: `prefs.json` içinde
 `"karar_kapisi": false` ya da `BELLEK_KARAR=0`.
 
+**Kapıyı tümden kapatmak.** `prefs.json` içinde `"karar_kapisi": false` varken `./bellek install --refresh` vault'un
+`AGENTS.md` bloğundaki tetik satırını da çıkarır ve `bellek-karar` skill'ini kısa bir "kapalı" metniyle değiştirir:
+ajan adımları ve `./bellek karar sina`yı kendiliğinden çalıştırmaz. Girdiyi silip yeniden `./bellek install --refresh`
+ikisini de geri getirir. `BELLEK_KARAR=0` yalnız notu susturur, dosyalara dokunmaz.
+
 ## Fikirlerin kaynağı
 
 | Kaynak | Alınan | Alınmayan |

@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.97.0 — 2026-12-17
+
+Fewer stops for the agent.
+
+- **Turn-end tamper warning no longer blocks the turn.** A note changed outside `./bellek` (or a secret found in the
+  vault) is now reported once as a non-blocking note (Claude Code/Codex `systemMessage`, agy and OpenCode next-turn
+  context) instead of `decision: block`. The suspect path is still kept out of the commit and still shows in
+  `bellek doctor`; undo stays `./bellek commit --geri-al <path>`.
+- **Decision gate can be turned off completely.** With `"karar_kapisi": false` in `prefs.json`,
+  `./bellek install --refresh` drops the trigger line from the `AGENTS.md` block and writes a short "off" text in place
+  of the `bellek-karar` skill. Removing the entry and refreshing again restores both.
 
 ## 0.96.0 — 2026-12-17
 

@@ -21,7 +21,7 @@ from unittest import mock
 from bellek import audit, cli, doctor, vcs
 from bellek.hosts import hook
 
-from .helpers import NOW, draft
+from .helpers import NOW, draft, tamper_warned
 from .test_guard import loosened, stop, write_policy
 from .test_history import agent_commit
 from .test_provenance import plant
@@ -189,8 +189,8 @@ class GeriAlCommit(VcsCase):
     def test_stop_and_doctor_point_agent_to_geri_al(self):
         bad = self.tamper_note_commit()
         out = stop(self.root)
-        self.assertIn(f"./bellek commit --geri-al {self.rec.path}", out["reason"])
-        self.assertNotIn(f"revert {bad[:12]}", out["reason"], "kapının engellediği komut önerilmez")
+        self.assertIn(f"./bellek commit --geri-al {self.rec.path}", out["systemMessage"])
+        self.assertNotIn(f"revert {bad[:12]}", out["systemMessage"], "kapının engellediği komut önerilmez")
         (err,) = errors(self.root, "motor dışı commit")
         self.assertIn("commit --geri-al", err)
         self.assertNotIn("git revert", err)

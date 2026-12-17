@@ -205,3 +205,8 @@ def onay_taklidi(onay) -> dict:
     """`yetki.ask_consent` için mock anahtarları: True/False kararı ya da KANAL_YOK."""
     from bellek import yetki
     return {"side_effect": yetki.YetkiError("onay alınamadı")} if onay is KANAL_YOK else {"return_value": onay}
+
+
+def tamper_warned(out) -> bool:
+    """Tur sonu kurcalama/gizli bilgi uyarısı verildi mi? Uyarı engellemez: claude/codex'te `systemMessage` notudur."""
+    return isinstance(out, dict) and out.get("decision") != "block" and "bellek: " in (out.get("systemMessage") or "")
