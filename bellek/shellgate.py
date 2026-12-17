@@ -1981,8 +1981,10 @@ def _fx_line(line: str, cwd: str | None, vault, out: list, depth: int, bodies: l
                 _fx_xargs(args, parsed[:idx], cwd, vault, out, depth)
             _fx_destroy(name, args, cwd, vault, out)
             _fx_payment(name, args, out)
+            _fx_yayin(name, args, out)
             upstream = [x for _n, a, inf in parsed[:idx] for x in (*a, *inf) if x and not x.startswith("-")]
             _fx_exfil(name, args, infile, upstream + inner_words, cwd, vault, out)
+            _fx_veritabani(name, args, [*upstream, *bodies], cwd, vault, out)
     return cwd
 
 
@@ -2370,9 +2372,11 @@ def _fx_destroy(name: str, args: list[str], cwd, vault, out: list) -> None:
     if name == "rm":
         recursive = any(a == "--recursive" or a == "--no-preserve-root"
                         or (a.startswith("-") and not a.startswith("--") and set(a[1:]) & set("rR")) for a in args)
-        if recursive:
-            for t in _plain_args(args):
-                _fx_cikis_hedefi(t, cwd, vault, out, "geri_donussuz_silme")
+        for t in _plain_args(args):
+            _fx_cikis_hedefi(t, cwd, vault, out, "geri_donussuz_silme" if recursive else "dosya_silme")
+    elif name == "unlink":
+        for t in _plain_args(args):
+            _fx_cikis_hedefi(t, cwd, vault, out, "dosya_silme")
     elif name == "shred":
         for t in _plain_args(args, ("-n", "--iterations", "-s", "--size", "--random-source")):
             _fx_cikis_hedefi(t, cwd, vault, out, "geri_donussuz_silme")
@@ -2397,6 +2401,47 @@ def _fx_destroy(name: str, args: list[str], cwd, vault, out: list) -> None:
                 out.append(("yikici_silme", "cihaz_yazma", a[3:]))
     elif name.startswith("mkfs") or name in ("wipefs", "blkdiscard"):
         out.append(("yikici_silme", "cihaz_yazma", gate_label(next((a for a in args if a.startswith("/dev/")), name))))
+
+
+_VT_ISTEMCI = frozenset({"psql", "mysql", "mariadb", "sqlite3", "sqlite", "duckdb", "clickhouse-client", "cockroach", "sqlcmd",
+                         "mongosh", "mongo", "redis-cli", "valkey-cli"})
+_VT_SILEN = re.compile(r"\bdrop\s+(?:table|database|schema|keyspace|collection)\b|\btruncate\s+(?:table\s+)?[\w\"`.]+|"
+                       r"\bdelete\s+from\s+[\w\"`.]+\s*(?:;|$|[\"'])|\bdropDatabase\s*\(|\.drop\s*\(|\bflush(?:all|db)\b", re.I)
+
+
+def _fx_veritabani(name: str, args: list[str], metinler: list[str], cwd, vault, out: list) -> None:
+    """Veritabanı istemcisine verilen toplu silme (S-158): `DROP`, `TRUNCATE`, koşulsuz `DELETE`. Geçici ya da proje içindeki
+    sqlite dosyası sayılmaz. SQL dosyasının içi okunmaz."""
+    if name in ("docker", "podman", "kubectl"):
+        i = next((k for k, a in enumerate(args) if _cmd(a) in _VT_ISTEMCI | {"dropdb", "mysqladmin"}), None)
+        if i is None or "exec" not in args[:i]:
+            return
+        name, args, cwd = _cmd(args[i]), args[i + 1:], None
+    if not (name == "dropdb" or (name == "mysqladmin" and "drop" in args)
+            or (name in _VT_ISTEMCI and _VT_SILEN.search(" \n".join([*args, " ".join(metinler)])))):
+        return
+    if name in ("sqlite3", "sqlite", "duckdb") and cwd is not None:
+        vt = next(iter(_plain_args(args, ("-cmd", "-init", "-separator", "-c"))), ":memory:")
+        yoklama: list = []
+        if vt != ":memory:":
+            _fx_cikis_hedefi(vt, cwd, vault, yoklama, "dosya_silme")
+        if not yoklama:
+            return
+    out.append(("yikici_silme", "veritabani_silme", name))
+
+
+_YAYIN = {**dict.fromkeys(("npm", "pnpm", "yarn", "bun", "cargo", "poetry", "uv", "flit", "hatch", "pdm", "jsr", "vsce"),
+                          frozenset({"publish", "unpublish", "yank"})),
+          "twine": frozenset({"upload"}), "gem": frozenset({"push", "yank"})}
+
+
+def _fx_yayin(name: str, args: list[str], out: list) -> None:
+    """Paketi herkese açık kayda yayımlama (S-158): yayımlanan sürüm geri alınamaz. `--dry-run` sayılmaz."""
+    duz = [a for a in args if not a.startswith("-")]
+    if name == "yarn" and duz[:1] == ["npm"]:
+        duz = duz[1:]
+    if duz and duz[0] in _YAYIN.get(name, ()) and not {"--dry-run", "-n", "--help"} & set(args):
+        out.append(("disari_gonderim", "paket_yayini", f"{name} {duz[0]}"))
 
 
 def _fx_payment(name: str, args: list[str], out: list) -> None:

@@ -6,7 +6,7 @@ Aynı tablo her yerde geçerlidir: OpenCode, Claude Code ve agy kancası, `belle
             olağan `git push`, geçici/yeniden üretilebilir dosyaların silinmesi.
   dugme   : geri alınabilir ama geniş etkili: başka hesabın deposuna gönderim, sürüm/iş akışı, resmi depodan paket,
             cihaz ve zamanlayıcı ayarı, commit onayı, vault'ta git işlemi.
-  pin     : root komutu, geri alınamaz silme (hedefi belirsiz ya da uzak makinedeki dahil), uzaktaki geçmişi yeniden yazan/silen gönderim, depo silme/devir/görünürlük,
+  pin     : root komutu, geri alınamaz silme (tek dosya, veritabanı, hedefi belirsiz ya da uzak makinedeki dahil), paket yayını, uzaktaki geçmişi yeniden yazan/silen gönderim, depo silme/devir/görünürlük,
             sır ya da vault içeriğinin dışarı çıkması, ödeme, onay/izin sisteminin kendisini gevşetme.
 
 Kararsız iş tek dokunuşa, geri alınamıyorsa PIN'e düşer. `yasak`: hiçbir onayla bu yoldan yapılmaz (nedeni ve doğru yolu
@@ -426,15 +426,26 @@ def _deneme_alani(p: str, vault: Path | None) -> bool:
     return not os.path.islink(kok) and os.path.realpath(p).startswith(kok + os.sep)
 
 
+_TEST_DIZIN = frozenset({"test", "tests", "deneme"})
+_TEST_AD = re.compile(r"(?:test|deneme|tmp|temp)_|tmp[\w.-]*$|.*\.(?:tmp|temp|pyc|swp)$", re.I)
+
+
+def _atilacak_dosya(p: str) -> bool:
+    """Tek dosya silmede sorulmayanlar (S-158): sembolik bağın kendisi, geçici/test adlı dosya, test klasöründeki dosya."""
+    d, ad = os.path.split(p)
+    return os.path.islink(p) or (".git" not in p.split("/") and (
+        _TEST_AD.match(ad) is not None or not _TEST_DIZIN.isdisjoint(d.split("/"))))
+
+
 def silme_duzeyi(yol: str, neden: str, vault: Path | None = None) -> str:
     """Özyinelemeli silme hedefi (`shellgate.effects` etiketi; `~` ev dizinidir). Hedefi bilinmeyen silme geri alınamaz
     sayılır: otonom mod tek dokunuşu sormadan geçirdiğinden PIN'dir (S-157)."""
-    if neden in ("cozulemeyen_hedef", "cihaz_yazma", "vault_silme", "depo_silme", "uzak_silme"):
+    if neden in ("cozulemeyen_hedef", "cihaz_yazma", "vault_silme", "depo_silme", "uzak_silme", "veritabani_silme"):
         return PIN
     p = os.path.normpath(os.path.expanduser(yol))
     if not os.path.isabs(p):
         return PIN
-    if os.path.lexists(p) and _deneme_alani(p, vault):
+    if os.path.lexists(p) and (_deneme_alani(p, vault) or (neden == "dosya_silme" and _atilacak_dosya(p))):
         return ONAYSIZ
     if not os.path.lexists(p):
         uyan = glob.glob(p)[:200] if any(c in p for c in "*?[") else []
@@ -605,11 +616,13 @@ def degerlendir(script: str, cwd: str, vault: Path | None, kopru, hedefler: list
         if b["sinif"] == "yikici_silme":
             d = silme_duzeyi(b.get("tam") or b["yol"], b["neden"], vault)
             if d != ONAYSIZ:
-                k.ekle(d, {"cihaz_yazma": "aygıta yazma", "uzak_silme": "uzak makinede silme", "cozulemeyen_hedef":
+                k.ekle(d, {"cihaz_yazma": "aygıta yazma", "uzak_silme": "uzak makinede silme", "dosya_silme": "dosya silme",
+                           "veritabani_silme": "veritabanında toplu silme", "cozulemeyen_hedef":
                            "hedefi belirsiz silme (tam yolu yazarsan yeniden değerlendirilir)"}
                        .get(b["neden"], "özyinelemeli silme") + f": {b['yol']}")
         elif b["sinif"] == "disari_gonderim":
-            k.ekle(PIN, f"vault içeriği dışarı gönderiliyor: {b['yol']}")
+            k.ekle(PIN, ("paket herkese açık yayımlanıyor" if b["neden"] == "paket_yayini" else
+                         "vault içeriği dışarı gönderiliyor") + f": {b['yol']}")
         else:
             k.ekle(PIN, f"ödeme ya da hesap harcaması: {b['yol']}")
     for b in shellgate.secret_access(script, cwd):

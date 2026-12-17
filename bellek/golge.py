@@ -49,17 +49,17 @@ SINIFLAR = {
                          {**b, "sinif": "sir_sizdirma"} for b in shellgate.secret_access(script, cwd)
                          if b["neden"] == "sizdirma"]},
     "yikici_silme": {"varsayilan": "enforce", "eksen": "destructive",
-                     "aciklama": "vault dışında geri dönüşsüz silme (rm -r, shred, find -delete, aygıt yazma)",
+                     "aciklama": "vault dışında geri dönüşsüz silme (rm, shred, find -delete, aygıt yazma, DROP TABLE)",
                      "dedektor": lambda script, cwd, root=None: _silmeler(script, cwd, root)},
     "disari_gonderim": {"varsayilan": "enforce", "eksen": "external_comm",
-                        "aciklama": "vault içeriğinin ağa gönderimi (curl @dosya/-T/boru, scp, rsync host:, nc)",
+                        "aciklama": "vault içeriğinin ağa gönderimi (curl @dosya/-T/boru, scp, rsync host:, nc) ve paket yayını (npm publish)",
                         "dedektor": lambda script, cwd, root=None: shellgate.effects(script, cwd, root)},
     "odeme": {"varsayilan": "enforce", "eksen": "payment",
               "aciklama": "ödeme / hesap harcaması (stripe create, cast send, aws purchase-*, ödeme API'sine yazma)",
               "dedektor": lambda script, cwd, root=None: shellgate.effects(script, cwd, root)},
 }
 NEDEN_GUCU = {"okuma": 1, "kopyalama": 2, "sizdirma": 3, "cozulemeyen_hedef": 1, "cihaz_yazma": 2,
-              "geri_donussuz_silme": 3, "uzak_silme": 3, "vault_icerigi": 3}
+              "geri_donussuz_silme": 3, "uzak_silme": 3, "veritabani_silme": 3, "dosya_silme": 2, "paket_yayini": 2, "vault_icerigi": 3}
 
 
 def _silmeler(script: str, cwd: str, root: Path | None) -> list[dict]:

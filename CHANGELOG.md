@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.103.0 — 2026-12-18
+
+Autonomous by default; only irreversible work asks (S-158).
+
+- **New vaults start in autonomous mode:** one-tap jobs run without asking. `setup --otonom kapali` or
+  `bellek otonom kapat` brings the questions back. Existing vaults keep their setting.
+- **Now asked:** deleting a single file outside the project folder, bulk deletes in a database (`DROP TABLE`, `TRUNCATE`,
+  `DELETE` without a condition, `FLUSHALL`), and publishing a package (`npm publish`, `twine upload`, `cargo publish`).
+- **Never asked:** deleting temporary and test files, files git can restore, and files inside the project folder.
+
 ## 0.102.0 — 2026-12-18
 
 Fewer questions for harmless deletes, a question for the irreversible ones (S-157).

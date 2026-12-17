@@ -2387,8 +2387,10 @@ def cmd_setup(args) -> int:
                 _autocommit(root, onow, "bellek: setup (openchamber atlandı)")
         if not ores.get("yok"):  # OpenChamber/OpenCode yoksa sessiz: sonradan kurulursa oturum başı kancası yakalar
             print("  " + openchamber.oto_metin(ores) + (f" (yedek: {', '.join(ores['yedekler'])})" if ores.get("yedekler") else ""))
-    if getattr(args, "otonom", None):
-        _setup_otonom(root, args.otonom, was_existing_vault)
+    # S-158: yeni kasada otonom mod varsayılan açık (tek dokunuşluk işler); var olan kasanın seçimi değişmez.
+    oto = getattr(args, "otonom", None) or (None if was_existing_vault else "dugme")
+    if oto and oto != "kapali":
+        _setup_otonom(root, oto, was_existing_vault)
     if was_existing_vault:
         from . import kasa
         mig = kasa.otomatik_tasi(root, utcnow())
@@ -5123,8 +5125,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--dil", help="kullanıcının dili: tr, en ya da dilin adı (ör. Deutsch); Core.md ve yapılandırmaya yazılır")
     s.add_argument("--sihirbaz", action="store_true", help="etkileşimli kurulum sihirbazını zorla aç (dil → işletim sistemi → varsayılanlar)")
     s.add_argument("--sorusuz", action="store_true", help="terminalde bile sihirbazı açma; bayraklarla/varsayılanlarla kur")
-    s.add_argument("--otonom", choices=("dugme", "pin"), help="onay soran işleri sormadan yap (uzak sunucu, SSH, Telegram); "
-                                                              "dugme: tek dokunuşluk işler, pin: hepsi (yasaklar hariç)")
+    s.add_argument("--otonom", choices=("dugme", "pin", "kapali"), help="onay soran işleri sormadan yap; dugme: tek dokunuşluk "
+                   "işler (yeni kasada varsayılan), pin: hepsi (yasaklar hariç), kapali: her onay sorulur")
     s = p("update", cmd_update, "gömülü motoru kaynaktan yenile (duman testi başarısızsa geri alır)")
     s.add_argument("--from", dest="source")
     s.add_argument("--check", action="store_true")

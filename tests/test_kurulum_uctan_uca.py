@@ -176,6 +176,8 @@ class KurulumUctanUca(unittest.TestCase):
         self.assertIn("gece LLM:", setup1.stdout)
         self.assertNotIn("vektör:", setup1.stdout)
         self.assertNotIn("OpenChamber", setup1.stdout)
+        self.assertIn("otonom mod: AÇIK", setup1.stdout)  # S-158: yeni kasanın varsayılanı
+        self.assertIn('"otonom": "dugme"', (self.vault / "policy.json").read_text(encoding="utf-8"))
 
         # 3) Kurulum doğrulamaları
         ver = self._run([str(self.vault / "bellek"), "--version"], cwd=self.vault)
