@@ -39,6 +39,8 @@ _BELGESIZ_IZINLI = {
     "export": "tam JSONL dökümü; ileri düzey",
     "git": "setup/github kur git takibini kendisi açar; doctor `git init` önerir",
     "gate": "kapı kararı; kancaların iç aracı",
+    "skill": "gece turu prosedür kayıtlarından SKILL.md üretir; elle gerekmez",
+    "commit": "her yazım ve tur sonu kendiliğinden commit eder; `--onayla` doctor iletisinde anlatılır",
     "archive": "kart/ajan kimlikle kullanır; kısa kimlik notunda adı geçer",
     "restore": "archive'ın tersi",
     "unut": "çıktısı kendi kullanımını anlatır",

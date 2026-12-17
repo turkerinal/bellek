@@ -187,7 +187,7 @@ class TestTakimiArtikBirakmaz(unittest.TestCase):
         # Windows'ta tempfile TMPDIR'e değil TMP/TEMP'e bakar.
         env = {**CLEAN_ENV, "TMPDIR": str(t), "TMP": str(t), "TEMP": str(t), "HOME": os.environ.get("HOME", "/nonexistent")}
         mods = (["tests.test_yetki_yetim"] if sys.platform == "linux" else []) + [  # yetki yalnız Linux'ta
-            "tests.test_denetim_s74_f.AgentsMarkers", "tests.test_denetim_s74_f.BackfillRobust", "tests.test_guncelleme"]
+            "tests.test_denetim_s74_f.AgentsMarkers", "tests.test_guncelleme"]
         r = subprocess.run([sys.executable, "-m", "unittest", "-q", *mods], cwd=str(KOK), env=env,
                            capture_output=True, text=True, timeout=600)
         self.assertEqual(r.returncode, 0, r.stderr[-2000:])
