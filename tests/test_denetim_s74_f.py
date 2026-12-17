@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from bellek import audit, backfill, doctor, index, inject, llm, night, projects, session, skill, vault
+from bellek import audit, doctor, index, inject, llm, night, projects, session, skill, vault
 from bellek import constants as C
 from tests.helpers import NOW, VaultCase, draft
 
@@ -149,19 +149,6 @@ class ProjectsOrder(VaultCase):
         self.assertEqual(projects.registry(self.root)["proj"]["title"], "T9")
         names = sorted(p.name for p in (self.root / "projects").iterdir())
         self.assertEqual(len(names), 12)
-
-
-class BackfillRobust(unittest.TestCase):
-    def test_scalar_lines_and_str_message(self):
-        t = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, t, True)
-        f = t / "s.jsonl"
-        f.write_text('123\n"x"\n{"type":"user","message":"hi","sessionId":"a"}\n'
-                     + json.dumps({"type": "user", "sessionId": "a",
-                                   "message": {"role": "user", "content": "merhaba dunya"}}) + "\n", encoding="utf-8", newline="")
-        s = backfill.summarize_session(f)
-        self.assertEqual(s["prompts"], ["merhaba dunya"])
-        self.assertIn("- çalışma dizini: -", backfill.draft_for(s).body)
 
 
 class DoctorFixes(VaultCase):

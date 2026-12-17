@@ -2848,19 +2848,6 @@ def cmd_serve(args) -> int:
     return 0
 
 
-def cmd_backfill(args) -> int:
-    from . import backfill
-    root = find_vault(args.vault)
-    d = Path(args.dir).expanduser() if args.dir else None
-    if d is None:
-        base = Path.home() / ".claude" / "projects"
-        d = base / re.sub(r"[^A-Za-z0-9]", "-", str(Path(os.getcwd()).resolve()))
-    res = backfill.run(root, d, now=utcnow(), dry_run=args.dry_run,
-                       scope_of=lambda cwd: projects.resolve_scope(root, cwd))
-    _out(args, res, None)
-    return 0 if not res.get("rejected") else EXIT_REJECTED
-
-
 def cmd_install(args) -> int:
     from .hosts import install
     from . import vcs
@@ -5218,9 +5205,6 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--limit", type=int, default=20, help="metin çıktısında liste başına satır (varsayılan 20; --json hepsini verir)")
     s = p("serve", cmd_serve, "yerel ingest/recall sunucusu (127.0.0.1, token korumalı)")
     s.add_argument("--port", type=int, default=8765)
-    s = p("backfill", cmd_backfill, "Claude Code oturum geçmişinden deterministik episode üret")
-    s.add_argument("--dir", help="~/.claude/projects/<proje> klasörü (varsayılan: bulunulan dizinin)")
-    s.add_argument("--dry-run", action="store_true")
     s = p("backup", cmd_backup, "authored içeriği tar.gz + SHA-256 manifest olarak yedekle")
     s.add_argument("--out")
     s = p("canary", cmd_canary, "yedeği boş dizine aç, doğrula, 8 spot kontrol (yedek çalışıyor mu)")
