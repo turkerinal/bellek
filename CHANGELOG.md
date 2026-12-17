@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.101.0 — 2026-12-17
+
+- **Card rule summaries can use their own, faster model (S-156).** `bellek gece ozet-model <cli>:<model>` selects it for
+  this device after a trial call; `-` goes back to the nightly model. All other nightly decisions keep their model.
+- `agy` (Antigravity) is accepted here only, and only when you select it: Google does not support calling it from other
+  tools on consumer plans, so unattended use may put the account at risk. It runs sandboxed in read-only plan mode.
+- Choosing another model gives groups that timed out before a fresh start.
+
 ## 0.100.1 — 2026-12-17
 
 - **Fixed: a remote approval request could leave the whole process with a broken file mask (S-155).** The request briefly

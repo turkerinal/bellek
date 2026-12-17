@@ -2,8 +2,8 @@
 
 İki arka uç desteklenir:
 1. CLI arka ucu (`BELLEK_LLM_CLI=opencode|claude`, S-108): kullanıcının zaten giriş yaptığı ajan CLI'si
-   üzerinden sohbet istemleri (iki aşama da). `agy` kapsam dışıdır ve asla
-   çağrılmaz. Alt süreç `BELLEK_KANCA=0`, kapalı stdin, zaman aşımı ve kullanıcı önbelleği altındaki özel
+   üzerinden sohbet istemleri (iki aşama da). `agy` kapsam dışıdır (tek istisna:
+   kullanıcının `gece ozet-model` ile seçtiği kart özeti, S-156). Alt süreç `BELLEK_KANCA=0`, kapalı stdin, zaman aşımı ve kullanıcı önbelleği altındaki özel
    boş çalışma diziniyle (`~/.cache/bellek/gece-cwd`, 0700) çalışır; gece başına toplam çağrı tavanı
    (`llm_cli_max_calls`, varsayılan 20) abonelik kotasını korur.
 2. OpenAI uyumlu HTTP uç nokta (`BELLEK_LLM_BASE` + anahtar, S-67): iki aşama da `/chat/completions`
@@ -42,7 +42,8 @@ from . import constants as C
 # ya da BELLEK_LLM_CLI ile seçilmelidir.
 DEFAULT_BASE = ""
 LABELS = ("ayni", "farkli", "celiski")
-CLI_BACKENDS = ("opencode", "claude")  # agy bilinçli olarak kapsam dışı (S-108): asla çağrılmaz
+CLI_BACKENDS = ("opencode", "claude")  # agy kapsam dışı (S-108): gece kararları ve otomatik seçim onu çağırmaz
+OZET_BACKENDS = (*CLI_BACKENDS, "agy")  # S-156: yalnız kart özeti, yalnız kullanıcı açıkça seçerse
 MAX_TEXT = 600  # modele giden kayıt metni sınırı (karakter)
 
 _STAGE1 = (
@@ -193,6 +194,7 @@ class Config:
     chain: tuple = ()     # yedek zinciri: ((cli, model), ...) sırayla denenir; boşsa (cli, cli_model) tek halka
     _budget: _CallBudget | None = field(default=None, repr=False, compare=False)
     _chain: _ChainState | None = field(default=None, repr=False, compare=False)
+    ozet_yolu: str = ""   # S-156: yalnız kart özeti yapılandırmasında dolu; `agy` ancak bu yolla çağrılabilir
 
     def __post_init__(self):
         self.decision_model = self.decision_model or C.get("llm_decision_model")
@@ -660,22 +662,25 @@ def _post(cfg: Config, path: str, body: dict) -> dict:
 _run_cli_proc = _proc.run_group  # kendi süreç grubunda, kapalı stdin; zaman aşımında bütün ağaç öldürülür
 
 
-def _cli_command(cli: str, prompt: str, model: str = "") -> list[str]:
+def _cli_command(cli: str, prompt: str, model: str = "", exe: str = "") -> list[str]:
     """İstem (kayıt metni) argv'de taşınır: Windows `.cmd` sarmalayıcısında cmd.exe'ye uğramasın diye
     `_proc.safe_argv`'den geçer (BatBadBut); güvenle geçirilemiyorsa CLI yok sayılır (`LLMUnavailable`)."""
-    cmd = _cli_command_raw(cli, prompt, model)
+    cmd = _cli_command_raw(cli, prompt, model, exe)
     try:
         return _proc.safe_argv(cmd[0], cmd[1:])
     except _proc.UnsafeCmdArgs as e:
         raise LLMUnavailable(str(e)) from None
 
 
-def _cli_command_raw(cli: str, prompt: str, model: str = "") -> list[str]:
-    if cli not in CLI_BACKENDS:
+def _cli_command_raw(cli: str, prompt: str, model: str = "", exe: str = "") -> list[str]:
+    if cli not in (OZET_BACKENDS if exe else CLI_BACKENDS):
         raise LLMUnavailable(f"desteklenmeyen LLM CLI: {cli}")
-    exe = shutil.which(cli)
+    exe = shutil.which(exe or cli)
     if not exe:
         raise LLMUnavailable(f"{cli} bulunamadı (PATH'te yok)")
+    if cli == "agy":  # salt okur kip + yalıtım: istemdeki kayıt metni araç çalıştırtamasın
+        cmd = [exe, "-p", prompt, "--sandbox", "--mode", "plan", "--disable-slash-commands", "--output-format", "json"]
+        return [*cmd, "--model", model] if model else cmd
     if cli == "opencode":
         cmd = [exe, "run", "--archived", "--format", "json"]
         if model:
@@ -722,6 +727,60 @@ def _parse_claude_output(rc: int, stdout: str) -> str:
     raise LLMUnavailable("claude JSON yanıtı ayrıştırılamadı")
 
 
+def _parse_agy_output(rc: int, stdout: str) -> str:
+    try:
+        d = json.loads((stdout or "").strip())
+    except ValueError:
+        d = None
+    if not isinstance(d, dict):
+        raise LLMUnavailable(f"agy çıkış {rc}" if rc else "agy JSON yanıtı ayrıştırılamadı")
+    if rc != 0 or d.get("status") != "SUCCESS":
+        raise LLMUnavailable(f"agy hata: {_short_err(d.get('error') or d.get('status') or rc)}")
+    if not isinstance(d.get("response"), str) or not d["response"].strip():
+        raise LLMUnavailable("agy yanıtı boş")
+    return d["response"].strip()
+
+
+def _ozet_model_path() -> Path:
+    return _xdg("XDG_CONFIG_HOME", ".config") / "bellek" / "ozet-model.json"
+
+
+def ozet_model_coz(secim: str) -> dict:
+    """`cli:model` → {"cli", "model", "yol"}. Yol mutlak saklanır: zamanlayıcının PATH'inde ~/.local/bin yoktur."""
+    cli, _, model = secim.strip().partition(":")
+    cli, model = cli.strip().lower(), model.strip()
+    if cli not in OZET_BACKENDS or (model and not re.fullmatch(r"[A-Za-z0-9][\w./@-]*", model)):
+        raise LLMUnavailable(f"özet modeli 'cli:model' olmalı (cli: {', '.join(OZET_BACKENDS)}): {secim!r}")
+    yol = shutil.which(cli)
+    if not yol:
+        raise LLMUnavailable(f"{cli} bulunamadı (PATH'te yok)")
+    return {"cli": cli, "model": model, "yol": os.path.abspath(yol)}
+
+
+def ozet_modeli() -> dict | None:
+    """Kart özeti için seçilmiş ayrı model (S-156); seçim yoksa None (gece arka ucu kullanılır)."""
+    if os.environ.get("BELLEK_OZET_MODEL", "").strip() == "0":
+        return None
+    p = _ozet_model_path()
+    if not p.is_file():
+        return None
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        d = None
+    if (not isinstance(d, dict) or d.get("cli") not in OZET_BACKENDS or not isinstance(d.get("model"), str)
+            or not isinstance(d.get("yol"), str) or not os.path.isabs(d["yol"])):
+        raise LLMUnavailable("özet modeli ayarı bozuk (`bellek gece ozet-model` ile yeniden seçin)")
+    return d
+
+
+def ozet_config(cfg: Config, m: dict) -> Config:
+    """Aynı çağrı tavanı, ayrı zincir durumu: özet modelinin arızası gece kararlarının halkasını düşürmez."""
+    import dataclasses
+    return dataclasses.replace(cfg, cli=m["cli"], cli_model=m["model"], chain=((m["cli"], m["model"]),),
+                               _chain=_ChainState(), ozet_yolu=m["yol"])
+
+
 def _parse_opencode_output(rc: int, stdout: str) -> str:
     raw = (stdout or "").strip()
     texts: list[str] = []
@@ -757,9 +816,9 @@ def _parse_opencode_output(rc: int, stdout: str) -> str:
 
 def _cli_once(cfg: Config, cli: str, model: str, prompt: str) -> str:
     """Tek halka, tek çağrı. Her arıza LLMUnavailable."""
-    if cli not in CLI_BACKENDS:
+    if cli not in (OZET_BACKENDS if cfg.ozet_yolu else CLI_BACKENDS):
         raise LLMUnavailable(f"desteklenmeyen LLM CLI: {cli}")
-    cmd = _cli_command(cli, prompt, model)
+    cmd = _cli_command(cli, prompt, model, cfg.ozet_yolu) if cfg.ozet_yolu else _cli_command(cli, prompt, model)
     if cfg._budget is not None:
         cfg._budget.consume()
     try:
@@ -770,6 +829,8 @@ def _cli_once(cfg: Config, cli: str, model: str, prompt: str) -> str:
         raise LLMUnavailable(f"{cli} başlatılamadı: {type(e).__name__}") from None
     if cli == "claude":
         return _parse_claude_output(proc.returncode, proc.stdout)
+    if cli == "agy":
+        return _parse_agy_output(proc.returncode, proc.stdout)
     return _parse_opencode_output(proc.returncode, proc.stdout)
 
 

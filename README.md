@@ -218,6 +218,7 @@ bellek prefs --short-ids off                          # short IDs [@xxxx] on car
 bellek prefs --dikkat off                             # turn off the session-card pending-attention line (on by default; or `"dikkat": false` in prefs.json)
 bellek prefs --reply-language Turkish                 # reply language as the card's first line, kept even when the message is in another language (`off` clears; without it a preference/lesson tagged `reply-language` is used)
 bellek gece kur|durum|kaldir|bakim                    # nightly LLM review (OpenCode/Claude Code login or --base endpoint; ~/.config/bellek/ 0600; systemd / Task Scheduler / launchd)
+bellek gece ozet-model claude:claude-haiku-5-5        # separate, faster model for merged card rules only (opencode, claude, or agy at your own risk; `-` resets)
 bellek update --check && bellek update                # refresh the embedded engine (rolls back on failure)
 bellek rollback
 bellek doctor && bellek status

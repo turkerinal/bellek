@@ -2,7 +2,11 @@
 import contextlib
 import io
 import json
+import os
+import shutil
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from bellek import cli, doctor, index, inject, kartbakim, kartozet, llm, vault, views
@@ -217,6 +221,77 @@ class KartDisi(Taban):
         rep = doctor.check(self.root, NOW)
         self.assertGreater(rep["info"]["card"]["ilk_mesajla"], 0)
         self.assertFalse([w for w in rep["warnings"] if "kart taşıyor" in w])
+
+
+
+class OzetModeli(Taban):
+    """S-156: özetin ayrı modeli; agy yalnız burada, açık seçimle."""
+
+    def setUp(self):
+        super().setUp()
+        self.d = Path(tempfile.mkdtemp(prefix="bellek-ozet-"))
+        self.addCleanup(shutil.rmtree, self.d, True)
+        m = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.d), "BELLEK_OZET_MODEL": ""})
+        m.start()
+        self.addCleanup(m.stop)
+        m = mock.patch.object(llm.shutil, "which", lambda x, **k: x if x.startswith("/") else f"/opt/{x}")
+        m.start()
+        self.addCleanup(m.stop)
+
+    def proc(self, yanit, rc=0, durum="SUCCESS"):
+        out = json.dumps({"status": durum, "response": yanit, "error": "" if durum == "SUCCESS" else "kota doldu"})
+        return mock.patch.object(llm, "_run_cli_proc", return_value=mock.Mock(returncode=rc, stdout=out))
+
+    def sec(self, deger):
+        with contextlib.redirect_stdout(io.StringIO()) as o, contextlib.redirect_stderr(io.StringIO()) as e:
+            rc = cli.main(["gece", "--vault", str(self.root), "ozet-model", deger])
+        return rc, o.getvalue(), e.getvalue()
+
+    def test_secim_denenir_yazilir_ve_geri_alinir(self):
+        with self.proc('{"tamam": true}') as p:
+            rc, out, err = self.sec("agy:gemini-4-hydrogen-high")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("riske", err)
+        cmd = p.call_args[0][0]
+        self.assertEqual(cmd[0], "/opt/agy")
+        for x in ("--sandbox", "plan", "gemini-4-hydrogen-high"):
+            self.assertIn(x, cmd)
+        self.assertEqual(llm.ozet_modeli()["yol"], "/opt/agy")
+        self.assertEqual(self.sec("-")[0], 0)
+        self.assertIsNone(llm.ozet_modeli())
+
+    def test_deneme_dusmezse_yazilmaz(self):
+        with self.proc("", durum="ERROR"):
+            rc, _, err = self.sec("agy:x")
+        self.assertEqual(rc, 1)
+        self.assertIn("kota doldu", err)
+        self.assertIsNone(llm.ozet_modeli())
+        self.assertEqual(self.sec("gemini:x")[0], 1)
+
+    def test_agy_gece_kararlarinda_yine_reddedilir(self):
+        with self.assertRaises(llm.LLMUnavailable):
+            llm.parse_chain("agy:x")
+        with self.assertRaises(llm.LLMUnavailable):
+            llm.chat_json(llm.Config(cli="agy"), "x")
+
+    def test_ozet_secili_modelle_uretilir_ve_model_degisince_takilan_sifirlanir(self):
+        (self.d / "bellek").mkdir()
+        (self.d / "bellek" / "ozet-model.json").write_text(
+            '{"cli": "agy", "model": "m", "yol": "/opt/agy"}', encoding="utf-8", newline="")
+        self.w(kural(A), kural(B))
+        conn = index.connect(self.root)
+        self.addCleanup(conn.close)
+        d = kartozet.yukle(self.root)
+        (self.root / kartozet.REL).write_text(json.dumps({**d, "model": "cli:eski", "takilan": {"a": 2}}),
+                                              encoding="utf-8", newline="")
+        ana = llm.Config(cli="opencode")
+        with mock.patch.object(kartozet, "EN_AZ_TOPLAM", 50), self.proc('{"gruplar": []}') as p:
+            r = kartozet.uret(self.root, NOW, ana, conn)
+        self.assertEqual((r["hata"], r["sorulan"]), ([], 1))
+        self.assertEqual(p.call_args[0][0][0], "/opt/agy")
+        self.assertEqual(ana._budget.used, p.call_count)
+        d = kartozet.yukle(self.root)
+        self.assertEqual((d["model"], d["takilan"]), ("cli:agy/m", {}))
 
 
 if __name__ == "__main__":

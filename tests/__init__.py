@@ -13,6 +13,8 @@ _os.environ["BELLEK_VEKTOR"] = "0"
 _os.environ["BELLEK_GUNCELLEME"] = "0"
 # Kancalar testte ayrık `bellek sistem --tara` (gerçek nvidia-smi) süreci başlatmasın (S-111).
 _os.environ["BELLEK_SISTEM"] = "0"
+# S-156: geliştiricinin özet modeli seçimi (~/.config/bellek/ozet-model.json) testte gerçek agy/claude çağırmasın.
+_os.environ["BELLEK_OZET_MODEL"] = "0"
 # Windows/macOS: `gece kur` gerçek Görev Zamanlayıcısı/launchd kaydı yapmasın (araçlar mutlak yolla çağrılır, sahte
 # PATH ikilisi yakalamaz). Zamanlayıcı dalları tests/test_zamanlayici.py'de taklitle sınanır.
 _os.environ["BELLEK_GECE_ZAMANLAYICI"] = "0"
