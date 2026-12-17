@@ -161,13 +161,15 @@ class TestIste(Ortam):
         m.start()
         self.addCleanup(m.stop)
 
-    def test_kanalsiz_tek_dokunus_otonomda_calisir(self):
+    def test_hedefi_belirsiz_silme_tek_dokunus_modunda_sorulur(self):
         from bellek import iste
         b = 'rm -rf "$COZULMEZ/yok-boyle-bir-sey"'
-        self.assertEqual(self.hazirla(b)["duzey"], duzey.DUGME)
-        with self.assertRaises(iste.IsteError):
-            self.calistir(b)
-        otonom.yaz(self.root, "dugme")
+        self.assertEqual(self.hazirla(b)["duzey"], duzey.PIN)  # S-157
+        for mod in (None, "dugme"):
+            otonom.yaz(self.root, mod)
+            with self.assertRaises(iste.IsteError):
+                self.calistir(b)
+        otonom.yaz(self.root, "pin")
         self.assertEqual(self.calistir(b), 0)
 
     def test_yasak_otonomda_da_yasak(self):

@@ -135,7 +135,7 @@ class TestSilme(Taban):
         (self.repo / "a.tmp").write_text("x", encoding="utf-8", newline="\n")
         self.bekle(O, "ls *.tmp | xargs rm -rf", "git ls-files -o | xargs rm -rf", "git ls-files -o -z | xargs -0 rm -rf",
                    "python3 - <<'E'\nimport shutil\nfrom pathlib import Path\nfor p in Path('.').rglob('__pycache__'):\n    shutil.rmtree(p)\nE")
-        self.bekle(D, "ls | xargs rm -rf", "git -C ~/X ls-files -o | xargs rm -rf")
+        self.bekle(P, "ls | xargs rm -rf", "git -C ~/X ls-files -o | xargs rm -rf")
         (self.ev / "X" / "d").mkdir()
         self.bekle(P, "python3 - <<'E'\nimport shutil\nfrom pathlib import Path\nfor p in (Path.home() / 'X').glob('*'):\n    shutil.rmtree(p)\nE")
 

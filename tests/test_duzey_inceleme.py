@@ -139,7 +139,7 @@ class TestSilmeler(Duzenek):
                    "python3 -c 'import subprocess; subprocess.run([\"rm\", \"-rf\", \"" + str(self.ev) + "/X\"])'",
                    "node -e 'require(\"fs\").rmSync(\"" + str(self.ev) + "/X\", {recursive: true})'",
                    "bash <<'E'\nrm -rf ~/X\nE")
-        self.bekle(D, "cat liste | xargs rm -rf", "ls ~/X | xargs -I{} rm -rf ~/X/{}", "rsync -a --delete bos/ sunucu:/srv/x",
+        self.bekle(P, "cat liste | xargs rm -rf", "ls ~/X | xargs -I{} rm -rf ~/X/{}", "rsync -a --delete bos/ sunucu:/srv/x",
                    "python3 -c 'import shutil,sys; shutil.rmtree(sys.argv[1])' x")
 
     def test_calisma_dizini_depo_degilse_sinirsiz_silinmez(self):

@@ -137,7 +137,7 @@ class TestDuzeyler(Ortam):
 
     def test_dugme(self):
         _git(self.repo, "remote", "add", "baska", "https://github.com/baskasi/proje.git")
-        for b in ("git push baska main", "gh release create v1", "gh workflow run x.yml", 'rm -rf "$COZULMEZ/x"'):
+        for b in ("git push baska main", "gh release create v1", "gh workflow run x.yml"):
             self.assertEqual(self.duzey(b).duzey, D, b)
         (self.root / "README.md").write_text("x\n", encoding="utf-8", newline="\n")
         for ek in ("", "y\n"):
@@ -155,6 +155,25 @@ class TestDuzeyler(Ortam):
             self.assertEqual(self.duzey_gecici_disi(b).duzey, P, b)
         for b in ("rm -f policy.json", "git reset --hard HEAD~1"):
             self.assertEqual(self.duzey(b, self.root).duzey, P, b)
+
+    def test_uzak_makinede_silme_pin(self):
+        for b in ("ssh sunucu 'rm -rf /srv'", "ssh -p 22 -i ~/.ssh/k u@h rm -rf /srv", "ssh h 'cd /x && rm -rf $Y'",
+                  "ssh h bash <<'E'\nrm -rf /srv\nE", "ssh h 'dd if=/dev/zero of=/dev/sda'"):
+            self.assertEqual(self.duzey(b).duzey, P, b)
+        for b in ("ssh h ls", "ssh h 'rm -rf /tmp/x'", "ssh h 'rm a.txt'", "ssh -V"):
+            self.assertEqual(self.duzey(b).duzey, O, b)
+
+    def test_deneme_alani_onaysiz_silinir(self):
+        from bellek import projects
+        kok = Path.home() / "projeler"
+        (kok / "tmp" / "kopya" / ".git").mkdir(parents=True)
+        (kok / "is").mkdir()
+        (kok / "tmp" / "bag").symlink_to(kok / "is")
+        with mock.patch.object(projects, "projects_dir", lambda _r: kok):
+            self.assertEqual(self.duzey_gecici_disi(f"rm -rf {kok}/tmp/kopya").duzey, O)
+            for b in (f"rm -rf {kok}/is", f"rm -rf {kok}/tmp/../is"):
+                self.assertEqual(self.duzey_gecici_disi(b).duzey, P, b)
+            self.assertFalse(duzey._deneme_alani(f"{kok}/tmp/bag", self.root))  # bağla dışarı çıkan yol
 
     def test_baska_dizinden_izlenen_ama_kirli_yol_onaysiz_silinmez(self):
         b = f"rm -rf {self.repo}/a.txt"
@@ -176,11 +195,11 @@ class TestDuzeyler(Ortam):
         ev.mkdir(exist_ok=True)
         for b, beklenen in (('P=/tmp/x; rm -rf "$P/a"', O), ("export P=/tmp/x\nQ=$P/y\nrm -rf ${Q}/z", O),
                             ('T=$(mktemp -d); rm -rf "$T"', O), ("for d in /tmp/a /tmp/b; do rm -rf $d; done", O),
-                            ("P=/tmp/x; P=~/Belgeler; rm -rf $P", D), ("P=$HOME/Belgeler; rm -rf $P", P),
+                            ("P=/tmp/x; P=~/Belgeler; rm -rf $P", P), ("P=$HOME/Belgeler; rm -rf $P", P),
                             ("for d in /tmp/a $HOME/Belgeler; do rm -rf $d; done", P),
-                            ("P=/tmp/x; read P; rm -rf $P", D), ("P=$(cat yol); rm -rf $P/x", D), ("T=$(date); rm -rf ~/Belgeler", P),
-                            ("rm -rf /tmp/a/$X", O), ("rm -rf ~/$X", D),
-                            ("rm -rf $BILINMEYEN/x", D)):
+                            ("P=/tmp/x; read P; rm -rf $P", P), ("P=$(cat yol); rm -rf $P/x", P), ("T=$(date); rm -rf ~/Belgeler", P),
+                            ("rm -rf /tmp/a/$X", O), ("rm -rf ~/$X", P),
+                            ("rm -rf $BILINMEYEN/x", P)):
             with mock.patch.object(shellgate, "_FX_TMP", ("/gecici",)), \
                     mock.patch.object(shellgate, "tempfile_dir", lambda: "/gecici"):  # sahte ev dizini /tmp altındadır
                 k = self.duzey(b.replace("/tmp/", "/gecici/"))

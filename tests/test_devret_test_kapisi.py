@@ -10,7 +10,7 @@ from pathlib import Path
 
 from bellek import shellgate
 
-from .test_duzey_inceleme import D, Duzenek, O, P
+from .test_duzey_inceleme import Duzenek, O, P
 
 
 class TestYazmaHedefi(unittest.TestCase):
@@ -79,7 +79,7 @@ class TestOnayDuzeyi(Duzenek):
 
     def test_duzeyler(self):
         self.bekle(P, "bellek devret --to claude --review --test 'rm -rf ~/X'")
-        self.bekle(D, "bellek devret --to claude --review --test 'cat liste | xargs rm -rf'")
+        self.bekle(P, "bellek devret --to claude --review --test 'cat liste | xargs rm -rf'")
 
 
 if __name__ == "__main__":
