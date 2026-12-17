@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.99.1 — 2026-12-17
+
+- **The reply-language rule is no longer printed twice on the session card (S-153).** Its full text is already the card's
+  first line; the second copy took space from other rules and, when it did not fit, was counted as a missing rule.
+- **The project line shows the newest version when a project has several clones.** It used to take the first registered
+  folder, so an old development clone could hide the current release.
+
 ## 0.99.0 — 2026-12-17
 
 - **A fixed problem leaves `bellek doctor` at once (S-152).** Failed vault commits and fail-open events used to stay as

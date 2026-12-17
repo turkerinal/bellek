@@ -72,6 +72,14 @@ class LiveLine(VaultCase):
         head = _git(self.repo, "rev-parse", "HEAD")
         self.assertEqual(cache[head + ":v0.22.0"]["version"], "v0.22.0")
 
+    def test_newest_version_wins_over_first_alias(self):  # S-153
+        yeni = make_repo(self.tmp / "yeni-klon", version="v0.100.0", date="2026-11-12")
+        self.register()
+        projects.add(self.root, "proje-a", [str(yeni)], "Proje A", NOW)
+        index.rebuild(self.root, NOW)
+        self.assertEqual(projects.registry(self.root)["proje-a"]["aliases"][0], str(self.repo.resolve()))
+        self.assertIn("v0.100.0", projects.live_line(self.root, "proje-a"))
+
     def test_no_repo_or_git_error_no_line_card_still_builds(self):
         plain = self.tmp / "depo-degil"
         plain.mkdir()
