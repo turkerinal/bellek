@@ -49,7 +49,8 @@ run at once.
 ./bellek otonom kapat       # back to asking (no approval needed)
 ```
 
-At install: `bin/bellek setup ... --otonom dugme` or `--otonom pin` (new vault, or your own terminal). The setting lives
+New vaults start with one-tap jobs running without asking (S-158). Existing vaults keep their setting. At install:
+`bin/bellek setup ... --otonom kapali` (ask for everything) or `--otonom pin` (new vault, or your own terminal). The setting lives
 in `policy.json` (`"otonom": "dugme"` or `"pin"`) and travels with the vault, so every synced device gets it.
 
 - From your own terminal (SSH included) `otonom ac` turns it on at once. If the agent asks for it, you are asked once;

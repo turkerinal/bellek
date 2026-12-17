@@ -47,7 +47,8 @@ sorulmaz; hemen yapılır.
 ./bellek otonom kapat       # eski hâline döner (onaysız)
 ```
 
-Kurulumda açmak için: `bin/bellek setup ... --otonom dugme` ya da `--otonom pin` (yalnız yeni kasada ya da kendi
+Yeni kasalar tek dokunuşluk işler sorulmadan başlar (S-158); var olan kasanın ayarı değişmez. Kurulumda:
+`bin/bellek setup ... --otonom kapali` (her onay sorulur) ya da `--otonom pin` (yalnız yeni kasada ya da kendi
 terminalinizde). Ayar `policy.json`dadır (`"otonom": "dugme"` ya da `"pin"`) ve kasayla birlikte gider: senkronla
 bağlı her cihazda geçerli olur.
 
