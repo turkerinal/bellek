@@ -1112,10 +1112,50 @@ def cmd_show(args) -> int:
     return 0
 
 
+def _card_ozet(args, root: Path) -> int:
+    """S-154: karttaki birleşik kurallar ve asılları; `--ozet-sil <id>` asıl satırlara döner ve yeniden birleştirmez."""
+    from . import kartozet
+    from .locking import WriteLock
+    if args.ozet_sil:
+        try:
+            nid = _resolve_one(root, args.ozet_sil)
+        except (KeyError, ValueError) as e:
+            print(f"bellek card: kayıt çözülemedi: {e}", file=sys.stderr)
+            return 1
+        try:
+            with WriteLock(root / ".locks" / "write.lock"):
+                ids = kartozet.sil(root, nid)
+        except LockBusy:
+            print("bellek: yazma kilidi meşgul (exit 75); tekrar dene", file=sys.stderr)
+            return EXIT_LOCK
+        if not ids:
+            print(f"bellek card: bu kaydı içeren özet yok: {args.ozet_sil}", file=sys.stderr)
+            return 1
+        _out(args, {"silinen": ids}, "özet kaldırıldı; asıl kurallar karta döndü: " + ", ".join(ids))
+        return 0
+    rows = []
+    conn = index.connect(root)
+    try:
+        for g in kartozet.yukle(root)["gruplar"]:
+            asil = []
+            for u in g["uyeler"]:
+                r = conn.execute("SELECT text, content_hash FROM notes_meta WHERE id=?", (u["id"],)).fetchone()
+                asil.append({"id": u["id"], "text": r["text"] if r else None, "guncel": bool(r) and r["content_hash"] == u["hash"]})
+            rows.append({"metin": g["metin"], "ts": g.get("ts"), "uyeler": asil})
+    finally:
+        conn.close()
+    _out(args, rows, "\n\n".join(f"ÖZET: {g['metin']}\n" + "\n".join(
+        f"  asıl [{u['id']}]{'' if u['guncel'] else ' (değişti: özet kullanılmıyor)'} {u['text'] or '-'}" for u in g["uyeler"])
+        for g in rows) or "(özet yok)")
+    return 0
+
+
 def cmd_card(args) -> int:
     root = find_vault(args.vault)
     now = utcnow()
     index.catch_up(root, now)
+    if args.ozet or args.ozet_sil:
+        return _card_ozet(args, root)
     short = None if not args.short_ids else args.short_ids == "on"
     scope = _scope(args, root)
     card = inject.build_card(root, scope, agent=args.agent, short_ids=short, now=now, record_omitted=not args.breakdown)
@@ -1384,6 +1424,7 @@ def _night_llm(args, root: Path, now: str) -> int:
             "kart_archived": len(kart.get("archived") or ()),
             "kart_rescoped": len(kart.get("rescoped") or ()),
             "kart_konu": len(kart.get("topics") or ()),
+            "kart_ozet": len(kart.get("ozet") or ()),
             "kart_oneri": (kart.get("oneri") or [])[:5],
             "kart_errors": len(kart.get("errors") or ()),
             "doktor_kaynak": len(dok["kaynak"]["reanchored"]) + len(dok["kaynak"]["archived"])
@@ -4942,6 +4983,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("id", nargs="+")
     s = p("card", cmd_card, "oturum kartını üret")
     s.add_argument("--breakdown", action="store_true", help="kartın karakter dökümü (önek/kimlik/metin payı; metin basılmaz)")
+    s.add_argument("--ozet", action="store_true", help="kartta birleşik gösterilen kurallar ve asılları")
+    s.add_argument("--ozet-sil", metavar="ID", help="kaydı içeren özeti kaldır, asıl satırlara dön (yeniden birleştirilmez)")
     s.add_argument("--short-ids", choices=("on", "off"), help="bu çağrı için kısa kimliği zorla (prefs'e yazmaz; önizleme)")
     s.add_argument("--scope")
     s.add_argument("--agent")

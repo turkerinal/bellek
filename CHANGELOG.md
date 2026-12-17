@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.100.0 — 2026-12-17
+
+The session card no longer loses your rules when it fills up (S-154).
+
+- **Related rules are merged on the card automatically, meaning preserved.** When the card is full or nearly full, the
+  nightly LLM run writes one short line for closely related rules of yours. A summary is used only if a second call finds
+  nothing lost or added, a third confirms the same behaviour, and every number, flag, path, code and proper name is still
+  there. Your records are never changed: the summary only replaces their lines on the card, `bellek show` and search give
+  the originals, and the originals return at once when one of them changes.
+- **The card expands by itself.** A rule that still does not fit arrives in full with your first message of the session.
+  `bellek doctor` warns only when even that is not enough.
+- `bellek card --ozet` lists the summaries with their originals; `bellek card --ozet-sil <id>` drops one for good.
+  `"kart_ozet": false` in `prefs.json` turns merging off. Without the nightly LLM run only the expansion applies.
+
 ## 0.99.1 — 2026-12-17
 
 - **The reply-language rule is no longer printed twice on the session card (S-153).** Its full text is already the card's

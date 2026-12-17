@@ -339,6 +339,21 @@ def run_card(root: Path, now: str, *, cfg=None, dry_run: bool = False, max_actio
     cfg.root = str(root)
     if not cfg.cli:
         cfg.timeout = max(cfg.timeout, 150.0)  # Barındırılan deepseek yükte 10-50 sn sürebilir
+    # S-154: önce yakın kurallar anlamı korunarak birleştirilir (asıl kayıtlar değişmez); kart açılırsa aşağıda soru azalır.
+    if any(warned(r) for r in omitted + near):
+        from . import kartozet
+        conn = index.connect(root)
+        try:
+            oz = kartozet.uret(root, now, cfg, conn)
+        finally:
+            conn.close()
+        summary["ozet"], summary["ozet_red"], summary["ozet_kazanc"] = oz["birlesen"], oz["red"], oz["kazanc"]
+        summary["errors"] += [{"id": "kart-ozet", "reason": h} for h in oz["hata"]]
+        if oz["birlesen"]:
+            cands, omitted, kept, near = candidates(root, now)
+            active_ids = {r["id"] for r in omitted + kept}
+            summary.update(omitted=len(omitted), omitted_uyari=len([r for r in omitted if warned(r)]), near=len(near),
+                           oneri=split_suggestion([r for r in omitted if warned(r)]))
     cpath, cache = _cache(root)
     cap = C.get("card_tidy_max") if max_actions is None else max_actions
     proj = projects.registry(root)

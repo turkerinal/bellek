@@ -290,6 +290,9 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
                 over = {k: v["omitted"] for k, v in card.sections.items()
                         if k in ("Kullanıcı ve tercihler", "Kurallar ve dersler") and v["omitted"]}
                 where = ["global"] if over else []
+                # S-154: sığmayan kural ilk mesajla gelir; uyarı yalnız o paya da sığmayınca (ilk mesajda eksik) çıkar.
+                boy = {r["id"]: len(r["text"]) + 12 for r in conn.execute("SELECT id, text FROM notes_meta")}
+                tasan = sum(boy.get(i, 0) for i in card.rules_omitted)
                 # Proje kapsamında kart farklıdır (canlı satır + kapsam kayıtları): en kötü durumu da ölç.
                 for pid in projects.registry(root):
                     try:
@@ -304,8 +307,12 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
                                 over[k] = v["omitted"]
                     if hit:
                         where.append(pid)
-                report["info"]["card"] = {"chars": len(card.text), "sections": card.sections}
+                        tasan = max(tasan, sum(boy.get(i, 0) for i in pc.rules_omitted))
+                report["info"]["card"] = {"chars": len(card.text), "sections": card.sections,
+                                          "ilk_mesajla": sum(over.values())}
                 if over:
+                    report["info"]["card"]["tasan_kartlar"] = where
+                if over and tasan + len(inject.KART_DISI_HEADER) > C.get("card_overflow_chars"):
                     # S-126: tarihçe/bilgi bölümleri önce küçüldüğü için tercih/kural ancak KENDİ TOPLAMLARI kart
                     # bütçesini aşınca düşer: bu, kayıt sayısının yapısal sorunudur (bütçe büyütülemez, S-65).
                     report["warnings"].append(
@@ -314,7 +321,6 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
                         "tarihçe bölümleri zaten küçüldü. Konuyu daha dar alt konulara böl (`bellek konu oner`, "
                         "`bellek konu ata <id> --konu <alt-konu>`, S-98); eskiyen kaydı `bellek archive`, aynı "
                         "konuyu aynı --entity/--attribute ile güncelle")
-                    report["info"]["card"]["tasan_kartlar"] = where
                 # S-65: Claude Code tek kanca çıktısını 10.000'de kırpar. Etkin kart bütçesi (prefs ya da
                 # sabit) + en uzun kuyruk güvenli sınırı aşarsa kart sessizce kesilir: uyar.
                 eff = pr["card_chars"] if pr["card_chars"] is not None else C.get("card_budget_chars")
