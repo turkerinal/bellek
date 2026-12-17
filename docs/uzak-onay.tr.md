@@ -34,6 +34,31 @@ gönderilmez. `./bellek github-yaz --neden "<neden>" -- <komut>` aynı komutun e
 Seçtiğiniz depoların sürümlerini ajan sormadan yayımlasın isterseniz depoları `policy.json`a siz eklersiniz:
 `"onaysiz_yayin": ["sahip/depo"]`. Yalnız `gh release create`, `upload` ve `edit`i kapsar.
 
+## Otonom mod: hiç sormadan (S-150)
+
+Uzak sunucuda SSH ile, ajan CLI'nin kendi uzak kipinden, Telegram'dan ya da kendi yazdığınız ajanla çalışırken
+Onayla'ya basacak kimse yoksa otonom modu açın. Açıkken onay gereken işler pencereye, terminale ya da Telegram'a
+sorulmaz; hemen yapılır.
+
+```
+./bellek otonom ac          # tek dokunuşluk işler sormadan
+./bellek otonom ac --pin    # PIN düzeyindekiler de sormadan
+./bellek otonom durum       # mod ve son 10 sormadan onay
+./bellek otonom kapat       # eski hâline döner (onaysız)
+```
+
+Kurulumda açmak için: `bin/bellek setup ... --otonom dugme` ya da `--otonom pin` (yalnız yeni kasada ya da kendi
+terminalinizde). Ayar `policy.json`dadır (`"otonom": "dugme"` ya da `"pin"`) ve kasayla birlikte gider: senkronla
+bağlı her cihazda geçerli olur.
+
+- Kendi terminalinizden (SSH dahil) `otonom ac` hemen açar. Ajan açmak isterse bir kez sorulur; kanal yoksa açılmaz.
+- Ajan kapıda yine `bellek iste`ye yönlendirilir, ama iş beklemeden çalışır; kapı mesajı bunu söyler.
+- Her sormadan onay `log/counters.jsonl`a (`otonom_onay`) yazılır; PIN düzeyindekiler Telegram kuruluysa bilgi olarak
+  bildirilir (yanıt beklenmez).
+- Değişmeyenler: hiçbir onayla yapılmayan işler (örneğin vault'u `git push` ile göndermek), PIN'siz root (root için
+  `bellek pin kur` ya da `bellek yetki kur --onaysiz`), `pin` ve `uzak-onay` kurulumunun kullanıcı terminali istemesi.
+- `--pin` ile ajan `policy.json`, ajan kancaları ve vault'un git ayarı dahil her şeyi sormadan değiştirebilir.
+
 ## Telegram'da PIN düzeyindeki işler: rastgele 4 haneli kod (S-146)
 
 PIN gerekmez. PIN düzeyindeki bir iş Telegram'dan sorulunca ✅ Onayla'ya basarsınız ve bellek **aynı sohbete rastgele 4

@@ -682,7 +682,8 @@ def denetim_kurulu() -> dict:
 
 
 def ask_user(name: str, neden: str, timeout: int = ONAY_TIMEOUT, extra: list[str] | None = None,
-             plan: list[tuple[str, str, str]] | None = None, kaldirilacak: list[str] | None = None) -> bool:
+             plan: list[tuple[str, str, str]] | None = None, kaldirilacak: list[str] | None = None,
+             root: Path | None = None) -> bool:
     """Kullanıcıya modelin cevaplayamayacağı bir kanaldan sorar: masaüstü penceresi (kdialog/zenity, mutlak yol),
     yoksa ajan dışı etkileşimli terminal. Zaman aşımı ve her belirsizlik RET'tir."""
     e = CATALOG[name]
@@ -699,7 +700,7 @@ def ask_user(name: str, neden: str, timeout: int = ONAY_TIMEOUT, extra: list[str
                   f"Geri alınabilir mi: {e.get('geri', 'bilinmiyor')}\n{kurulacak}\nAjanın gerekçesi:\n{neden}\n\n"
                   f"{_SORU.format(timeout=timeout)}")
     return ask_consent("bellek yetki — root onayı", text, timeout=timeout,
-                       baglam={"tur": "yetki", "eylem": name, "komut": " ".join([*e["argv"], *(extra or [])])},
+                       baglam={"tur": "yetki", "eylem": name, "komut": " ".join([*e["argv"], *(extra or [])])}, root=root,
                        yok_mesaji="onay alınamadı: masaüstü penceresi açılamadı ve etkileşimli terminal yok. "
                                   f"Kullanıcı kendisi çalıştırabilir: ./bellek yetki calistir {name} --neden \"…\"")
 
@@ -737,11 +738,18 @@ def ask_consent(baslik: str, metin: str, timeout: int | None = ONAY_TIMEOUT, *,
     yetkili sohbete isteğe özel rastgele 4 haneli kod gönderir, aynısı yazılınca ya da tuşlanınca onaylanır. Telegram'a
     iletilemezse (yalnız uzak kanal varsa) açık hata: sessizce düğmeyle onaylanmaz. `baglam["root_pin"]`: çağıran
     doğrulanmış PIN'le root yardımcısını çalıştıracaksa Telegram sorulmaz (kod PIN'i sağlayamaz).
-    `dogrulayici`: o PIN doğrulayıcısı (masaüstü/terminal)."""
-    from . import duzey, pin
+    `dogrulayici`: o PIN doğrulayıcısı (masaüstü/terminal).
+
+    S-150: `root` vault'unda otonom mod işin düzeyini kapsıyorsa hiçbir kanal sorulmaz: evet sayılır, iz yazılır
+    (`otonom.onayla`). PIN'li root yolu (`root_pin`) bunun dışındadır: o yol PIN'in kendisini ister."""
+    from . import duzey, otonom, pin
+    seviye = duzey.baglam_duzeyi(baglam)
+    if root is not None and not (baglam or {}).get("root_pin") and otonom.kapsar(seviye, root):
+        otonom.onayla(root, baslik, metin, seviye, baglam)
+        return True
     text = _plain(metin)
     pinli = None
-    if duzey.baglam_duzeyi(baglam) == duzey.PIN:
+    if seviye == duzey.PIN:
         if pin.kurulu():
             pinli = dogrulayici or pin.Dogrulayici()
         else:
@@ -953,7 +961,7 @@ def run(name: str, vault: Path | None, now: str, neden: str | None = None, timeo
     argv = [*CATALOG[name]["argv"], *extra]
     onay = "gerekmiyor"
     if onay_required():
-        sor = ask or ask_user
+        sor = ask or (lambda *a, **k: ask_user(*a, root=Path(vault) if vault is not None else None, **k))
         kw = {"kaldirilacak": kaldirilacak} if kaldirilacak is not None else {}
         if not sor(name, neden, extra=extra, plan=plan, **kw):
             if vault is not None:
