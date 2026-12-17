@@ -59,7 +59,6 @@ DEFAULT_POLICY = {
     "protected": [
         ".", "policy.json", "AGENTS.md", "CLAUDE.md", "GEMINI.md", "bellek",
         "notes/**", "projects/**", "proposals/**", "skills/**", "log/**", "current/**", ".bellek/motor/**", ".bellek/motor.prev/**", ".bellek/motor.bad/**", ".bellek/serve-token",
-        ".bellek/skill-baseline.json",  # skill sapma baseline'ı: ajan kendi değişikliğini "kabul" ettiremesin
         ".claude/settings*.json", ".codex/**", ".opencode/**", ".gemini/**", ".kiro/**", ".agents/hooks.json",
         ".pi/**", ".omp/**", ".hermes/**", ".claude/skills/bellek*/**", ".agents/skills/bellek*/**", ".git/**",
         ".index/**", ".locks/**",

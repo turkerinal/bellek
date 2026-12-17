@@ -576,13 +576,10 @@ HOST_SET = frozenset(p for ps in HOST_FILES.values() for p in ps)
 ENGINE_SKILLS = ("bellek", "bellek-doktor", "bellek-devir", "bellek-ses", "bellek-karar")
 ENGINE_SKILL_DIRS = (".claude/skills", ".agents/skills", ".opencode/skills", ".kiro/skills")
 SKILL_WRITES = tuple(f"{d}/{n}/" for d in ENGINE_SKILL_DIRS for n in ENGINE_SKILLS)
-# Skill sapma baseline'ı (`bellek skill denetle --baseline`, yalnız insan terminali): motor dışında değişirse
-# kurcalamadır; yoksa ajan Bash ile baseline'ı kendi kurduğu skill'e göre yeniden yazıp sapmayı gizlerdi.
-SKILL_BASELINE_FILE = ".bellek/skill-baseline.json"
 # Host'un kendisinin de yazdığı dosya: yalnız kancaları değiştiren anahtarlar izlenir.
 HOST_KEY_FILES = {".claude/settings.local.json": ("hooks", "disableAllHooks")}
 # Motor komutlarının kendi commit'lerinde güvendiği yollar (`trust_except` ile daraltılır).
-ENGINE_WRITES = (POLICY_FILE, LAUNCHER_FILE, MOTOR_DIR, *sorted(HOST_SET), *HOST_KEY_FILES, *SKILL_WRITES, SKILL_BASELINE_FILE)
+ENGINE_WRITES = (POLICY_FILE, LAUNCHER_FILE, MOTOR_DIR, *sorted(HOST_SET), *HOST_KEY_FILES, *SKILL_WRITES)
 _DATED_LOG = re.compile(r"log/(\d{4}-\d{2}-\d{2})\.jsonl")
 _PROVENANCE_OPS = ("write", "import", "adopt")  # index.PROVENANCE_OPS
 
@@ -602,8 +599,6 @@ def guard_class(rel: str) -> str | None:
         return "log"
     if _engine_skill(rel):
         return "skill"
-    if rel == SKILL_BASELINE_FILE:
-        return "skill_baseline"
     return None
 
 
