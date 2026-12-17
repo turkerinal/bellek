@@ -152,63 +152,10 @@ wrong tool: say so instead of forcing it.
 Report failures as they are (a stopped server, a non-200 reply); never claim audio was produced without checking the file.
 """
 
-KARAR = """---
-name: bellek-karar
-description: Decision gate — before a recommendation or decision that matters, state the user's goal, separate measured from assumed, run a pre-mortem, and for risky cases get a fresh-context refutation.
-when_to_use: Before recommending or making a choice that changes a setting, default or schedule, spends money or quota, deletes, publishes or sends, or is hard to undo; when the user asks which option, whether to do something, or what you recommend; when your numbers are mostly assumed. Not for small, easily undone steps.
----
-<!-- bellek:yerleşik skill -->
+SKILLS = {"bellek": BELLEK, "bellek-doktor": DOKTOR, "bellek-devir": DEVIR, "bellek-ses": SES}
 
-# bellek-karar — decision gate
+# Motorun artık kurmadığı skill'ler: güncellemede kurulu kopyası silinir (yalnız yerleşik işaretini taşıyan).
+KALDIRILAN = ("bellek-karar",)
+MARKER = "<!-- bellek:yerleşik skill -->"
 
-A confident answer is not a correct one. The common failure: a computable metric (cost, tokens, time) decides,
-while the user's real goal (task success, quality) carries an unmeasured risk nobody named.
-Keep it proportional: skip this for small steps that are easy to undo.
-
-1. **Goal.** Write the user's real goal and how success is measured, in one sentence. If it is unclear AND the answer
-   would change the decision, ask ONE question and wait. Check earlier decisions and corrections:
-   `./bellek recall "<topic>"`.
-2. **Evidence.** List each claim the recommendation rests on and mark it *measured* (file, command, number) or
-   *assumed*. A metric you can compute is an input, not the goal: never let it decide alone.
-3. **Pre-mortem.** Assume it was applied and a month later the goal had failed: write the two or three most likely
-   reasons. Name what it could make worse, and what a sensible opponent would choose instead.
-4. **Detect and roll back.** How will the user notice it was wrong? How is it undone (backup, old value)?
-5. **Refute (risky decisions only:** hard to undo, outward-facing, changes a default, or step 2 is mostly assumed).
-   Run once, giving goal, proposal and evidence but NOT your reasoning, so the reviewer does not inherit your framing:
-   `./bellek karar sina --amac "<goal>" --oneri "<proposal>" --kanit "<claim (measured: how)>" --kanit "<claim (assumed)>"`
-   It runs a read-only agent in a fresh context (default: a new session of your own CLI; `--to`/`--model` choose
-   another; `--cwd <project>` if the evidence files live outside the vault) and ends with
-   `VERDICT: HOLDS|WEAK|BROKEN`; the result is saved to memory. Use a high tool timeout.
-   One round only, no debate loops. Its findings are claims: check each against files or measurements, then accept or
-   reject it with a reason. WEAK or BROKEN means no firm recommendation until the doubt is settled.
-6. **Answer.** Lead with the unmeasured risk to the goal, then the recommendation and how sure you are. If the deciding
-   evidence is missing, propose the cheapest measurement instead of a firm recommendation. Change nothing the user did
-   not approve.
-
-Never present an assumption as measured, drop a risk because it is hard to quantify, or skip step 5 on a
-hard-to-undo change because you feel sure.
-"""
-
-SKILLS = {"bellek": BELLEK, "bellek-doktor": DOKTOR, "bellek-devir": DEVIR, "bellek-ses": SES, "bellek-karar": KARAR}
-
-# `prefs.json`: `"karar_kapisi": false` iken `bellek-karar` yerine yazılan metin: skill kendiliğinden tetiklenmesin.
-KARAR_KAPALI = """---
-name: bellek-karar
-description: Turned off by the user (prefs.json "karar_kapisi": false). Do not use.
----
-<!-- bellek:yerleşik skill -->
-
-# bellek-karar — off
-
-The user turned the decision gate off. Do not run its steps or `./bellek karar sina` unless the user asks.
-To turn it back on: remove `"karar_kapisi": false` from `prefs.json`, then `./bellek install --refresh`.
-"""
-
-
-def skills_for(vault) -> dict[str, str]:
-    """Bu vault'a yazılacak skill'ler: karar kapısı kalıcı kapalıysa `bellek-karar` kapalı metniyle."""
-    from .. import karar
-    if karar.kalici_kapali(vault):
-        return {**SKILLS, "bellek-karar": KARAR_KAPALI}
-    return SKILLS
 SKILL_DIRS = (".claude/skills", ".agents/skills", ".opencode/skills", ".kiro/skills")

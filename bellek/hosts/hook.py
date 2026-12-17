@@ -34,7 +34,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .. import _io, audit, filescan, gate, gelistirme, index, karar, inject, projects, session, shellgate, vault, vcs, vektor, views
+from .. import _io, audit, filescan, gate, gelistirme, index, inject, projects, session, shellgate, vault, vcs, vektor, views
 
 HOSTS = ("claude", "codex", "opencode", "kiro", "agy", "omp", "pi", "hermes")
 # `antigravity` (0.36'ya dek tahmine dayalı adaptör) agy'nin eski adıdır: aynı adaptöre çözülür.
@@ -580,10 +580,7 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
                 session.add_edit(st, target)
         ctx, dev_changed = _dev_post_tool(host, root, st, tool, ti, targets, payload.get("cwd"), scope,
                                          plugin_dev=bool(payload.get("plugin_dev")))
-        kctx, k_changed = _karar_post_tool(host, root, st, targets, payload.get("cwd"))
-        if kctx:
-            ctx = (ctx + "\n\n" + kctx).strip()
-        if targets or dev_changed or k_changed:
+        if targets or dev_changed:
             session.save(root, st)
         if ctx and host == "agy":
             # agy'de PostToolUse çıktısının bağlam taşıdığı doğrulanmadı: protokol sonraki turun başında gelir.
@@ -1211,22 +1208,6 @@ def _dev_post_tool(host: str, root: Path, st: dict, tool: str, ti, targets: list
         return "\n\n".join(ctx), changed
     except Exception as e:  # noqa: BLE001
         audit.count(root, utcnow(), "failopen_total", where="dev_post_tool", error=type(e).__name__)
-        return "", False
-
-
-def _karar_post_tool(host: str, root: Path, st: dict, targets: list[str], cwd) -> tuple[str, bool]:
-    """S-113 ayar dosyası kapısı: vault dışı bir ayar dosyası düzenlenince dosya başına bir kez not. Fail-open."""
-    if not targets:
-        return "", False
-    try:
-        if not karar.gate_enabled(root):
-            return "", False
-        text, changed = karar.gate_notes(root, st, targets, cwd if isinstance(cwd, str) and cwd else None)
-        if changed:
-            audit.count(root, utcnow(), "decision_gate_on", host=host)
-        return text, changed
-    except Exception as e:  # noqa: BLE001
-        audit.count(root, utcnow(), "failopen_total", where="karar_post_tool", error=type(e).__name__)
         return "", False
 
 

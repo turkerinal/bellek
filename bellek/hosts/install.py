@@ -306,7 +306,7 @@ def refresh_hosts(vault: Path, hosts: list[str] | None = None) -> list[str]:
         targets += install(h, vault, portable=True, python=py)
     if any((vault / d).is_dir() for d in skills_builtin.SKILL_DIRS):
         for d in skills_builtin.SKILL_DIRS:
-            for name in skills_builtin.SKILLS:
+            for name in (*skills_builtin.SKILLS, *skills_builtin.KALDIRILAN):
                 p = str(vault / d / name / "SKILL.md")
                 before.setdefault(p, stamp(p))
         targets += install_skills(vault)
@@ -758,10 +758,19 @@ def install_global_detected(vault: Path, hosts: tuple[str, ...] = HOSTS, python:
 def install_skills(vault: Path) -> list[str]:
     out = []
     for d in skills_builtin.SKILL_DIRS:
-        for name, text in skills_builtin.skills_for(vault).items():
+        for name, text in skills_builtin.SKILLS.items():
             p = Path(vault) / d / name / "SKILL.md"
             _write(p, text)
             out.append(str(p))
+        for name in skills_builtin.KALDIRILAN:
+            p = Path(vault) / d / name / "SKILL.md"
+            try:
+                if not p.is_symlink() and skills_builtin.MARKER in p.read_text(encoding="utf-8"):
+                    p.unlink()
+                    out.append(str(p))
+                    p.parent.rmdir()
+            except (OSError, UnicodeDecodeError):  # yok, okunamıyor ya da klasörde başka dosya var: dokunma
+                pass
     return out
 
 

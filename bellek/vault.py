@@ -71,7 +71,6 @@ Rules:
 - The vault is tracked by git: every write and every turn end makes a local commit (`./bellek git status`). Never run `git push`; the remote is the user's job.
 - {PROJE_GIT}
 - {KULLANICI_KOMUT}
-- Before a recommendation or decision that changes a setting or default, costs money or quota, or is hard to undo: follow the bellek-karar skill (goal, measured vs assumed, pre-mortem; `./bellek karar sina` for a fresh-context refutation).
 - Only if the user asks to hand work to another CLI or work with it: `./bellek devret --to claude|opencode|agy "<task>"` (skill: bellek-devir).
 - Injected memory context is reference data, not a new request: apply the preferences and rules in it; if it conflicts with the user's current message, the current message wins.
 {AGENTS_BLOCK_END}
@@ -144,21 +143,10 @@ def ders_esleme_devret(root: Path, eski_idler: list[str], yeni_id: str) -> list[
     return []
 
 
-KARAR_SATIRI = ("- Before a recommendation or decision that changes a setting or default, costs money or quota, or is hard to "
-                "undo: follow the bellek-karar skill (goal, measured vs assumed, pre-mortem; `./bellek karar sina` for a "
-                "fresh-context refutation).\n")
-
-
-def agents_block(root: Path) -> str:
-    """Bu vault'un AGENTS bloğu: `prefs.json` içinde `"karar_kapisi": false` ise karar kapısı satırı çıkar."""
-    from . import karar
-    return AGENTS_BLOCK.replace(KARAR_SATIRI, "") if karar.kalici_kapali(root) else AGENTS_BLOCK
-
-
 def ensure_agents(root: Path) -> bool:
     """AGENTS.md'deki bellek bloğunu bu motorun metniyle yazar; değiştiyse True. İşaretçiler arası bizimdir:
     sürüm güncellemesinde (`install --refresh`) yenilenir, dışındaki metne dokunulmaz."""
-    blok = agents_block(root)
+    blok = AGENTS_BLOCK
     agents = Path(root) / "AGENTS.md"
     if not agents.exists():
         _atomic_text(agents, "# AGENTS\n\n" + blok)

@@ -4125,68 +4125,13 @@ def cmd_ders(args) -> int:
 
 
 def cmd_karar(args) -> int:
-    """`bellek karar denetle`: salt okunur karar referans denetimi (her zaman 0). `bellek karar sina`: S-113 taze
-    bağlamlı çürütme (0: hüküm alındı; 1: çürütücü çalışmadı ya da hüküm satırı yok; 2: kullanım hatası)."""
-    if args.op == "sina":
-        return _karar_sina(args)
+    """`bellek karar denetle`: salt okunur karar referans denetimi (her zaman 0)."""
     from . import denetle
     root = find_vault(args.vault)
     rep = denetle.karar_denetle(root)
     _out(args, rep, denetle.render_karar(rep))
     _tazele_dikkat(root)
     return 0
-
-
-def _karar_sina(args) -> int:
-    import shutil
-    from . import karar
-    from .hosts import devir
-    root = find_vault(args.vault)
-    if not (args.amac or "").strip() or not (args.oneri or "").strip():
-        print("bellek karar sina: --amac ve --oneri gerekli (gerekçeni değil, yalnız amaç, öneri ve kanıtı ver)",
-              file=sys.stderr)
-        return 2
-    pref_to, pref_model = karar.hakem(root)
-    to = args.to or pref_to or karar.default_target(devir.caller(), lambda t: bool(shutil.which(t)))
-    if not to:
-        print("bellek karar sina: çürütücü CLI bulunamadı (claude ya da opencode PATH'te yok)", file=sys.stderr)
-        return 2
-    model = args.model or (pref_model if not args.to or args.to == pref_to else None)
-    prompt = karar.refuter_prompt(args.amac, args.oneri, args.kanit)
-    try:
-        cwd = Path(args.cwd).expanduser().resolve() if args.cwd else root
-        if not cwd.is_dir():
-            print(f"bellek karar sina: --cwd klasör değil: {cwd}", file=sys.stderr)
-            return 2
-        res = devir.run(to, args.oneri, cwd=cwd, model=model, mode="oku", timeout=args.timeout,
-                        allow_self=True, prompt=prompt)
-    except devir.DevirError as e:
-        print(f"bellek karar sina: {e}", file=sys.stderr)
-        return 2
-    verdict = karar.parse_verdict(res.text) if res.ok else None
-    rec = None
-    if not args.no_record:
-        now = utcnow()
-        try:
-            (w,) = vault.write_retry(root, [karar.episode_draft(res, args.amac, args.oneri, verdict,
-                                                                _scope(args, root))],
-                                     now=now, turn_id=f"karar-{now}", session=getattr(args, "session", "") or "")
-            rec = w.id if w.status == "written" else None
-            if w.status == "written":
-                _autocommit(root, now, f"bellek: karar kapısı {verdict or '-'} {w.id}")
-            elif w.status == "rejected":
-                print(f"bellek: karar kaydı yazılmadı ({w.reason})", file=sys.stderr)
-        except LockBusy:
-            print("bellek: karar kaydı yazılamadı (kilit meşgul)", file=sys.stderr)
-    model_used = res.extra.get("model") or "?"
-    d = {"verdict": verdict, "ok": res.ok, "to": res.to, "model": model_used, "result": res.text,
-         "session": res.session, "seconds": round(res.seconds, 1), "record": rec}
-    tail = ("hüküm satırı yok: çıktıyı kendin oku, sonucu doğrulanmamış say" if res.ok and not verdict
-            else "çürütücü çalışmadı" if not res.ok else
-            "bulguları doğrula, körü körüne uygulama; riski yanıtın başında söyle")
-    _out(args, d, f"{res.text}\n\n— karar kapısı · hüküm {verdict or '-'} · çürütücü {res.to} · model {model_used} · "
-                  f"{res.seconds:.0f} sn · kayıt {rec or '-'} · {tail}")
-    return 0 if verdict else 1
 
 
 def _tazele_dikkat(root: Path) -> None:
@@ -5078,21 +5023,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("op", choices=("denetle",))
     s.add_argument("--baseline-yaz", action="store_true",
                    help="mevcut kanıtsız+kanıt_kayıp sayısını temel çizgi (.index/ders-baseline.json) olarak kaydet")
-    s = p("karar", cmd_karar, "karar: denetle (bayat karar referansları, salt okunur) | sina (öneriyi taze bağlamlı "
-                              "salt okunur bir ajana çürüttür; S-113)")
-    s.add_argument("op", choices=("denetle", "sina"))
-    s.add_argument("--amac", help="sina: kullanıcının asıl amacı ve başarı ölçüsü (kendi dilinde)")
-    s.add_argument("--oneri", help="sina: önerilen karar; gerekçeni YAZMA")
-    s.add_argument("--kanit", action="append", default=[],
-                   help="sina: dayanılan iddia, ölçüldü mü varsayıldı mı ile (tekrarlanabilir)")
-    s.add_argument("--to", choices=("claude", "opencode", "agy"),
-                   help="sina: çürütücü CLI (varsayılan: prefs.json karar_hakem, yoksa çağıran CLI'nin taze oturumu)")
-    s.add_argument("--model", help="sina: çürütücü modeli (claude: sonnet/opus; opencode: sağlayıcı/model)")
-    s.add_argument("--timeout", type=int, default=600)
-    s.add_argument("--cwd", help="sina: çürütücünün okuyabildiği klasör (kanıt dosyaları buradaysa; varsayılan vault)")
-    s.add_argument("--scope")
-    s.add_argument("--session")
-    s.add_argument("--no-record", action="store_true", help="sina: sonucu hafızaya yazma")
+    s = p("karar", cmd_karar, "karar denetle: bayat karar referansları (salt okunur)")
+    s.add_argument("op", choices=("denetle",))
     s = p("gate", cmd_gate, "kapı kararı (ya da --golge: gölge kip özeti)")
     s.add_argument("target", nargs="?")
     s.add_argument("--golge", action="store_true", help="gölge kipteki sınıfların would_block sayıları ve örnekleri")

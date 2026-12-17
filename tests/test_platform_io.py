@@ -874,34 +874,6 @@ class WindowsAppendIsSerialized(VaultCase):
         self.assertEqual(self._spy(False), [("write",)])
 
 
-class WindowsAppDataConfigGate(VaultCase):
-    """Karar kapısı Windows'ta uygulama ayarlarını `%APPDATA%` (Roaming) ve `%LOCALAPPDATA%` altında da tanır;
-    önbellek/geçici klasörler ve uzantısız ikili dosyalar sayılmaz. Linux'ta ~/AppData kuralı uygulanmaz."""
-
-    def _is(self, rel, nt=True):
-        from bellek import karar
-        home = self.tmp / "home"
-        p = home.joinpath(*rel.split("/"))
-        with mock.patch.object(karar, "_NT", nt), mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}):
-            return karar.is_config(self.root, str(p))
-
-    def test_appdata_settings_are_config(self):
-        self.assertTrue(self._is("AppData/Roaming/Code/User/settings.json"))
-        self.assertTrue(self._is("AppData/Local/nvim/init.lua"))
-        self.assertTrue(self._is("appdata/roaming/opencode/opencode.jsonc"))  # NTFS harf duyarsız
-        self.assertTrue(self._is("AppData/Local/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState/settings.json"))
-
-    def test_appdata_noise_is_not_config(self):
-        self.assertFalse(self._is("AppData/Roaming/Code/Cache/data_0"))
-        self.assertFalse(self._is("AppData/Local/Temp/x/settings.json"))
-        self.assertFalse(self._is("AppData/Roaming/Code/CachedData/x/state.json"))
-        self.assertFalse(self._is("AppData/Local/Google/Chrome/User Data/Default/Preferences"))
-        self.assertFalse(self._is("Documents/settings.json"))
-
-    def test_linux_ignores_appdata(self):
-        self.assertFalse(self._is("AppData/Roaming/Code/User/settings.json", nt=False))
-
-
 class RmtreeReadOnlyOnWindows(unittest.TestCase):
     """Windows'ta salt okunur dosya silinemez; git nesne dosyaları (`.git/objects/..`) salt okunurdur. `shutil.rmtree`
     bunları bırakıyordu (kanarya açımı, test geçici kökü Win11'de ölçüldü). `_io.rmtree` Windows'ta salt okunur

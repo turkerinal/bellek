@@ -461,5 +461,15 @@ class DelegatedTamper(VcsCase):
         self.assertEqual(git(self.root, "rev-parse", "HEAD"), head_before, "devredilen tur sonu commit etmez")
 
 
+class AyniCli(unittest.TestCase):
+    def test_devir_self_needs_read_only(self):
+        with mock.patch.dict(os.environ, {"OPENCODE": "1", "ANTIGRAVITY_CONVERSATION_ID": "",
+                                          "ANTIGRAVITY_AGENT": "", "CLAUDECODE": ""}):
+            with self.assertRaises(devir.DevirError):
+                devir.run("opencode", "x", cwd=Path("."))
+            with self.assertRaises(devir.DevirError):
+                devir.run("opencode", "x", cwd=Path("."), mode="yaz", allow_self=True)
+
+
 if __name__ == "__main__":
     unittest.main()
