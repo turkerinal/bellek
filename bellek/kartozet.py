@@ -26,6 +26,7 @@ from . import inject, llm, projects, secretscan, textnorm
 
 REL = ".index/kart-ozet.json"
 ISARET = "(merged)"
+MAX_TAKILMA = 2  # süreye bu kadar kez sığmayan grup, metni değişene dek yeniden denenmez
 MAX_UYE = 3
 MAX_GRUP = 12
 MAX_SORU = 24  # tek istemde en çok kural; artanı aynı koşuda sonraki istemle sorulur
@@ -70,7 +71,9 @@ def yukle(root: Path) -> dict:
     d = d if isinstance(d, dict) else {}
     return {"gruplar": [g for g in d.get("gruplar") or [] if _bicim(g)] if isinstance(d.get("gruplar"), list) else [],
             "yasak": [x for x in d.get("yasak") or [] if isinstance(x, str)] if isinstance(d.get("yasak"), list) else [],
-            "sorulan": d["sorulan"] if isinstance(d.get("sorulan"), dict) else {}}
+            "sorulan": d["sorulan"] if isinstance(d.get("sorulan"), dict) else {},
+            "takilan": {k: v for k, v in d["takilan"].items() if isinstance(v, int)}
+            if isinstance(d.get("takilan"), dict) else {}}
 
 
 def _bicim(g) -> bool:
@@ -205,7 +208,7 @@ def _denetle(root: Path, cfg, metinler: list[str], ozet: str) -> str:
 def uret(root: Path, now: str, cfg, conn) -> dict:
     """Henüz özetlenmemiş kurallar için özet üretir. Çağıran, kart doluyken çağırır (S-125 payı dahil)."""
     from .doktorbakim import _days
-    rapor: dict = {"sorulan": 0, "birlesen": [], "red": [], "hata": [], "kazanc": 0}
+    rapor: dict = {"sorulan": 0, "birlesen": [], "red": [], "hata": [], "takilan": [], "kazanc": 0}
     if not _acik(root):
         return rapor
     d = yukle(root)
@@ -247,7 +250,8 @@ def uret(root: Path, now: str, cfg, conn) -> dict:
                 uyeler = [rows[n - 1] for n in sorted(no)]
                 metinler = [_tek(r) for r in uyeler]
                 ids = [r["id"] for r in uyeler]
-                if imza(r["content_hash"] for r in uyeler) in d["yasak"]:
+                im = imza(r["content_hash"] for r in uyeler)
+                if im in d["yasak"] or d["takilan"].get(im, 0) >= MAX_TAKILMA:
                     continue
                 try:
                     sinir = min(MAX_METIN, int(sum(map(len, metinler)) * 0.75))
@@ -256,9 +260,14 @@ def uret(root: Path, now: str, cfg, conn) -> dict:
                     neden = metin_sorunu(metinler, ozet) or _denetle(root, cfg, metinler, ozet)
                 except llm.CallLimitReached:
                     raise
-                except Exception as e:  # noqa: BLE001 — takılan grup sonraki gece yeniden denenir
-                    rapor["hata"].append(f"özet: {type(e).__name__}: {e}"[:200])
+                except Exception as e:  # noqa: BLE001 — bir grubun hatası ötekileri durdurmaz
                     tamam = False
+                    if isinstance(e, llm.LLMUnavailable) and "zaman aşımı" in str(e):
+                        # Özet isteğe bağlıdır, kurallar kartta asıl metinle durur: süreye sığmayan grup geceyi hatalı saymaz.
+                        d["takilan"][im] = d["takilan"].get(im, 0) + 1
+                        rapor["takilan"].append(ids)
+                    else:
+                        rapor["hata"].append(f"özet: {type(e).__name__}: {e}"[:200])
                     continue
                 if neden:
                     rapor["red"].append({"uyeler": ids, "neden": neden})

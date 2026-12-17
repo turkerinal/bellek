@@ -270,12 +270,9 @@ class _Dinleyici:
             return srv
         if self.sock.exists():
             self.sock.unlink()
-        old = os.umask(0o077)
         srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        try:
-            srv.bind(str(self.sock))
-        finally:
-            os.umask(old)
+        srv.bind(str(self.sock))
+        os.chmod(self.sock, 0o600)  # listen'den önce: umask süreç geneli olduğundan değiştirilmez (S-155)
         srv.listen(16)
         self.ino = os.stat(self.sock).st_ino
         return srv

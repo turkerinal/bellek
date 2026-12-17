@@ -67,6 +67,15 @@ class Ortam(unittest.TestCase):
         return out
 
 
+class TestMaske(Ortam):
+    def test_istek_surecin_umaskini_degistirmez(self):
+        """S-155: umask süreç genelidir; eşzamanlı iki istek 0177'yi kalıcı bırakıyordu."""
+        self.kur()
+        with mock.patch.object(os, "umask", side_effect=AssertionError("umask değişti")):
+            with uzakonay.Istek("b", "m", {"tur": "onay"}) as i:
+                self.assertEqual(os.stat(i.soket_yolu).st_mode & 0o777, 0o600)
+
+
 class TestKurulum(Ortam):
     def test_varsayilan_kapali(self):
         self.assertFalse(uzakonay.etkin())

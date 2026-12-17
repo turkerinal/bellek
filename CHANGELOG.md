@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.100.1 — 2026-12-17
+
+- **Fixed: a remote approval request could leave the whole process with a broken file mask (S-155).** The request briefly
+  set the process-wide umask; two requests opened at the same moment in different threads could make it permanent, and
+  new folders then could not be written. The socket now gets its private mode directly, in the vector server too.
+- A rule summary that does not finish in time no longer marks the whole nightly run as failed. The rules stay on the card
+  in full, and after two attempts the group is left alone until one of its rules changes.
+
 ## 0.100.0 — 2026-12-17
 
 The session card no longer loses your rules when it fills up (S-154).
