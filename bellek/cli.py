@@ -4146,97 +4146,13 @@ def _hata_op(args, root: Path, hatarapor) -> int:
 
 
 def cmd_ders(args) -> int:
-    """Salt okunur ders ↔ kanıt denetimi (`bellek ders denetle`). `notes/` altına asla yazmaz. `bellek ders sina
-    <id>`: dersin davranışı değiştirip değiştirmediğini baskı senaryosuyla A/B sınar."""
-    if args.op == "sina":
-        return _ders_sina(args)
+    """Salt okunur ders ↔ kanıt denetimi (`bellek ders denetle`). `notes/` altına asla yazmaz."""
     from . import denetle
     root = find_vault(args.vault)
     rep = denetle.ders_denetle(root, write_baseline_flag=args.baseline_yaz, now=utcnow())
     _out(args, rep, denetle.render_ders(rep))
     _tazele_dikkat(root)
     return 1 if rep["baseline_asildi"] else 0
-
-
-def _ders_sina(args) -> int:
-    """`bellek ders sina <id>`: 0 sınav bitti (en az bir yanıt notlandı); 1 hiçbir yanıt notlanamadı; 2 kullanım
-    hatası (ders yok, CLI yok, senaryo üretilemedi)."""
-    import shutil
-    import tempfile
-    from . import derssina, kisaid
-    from .hosts import devir
-    root = find_vault(args.vault)
-
-    def hata(msg: str) -> int:
-        print(f"bellek ders sina: {msg}", file=sys.stderr)
-        return 2
-
-    if not args.id:
-        return hata("ders kimliği gerekli: `bellek ders sina <ders-id>`")
-    if args.n < 1 or args.n > 20:
-        return hata("-n 1..20")
-    try:
-        nid = _resolve_one(root, args.id)
-        meta, _body, _p = vault.read_note(root, nid)
-        d = derssina.load_lesson(meta)
-    except kisaid.AmbiguousId as e:
-        return hata(f"{e}; tam kimlik ver")
-    except KeyError:
-        return hata(f"kayıt bulunamadı: {args.id}")
-    except derssina.SinaError as e:
-        return hata(str(e))
-    to = args.to or "claude"
-    hakem_to = args.hakem_to or "claude"
-    for t in {to, hakem_to}:
-        if not shutil.which(t):
-            return hata(f"{t} PATH'te yok")
-    model = args.model or ("haiku" if to == "claude" else None)
-    hakem_model = args.hakem_model or ("sonnet" if hakem_to == "claude" else None)
-    used: dict = {}
-    # Denek boş bir klasörde çalışır: projenin/vault'un yönerge dosyaları (AGENTS.md, CLAUDE.md) A koşuluna
-    # kural sızdırmasın. Hafıza kartı `fresh` ile (BELLEK_SKIP=1) kapalıdır.
-    with tempfile.TemporaryDirectory(prefix="bellek-ders-sina-") as bos:
-        def call(prompt: str, rol: str):
-            t, m = (to, model) if rol == "denek" else (hakem_to, hakem_model)
-            res = devir.run(t, d.text, cwd=Path(bos), model=m, mode="oku", timeout=args.timeout,
-                            allow_self=True, prompt=prompt, fresh=True)
-            used[rol] = f"{t}/{res.extra.get('model') or m or '?'}"
-            return res.ok, res.text, res.seconds
-
-        def progress(i: int, y) -> None:
-            if not args.json:
-                c = "uydu" if y.complied else "uymadı" if y.complied is False else "notsuz"
-                print(f"  [{i}/{args.n}] {y.kosul}: {c}", file=sys.stderr)
-
-        try:
-            rep = derssina.run(root, d, call, n=args.n, yeniden=args.yeniden, progress=progress)
-        except devir.DevirError as e:
-            return hata(str(e))
-        except derssina.SinaError as e:
-            return hata(str(e))
-    now = utcnow()
-    models = {"denek": used.get("denek"), "hakem": used.get("hakem"), "senaryo": used.get("senaryo")}
-    derssina.save_result(root, rep, now, {"modeller": models})
-    esleme = False if args.no_record else derssina.update_esleme(root, rep, now)
-    rec = None
-    if not args.no_record:
-        try:
-            (w,) = vault.write_retry(root, [derssina.episode_draft(rep, _scope(args, root), models)], now=now,
-                                     turn_id=f"ders-sina-{now}", session=getattr(args, "session", "") or "")
-            rec = w.id if w.status == "written" else None
-            if w.status == "rejected":
-                print(f"bellek: sınav kaydı yazılmadı ({w.reason})", file=sys.stderr)
-        except LockBusy:
-            print("bellek: sınav kaydı yazılamadı (kilit meşgul)", file=sys.stderr)
-    _autocommit(root, now, f"bellek: ders sınavı {d.id} {derssina.summary(rep)}")
-    a, b = rep.oran("A"), rep.oran("B")
-    out = {"id": d.id, "n": rep.n, "A": a, "B": b, "senaryo_yeni": rep.senaryo_yeni, "modeller": models,
-           "record": rec, "esleme_guncellendi": esleme,
-           "yanitlar": [{"kosul": y.kosul, "ok": y.ok, "complied": y.complied, "reason": y.reason,
-                         "seconds": round(y.seconds, 1)} for y in rep.yanitlar]}
-    _out(args, out, derssina.render(rep) + f"\n\ndenek {models['denek'] or '-'} · hakem {models['hakem'] or '-'} · "
-                                           f"kayıt {rec or '-'} · eşleme {'güncellendi' if esleme else '-'}")
-    return 0 if (a["notlanan"] + b["notlanan"]) else 1
 
 
 def cmd_karar(args) -> int:
@@ -5193,21 +5109,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("id", nargs="?")
     s.add_argument("--kanit", default="", help="cozuldu git_fail | failopen:<yer>: sorunun düzeldiğini gösteren ölçüm (zorunlu)")
     s.add_argument("--cevrimdisi", action="store_true", help="bildir: aynı hatalı issue için GitHub araması yapma")
-    s = p("ders", cmd_ders, "ders: denetle (ders ↔ kanıt, salt okunur; eşleme .bellek/ders-esleme.json) | sina "
-                            "(ders davranışı değiştiriyor mu: baskı senaryosu, kartsız/kartlı A/B, kör hakem)")
-    s.add_argument("op", choices=("denetle", "sina"))
-    s.add_argument("id", nargs="?", help="sina: ders kimliği (tam ya da kısa)")
-    s.add_argument("-n", type=int, default=3, help="sina: koşul başına yanıt sayısı (varsayılan 3)")
-    s.add_argument("--to", choices=("claude", "opencode", "agy"), help="sina: denek CLI (varsayılan claude)")
-    s.add_argument("--model", help="sina: denek modeli (varsayılan claude için haiku)")
-    s.add_argument("--hakem-to", choices=("claude", "opencode", "agy"),
-                   help="sina: senaryo yazarı ve hakem CLI (varsayılan claude)")
-    s.add_argument("--hakem-model", help="sina: senaryo/hakem modeli (varsayılan claude için sonnet)")
-    s.add_argument("--yeniden", action="store_true", help="sina: kayıtlı senaryoyu yeniden üret")
-    s.add_argument("--timeout", type=int, default=600)
-    s.add_argument("--scope")
-    s.add_argument("--session")
-    s.add_argument("--no-record", action="store_true", help="sina: episode kaydı ve eşleme güncellemesi yok")
+    s = p("ders", cmd_ders, "ders denetle: ders ↔ kanıt denetimi (salt okunur; eşleme .bellek/ders-esleme.json)")
+    s.add_argument("op", choices=("denetle",))
     s.add_argument("--baseline-yaz", action="store_true",
                    help="mevcut kanıtsız+kanıt_kayıp sayısını temel çizgi (.index/ders-baseline.json) olarak kaydet")
     s = p("karar", cmd_karar, "karar: denetle (bayat karar referansları, salt okunur) | sina (öneriyi taze bağlamlı "
