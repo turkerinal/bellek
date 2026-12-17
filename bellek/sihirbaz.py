@@ -128,12 +128,46 @@ def _git_surum(which=shutil.which, run=subprocess.run) -> str | None:
         return "?"
 
 
+def _probe_os(os_release: Path | None = None) -> dict:
+    out = {"system": "unknown", "release": "unknown", "machine": "unknown", "distro": "unknown"}
+    try:
+        sys_name = platform.system()
+        if sys_name:
+            out["system"] = one_line(sys_name)
+    except Exception:  # noqa: BLE001 — alan başına fail-open
+        pass
+    try:
+        rel = platform.release()
+        if rel:
+            out["release"] = one_line(rel)
+    except Exception:  # noqa: BLE001 — alan başına fail-open
+        pass
+    try:
+        mach = platform.machine()
+        if mach:
+            out["machine"] = one_line(mach)
+    except Exception:  # noqa: BLE001 — alan başına fail-open
+        pass
+    if out["system"] == "Linux":
+        try:
+            p = os_release or OS_RELEASE
+            if p.is_file():
+                for ln in p.read_text(encoding="utf-8", errors="replace").splitlines():
+                    if ln.startswith("PRETTY_NAME="):
+                        val = ln.split("=", 1)[1].strip().strip('"').strip("'")
+                        if val:
+                            out["distro"] = one_line(val)
+                        break
+        except Exception:  # noqa: BLE001 — alan başına fail-open
+            pass
+    return out
+
+
 def sistem_tani(which=shutil.which, run=subprocess.run, env: dict | None = None) -> dict:
     """İşletim sistemini ve kuruluma etki eden araçları tanır (salt okunur, fail-open)."""
-    from . import sistem as _s
     from . import vektor
     env = os.environ if env is None else env
-    o = _s._probe_os()
+    o = _probe_os()
     ad = {"Linux": "Linux", "Windows": "Windows", "Darwin": "macOS"}.get(o["system"], o["system"])
     surum = o["distro"] if o["distro"] != "unknown" else o["release"]
     if ad == "Windows":

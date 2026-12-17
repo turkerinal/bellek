@@ -105,8 +105,6 @@ class Card:
     topics: dict = field(default_factory=dict)  # S-98: kartta dizine inen konu → kayıt sayısı
     attention: str = ""  # S-106: karta giren bekleyen dikkat satırı (yoksa/düştüyse "")
     attention_omitted: bool = False  # S-106: bekleyen dikkat bütçe yüzünden düştü
-    system_note: str = ""  # S-111: karta giren tek seferlik GPU değerlendirme satırı (yoksa/düştüyse "")
-    system_note_omitted: bool = False  # S-111: tek seferlik GPU satırı bütçe yüzünden düştü
     rules_omitted: list[str] = field(default_factory=list)  # S-154: sığmayan tercih/ders (ilk mesajla gelir)
     sync_error: str = ""  # Kural 3: tekrarlayan senkron hatası (ERROR; taşma/dikkat=false ile düşmez)
 
@@ -546,16 +544,6 @@ def _attention_line(root: Path, now: str, *, include_sync: bool = True) -> str:
                             senkron=sk)
 
 
-def _system_note_line(root: Path, now: str) -> str:
-    """S-111: önbellekte NVIDIA GPU + kurulu CPU vektör varsa tek seferlik kısa İngilizce satır. Fail-open."""
-    try:
-        from . import sistem
-        return sistem.card_note_candidate(root, now)
-    except Exception as e:  # noqa: BLE001 — fail-open
-        audit.count(root, now, "failopen_total", where="card:sistem", error=type(e).__name__)
-        return ""
-
-
 # Yanıt dili (2026-12-07): kullanıcının yanıt dili tercihi kartın EN ÜST satırıdır. Ölçüm: tercih uzun kartın
 # gövdesinde tek satırken İngilizce soruda haiku soru dilini yansıtıyordu (7/12). Kaynak sırası:
 #   1. `prefs.json` `reply_language` (açık ayar: `bellek prefs --reply-language Turkish`);
@@ -619,14 +607,13 @@ def _reply_language(root: Path, conn, rows: list, labels: dict) -> tuple[str, st
 
 def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int | None = None, conn=None,
                session_key: str | None = None, short_ids: bool | None = None,
-               now: str | None = None, record_omitted: bool = True, mark_system_shown: bool = False) -> Card:
+               now: str | None = None, record_omitted: bool = True) -> Card:
     budget = C.get("card_budget_chars") if budget is None else budget
     ts = now or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if short_ids is None:
         short_ids = short_ids_enabled(root)
     sync_err = _sync_error_line(root, ts)
     attn_cand = _attention_line(root, ts, include_sync=False)
-    sys_cand = _system_note_line(root, ts)
     baglam = kisisel.cihaz_baglami(root)
     own = conn is None
     if own:
@@ -849,24 +836,10 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
                     used += len(attn_cand) + 1
                 else:
                     attention_omitted = True
-        # S-111: tek seferlik GPU sistem kontrolü en düşük önceliklidir — tüm bölümlerden SONRA yer kalırsa
-        # ve tek bir kural/tercih bile dışarıda kalmadıysa girer; yoksa düşer ve sayılır.
-        include_system = False
-        system_omitted = False
-        if sys_cand:
-            rules_full = bool(pending["Kullanıcı ve tercihler"] or pending["Kurallar ve dersler"])
-            if not rules_full and used + len(sys_cand) + 1 <= budget:
-                include_system = True
-                used += len(sys_cand) + 1
-            else:
-                system_omitted = True
-
         def render(compact: bool = False) -> tuple[str, list, int, dict]:
             hdr_parts = [head]
             if include_attention:
                 hdr_parts.append(attn_cand)
-            if include_system:
-                hdr_parts.append(sys_cand)
             hdr = "\n".join(hdr_parts)
             parts, items, omitted, sections = [hdr], list(lang_items), 0, {}
             for name, _ in SECTIONS:
@@ -893,11 +866,6 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
         # öğesi olan bölümden alınır: 1. turda payına sığmış tek öğe (bölüm tabanı) kırpmayla kaybolmasın.
         row_of = {r["id"]: r for r in rows}
         while len(text) > budget:
-            if include_system:
-                include_system = False
-                system_omitted = True
-                text, items, omitted, sections = render()
-                continue
             # S-126: önce tarihçe/bilgi bölümleri (tek öğeleri de) kırpılır; tercih/kural/sabit en son.
             victim = next((n for n, _ in reversed(SECTIONS) if n not in _PRIORITY_SECTIONS and len(chosen[n]) > 1),
                           None) \
@@ -922,26 +890,12 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
             # S-65: özgün satır geri kuyruğa konur; sahte {"id": nid} 2. turda satırı yeniden kurardı.
             pending[victim].insert(0, row_of[nid])
             text, items, omitted, sections = render()
-        if include_system and mark_system_shown:
-            try:
-                from . import sistem
-                if not sistem.mark_shown(root, ts):
-                    include_system = False
-                    text, items, omitted, sections = render()
-            except OSError as e:
-                audit.count(root, ts, "failopen_total", where="card:sistem", error=type(e).__name__)
-                include_system = False
-                text, items, omitted, sections = render()
         if attention_omitted and record_omitted:
             audit.count(root, ts, "omitted_total", where="card:dikkat")
-        if system_omitted and record_omitted:
-            audit.count(root, ts, "omitted_total", where="card:sistem")
         return Card(
             text, items, candidates, omitted + sliced, sections, topics,
             attention=attn_cand if include_attention else "",
             attention_omitted=attention_omitted,
-            system_note=sys_cand if include_system else "",
-            system_note_omitted=system_omitted,
             rules_omitted=[u for n in ("Kullanıcı ve tercihler", "Kurallar ve dersler") for r in pending[n]
                            for u in uyeler(r["id"])],
             sync_error=sync_shown,
@@ -1079,14 +1033,13 @@ def session_context(root: Path, scope: str, *, now: str, session: str, turn_id: 
             forget_session(conn, session)
         # Önbellek: kart metnine oturum kimliği girmez (boş hafıza yönergesi de `<SESSION_ID>` taşır);
         # kimlik kartın ardındaki `session_block`'ta. Aynı vault durumunda kart oturumlar arasında byte-aynıdır.
-        card = build_card(root, scope, agent=agent, conn=conn, budget=budget, now=now,
-                          mark_system_shown=True)
+        card = build_card(root, scope, agent=agent, conn=conn, budget=budget, now=now)
         texts = {r["id"]: r["text"] for r in conn.execute(
             f"SELECT id, text FROM notes_meta WHERE id IN ({','.join('?' * len(card.items))})", [i for i, _ in card.items])} if card.items else {}
         record_injection(conn, now, session, turn_id, card.items, texts)
         stats = {"candidates": card.candidates, "returned": card.returned, "omitted_budget": card.omitted_budget,
                  "chars": len(card.text), "sections": card.sections, "attention_omitted": card.attention_omitted,
-                 "system_note_omitted": card.system_note_omitted, "rules_omitted": card.rules_omitted}
+ "rules_omitted": card.rules_omitted}
         return card.text, stats
     finally:
         conn.close()

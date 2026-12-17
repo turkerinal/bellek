@@ -501,7 +501,6 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
             _hata(root, now, "hook/catch_up", e, host)
         _maybe_night(root, now)
         vektor.warm(root)  # S-79: isteğe bağlı vektör sunucusu ısınsın (beklemez, hata fırlatmaz)
-        _sistem_tara(root, now)  # S-111: önbellek yoksa donanımı ayrık tara (asla beklemez, fail-open)
         compacted = payload.get("source") == "compact"
         if compacted:
             st.pop("dev_repos", None)  # S-96: sıkıştırma protokolü bağlamdan düşürür; sonraki kod düzenlemesinde yeniden girer
@@ -1369,15 +1368,6 @@ def _hata_notu(root: Path) -> str:
     except Exception:  # noqa: BLE001
         return ""
     return "\n" + s if s else ""
-
-
-def _sistem_tara(root: Path, now: str) -> None:
-    """S-111: `.index/sistem.json` yoksa donanım/GPU taramasını ayrık süreçte başlatır. Asla beklemez, fail-open."""
-    try:
-        from .. import sistem
-        sistem.spawn_probe(root, now)
-    except Exception as e:  # noqa: BLE001 — fail-open
-        print(f"bellek: sistem taraması başlatılamadı: {type(e).__name__}: {e}", file=sys.stderr)
 
 
 def _guncelleme_kontrol(root: Path, now: str) -> None:
