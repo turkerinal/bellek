@@ -16,6 +16,17 @@ Telegram, your own agent).
   while it is on. The gate message tells the agent the job runs at once.
 - **Unchanged:** forbidden jobs (`yasak`, e.g. pushing the vault with `git push`), root through the PIN helper, and the
   terminal-only setup of `pin` and `uzak-onay`.
+- **The vault is pushed only to its own repository (S-151).** The repository the vault is pushed to is pinned on the
+  first push, and every push compares it with where git would actually go (`insteadOf`/`pushInsteadOf` applied). A
+  different target is refused with the reason, without a question: changing the remote in `.git/config`, a redirect in
+  `~/.gitconfig`, or a local `core.sshCommand`/`core.gitProxy` no longer moves the vault elsewhere, in autonomous `pin`
+  mode too. To move the vault on purpose, run `bellek senkron hedef --sabitle` or `bellek git remote <url>` in your own
+  terminal; `bellek senkron hedef` shows the pinned and current target.
+- **Vault sync ignores git settings given through the environment.** Fetch and push read git configuration only from the
+  vault's `.git/config` and your real home directory: `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `GIT_CONFIG_NOSYSTEM`,
+  `XDG_CONFIG_HOME`, `HOME`, `GIT_SSH_COMMAND`, `GIT_SSH`, `GIT_PROXY_COMMAND` and `GIT_SSL_NO_VERIFY` no longer apply to
+  it. If you chose your ssh key with `GIT_SSH_COMMAND`, move it to `core.sshCommand` in `~/.gitconfig` or to
+  `~/.ssh/config`.
 
 ## 0.97.0 — 2026-12-17
 

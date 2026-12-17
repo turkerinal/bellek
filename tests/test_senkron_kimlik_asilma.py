@@ -100,6 +100,10 @@ class KimlikAsilma(unittest.TestCase):
             "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"})
         self._env.start()
         self.addCleanup(self._env.stop)
+        # S-151: kasa senkronu ayarı gerçek ev dizininden okur (GIT_CONFIG_GLOBAL/HOME yok sayılır).
+        ev = mock.patch.object(vcs, "gercek_ev", return_value=str(self.home))
+        ev.start()
+        self.addCleanup(ev.stop)
         for key in ("GIT_ASKPASS", "SSH_ASKPASS", "GCM_INTERACTIVE", "XDG_CONFIG_HOME",
                     "http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "all_proxy"):
             os.environ.pop(key, None)  # patch.dict çıkışta geri koyar

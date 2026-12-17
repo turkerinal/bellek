@@ -576,7 +576,10 @@ def degerlendir(script: str, cwd: str, vault: Path | None, kopru, hedefler: list
             rel = os.path.relpath(os.path.realpath(t if os.path.isabs(t) else os.path.join(cwd, t)), os.path.realpath(vault))
         except (OSError, ValueError):
             rel = t
-        if _GEVSETME.search(rel):
+        if rel.replace("\\", "/").endswith(".git/bellek-senkron-hedef.json"):
+            k.yasak = ("kasanın gönderim hedefi elle değiştirilmez; kullanıcı kendi terminalinden "
+                       "`bellek senkron hedef --sabitle` çalıştırır")
+        elif _GEVSETME.search(rel):
             k.ekle(PIN, f"bellek'in izin/kanca/motor dosyası değişiyor: {rel}")
         else:
             k.yasak = (f"korumalı vault yolu ({rel}) elle değiştirilmez: kayıt `bellek write`, düzeltme "
