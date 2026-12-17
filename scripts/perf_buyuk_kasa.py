@@ -115,7 +115,7 @@ KANCALAR = [
 
 def _env() -> dict:
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "BELLEK_VEKTOR": "0", "BELLEK_GUNCELLEME": "0",
-           "BELLEK_SISTEM": "0", "BELLEK_GECE_ZAMANLAYICI": "0", "BELLEK_GLOBAL": "0",
+           "BELLEK_GECE_ZAMANLAYICI": "0", "BELLEK_GLOBAL": "0",
            "HOME": os.environ.get("HOME", "/tmp"), "PYTHONHASHSEED": "0"}
     return env
 

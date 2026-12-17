@@ -154,10 +154,10 @@ class KurulumUctanUca(unittest.TestCase):
         return r.stdout.strip()
 
     def test_temiz_home_kurulum_claude_turu_ve_idempotency(self):
-        # Ortam yalıtımı: üst ortamdan hiçbir BELLEK_* sızmaz, BELLEK_GUNCELLEME=0 ve BELLEK_SISTEM=0;
+        # Ortam yalıtımı: üst ortamdan hiçbir BELLEK_* sızmaz, BELLEK_GUNCELLEME=0;
         # BELLEK_GECE_ZAMANLAYICI=0: Windows/macOS'ta gerçek Görev Zamanlayıcısı/launchd kaydı yapılmaz.
         self.assertEqual({k for k in self.env if k.startswith("BELLEK_")},
-                         {"BELLEK_GUNCELLEME", "BELLEK_SISTEM", "BELLEK_VEKTOR", "BELLEK_GECE_ZAMANLAYICI"})
+                         {"BELLEK_GUNCELLEME", "BELLEK_VEKTOR", "BELLEK_GECE_ZAMANLAYICI"})
         self.assertEqual(self.env["BELLEK_GUNCELLEME"], "0")
         self.assertEqual(self.env["HOME"], str(self.home))
 

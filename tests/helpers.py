@@ -23,7 +23,7 @@ def src(ref="test:ref"):
 # geliştiricinin gerçek vektor.json'ı okunur ve her geçici vault için vektör sunucusu açılır.
 # TMPDIR: alt sürecin geçici dosyaları koşu kökünde açılsın (tests/__init__ çıkışta siler); BELLEK_GUNCELLEME=0:
 # ayrık güncelleme denetimi başlatılmasın.
-CLEAN_ENV = {"PATH": "/usr/bin:/bin", "BELLEK_VEKTOR": "0", "BELLEK_GUNCELLEME": "0", "BELLEK_SISTEM": "0",
+CLEAN_ENV = {"PATH": "/usr/bin:/bin", "BELLEK_VEKTOR": "0", "BELLEK_GUNCELLEME": "0",
              "BELLEK_GECE_ZAMANLAYICI": "0", "BELLEK_GLOBAL": "0", "TMPDIR": tempfile.gettempdir()}
 
 
