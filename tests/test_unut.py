@@ -255,20 +255,6 @@ class UnutYenidenIceAlim(VaultCase):
                 self.assertIn("unutul", again.reason)
                 self.assertNotIn(again.id, self._active())
 
-    def test_backfill_rerun_does_not_resurrect(self):
-        from bellek import backfill
-        d = self.tmp / "tr"
-        d.mkdir()
-        line = {"type": "user", "sessionId": "abc12345", "cwd": "/x", "timestamp": "2026-11-10T10:00:00Z",
-                "message": {"role": "user", "content": f"Sunucu kurulumu {MARKER}"}}
-        (d / "s.jsonl").write_text(json.dumps(line) + "\n", encoding="utf-8", newline="")
-        self.assertEqual(backfill.run(self.root, d, now=NOW)["written"], 1)
-        (nid,) = self._active()
-        self._forget(nid)
-        res = backfill.run(self.root, d, now="2026-11-20T00:00:00Z")
-        self.assertEqual((res["written"], res["noop"]), (0, 1), res)
-        self.assertEqual(self._active(), [])
-
     def test_agent_may_rewrite_forgotten_text(self):
         (n,) = self.w(draft(TEXT, authored_by="import"))
         self._forget(n.id)

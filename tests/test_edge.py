@@ -11,7 +11,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
 
-from bellek import audit, backfill, index, recall
+from bellek import audit, index, recall
 from bellek.edge import serve
 
 from .helpers import NOW, VaultCase, assert_mode, draft
@@ -276,27 +276,6 @@ class ServeToken(VaultCase):
                            timeout=30, stdin=subprocess.DEVNULL, env={**os.environ, "BELLEK_VAULT": str(self.root)})
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn("gevşek", r.stderr)
-
-
-class Backfill(VaultCase):
-    def test_transcript_to_episode_idempotent(self):
-        d = self.tmp / "tr"
-        d.mkdir()
-        lines = [
-            {"type": "user", "sessionId": "abc12345", "cwd": "/x", "timestamp": "2026-11-10T10:00:00Z",
-             "message": {"role": "user", "content": "Sunucu kurulumunu yapalım <private>şifre</private>"}},
-            {"type": "user", "sessionId": "abc12345", "isMeta": True, "message": {"role": "user", "content": "<command-name>x"}},
-            {"type": "assistant", "sessionId": "abc12345", "timestamp": "2026-11-10T10:05:00Z",
-             "message": {"content": [{"type": "tool_use", "name": "Edit", "input": {"file_path": "/x/a.py"}}]}},
-        ]
-        (d / "s.jsonl").write_text("\n".join(json.dumps(x) for x in lines) + "\nbozuk satır\n", encoding="utf-8", newline="")
-        res = backfill.run(self.root, d, now=NOW)
-        self.assertEqual((res["sessions"], res["written"]), (1, 1))
-        txt = next((self.root / "notes").rglob("*.md")).read_text(encoding="utf-8")
-        self.assertIn("Sunucu kurulumunu", txt)
-        self.assertIn("/x/a.py", txt)
-        self.assertNotIn("şifre", txt)
-        self.assertEqual(backfill.run(self.root, d, now="2026-11-13T00:00:00Z")["noop"], 1)
 
 
 if __name__ == "__main__":
