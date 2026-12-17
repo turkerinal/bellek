@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from bellek import openchamber, vault as V
-from bellek.edge import openchamber_api, serve
+from bellek.edge import openchamber_api
 from bellek.hosts import devir, hook, install
 from .helpers import assert_mode
 
@@ -217,17 +217,6 @@ class Devir(unittest.TestCase):
 
 
 class Kenar(Base):
-    def test_origin_bozuksa_ret(self):
-        self.assertFalse(serve.origin_ok("http://[::1"))
-        self.assertTrue(serve.origin_ok("http://localhost:3000"))
-
-    def test_kimliksiz_istek_sayaci_kisitlanir(self):
-        serve._THROTTLE.clear()
-        with mock.patch.object(serve.audit, "count") as c:
-            for _ in range(5):
-                serve._count_throttled(self.root, "serve_auth")
-        self.assertEqual(c.call_count, 1)
-
     def test_ayar_ucu_zaman_asimi_kapali_sayilmaz(self):
         import socket
         srv = socket.socket()

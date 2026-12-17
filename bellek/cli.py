@@ -2835,19 +2835,6 @@ def cmd_ses(args) -> int:
     return 0
 
 
-def cmd_serve(args) -> int:
-    from .edge import serve
-    root = find_vault(args.vault)
-    try:
-        serve.ensure_token(root)
-    except serve.TokenError as e:
-        print(f"bellek serve: belirteç reddedildi: {e}", file=sys.stderr)
-        return 2
-    print(f"bellek serve: http://127.0.0.1:{args.port}  (token: {serve.token_path(root)})", flush=True)
-    serve.serve(root, args.port)
-    return 0
-
-
 def cmd_install(args) -> int:
     from .hosts import install
     from . import vcs
@@ -5188,8 +5175,6 @@ def build_parser() -> argparse.ArgumentParser:
     s = p("kullanim", cmd_kullanim, "kullanım raporu: kayıt başına kart/istem/recall görünmesi, hiç görünmeyen kurallar (salt okuma)")
     s.add_argument("--days", type=int, default=14, help="pencere (gün, varsayılan 14)")
     s.add_argument("--limit", type=int, default=20, help="metin çıktısında liste başına satır (varsayılan 20; --json hepsini verir)")
-    s = p("serve", cmd_serve, "yerel ingest/recall sunucusu (127.0.0.1, token korumalı)")
-    s.add_argument("--port", type=int, default=8765)
     s = p("backup", cmd_backup, "authored içeriği tar.gz + SHA-256 manifest olarak yedekle")
     s.add_argument("--out")
     s = p("canary", cmd_canary, "yedeği boş dizine aç, doğrula, 8 spot kontrol (yedek çalışıyor mu)")
