@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from unittest import mock
 
-from bellek import audit, backup, doctor, fixture, frontmatter, importer, index, inject, night, recall, schema, vcs, views
+from bellek import audit, backup, doctor, fixture, frontmatter, index, inject, night, recall, schema, vcs, views
 from bellek.hosts import hook
 
 from .helpers import NOW, VaultCase, draft, tamper_warned
@@ -159,16 +159,6 @@ class LegitimatePaths(VaultCase):
         rs = self.w(draft("Bir zeplin."), draft("İki.", kind="task", extra={"state": "open"}),
                     draft("Üç.", authored_by="hook"))
         self.assertEqual({r.id for r in rs}, indexed_ids(self.root))
-        self.assert_clean()
-
-    def test_import(self):
-        old = self.tmp / "eski"
-        (old / "notes").mkdir(parents=True)
-        (old / "notes" / "renk.md").write_text('---\n{"kind": "preference", "title": "Renk"}\n---\n# Renk\n\nLacivert sever.\n',
-                                              encoding="utf-8", newline="")
-        res = importer.run(old, self.root, now=NOW)
-        self.assertEqual(res["written"], 1, res)
-        self.assertEqual(len(indexed_ids(self.root)), 1)
         self.assert_clean()
 
     def test_legacy_import_op_row_accepted_by_path(self):

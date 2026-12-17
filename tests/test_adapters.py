@@ -14,7 +14,7 @@ import sys
 import textwrap
 import unittest
 
-from bellek import importer, index
+from bellek import index
 from bellek.hosts import install
 
 from .helpers import CLEAN_ENV, NOW, VaultCase, claude_hook_shell, draft
@@ -685,29 +685,6 @@ class Companion(AdapterCase):
         from bellek import inject
         index.catch_up(self.root, NOW)
         self.assertIn("Pinned notes", inject.build_card(self.root, "global").text)
-
-    def test_import_companion_and_top_card_excerpt(self):
-        (self.root / "pinned" / "Kurallar.md").write_text("# Kurallar\n\n- Kullanıcının kendi kuralı.\n", encoding="utf-8", newline="")
-        old = self.tmp / "eski"
-        comp = old / "🔮 850-Companion"
-        comp.mkdir(parents=True)
-        (comp / "Core.md").write_text("# Core\n\n- Hitap: üstadım.\n", encoding="utf-8", newline="")
-        (comp / "Last-Session.md").write_text("# Son oturum\n\n## 2026-11-12 23:55 · yeni · a\nYENİ KART içeriği.\n\n## 2026-11-11 10:00 · eski · b\nESKİ KART içeriği.\n", encoding="utf-8", newline="")
-        (comp / "Journal.md").write_text("# Journal\n\n## 2026-11-10\ngözlem\n", encoding="utf-8", newline="")
-        res = importer.run(old, self.root, now=NOW, companion=True)
-        self.assertIn("pinned/Last-Session.md", res["companion"])
-        self.assertIn("companion/Journal.md", res["companion"])
-        index.catch_up(self.root, NOW)
-        from bellek import inject
-        card = inject.build_card(self.root, "global").text
-        pin_line = next(ln for ln in card.splitlines() if ln.startswith("- [doc:pinned/Last-Session.md]"))
-        self.assertIn("YENİ KART", pin_line)
-        self.assertNotIn("ESKİ KART", pin_line, "sabit belgeden yalnız en üst kart girer")
-        self.assertIn("Kullanıcının kendi kuralı", (self.root / "pinned" / "Kurallar.md").read_text(encoding="utf-8"),
-                      "kullanıcının dokunduğu dosya korunur")
-        again = importer.run(old, self.root, now="2026-11-13T00:00:00Z", companion=True)
-        self.assertEqual(again["companion"], [], "var olan hedefin üzerine yazılmaz")
-
 
 if __name__ == "__main__":
     unittest.main()

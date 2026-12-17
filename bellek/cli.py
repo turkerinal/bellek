@@ -2887,17 +2887,6 @@ def cmd_install(args) -> int:
     return 0
 
 
-def cmd_import(args) -> int:
-    from . import importer
-    root = find_vault(args.vault) if not args.dry_run else (Path(args.vault) if args.vault else Path("."))
-    now = utcnow()
-    res = importer.run(Path(args.old), root, now=now, dry_run=args.dry_run, companion=args.companion)
-    if not args.dry_run:
-        _autocommit(root, now, f"bellek: içe aktarma {Path(args.old).name}")
-    _out(args, res, None)
-    return 0 if not res.get("rejected") else EXIT_REJECTED
-
-
 def cmd_export(args) -> int:
     root = find_vault(args.vault)
     from . import frontmatter
@@ -5104,10 +5093,6 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--portable", action="store_true", help="gömülü motoru ve göreli yolları kullan")
     s.add_argument("--global", dest="global_bridge", action="store_true", help="vault dışı projeler için kullanıcı ayarına yaz")
     s.add_argument("--uninstall", action="store_true")
-    s = p("import-vault", cmd_import, "Markdown vault'undan içe aktar (kaynak salt-okunur)")
-    s.add_argument("old")
-    s.add_argument("--dry-run", action="store_true")
-    s.add_argument("--companion", action="store_true", help="Core/Kurallar/Last-Session/Threads dosyalarını pinned/ altına kopyala")
     p("export", cmd_export, "tüm kayıtları JSONL olarak dök")
     s = p("commit", cmd_commit, "vault'u git'e işle (yazma kilidi altında)")
     s.add_argument("-m", "--message")

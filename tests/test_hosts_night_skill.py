@@ -8,7 +8,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from bellek import audit, frontmatter, importer, index, night, skill, vault
+from bellek import audit, frontmatter, index, night, skill, vault
 from bellek.hosts import hook, install
 
 from .helpers import NOW, VaultCase, draft
@@ -456,31 +456,6 @@ class Skills(VaultCase):
         errs = skill.validate(dict(GOOD_SKILL, allowed_tools=["uydurma"], tests=[]), "## Adımlar\n1. x", set())
         self.assertTrue(any("bilinmeyen araç" in e for e in errs))
         self.assertTrue(any("test" in e for e in errs))
-
-
-class Import(VaultCase):
-    def test_import_vault_layout(self):
-        old = self.tmp / "eski"
-        comp = old / "🔮 850-Companion"
-        comp.mkdir(parents=True)
-        (comp / "Core.md").write_text("# Core\n\n## Tercihler\n- Hitap: üstadım.\n- İsimsiz kal.\n", encoding="utf-8", newline="")
-        (comp / "Threads.md").write_text("## Active Threads\n- Holdout fixture yazılacak.\n", encoding="utf-8", newline="")
-        (comp / "Last-Session.md").write_text("# Son\n\n## 2026-11-12 21:00 · kurulum · abcd1234\n- Kurulum yapıldı.\n", encoding="utf-8", newline="")
-        (old / "notes").mkdir()
-        (old / "notes" / "renk.md").write_text('---\n{"kind": "preference", "title": "Renk"}\n---\n# Renk\n\nLacivert sever.\n', encoding="utf-8", newline="")
-        before = sorted(p.read_bytes() for p in old.rglob("*.md"))
-        res = importer.run(old, self.root, now=NOW)
-        self.assertEqual(res["rejected"], [])
-        self.assertEqual(res["written"], 5)
-        self.assertEqual(sorted(p.read_bytes() for p in old.rglob("*.md")), before, "kaynak vault değişmez")
-        conn = index.connect(self.root)
-        kinds = sorted(r[0] for r in conn.execute("SELECT kind FROM notes_meta"))
-        st = {r[0] for r in conn.execute("SELECT source_status FROM notes_meta")}
-        conn.close()
-        self.assertEqual(kinds, ["episode", "preference", "preference", "preference", "task"])
-        self.assertEqual(st, {"fresh"})
-        again = importer.run(old, self.root, now="2026-11-13T00:00:00Z")
-        self.assertEqual(again["written"], 0, "yeniden içe aktarma idempotent")
 
 
 if __name__ == "__main__":
