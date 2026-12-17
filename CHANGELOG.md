@@ -6,6 +6,8 @@
   first line; the second copy took space from other rules and, when it did not fit, was counted as a missing rule.
 - **The project line shows the newest version when a project has several clones.** It used to take the first registered
   folder, so an old development clone could hide the current release.
+- **A topic assignment can be undone.** `bellek konu ata <id> --konu -` (or moving a record back to an earlier topic) did
+  nothing, because the superseded record with the same content was taken for a duplicate.
 
 ## 0.99.0 — 2026-12-17
 

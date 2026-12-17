@@ -381,7 +381,7 @@ def _build(root: Path, dr: Draft, now: str, turn_id: str) -> tuple[dict, str]:
         if v:
             meta[k] = v
     for k, v in _one_line_extra(dr.extra).items():
-        if k in ("valid_from", "_user_verified", "_user_unverified_reason", "_zincir_birlestir"):
+        if k in ("valid_from", "_user_verified", "_user_unverified_reason", "_zincir_birlestir", "_konu_ata"):
             continue
         if v not in (None, "", []):
             meta[k] = v
@@ -488,6 +488,12 @@ def _write_one(root, conn, dr: Draft, now, turn_id, session, pol_hash, echo_hash
     # yinelenen kayıt geçersiz kılınanlar arasındaysa geçer; başka her yazım eskisi gibi no-op'tur.
     if dup and dr.extra.get("_zincir_birlestir") and dup in (dr.supersedes or []):
         dup = None
+    # S-153: konuyu geri almak (A → B → A) eski kaydın içeriğini yeniden üretir. Eşleşen kayıt artık etkin değilse
+    # bu yinelenme değildir; no-op sayılınca atama geri alınamıyordu.
+    if dup and dr.extra.get("_konu_ata"):
+        st = index.validity(conn)
+        dup = next((i for (i,) in conn.execute("SELECT id FROM notes_meta WHERE content_hash=? ORDER BY id", (chash,))
+                    if st.get(i) == "active"), None)
     if dup:
         audit.count(root, now, "write_noop")
         return WriteResult("noop", id=dup, reason="aynı içerik zaten var")

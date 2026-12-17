@@ -544,6 +544,7 @@ def _konu_ata(root: Path, args) -> int:
         extra = {k: meta[k] for k in ("pattern", "why_wrong", "applies_to", "tags", "visibility", "evidence")
                  if meta.get(k) not in (None, "", [])}
         extra["valid_from"] = meta["valid_from"]
+        extra["_konu_ata"] = True
         if topic:
             extra["topic"] = topic
         if meta.get("authored_by") == "user":
