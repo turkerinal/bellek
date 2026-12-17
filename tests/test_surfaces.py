@@ -153,6 +153,8 @@ class EngineSkills(VcsCase):
         self.assertEqual(vcs.KALDIRILAN_SKILLS, skills_builtin.KALDIRILAN)
 
     def test_kaldirilan_skill_guncellemede_silinir_ve_islenir(self):
+        install.setup(self.root)
+        vcs.init(self.root, NOW)
         bizim = self.root / ".claude/skills/bellek-karar/SKILL.md"
         baska = self.root / ".kiro/skills/bellek-karar/SKILL.md"
         for p, t in ((bizim, skills_builtin.MARKER + "\neski\n"), (baska, "kullanıcının dosyası\n")):
