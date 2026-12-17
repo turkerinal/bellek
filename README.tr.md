@@ -217,6 +217,7 @@ bellek prefs --short-ids off                          # kart ve kanca bağlamın
 bellek prefs --dikkat off                             # oturum kartındaki bekleyen dikkat satırını kapat (varsayılan açık; ya da prefs.json'da `"dikkat": false`)
 bellek prefs --reply-language Turkish                 # yanıt dili kartın ilk satırı olur, soru başka dilde olsa da uyulur (`off` kaldırır; ayar yoksa `reply-language`/`yanit-dili` etiketli tercih/ders kullanılır)
 bellek gece kur|durum|kaldir|bakim                    # gece LLM denetimi (OpenCode/Claude Code oturumu ya da --base uç nokta; ~/.config/bellek/ 0600; systemd / Görev Zamanlayıcısı / launchd)
+bellek gece ozet-model claude:claude-haiku-5-5        # yalnız kart özetleri için ayrı, hızlı model (opencode, claude ya da riski size ait olmak üzere agy; `-` sıfırlar)
 bellek update --check && bellek update                # gömülü motoru yenile (başarısızsa geri alır)
 bellek rollback
 bellek doctor && bellek status

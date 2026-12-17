@@ -73,7 +73,8 @@ def yukle(root: Path) -> dict:
             "yasak": [x for x in d.get("yasak") or [] if isinstance(x, str)] if isinstance(d.get("yasak"), list) else [],
             "sorulan": d["sorulan"] if isinstance(d.get("sorulan"), dict) else {},
             "takilan": {k: v for k, v in d["takilan"].items() if isinstance(v, int)}
-            if isinstance(d.get("takilan"), dict) else {}}
+            if isinstance(d.get("takilan"), dict) else {},
+            "model": d["model"] if isinstance(d.get("model"), str) else ""}
 
 
 def _bicim(g) -> bool:
@@ -219,6 +220,16 @@ def uret(root: Path, now: str, cfg, conn) -> dict:
     ozetli = {u["id"] for g in d["gruplar"] for u in g["uyeler"]}
     d["sorulan"] = {k: v for k, v in d["sorulan"].items() if _days(str(v), now) < C.get("bakim_tut_tekrar_gun")}
     isler: list[tuple[tuple[str, str, str], list]] = []
+    if cfg.fetch is None:
+        try:
+            if m := llm.ozet_modeli():
+                cfg = llm.ozet_config(cfg, m)
+        except llm.LLMUnavailable as e:
+            rapor["hata"].append(str(e)[:200])
+            return rapor
+    etiket = cfg.label() if cfg.cli else cfg.card_model
+    if d["model"] != etiket:  # başka modelin süresi ve "birleşecek yok" yanıtı yeni modeli bağlamaz
+        d.update(model=etiket, takilan={}, sorulan={})
     # Yazma ve denetim uzun düşünür (canlı ölçüm: 8-12 kuralda 120 sn aşıldı); genel CLI süresi değişmez.
     cfg = dataclasses.replace(cfg, timeout=max(cfg.timeout, float(C.get("kart_ozet_timeout_seconds"))))
     try:
@@ -274,7 +285,7 @@ def uret(root: Path, now: str, cfg, conn) -> dict:
                     continue
                 kullanilan.update(no)
                 d["gruplar"].append({"uyeler": [{"id": r["id"], "hash": r["content_hash"]} for r in uyeler],
-                                     "metin": ozet, "ts": now, "model": cfg.label() if cfg.cli else cfg.card_model})
+                                     "metin": ozet, "ts": now, "model": etiket})
                 rapor["birlesen"].append(ids)
                 rapor["kazanc"] += sum(map(len, metinler)) - len(ozet)
                 _kaydet(root, d)

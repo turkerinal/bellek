@@ -1541,6 +1541,32 @@ def _chain_detail(*steps: dict) -> dict:
     return out
 
 
+def _gece_ozet_model(args) -> int:
+    """S-156: kart özetinin modeli; `cli:model` seçer (deneme çağrısı geçerse), `-` gece arka ucuna döner."""
+    from . import gece, llm
+    p = llm._ozet_model_path()
+    try:
+        if args.deger == "-":
+            p.unlink(missing_ok=True)
+        elif args.deger:
+            m = llm.ozet_model_coz(args.deger)
+            cfg = llm.ozet_config(llm.Config(cli=m["cli"], timeout=120.0), m)
+            if llm.chat_json(cfg, 'YALNIZ şu JSON nesnesini döndür: {"tamam": true}').get("tamam") is not True:
+                raise llm.LLMUnavailable("deneme çağrısı beklenen yanıtı vermedi")
+            gece._write_private(p, json.dumps(m, ensure_ascii=False) + "\n")
+            if m["cli"] == "agy":
+                print("dikkat: Google, agy'nin başka araçlarca çağrılmasını tüketici planlarında desteklemiyor; "
+                      "kendiliğinden çalışması hesabınızı riske atabilir. Kapatmak: bellek gece ozet-model -",
+                      file=sys.stderr)
+        m = llm.ozet_modeli()
+    except (llm.LLMUnavailable, RuntimeError, ValueError, OSError) as e:
+        print(f"bellek gece ozet-model: {e}; ayar değişmedi", file=sys.stderr)
+        return 1
+    ad = llm._link_label(m["cli"], m["model"]) if m else None
+    _out(args, {"ozet_model": ad}, f"kart özeti modeli: {ad or 'gece arka ucuyla aynı'}")
+    return 0
+
+
 def cmd_gece(args) -> int:
     """`bellek gece kur|durum|kaldir|bakim`: zamanlanmış gece LLM denetimi (S-67, S-107)."""
     from . import gece
@@ -1569,8 +1595,15 @@ def cmd_gece(args) -> int:
             if d.get("bakim_saat"):
                 lines.append(f"  gün içi bakım turu (kart + doktor): systemd ({d['bakim_saat']}) · sonraki çalışma: "
                              f"{d.get('bakim_next_run') or '-'}")
+            from . import llm as _llm
+            try:
+                oz = _llm.ozet_modeli()
+                d["ozet_model"] = _llm._link_label(oz["cli"], oz["model"]) if oz else None
+            except _llm.LLMUnavailable as e:
+                d["ozet_model"] = f"HATA: {e}"
+            if d["ozet_model"]:
+                lines.append(f"  kart özeti modeli: {d['ozet_model']}")
             if root is not None:
-                from . import llm as _llm
                 dem = _llm.demoted_links(root, now)
                 if dem:
                     lines.append(f"  geçici olarak zincirin sonunda (art arda düştü): {', '.join(dem)}")
@@ -1617,6 +1650,8 @@ def cmd_gece(args) -> int:
             lines.append("  son sonuç: henüz yok")
         _out(args, d, "\n".join(lines))
         return 0
+    if args.op == "ozet-model":
+        return _gece_ozet_model(args)
     if args.op == "bakim":
         # S-125: yalnız gün içi bakım turunu kur/kaldır (gece kurulumuna, zincire ve deneme çağrılarına dokunmaz).
         cfg = gece.load_config()
@@ -5006,8 +5041,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="--llm ile: yalnız kart ve doktor bakımı (gün içi bakım turu; yinelenme denetimi yok, S-125)")
     s.add_argument("--env-file", help="ortamı bu dosyadan yükle (gece.env; Windows/macOS zamanlayıcısı kullanır)")
     s = p("gece", cmd_gece, "zamanlanmış gece LLM denetimi: kur / durum / kaldir / bakim (gün içi bakım turu) "
-                            "(S-67, S-107, S-108, S-125)")
-    s.add_argument("op", choices=("kur", "durum", "kaldir", "bakim"))
+                            "/ ozet-model (S-67, S-107, S-108, S-125, S-156)")
+    s.add_argument("op", choices=("kur", "durum", "kaldir", "bakim", "ozet-model"))
+    s.add_argument("deger", nargs="?", help="ozet-model: kart özeti için 'cli:model' (opencode, claude, agy); '-' gece "
+                                            "arka ucuna döner; verilmezse seçimi gösterir")
     s.add_argument("--tazele", action="store_true", help="durum: kalan uyarıları doctor'u şimdi çalıştırarak ölç")
     s.add_argument("--kapat", action="store_true", help="bakim: gün içi bakım turunu kaldır")
     s.add_argument("--cli", choices=("opencode", "claude"), help="kur: CLI arka ucunu zorla (verilmezse otomatik: opencode → claude)")
