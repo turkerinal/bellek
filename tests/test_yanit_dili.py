@@ -42,6 +42,27 @@ class ReplyLanguageLine(VaultCase):
         self.assertEqual(text.count("Reply language:"), 1)
         self.assertEqual(text.splitlines()[1].split(":")[0], "bellek memory card")
 
+    def test_full_text_in_header_is_not_repeated_or_counted_missing(self):  # S-153
+        metin = "Kullanıcıya yanıtlar her zaman Türkçe yazılır."
+        rec = self.w(draft(metin, kind="lesson", extra={**LESSON, "tags": ["yanıt-dili"]}),
+                     draft("Testler yeşil olmadan yayın yok.", kind="lesson", extra=LESSON))[0]
+        card = inject.build_card(self.root, "global", now=NOW, record_omitted=False)
+        self.assertEqual(card.text.count(metin), 1)
+        self.assertIn("Testler yeşil olmadan", card.text)
+        self.assertEqual(card.sections["Kurallar ve dersler"], {"returned": 1, "omitted": 0})
+        self.assertIn(rec.id, [i for i, _ in card.items])
+        self.assertEqual(card.candidates, len(card.items) + card.omitted)
+
+    def test_clipped_or_prefs_line_keeps_the_record_in_its_section(self):  # S-153
+        uzun = "Yanıtlar Türkçe yazılır " + "ve teknik terimler korunur " * 9 + "SONSÖZ."
+        self.w(draft(uzun, kind="lesson", extra={**LESSON, "tags": ["yanıt-dili"]}))
+        card = inject.build_card(self.root, "global", now=NOW, record_omitted=False)
+        self.assertNotIn("SONSÖZ", card.text.splitlines()[0])
+        self.assertEqual(card.sections["Kurallar ve dersler"]["returned"], 1)
+        views.save_prefs(self.root, reply_language="Turkish")
+        card = inject.build_card(self.root, "global", now=NOW, record_omitted=False)
+        self.assertEqual(card.sections["Kurallar ve dersler"]["returned"], 1)
+
     def test_attribute_marker_and_english_tag(self):
         self.w(draft("Always answer in German.", kind="preference", entity="user", attribute="reply_language"))
         self.assertIn("Always answer in German.", _card(self.root).splitlines()[0])

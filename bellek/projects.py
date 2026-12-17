@@ -237,6 +237,9 @@ def live_info(root: Path, scope: str) -> dict | None:
     ent = registry(root).get(scope)
     if not ent:
         return None
+    # S-153: projenin birden çok klonu olabilir (eski geliştirme deposu + yayın klonu); kart en yeni sürümü taşıyanı
+    # gösterir, eşitlikte ilk alias. İlkini almak canlıda 25 sürüm eski satır basıyordu.
+    best: tuple[tuple[int, ...], str, str, str, tuple] | None = None
     for alias in ent["aliases"]:
         repo = Path(alias).expanduser()
         if not repo.is_dir():
@@ -253,6 +256,12 @@ def live_info(root: Path, scope: str) -> dict | None:
                 break
         if not m:
             continue
+        ver = tuple(int(x) for x in m.groups())
+        if best is None or ver > best[0]:
+            best = (ver, str(repo), head, tag, m.groups())
+    if best is not None:
+        _, yol, head, tag, parcalar = best
+        repo = Path(yol)
         key = f"{head}:{tag}"  # aynı HEAD'e sonradan atılan etiket de yeni anahtar üretir
         cached = _live_cache(root).get(key)
         if _valid_live(cached):
@@ -260,14 +269,14 @@ def live_info(root: Path, scope: str) -> dict | None:
                     "project": ent["title"], "head": head, "repo": str(repo)}
         metas = git_out(repo, "log", "-1", "--format=%cs%x00%s")
         if not metas or "\x00" not in metas:
-            continue
+            return None
         commit_date, subject = metas.split("\x00", 1)
         tag_date = git_out(repo, "log", "-1", "--format=%cs", tag) or commit_date
         if not re.match(r"^\d{4}-\d{2}-\d{2}$", commit_date):
-            continue
+            return None
         if not re.match(r"^\d{4}-\d{2}-\d{2}$", tag_date):
             tag_date = commit_date
-        info = {"version": "v" + ".".join(m.groups()), "tag": tag, "tag_date": tag_date,
+        info = {"version": "v" + ".".join(parcalar), "tag": tag, "tag_date": tag_date,
                 "commit_date": commit_date, "subject": _short(subject, C.get("live_subject_max_chars"))}
         _live_cache_put(root, key, info)
         return {**info, "project": ent["title"], "head": head, "repo": str(repo)}

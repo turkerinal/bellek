@@ -599,7 +599,8 @@ def _reply_language_record(root: Path, conn, rows: list):
     return None
 
 
-def reply_language_line(root: Path, conn, rows: list, labels: dict) -> str:
+def _reply_language(root: Path, conn, rows: list, labels: dict) -> tuple[str, str | None]:
+    """(kart satırı, satırda TAM metniyle yazan kaydın kimliği ya da None)."""
     try:
         lang = views.load_prefs(root).get("reply_language")
     except (OSError, ValueError):
@@ -607,11 +608,12 @@ def reply_language_line(root: Path, conn, rows: list, labels: dict) -> str:
     rec = _reply_language_record(root, conn, rows)
     ref = f" [{labels.get(rec['id']) or rec['id']}]" if rec is not None else ""
     if lang:
-        return REPLY_LANGUAGE_LINE.format(lang=lang, ref=ref)
+        return REPLY_LANGUAGE_LINE.format(lang=lang, ref=ref), None
     if rec is None:
-        return ""
-    text = _clip(textnorm.one_line_row(rec)["text"], REPLY_LANGUAGE_TEXT_MAX)
-    return REPLY_LANGUAGE_LINE.format(lang=f'"{text}"', ref=ref)
+        return "", None
+    full = textnorm.one_line_row(rec)["text"]
+    text = _clip(full, REPLY_LANGUAGE_TEXT_MAX)
+    return REPLY_LANGUAGE_LINE.format(lang=f'"{text}"', ref=ref), rec["id"] if text == full else None
 
 
 def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int | None = None, conn=None,
@@ -710,9 +712,15 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
         pin_limit = pin_limit_chars(budget, n_pin)
         candidates = sum(len(v) for v in buckets.values()) + sliced
         head = f"{HEADER}\nscope: {scope}"
-        lang_line = reply_language_line(root, conn, rows, labels)
+        lang_line, lang_id = _reply_language(root, conn, rows, labels)
+        lang_items: list[tuple[str, str]] = []
         if lang_line and len(head) + len(lang_line) + 200 <= budget:
             head = lang_line + "\n" + head
+            # S-153: kaydın tam metni başlıkta; bölümde yinelenmez, sığmayınca da "eksik kural" sayılmaz.
+            for name in ("Kullanıcı ve tercihler", "Kurallar ve dersler"):
+                if lang_id is not None and any(r["id"] == lang_id for r in buckets[name]):
+                    buckets[name] = [r for r in buckets[name] if r["id"] != lang_id]
+                    lang_items = [(lang_id, lang_line)]
         sync_shown = ""
         if sync_err:
             avail_err = max(0, budget - len(head) - 1)
@@ -845,7 +853,7 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
             if include_system:
                 hdr_parts.append(sys_cand)
             hdr = "\n".join(hdr_parts)
-            parts, items, omitted, sections = [hdr], [], 0, {}
+            parts, items, omitted, sections = [hdr], list(lang_items), 0, {}
             for name, _ in SECTIONS:
                 if name == "Açık işler" and tline:
                     parts.append(tline)
