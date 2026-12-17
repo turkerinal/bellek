@@ -107,6 +107,7 @@ class Card:
     attention_omitted: bool = False  # S-106: bekleyen dikkat bütçe yüzünden düştü
     system_note: str = ""  # S-111: karta giren tek seferlik GPU değerlendirme satırı (yoksa/düştüyse "")
     system_note_omitted: bool = False  # S-111: tek seferlik GPU satırı bütçe yüzünden düştü
+    rules_omitted: list[str] = field(default_factory=list)  # S-154: sığmayan tercih/ders (ilk mesajla gelir)
     sync_error: str = ""  # Kural 3: tekrarlayan senkron hatası (ERROR; taşma/dikkat=false ile düşmez)
 
     @property
@@ -721,6 +722,17 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
                 if lang_id is not None and any(r["id"] == lang_id for r in buckets[name]):
                     buckets[name] = [r for r in buckets[name] if r["id"] != lang_id]
                     lang_items = [(lang_id, lang_line)]
+        # S-154: yakın kuralların doğrulanmış özeti; asıl kayıtlar değişmez, üyelerden biri değişirse asıl satırlar döner.
+        try:
+            from . import kartozet
+            ozet = kartozet.uygula(root, buckets, ("Kullanıcı ve tercihler", "Kurallar ve dersler"))
+        except Exception as e:  # noqa: BLE001 — özet yardımcıdır; kart asıl metinle kurulur
+            audit.count(root, ts, "failopen_total", where="card:ozet", error=type(e).__name__)
+            ozet = {}
+
+        def uyeler(nid: str) -> list[str]:
+            return [u["id"] for u in ozet[nid][1]] if nid in ozet else [nid]
+
         sync_shown = ""
         if sync_err:
             avail_err = max(0, budget - len(head) - 1)
@@ -768,6 +780,9 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
             for i, r in enumerate(queue):
                 if name == USER_SECTION:
                     ln = _date_line(r, *date_info[r["id"]], labels.get(r["id"]))
+                elif r["id"] in ozet and name in _PRIORITY_SECTIONS:
+                    ids = "+".join(labels.get(i) or i for i in uyeler(r["id"]))
+                    ln = f"- [{ids}] {kartozet.ISARET} {ozet[r['id']][0]}"
                 else:
                     ln = _line(r, pin_limit, labels.get(r["id"]), ts[:10], hedefler.get(r["id"]))
                 cost = len(ln) + 1 + (0 if chosen[name] or name in title_paid else len(SECTION_TITLES[name]) + 5)
@@ -857,9 +872,9 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
             for name, _ in SECTIONS:
                 if name == "Açık işler" and tline:
                     parts.append(tline)
-                n_om = len(pending[name])
+                n_om = sum(len(uyeler(r["id"])) for r in pending[name])
                 omitted += n_om
-                sections[name] = {"returned": len(chosen[name]), "omitted": n_om}
+                sections[name] = {"returned": sum(len(uyeler(i)) for i, _ in chosen[name]), "omitted": n_om}
                 extra_ln = [pline] if name == USER_SECTION and pline else []
                 if not chosen[name] and not n_om and not extra_ln:
                     continue
@@ -868,7 +883,7 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
                     block.append(MORE_LINE.format(n=n_om))
                 if block != [f"## {SECTION_TITLES[name]}"] or not compact:
                     parts.append("\n".join(block))
-                items += chosen[name]
+                items += [(u, ln) for i, ln in chosen[name] for u in uyeler(i)]
             if compact and omitted:
                 parts.append(MORE_LINE.format(n=omitted))
             return "\n\n".join(parts), items, omitted, sections
@@ -927,6 +942,8 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
             attention_omitted=attention_omitted,
             system_note=sys_cand if include_system else "",
             system_note_omitted=system_omitted,
+            rules_omitted=[u for n in ("Kullanıcı ve tercihler", "Kurallar ve dersler") for r in pending[n]
+                           for u in uyeler(r["id"])],
             sync_error=sync_shown,
         )
     finally:
@@ -1003,6 +1020,8 @@ def _visible_variants(nid: str, line: str) -> list[str]:
     # S-88: satırın etiketi tam kimlik ya da bu kimliğin kısa biçimi (`@xxxx`) olabilir; başka kimliğin
     # etiketini taşıyan satır için varyant üretilmez (eski davranış: önek tam eşleşmeli).
     m = re.match(r"- \[([^\]\s]+)\] ", line)
+    if m and line[m.end():].startswith("(merged) "):  # S-154: özet satırı geri yazılırsa yankı sayılsın
+        return [line[m.end():], line[m.end():].removeprefix("(merged) ")]
     if not m or not kisaid.matches(m.group(1), nid) or CLIP_SUFFIX not in line:
         return []
     vis = line[m.end():]
@@ -1067,7 +1086,7 @@ def session_context(root: Path, scope: str, *, now: str, session: str, turn_id: 
         record_injection(conn, now, session, turn_id, card.items, texts)
         stats = {"candidates": card.candidates, "returned": card.returned, "omitted_budget": card.omitted_budget,
                  "chars": len(card.text), "sections": card.sections, "attention_omitted": card.attention_omitted,
-                 "system_note_omitted": card.system_note_omitted}
+                 "system_note_omitted": card.system_note_omitted, "rules_omitted": card.rules_omitted}
         return card.text, stats
     finally:
         conn.close()
@@ -1094,6 +1113,37 @@ def _has_agent_notes(conn) -> bool:
     q = ",".join("?" * len(TRUSTED_AUTHORS))
     return conn.execute(f"SELECT 1 FROM notes_meta WHERE action IS NULL AND kind IN ('preference','lesson') "
                         f"AND (authored_by IS NULL OR authored_by NOT IN ({q})) LIMIT 1", TRUSTED_AUTHORS).fetchone() is not None
+
+
+# S-154: kart kanca tavanına dayalıdır; sığmayan kural oturumun ilk mesajıyla (ayrı kanca çıktısı) tam gelir.
+KART_DISI_HEADER = "bellek: standing rules that did not fit on the session card (apply these for the whole session):"
+
+
+def kart_disi(root: Path, ids: list[str], *, now: str, session: str, turn_id: str) -> tuple[str, list[str]]:
+    """(metin, sonraki tura kalan kimlikler). Artık etkin olmayan ya da oturumda görülmüş kayıt atlanır."""
+    conn = index.connect(root)
+    try:
+        state, seen = index.validity(conn), session_injected_ids(conn, session)
+        rows = []
+        for nid in ids:
+            r = conn.execute("SELECT * FROM notes_meta WHERE id=?", (nid,)).fetchone()
+            if r is not None and state.get(nid) == "active" and nid not in seen and is_trusted(r):
+                rows.append(r)
+        labels = kisaid.labels([r["id"] for r in rows], kisaid.universe(conn)) if short_ids_enabled(root) else {}
+        items, kalan, spent = [], [], len(KART_DISI_HEADER)
+        for r in rows:
+            ln = _line(r, label=labels.get(r["id"]))
+            if kalan or (items and spent + len(ln) + 1 > C.get("card_overflow_chars")):
+                kalan.append(r["id"])
+                continue
+            items.append((r["id"], ln))
+            spent += len(ln) + 1
+        if not items:
+            return "", []
+        record_injection(conn, now, session, turn_id, items, {r["id"]: r["text"] for r in rows})
+        return "\n".join([KART_DISI_HEADER, *(ln for _, ln in items)]), kalan
+    finally:
+        conn.close()
 
 
 def prompt_context(root: Path, prompt: str, scope: str, *, now: str, session: str, turn_id: str,

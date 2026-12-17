@@ -517,8 +517,9 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
             session.save(root, st)
             card = f"bellek manual mode: automatic context is off. Look up memory yourself: `./bellek recall \"<words>\"`. {rules}"
             return _emit_card(host, event, card, sess)
-        text, _ = inject.session_context(root, scope, now=now, session=key, turn_id=turn_id, compacted=compacted,
-                                             budget=prefs["card_chars"])
+        text, cstats = inject.session_context(root, scope, now=now, session=key, turn_id=turn_id, compacted=compacted,
+                                              budget=prefs["card_chars"])
+        st["kart_disi"] = cstats["rules_omitted"]  # S-154: ilk mesajla gelir
         text += "\n\n" + rules
         _guncelleme_kontrol(root, now)  # S-121: bildirim kartın sonuna DEĞİL, ilk tur bağlamının başına girer
         _openchamber_oto(root, now)  # S-123: OpenChamber/OpenCode fark edilince önerilen ayarlar kendiliğinden
@@ -561,6 +562,10 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
         if prefs["auto"] and not prompt.startswith(BOT_SONUC_ONEKI):
             text, _ = inject.prompt_context(root, prompt, scope, now=now, session=key, turn_id=turn_id,
                                             budget=prefs["recall_chars"])
+            if st.get("kart_disi"):  # S-154: kart taşması kural kaybettirmez; aramadan sonra (yineleme olmasın)
+                ek, st["kart_disi"] = inject.kart_disi(root, st["kart_disi"], now=now, session=key, turn_id=turn_id)
+                session.save(root, st)
+                text = "\n\n".join(x for x in (ek, text) if x)
         # S-100: yeni iç hata notu EN SONDA alınır: tur bağlamı kurulamazsa not "duyuruldu" diye yanmaz. Oturum
         # başında verilmez: kart kanca tavanına (10.000) dayalıdır, ek not sondan kesilirdi.
         out = "\n".join(x for x in (gunc, lead, text, _hata_notu(root).strip()) if x)

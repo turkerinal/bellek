@@ -21,6 +21,7 @@ vault/
 | `index.py` | türev indeks, geçerlilik hesabı, kaynak durumu | authored dosyaya yazmak |
 | `recall.py` | aday → uzunluk-bağımsız kapı → relative-idf skor → boost → blok → bütçe | dosya yazmak |
 | `inject.py` | oturum kartı (`.index/dikkat.json` + `proposals/*.md` üzerinden bekleyen dikkat satırı dahil; `prefs.json`'da `"dikkat": false` ile kapanır) + tur başı recall, bütçe ve muhasebe | host API'si bilmek |
+| `kartozet.py` | yakın kullanıcı kurallarını birleştiren, doğrulanmış türetilmiş kart satırları (`.index/kart-ozet.json`); yine sığmayan kural ilk mesajla gelir | kayıt değiştirmek |
 | `gate.py` | dört eksen, fail-closed, `policy_sha256` | dosya yazmak |
 | `night.py` | deterministik öneri + kapılı uygulama + TTL | çelişkiyi sessizce çözmek |
 | `skill.py` | skill doğrulayıcı, türetilmiş SKILL.md | korumalı yola yazmak |

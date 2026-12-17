@@ -82,6 +82,11 @@ CONSTANTS: dict[str, dict] = {
     # S-73 (0.24.0): İngilizce üstbilgi +253, kural metinleri sıkılaştırıldı, kuyruk (dil kuralı dahil) 1096
     # karakter; kart 8400 kalır: 8400 + 2 + 1096 + 220 = 9718 ≤ 9720 (`hook_output_max_chars`). Vault kökünde kuyruk kısalır.
     "card_budget_chars": {"value": 8400, "class": "BASLANGIC", "ref": "fixture:budget"},
+    # S-154: karta sığmayan tercih/ders ilk mesajın kanca çıktısıyla gelir (tavan olay başınadır): bu pay + tur başı
+    # arama bütçesi (3500) + bildirimler kanca tavanının altında kalır. Artanı sonraki mesajlara kalır.
+    "card_overflow_chars": {"value": 3500, "class": "VARSAYILAN", "ref": "test:test_kartozet.KartDisi"},
+    # S-154: kural özeti yazma/denetim çağrısının süresi (yalnız bu az sayıdaki çağrı; genel sınır `llm_cli_timeout_seconds`).
+    "kart_ozet_timeout_seconds": {"value": 300, "class": "VARSAYILAN", "ref": "test:test_kartozet.Ozet"},
     "inject_total_chars": {"value": 11900, "class": "BASLANGIC", "ref": "fixture:budget"},
     # --- güven (confidence = w(type) × m(status)) ---
     "w_user": {"value": 1.0, "class": "BASLANGIC", "ref": "PROVISIONAL"},
