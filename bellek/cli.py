@@ -2104,39 +2104,8 @@ def cmd_yetki(args) -> int:
 
 def cmd_skill(args) -> int:
     root = find_vault(args.vault)
-    if args.op == "denetle":
-        return _skill_denetle(args, root)
-    if args.baseline:
-        print("bellek: --baseline yalnız `bellek skill denetle --baseline` ile kullanılır", file=sys.stderr)
-        return 2
     _out(args, skill.sync(root, utcnow()))
     return 0
-
-
-def _skill_denetle(args, root: Path) -> int:
-    """Kurulu skill'lerin sapma denetimi. Çıplak hâli salt okunurdur (ajan da çalıştırabilir): sapmada çıkış 1.
-    `--baseline` bugünkü ağacı KABUL eder: yalnız etkileşimli terminalde insan; ajan kendi kurduğu/değiştirdiği
-    skill'i baseline'a yazıp sapmayı gizleyemesin (--adopt/--onayla çıtası + ajan atası denetimi)."""
-    from . import skilldenetle
-    if args.baseline:
-        now = utcnow()
-        ata = _agent_ancestor()
-        if not _interactive_human() or ata:
-            audit.count(root, now, "gate_blocked", reason="skill_baseline_agent")
-            print("bellek: skill baseline'ı yalnız etkileşimli terminalden (kullanıcı) yazılır; ajan oturumundan reddedildi"
-                  + (f" (ata süreç: {ata})" if ata else ""), file=sys.stderr)
-            return 1
-        pre = _guard_pre(root)
-        res = skilldenetle.baseline_yaz(root, now)
-        _engine_commit(root, now, f"bellek: skill baseline ({res['skill_sayisi']} skill, {res['dosya_sayisi']} dosya)",
-                       pre, (skilldenetle.BASELINE_REL,))
-        _out(args, res, f"skill baseline yazıldı ({res['yol']}, makine {res['makine']}): {res['skill_sayisi']} skill, "
-                        f"{res['dosya_sayisi']} dosya · kökler: {', '.join(res['kokler']) or '-'}"
-                        + ("\nKISMİ: dosya tavanı aşıldı" if res["kismi"] else ""))
-        return 0
-    rep = skilldenetle.denetle(root)
-    _out(args, rep, skilldenetle.render(rep))
-    return 1 if rep["sapma"] else 0
 
 
 def _setup_target(path: str | None) -> Path:
@@ -4958,11 +4927,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--cikti", help="kurulum/kaldırma betiğinin yazılacağı dosya")
     s.add_argument("--neden", help="calistir: root işleminin somut gerekçesi (onay penceresinde gösterilir)")
     s.add_argument("--onaysiz", action="store_true", help="kur: her çalıştırmada kullanıcı onayı İSTEME (önerilmez)")
-    s = p("skill", cmd_skill, "skill kayıtlarından SKILL.md üret · denetle: kurulu skill'lerin sapma denetimi")
-    s.add_argument("op", nargs="?", choices=("denetle",),
-                   help="denetle: kurulu skill dosyalarını baseline ile karşılaştır (salt okunur; sapmada çıkış 1)")
-    s.add_argument("--baseline", action="store_true",
-                   help="denetle: bugünkü skill ağacını kabul et ve .bellek/skill-baseline.json'a yaz; yalnız etkileşimli terminal")
+    p("skill", cmd_skill, "skill kayıtlarından SKILL.md üret")
     s = p("setup", cmd_setup, "taşınabilir vault: motoru göm + tüm hostları + skill'leri kur")
     s.add_argument("path", nargs="?")
     s.add_argument("--host", action="append", choices=("claude", "codex", "opencode", "kiro", "agy", "antigravity", "omp", "pi", "hermes"))

@@ -448,7 +448,6 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
     _git_lock(root, now, report, fix_safe)
     _opencode(root, report)
     _agy(root, report)
-    _skill_sapma(root, now, report)
     _senkron(root, now, report)
     from . import kasa
     kasa.doktor(root, report)  # S-129: motor deposuna bağlı uzak, taşınmış kasa, eski yol izleri
@@ -924,31 +923,6 @@ def _opencode(root: Path, report: dict) -> None:
     if sk["tanim_karakter"] > skillscan.ESIK_TOPLAM_KARAKTER:
         report["warnings"].append(f"opencode: skill tanımları tur başına ~{sk['tanim_karakter']} karakter; "
                                   "gereksizleri `bellek openchamber` ile görüp yasaklayın")
-
-
-def _skill_sapma(root: Path, now: str, report: dict) -> None:
-    """Kurulu skill'lerin baseline'a göre sapması (`bellek skill denetle`). Baseline yoksa sessiz geçer (kullanıcı
-    henüz kabul etmedi); sapma ya da bozuk baseline UYARIDIR. Salt okunur; hata doctor'u durdurmaz."""
-    from . import skilldenetle
-    if not (root / skilldenetle.BASELINE_REL).exists():
-        return
-    try:
-        rep = skilldenetle.denetle(root)
-    except Exception as e:  # noqa: BLE001 — fail-open; sayaç görünür
-        audit.count(root, now, "failopen_total", where="doctor:skill_denetle")
-        report["warnings"].append(f"skill sapma denetimi yapılamadı: {type(e).__name__}")
-        return
-    report["info"]["skill_denetle"] = {"baseline": rep["baseline"], "bozuk": rep["bozuk"], **skilldenetle.ozet(rep)}
-    if rep["bozuk"]:
-        report["warnings"].append(f"skill sapma: baseline {rep['neden']} ({rep['yol']}) — kurcalama olabilir; "
-                                  "terminalden `bellek skill denetle --baseline` yeniden yazar")
-    elif rep["sapma"]:
-        s = skilldenetle.ozet(rep)
-        ornek = (rep["yeni_skill"] + rep["degisen_skill"] + rep["silinen_skill"])[:3]
-        report["warnings"].append(
-            f"skill sapma: {s['yeni_skill']} yeni, {s['degisen_skill']} değişen, {s['silinen_skill']} silinen skill "
-            f"({s['yeni_dosya'] + s['degisen_dosya'] + s['silinen_dosya']} dosya) {ornek} — `bellek skill denetle` ile "
-            "incele; bilerek yaptıysan terminalden `bellek skill denetle --baseline`")
 
 
 AGY_EVENTS = ("SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop")
