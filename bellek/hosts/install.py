@@ -208,9 +208,7 @@ def update(vault: Path, source: Path | None = None, check_only: bool = False) ->
     try:
         smoke = subprocess.run([sys.executable, str(motor / "bin" / "bellek"), "hook", "--host", "claude", "--vault", str(vault)],
                                input='{"hook_event_name":"SessionStart","session_id":"guncelleme-duman"}',
-                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
-                               # Duman testi gerçek oturum değildir: tek seferlik sistem notunu tüketmez (S-111).
-                               env={**os.environ, "BELLEK_SISTEM": "0"})
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
     except subprocess.TimeoutExpired:
         rollback(vault)
         return {**info, "status": "rolled_back", "error": "duman testi zaman aşımı (60 sn)"}

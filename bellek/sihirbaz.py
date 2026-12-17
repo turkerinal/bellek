@@ -16,6 +16,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .textnorm import one_line
+
 DILLER = (("tr", "Türkçe"), ("en", "English"))
 AJAN_CLI = ("claude", "opencode", "codex", "agy", "kiro", "pi", "omp", "hermes")
 DIL_ADI_EN_FAZLA = 40
@@ -150,7 +152,7 @@ def _probe_os(os_release: Path | None = None) -> dict:
         pass
     if out["system"] == "Linux":
         try:
-            p = os_release or OS_RELEASE
+            p = os_release or Path("/etc/os-release")
             if p.is_file():
                 for ln in p.read_text(encoding="utf-8", errors="replace").splitlines():
                     if ln.startswith("PRETTY_NAME="):

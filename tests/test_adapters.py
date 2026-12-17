@@ -556,22 +556,6 @@ class UpdateRollback(AdapterCase):
         rb = install.rollback(self.root)
         self.assertNotEqual(rb["version"], "bozuk")
 
-    def test_update_smoke_session_does_not_consume_one_time_notes(self):
-        from unittest import mock
-        # S-111: güncelleme duman testi gerçek bir oturum değildir; tek seferlik sistem notunu tüketmemeli.
-        import subprocess as sp
-        real = sp.run
-        seen = {}
-        def spy(cmd, *a, **kw):
-            if "hook" in cmd:
-                seen["env"] = kw.get("env")
-            return real(cmd, *a, **kw)
-        with mock.patch("subprocess.run", side_effect=spy):
-            res = install.update(self.root)
-        self.assertEqual(res["status"], "updated")
-        self.assertIsNotNone(seen.get("env"))
-        self.assertEqual(seen["env"].get("BELLEK_SISTEM"), "0")
-
     def test_cli_update_writes_version_record(self):
         from bellek import __version__
         (self.root / ".bellek/motor/VERSION").write_text("0.0.1\n", encoding="utf-8", newline="")  # eski motor gibi görünsün
