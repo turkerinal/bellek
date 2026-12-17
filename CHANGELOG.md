@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.102.0 — 2026-12-18
+
+Fewer questions for harmless deletes, a question for the irreversible ones (S-157).
+
+- **Throwaway folders need no approval.** Anything under the projects folder's `tmp/` can be deleted freely, git copies
+  included. Agents are told to put trials and copies there.
+- **Deletes with an unknown target now need the strict approval.** `rm -rf "$X"` was a one-tap task, so autonomous mode ran
+  it without asking. Writing the full path gets it re-evaluated.
+- **Recursive deletes on another machine are recognised.** `ssh host 'rm -rf /srv'` (also as a here-document) and raw device
+  writes ask for approval; the remote `/tmp` does not.
+
 ## 0.101.0 — 2026-12-17
 
 - **Card rule summaries can use their own, faster model (S-156).** `bellek gece ozet-model <cli>:<model>` selects it for

@@ -59,14 +59,14 @@ SINIFLAR = {
               "dedektor": lambda script, cwd, root=None: shellgate.effects(script, cwd, root)},
 }
 NEDEN_GUCU = {"okuma": 1, "kopyalama": 2, "sizdirma": 3, "cozulemeyen_hedef": 1, "cihaz_yazma": 2,
-              "geri_donussuz_silme": 3, "vault_icerigi": 3}
+              "geri_donussuz_silme": 3, "uzak_silme": 3, "vault_icerigi": 3}
 
 
 def _silmeler(script: str, cwd: str, root: Path | None) -> list[dict]:
     """Onaysız düzeydeki silme (geçici dizin, yeniden üretilebilir çıktı, git'in geri getirdiği yol) bulgu değildir."""
     from . import duzey
     return [b for b in shellgate.effects(script, cwd, root)
-            if b["sinif"] != "yikici_silme" or duzey.silme_duzeyi(b.get("tam") or b["yol"], b["neden"]) != duzey.ONAYSIZ]
+            if b["sinif"] != "yikici_silme" or duzey.silme_duzeyi(b.get("tam") or b["yol"], b["neden"], root) != duzey.ONAYSIZ]
 
 
 def _now() -> str:

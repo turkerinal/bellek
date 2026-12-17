@@ -34,7 +34,8 @@ LANGUAGE_RULE = ("Reply in the user's preferred reply language (card top line) o
 # (hosts/hook.py) girer: proje dizininde açılan oturum vault'un AGENTS.md'sini görmez, kartı görür.
 PROJE_GIT = ("Do project work in the folder `./bellek projects dir` prints, not in the vault. Each project uses git: "
              "`git init` if missing; commit locally after each meaningful step, without asking; new work beside a running "
-             "job gets its own branch/worktree; never touch another job's; `git push` only when the user asks.")
+             "job gets its own branch/worktree; never touch another job's; `git push` only when the user asks. "
+             "Trial folders go in its `tmp/`: free to delete.")
 
 # Ajanın çalıştıramadığı komut (kullanıcı isteği, 0.16.1, S-63). PROJE_GIT gibi hem AGENTS.md bloğuna hem kart kuyruğuna girer.
 KULLANICI_KOMUT = ("Run commands yourself first. If you truly cannot (blocked, or a publish/delete step only the "

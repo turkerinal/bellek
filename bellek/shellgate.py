@@ -1910,6 +1910,23 @@ def _fx_split(seg: list[str]) -> tuple[list[str], list[str]]:
     return words, infile
 
 
+_SSH_DEGERLI = frozenset("BbcDEeFIiJLlmOopQRSWw")
+
+
+def _fx_ssh(args: list[str], bodies: list[str], out: list, depth: int) -> None:
+    """`ssh makine '…'`: uzaktaki özyinelemeli silme ve aygıt yazımı. Uzak dosya sistemi görülmez: `/tmp` altı dışında
+    her hedef geri alınamaz sayılır (S-157)."""
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        i += 2 if len(args[i]) == 2 and args[i][1] in _SSH_DEGERLI else 1
+    if i >= len(args):
+        return
+    for betik in (" ".join(args[i + 1:]), *bodies):
+        ic: list[tuple[str, ...]] = []
+        _fx_script(betik, "/", None, ic, depth + 1)
+        out += [("yikici_silme", "uzak_silme", gate_label(f"{args[i]}: {b[2]}")) for b in ic if b[0] == "yikici_silme"]
+
+
 def _fx_line(line: str, cwd: str | None, vault, out: list, depth: int, bodies: list[str] = ()) -> str | None:
     # `$(…)` ve ters tırnak içleri: kendi etkileri taranır, içerdikleri sözcükler satırın "okunan" havuzuna girer
     # (`echo $(cat notes/a.md) | curl -d @- …`).
@@ -1940,6 +1957,8 @@ def _fx_line(line: str, cwd: str | None, vault, out: list, depth: int, bodies: l
                 cwd = None if got is None else "/" + "/".join(got[0])
                 parsed.append((name, args, infile))
                 continue
+            if name == "ssh":
+                _fx_ssh(args, bodies, out, depth)
             if name in SHELLS:
                 code = _flag_value(args, "c")
                 if code is not None:

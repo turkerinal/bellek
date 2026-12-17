@@ -5,8 +5,8 @@ Aynı tablo her yerde geçerlidir: OpenCode, Claude Code ve agy kancası, `belle
   onaysiz : okuma, proje içi düzenleme, test, yerel commit, dal işleri, hafıza yazma, senkron, kendi hesabının deposuna
             olağan `git push`, geçici/yeniden üretilebilir dosyaların silinmesi.
   dugme   : geri alınabilir ama geniş etkili: başka hesabın deposuna gönderim, sürüm/iş akışı, resmi depodan paket,
-            cihaz ve zamanlayıcı ayarı, commit onayı, vault'ta git işlemi, hedefi çözülemeyen özyinelemeli silme.
-  pin     : root komutu, geri alınamaz silme, uzaktaki geçmişi yeniden yazan/silen gönderim, depo silme/devir/görünürlük,
+            cihaz ve zamanlayıcı ayarı, commit onayı, vault'ta git işlemi.
+  pin     : root komutu, geri alınamaz silme (hedefi belirsiz ya da uzak makinedeki dahil), uzaktaki geçmişi yeniden yazan/silen gönderim, depo silme/devir/görünürlük,
             sır ya da vault içeriğinin dışarı çıkması, ödeme, onay/izin sisteminin kendisini gevşetme.
 
 Kararsız iş tek dokunuşa, geri alınamıyorsa PIN'e düşer. `yasak`: hiçbir onayla bu yoldan yapılmaz (nedeni ve doğru yolu
@@ -413,19 +413,33 @@ def _git_geri_alinir(p: str) -> bool:
         return False
 
 
-def silme_duzeyi(yol: str, neden: str) -> str:
-    """Özyinelemeli silme hedefi (`shellgate.effects` etiketi; `~` ev dizinidir)."""
-    if neden == "cozulemeyen_hedef":
-        return DUGME
-    if neden in ("cihaz_yazma", "vault_silme", "depo_silme"):
+def _deneme_alani(p: str, vault: Path | None) -> bool:
+    """Proje klasörünün `tmp/` altı: ajanın atılacak deneme klasörleri (S-157). İçindeki git deposu da atılabilir;
+    sembolik bağla dışarı çıkan yol sayılmaz."""
+    if vault is None:
+        return False
+    from . import projects
+    try:
+        kok = os.path.join(os.path.realpath(projects.projects_dir(vault)), "tmp")
+    except (OSError, ValueError):
+        return False
+    return not os.path.islink(kok) and os.path.realpath(p).startswith(kok + os.sep)
+
+
+def silme_duzeyi(yol: str, neden: str, vault: Path | None = None) -> str:
+    """Özyinelemeli silme hedefi (`shellgate.effects` etiketi; `~` ev dizinidir). Hedefi bilinmeyen silme geri alınamaz
+    sayılır: otonom mod tek dokunuşu sormadan geçirdiğinden PIN'dir (S-157)."""
+    if neden in ("cozulemeyen_hedef", "cihaz_yazma", "vault_silme", "depo_silme", "uzak_silme"):
         return PIN
     p = os.path.normpath(os.path.expanduser(yol))
     if not os.path.isabs(p):
-        return DUGME
+        return PIN
+    if os.path.lexists(p) and _deneme_alani(p, vault):
+        return ONAYSIZ
     if not os.path.lexists(p):
         uyan = glob.glob(p)[:200] if any(c in p for c in "*?[") else []
         # Uyan yoksa silinecek bir şey yok; desen çok şeye uyuyorsa tek tek bakılmaz.
-        return PIN if len(uyan) >= 200 else en_yuksek(ONAYSIZ, *(silme_duzeyi(y, neden) for y in uyan))
+        return PIN if len(uyan) >= 200 else en_yuksek(ONAYSIZ, *(silme_duzeyi(y, neden, vault) for y in uyan))
     ev = os.path.normpath(os.path.expanduser("~"))
     if p == ev or ev.startswith(p.rstrip("/") + "/") or ".git" in p.split("/") \
             or os.path.lexists(os.path.join(p, ".git")):
@@ -589,9 +603,11 @@ def degerlendir(script: str, cwd: str, vault: Path | None, kopru, hedefler: list
         k.ekle(PIN, f"ajan kancası/izin dosyası değişiyor ({kanca})")
     for b in shellgate.effects(script, cwd, vault):
         if b["sinif"] == "yikici_silme":
-            d = silme_duzeyi(b.get("tam") or b["yol"], b["neden"])
+            d = silme_duzeyi(b.get("tam") or b["yol"], b["neden"], vault)
             if d != ONAYSIZ:
-                k.ekle(d, f"özyinelemeli silme: {b['yol']}" if b["neden"] != "cihaz_yazma" else f"aygıta yazma: {b['yol']}")
+                k.ekle(d, {"cihaz_yazma": "aygıta yazma", "uzak_silme": "uzak makinede silme", "cozulemeyen_hedef":
+                           "hedefi belirsiz silme (tam yolu yazarsan yeniden değerlendirilir)"}
+                       .get(b["neden"], "özyinelemeli silme") + f": {b['yol']}")
         elif b["sinif"] == "disari_gonderim":
             k.ekle(PIN, f"vault içeriği dışarı gönderiliyor: {b['yol']}")
         else:
