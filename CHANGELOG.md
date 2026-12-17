@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.99.0 — 2026-12-17
+
+- **A fixed problem leaves `bellek doctor` at once (S-152).** Failed vault commits and fail-open events used to stay as
+  warnings for seven days even after the cause was gone. A nightly LLM failure now closes by itself once a later full
+  nightly run finishes cleanly. Others are closed with evidence: `bellek hata cozuldu git_fail --kanit "<measurement>"`
+  or `bellek hata cozuldu failopen:<place> --kanit "..."`. Nothing is deleted from the counters, the evidence is kept in
+  `log/counters.jsonl`, and a new event opens the warning again.
+
 ## 0.98.0 — 2026-12-17
 
 Autonomous mode: bellek can run without anyone pressing Approve (remote server over SSH, the agent CLI's own remote mode,

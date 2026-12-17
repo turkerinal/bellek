@@ -27,6 +27,9 @@ hataysa sana kişisel bilgi taşımayan bir GitHub issue taslağı gösterir. Ha
 - Hata `.index/hatalar.json`a yazılır (yerel, git'e ve yedeğe girmez). Aynı hata tek kimlikte toplanır (`H-xxxxxxxx`).
 - Ajan notu yalnız yeni hatada, bir kez gelir. Nedeni yereldeyse (bozuk dosya, izin, eksik bağımlılık) ajan giderir ve
   `bellek hata cozuldu <id>` der.
+- `bellek doctor`daki başarısız vault commit'i ve fail-open uyarıları düzelince kanıtla kapatılır:
+  `bellek hata cozuldu git_fail --kanit "<ölçüm>"` (ya da `failopen:<yer>`). Gece arızası, sonraki tam gece turu
+  hatasız bitince kendiliğinden kapanır. Geçmiş silinmez; yeni olay uyarıyı yeniden açar.
 - `bellek hata` listeler, `bellek hata goster <id>` gönderilecek metni olduğu gibi gösterir, `bellek hata bildir <id>`
   taslak ile önceden doldurulmuş issue bağlantısını basar. **Issue'yu sen açarsın:** bağlantıya tıklayıp gönderirsin;
   bellek issue açmaz, GitHub belirteci kullanmaz. Aynı hata zaten bildirilmişse onun bağlantısını verir (anonim arama,

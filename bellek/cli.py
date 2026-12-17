@@ -4079,6 +4079,18 @@ def _hata_op(args, root: Path, hatarapor) -> int:
             print(f"{r['id']}  {r.get('durum', 'acik'):7}  {r.get('sayi', 1)}x  {r.get('son', '')[:16]}  "
                   f"{r.get('tur')} @ {r.get('yer')}")
         return 0
+    from . import uyari
+    if op == "cozuldu" and uyari.is_anahtar(hid):
+        now = utcnow()
+        try:
+            n = uyari.kapat(root, now, hid, args.kanit)
+        except ValueError as e:
+            print(f"bellek hata cozuldu: {e}", file=sys.stderr)
+            return 2
+        _autocommit(root, now, f"bellek: uyarı kanıtla kapandı: {hid}")
+        _out(args, {"uyari": hid, "olay": n},
+             f"bellek hata: {hid} kapatıldı ({n} olay; yeni olay uyarıyı yeniden açar, geçmiş silinmedi)")
+        return 0
     if op == "cozuldu":
         r = hatarapor.durum_ata(root, hid, "cozuldu")
         if args.json:
@@ -5164,6 +5176,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = p("hata", cmd_hata, "bellek iç hataları: liste, goster, bildir (GitHub issue taslağı), cozuldu")
     s.add_argument("op", nargs="?", default="liste", choices=("liste", "goster", "bildir", "cozuldu"))
     s.add_argument("id", nargs="?")
+    s.add_argument("--kanit", default="", help="cozuldu git_fail | failopen:<yer>: sorunun düzeldiğini gösteren ölçüm (zorunlu)")
     s.add_argument("--cevrimdisi", action="store_true", help="bildir: aynı hatalı issue için GitHub araması yapma")
     s = p("ders", cmd_ders, "ders: denetle (ders ↔ kanıt, salt okunur; eşleme .bellek/ders-esleme.json) | sina "
                             "(ders davranışı değiştiriyor mu: baskı senaryosu, kartsız/kartlı A/B, kör hakem)")
