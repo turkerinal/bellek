@@ -53,6 +53,7 @@ COUNTERS = {
     "self_healed": "otomatik onarım",
     "private_stripped": "<private> blok çıkarıldı",
     "git_fail": "vault git commit'i başarısız (iş durmadı)",
+    "uyari_cozuldu": "S-152: sayaç uyarısı kanıtla kapatıldı (etiket: uyari, kanit, olay)",
     "tamper_detected": "authored kayıt ya da korumalı yapılandırma kapı dışından değişmiş; commit'e alınmadı",
     "secret_blocked": "gizli bilgi taşıyan ya da taranamayan dosya tur sonu commit'ine alınmadı",
     "lock_timeout": "oturum kilidi süresinde alınamadı; kanca kilitsiz çalıştı (durum kaydedilmedi)",

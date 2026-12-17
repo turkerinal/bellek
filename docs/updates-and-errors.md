@@ -28,6 +28,9 @@ bellek, it shows you a GitHub issue draft that carries no personal information. 
 - The error is written to `.index/hatalar.json` (local, not included in git or backups). The same error is collected under a single ID (`H-xxxxxxxx`).
 - The agent note comes only for a new error, once. If the cause is local (corrupt file, permissions, missing dependency), the agent fixes it and
   runs `bellek hata cozuldu <id>`.
+- A `bellek doctor` warning about failed vault commits or fail-open events is closed with evidence once fixed:
+  `bellek hata cozuldu git_fail --kanit "<measurement>"` (or `failopen:<place>`). A nightly failure closes by itself
+  after a later clean full nightly run. History is kept; a new event opens the warning again.
 - `bellek hata` lists, `bellek hata goster <id>` shows the text to be sent exactly as is, `bellek hata bildir <id>`
   prints the draft and a pre-filled issue link. **You open the issue:** you click the link and submit it;
   bellek does not open issues and uses no GitHub token. If the same error has already been reported, it gives that link (anonymous search,

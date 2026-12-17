@@ -410,56 +410,24 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
             except (TypeError, ValueError):
                 continue  # bozuk sayaç satırı doctor'u düşürmez
     report["info"]["counters"] = totals
+    # Yalnız son 7 günün AÇIK olayları uyarı üretir: eski ya da düzeldiği kanıtlanmış (S-152) olay kalıcı gürültü
+    # olmasın (sayılar info'da kalır). `git_fail` işi durdurmaz (D8), görünmeyince kayıtlar commit'siz kalıyordu.
+    from . import uyari
+    uy = uyari.ozet(root, now)
+    fo, gf = uy["failopen_total"], uy["git_fail"]
     if totals.get("failopen_total"):
-        # Yalnız son 7 günün olayları uyarı üretir; eski olay kalıcı gürültü olmasın (toplam info'da kalır).
-        from datetime import datetime, timedelta, timezone
-        try:
-            sinir = datetime.strptime(now, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) - timedelta(days=7)
-        except ValueError:
-            sinir = None
-        yeni = eski = 0
-        son_yer = ""
-        for c in audit.read_counters(root):
-            if not (isinstance(c, dict) and c.get("name") == "failopen_total"):
-                continue
-            try:
-                n = int(float(c.get("value", 1)))
-                t = datetime.strptime(str(c.get("ts")), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-            except (TypeError, ValueError):
-                yeni += 1  # tarihi okunamayan olay yeni sayılır (gizlenmez)
-                continue
-            if sinir is not None and t < sinir:
-                eski += n
-            else:
-                yeni += n
-                lb = c.get("labels") if isinstance(c.get("labels"), dict) else {}
-                son_yer = f"{lb.get('where', '?')}: {str(lb.get('error') or lb.get('reason') or '')[:80]}"
-        report["info"]["failopen_eski"] = eski
-        if yeni:
-            report["warnings"].append(f"fail-open olayı (son 7 gün): {yeni} — son: {son_yer} (log/counters.jsonl)")
-    # Vault commit'i başarısız olunca iş durmaz (D8), yalnız sayılır; sayaç hiçbir yerde görünmeyince kayıtlar
-    # sessizce commit'siz kalıyordu (kasada bir haftada 21 `git_fail`). Son 7 gün uyarı olur, nedeniyle.
-    from datetime import datetime, timedelta, timezone
-    try:
-        git_sinir = datetime.strptime(now, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) - timedelta(days=7)
-    except ValueError:
-        git_sinir = None
-    git_yeni, git_son = 0, ""
-    for c in audit.read_counters(root):
-        if not (isinstance(c, dict) and c.get("name") == "git_fail"):
-            continue
-        try:
-            t = datetime.strptime(str(c.get("ts")), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-        except (TypeError, ValueError):
-            t = None
-        if git_sinir is not None and t is not None and t < git_sinir:
-            continue
-        git_yeni += 1
-        lb = c.get("labels") if isinstance(c.get("labels"), dict) else {}
-        git_son = str(lb.get("neden") or lb.get("error") or "")[:120]
-    if git_yeni:
-        report["warnings"].append(f"vault git commit'i başarısız (son 7 gün): {git_yeni} — son: {git_son or '?'} "
-                                  "(iş durmadı; `bellek git status`)")
+        report["info"]["failopen_eski"] = fo["eski"]
+    report["info"]["uyari_cozulen"] = fo["cozulen"] + gf["cozulen"]
+    if fo["acik"]:
+        lb = uyari._etiket(fo["son"])
+        report["warnings"].append(f"fail-open olayı (son 7 gün): {fo['acik']} — son: {lb.get('where', '?')}: "
+                                  f"{str(lb.get('error') or lb.get('reason') or '')[:80]} (log/counters.jsonl; "
+                                  f"düzeldiyse `bellek hata cozuldu {uyari.anahtar(fo['son'])} --kanit \"...\"`)")
+    if gf["acik"]:
+        lb = uyari._etiket(gf["son"])
+        report["warnings"].append(f"vault git commit'i başarısız (son 7 gün): {gf['acik']} — son: "
+                                  f"{str(lb.get('neden') or lb.get('error') or '')[:120] or '?'} (iş durmadı; "
+                                  "`bellek git status`; düzeldiyse `bellek hata cozuldu git_fail --kanit \"...\"`)")
     # 9b. S-100: kayıtlı iç hatalar (yerel, git dışı); açık olan bildirilebilir
     from . import hatarapor
     acik = [r["id"] for r in hatarapor.liste(root) if r.get("durum") == "acik" and r.get("id")]
