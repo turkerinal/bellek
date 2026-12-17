@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
 
 from bellek import audit, backfill, index, recall
-from bellek.edge import advisor, serve
+from bellek.edge import serve
 
 from .helpers import NOW, VaultCase, assert_mode, draft
 
@@ -276,39 +276,6 @@ class ServeToken(VaultCase):
                            timeout=30, stdin=subprocess.DEVNULL, env={**os.environ, "BELLEK_VAULT": str(self.root)})
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn("gevşek", r.stderr)
-
-
-class Advisor(unittest.TestCase):
-    def test_disabled_without_config(self):
-        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": "/nonexistent-bellek"}):
-            self.assertEqual(advisor.advise("iddia", ["alıntı"])["status"], "disabled")
-
-    def test_mock_endpoint_advice_only_and_private_stripped(self):
-        seen = {}
-
-        class H(BaseHTTPRequestHandler):
-            def log_message(self, *a):
-                return
-
-            def do_POST(self):
-                seen["body"] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                seen["auth"] = self.headers.get("Authorization")
-                out = json.dumps({"choices": [{"message": {"content": '{"verdict": "supported", "reason": "alıntı destekliyor"}'}}]}).encode()
-                self.send_response(200)
-                self.send_header("Content-Length", str(len(out)))
-                self.end_headers()
-                self.wfile.write(out)
-
-        srv = HTTPServer(("127.0.0.1", 0), H)
-        threading.Thread(target=srv.handle_request, daemon=True).start()
-        cfg = {"base_url": f"http://127.0.0.1:{srv.server_address[1]}/v1", "model": "m", "api_key_env": "BELLEK_TEST_KEY"}
-        with mock.patch.dict(os.environ, {"BELLEK_TEST_KEY": "k"}):
-            out = advisor.advise("Port 2222 <private>parola</private>", ["Port 2222 olarak ayarlandı."], cfg)
-        srv.server_close()
-        self.assertEqual(out["verdict"], "supported")
-        self.assertTrue(out["advisory_only"])
-        self.assertNotIn("parola", json.dumps(seen["body"], ensure_ascii=False))
-        self.assertEqual(seen["auth"], "Bearer k")
 
 
 class Backfill(VaultCase):

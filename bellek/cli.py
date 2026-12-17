@@ -2848,26 +2848,6 @@ def cmd_serve(args) -> int:
     return 0
 
 
-def cmd_advise(args) -> int:
-    from .edge import advisor
-    root = find_vault(args.vault)
-    conn = index.connect(root)
-    try:
-        st = index.validity(conn).get(args.id)
-    finally:
-        conn.close()
-    if st == "forgotten":
-        print("bellek: unutulmuş kayıt danışmana gönderilmez (S-58)", file=sys.stderr)
-        return 1
-    meta, body, _ = vault.read_note(root, args.id)
-    if meta.get("visibility") == "private":
-        print("bellek: private kayıt danışmana gönderilmez", file=sys.stderr)
-        return 1
-    quotes = [q for q in [(meta.get("source") or {}).get("quote") or ""] if q] or [body[:2000]]
-    _out(args, advisor.advise(meta["text"], quotes))
-    return 0
-
-
 def cmd_backfill(args) -> int:
     from . import backfill
     root = find_vault(args.vault)
@@ -5238,8 +5218,6 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--limit", type=int, default=20, help="metin çıktısında liste başına satır (varsayılan 20; --json hepsini verir)")
     s = p("serve", cmd_serve, "yerel ingest/recall sunucusu (127.0.0.1, token korumalı)")
     s.add_argument("--port", type=int, default=8765)
-    s = p("advise", cmd_advise, "isteğe bağlı danışman: kaydı alıntılarıyla değerlendir (asla yazmaz)")
-    s.add_argument("id")
     s = p("backfill", cmd_backfill, "Claude Code oturum geçmişinden deterministik episode üret")
     s.add_argument("--dir", help="~/.claude/projects/<proje> klasörü (varsayılan: bulunulan dizinin)")
     s.add_argument("--dry-run", action="store_true")

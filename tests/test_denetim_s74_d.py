@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from bellek import openchamber, vault as V
-from bellek.edge import advisor, openchamber_api, serve
+from bellek.edge import openchamber_api, serve
 from bellek.hosts import devir, hook, install
 from .helpers import assert_mode
 
@@ -227,30 +227,6 @@ class Kenar(Base):
             for _ in range(5):
                 serve._count_throttled(self.root, "serve_auth")
         self.assertEqual(c.call_count, 1)
-
-    def test_advisor_null_icerik_cokmez(self):
-        class H(BaseHTTPRequestHandler):
-            def do_POST(self):
-                self.rfile.read(int(self.headers["Content-Length"]))
-                b = json.dumps({"choices": [{"message": {"content": None}}]}).encode()
-                self.send_response(200)
-                self.send_header("Content-Length", str(len(b)))
-                self.end_headers()
-                self.wfile.write(b)
-
-            def log_message(self, *a):
-                pass
-        s = HTTPServer(("127.0.0.1", 0), H)
-        threading.Thread(target=s.serve_forever, daemon=True).start()
-        self.addCleanup(s.server_close)
-        self.addCleanup(s.shutdown)
-        with mock.patch.dict(os.environ, {"K": "x"}):
-            r = advisor.advise("c", ["q"], {"base_url": f"http://127.0.0.1:{s.server_port}/v1", "model": "m", "api_key_env": "K"})
-        self.assertEqual(r["status"], "unparsed")
-
-    def test_advisor_xdg_bos_gorelli_yol_vermez(self):
-        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": ""}):
-            self.assertTrue(advisor.config_path().is_absolute())
 
     def test_ayar_ucu_zaman_asimi_kapali_sayilmaz(self):
         import socket

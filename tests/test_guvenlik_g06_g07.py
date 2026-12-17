@@ -8,7 +8,6 @@ import unittest
 from unittest import mock
 
 from bellek import gece, llm
-from bellek.edge import advisor
 
 
 class _H(http.server.BaseHTTPRequestHandler):
@@ -46,39 +45,6 @@ def server(redirect_to=None):
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), h)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, h
-
-
-class Danisman(unittest.TestCase):
-    def test_redirect_is_not_followed_and_key_not_forwarded(self):
-        dst, dh = server()
-        src, sh = server(redirect_to=f"http://127.0.0.1:{dst.server_address[1]}/v1/chat/completions")
-        try:
-            cfg = {"base_url": f"http://127.0.0.1:{src.server_address[1]}/v1", "model": "m", "api_key_env": "G06_KEY"}
-            with mock.patch.dict(os.environ, {"G06_KEY": "gizli-g06"}):
-                r = advisor.advise("iddia", ["alıntı"], cfg=cfg, timeout=5)
-            self.assertEqual(r["status"], "error", r)
-            self.assertEqual(dh.seen, [], "yönlendirme takip edilip Authorization hedefe gitmemeli")
-            self.assertEqual(sh.seen, ["Bearer gizli-g06"])
-        finally:
-            src.shutdown(); dst.shutdown(); src.server_close(); dst.server_close()
-
-    def test_plain_http_to_non_loopback_refused_before_any_request(self):
-        cfg = {"base_url": "http://llm.example.test/v1", "model": "m", "api_key_env": "G06_KEY"}
-        with mock.patch.dict(os.environ, {"G06_KEY": "gizli-g06"}), \
-                mock.patch("urllib.request.OpenerDirector.open", side_effect=AssertionError("istek atılmamalı")):
-            r = advisor.advise("iddia", ["alıntı"], cfg=cfg, timeout=5)
-        self.assertEqual(r["status"], "error", r)
-        self.assertIn("https", r["error"])
-        self.assertNotIn("gizli-g06", json.dumps(r))
-
-    def test_https_and_loopback_http_still_accepted(self):
-        srv, h = server()
-        try:
-            cfg = {"base_url": f"http://127.0.0.1:{srv.server_address[1]}/v1", "model": "m", "api_key_env": "G06_KEY"}
-            with mock.patch.dict(os.environ, {"G06_KEY": "k"}):
-                self.assertEqual(advisor.advise("c", ["q"], cfg=cfg, timeout=5)["status"], "advice")
-        finally:
-            srv.shutdown(); srv.server_close()
 
 
 class BaseUrl(unittest.TestCase):
