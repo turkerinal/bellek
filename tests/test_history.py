@@ -14,7 +14,7 @@ from unittest import mock
 from bellek import cli, doctor, vcs
 from bellek.hosts import install
 
-from .helpers import NOW, draft
+from .helpers import NOW, draft, tamper_warned
 from .test_guard import loosened, run_cli, stop, write_policy
 from .test_provenance import plant
 from .test_secret_commit import GH, put, tracked
@@ -30,7 +30,7 @@ def agent_commit(root, msg="ajan"):
 
 
 def blocked(out):
-    return isinstance(out, dict) and out.get("decision") == "block"
+    return tamper_warned(out)
 
 
 class History(VcsCase):
@@ -51,12 +51,12 @@ class History(VcsCase):
         self.assertEqual(vcs.guarded(self.root), [], "HEAD'e göre fark yok: eski tespit kördü")
         out = stop(self.root)
         self.assertTrue(blocked(out), out)
-        self.assertIn('"policy.json"', out["reason"])
-        self.assertIn(f"commit {bad[:12]}", out["reason"])
+        self.assertIn('"policy.json"', out["systemMessage"])
+        self.assertIn(f"commit {bad[:12]}", out["systemMessage"])
         # S-140: kapının engellediği `git revert`/`git checkout` değil, ajanın çalıştırabildiği motor komutu önerilir.
-        self.assertIn("./bellek commit --geri-al policy.json", out["reason"])
-        self.assertNotIn(f"revert {bad[:12]}", out["reason"])
-        self.assertIn("--onayla", out["reason"])
+        self.assertIn("./bellek commit --geri-al policy.json", out["systemMessage"])
+        self.assertNotIn(f"revert {bad[:12]}", out["systemMessage"])
+        self.assertIn("--onayla", out["systemMessage"])
         self.assertFalse(blocked(stop(self.root)), "oturumda bir kez")
         self.assertTrue(blocked(stop(self.root, sid="baska")), "her oturumda bir kez, onaylanana/geri alınana dek")
         self.assert_doctor_error("policy.json")
@@ -75,8 +75,8 @@ class History(VcsCase):
         agent_commit(self.root)
         out = stop(self.root)
         self.assertTrue(blocked(out), out)
-        self.assertIn(json.dumps(rel), out["reason"])
-        self.assertIn("append-only", out["reason"])
+        self.assertIn(json.dumps(rel), out["systemMessage"])
+        self.assertIn("append-only", out["systemMessage"])
         self.assert_doctor_error(rel)
         self.assertEqual(vcs.trusted_base(self.root), self.base)
 
@@ -93,7 +93,7 @@ class History(VcsCase):
         agent_commit(self.root)
         out = stop(self.root)
         self.assertTrue(blocked(out), out)
-        self.assertIn("does not match", out["reason"])
+        self.assertIn("does not match", out["systemMessage"])
         paths = {e["path"] for e in vcs.history_check(self.root)}
         self.assertIn(log.relative_to(self.root).as_posix(), paths)
         self.assertIn(rel, paths, "kökü doğrulanmayan not da açık kayıttır")
@@ -104,7 +104,7 @@ class History(VcsCase):
         agent_commit(self.root)
         out = stop(self.root)
         self.assertTrue(blocked(out), out)
-        self.assertIn(json.dumps(rel), out["reason"])
+        self.assertIn(json.dumps(rel), out["systemMessage"])
         self.assert_doctor_error(rel)
 
     def test_secret_file_committed_stays_open_after_revert(self):
@@ -112,9 +112,9 @@ class History(VcsCase):
         bad = agent_commit(self.root)
         out = stop(self.root)
         self.assertTrue(blocked(out), out)
-        self.assertIn("pattern: github_token", out["reason"])
-        self.assertIn("stays in history", out["reason"])
-        self.assertNotIn(GH, out["reason"])
+        self.assertIn("pattern: github_token", out["systemMessage"])
+        self.assertIn("stays in history", out["systemMessage"])
+        self.assertNotIn(GH, out["systemMessage"])
         git(self.root, "-c", "user.name=a", "-c", "user.email=a@x", "revert", "--no-edit", bad)
         opens = vcs.history_check(self.root)
         self.assertEqual([e["kind"] for e in opens], ["gizli"], "değer geçmişte durdukça açık")
@@ -180,9 +180,9 @@ class History(VcsCase):
         self.assertNotEqual(git(self.root, "rev-parse", "HEAD"), self.base)
         out = stop(self.root)
         self.assertTrue(blocked(out), out)
-        self.assertIn("is not in HEAD's history", out["reason"])
-        self.assertIn("--onayla taban", out["reason"])
-        self.assertNotIn("motor dışı bir git commit'i", out["reason"], "içerik ortak ataya göre temiz")
+        self.assertIn("is not in HEAD's history", out["systemMessage"])
+        self.assertIn("--onayla taban", out["systemMessage"])
+        self.assertNotIn("motor dışı bir git commit'i", out["systemMessage"], "içerik ortak ataya göre temiz")
         self.assertFalse(blocked(stop(self.root)), "bir kez")
         rep = doctor.check(self.root, NOW)
         self.assertFalse(any("motor dışı" in e for e in rep["errors"]), rep["errors"])
@@ -202,7 +202,7 @@ class History(VcsCase):
         git(self.root, "-c", "user.name=a", "-c", "user.email=a@x", "commit", "-q", "--amend", "--no-edit")
         out = stop(self.root)
         self.assertTrue(blocked(out), out)
-        self.assertIn('"policy.json"', out["reason"])
+        self.assertIn('"policy.json"', out["systemMessage"])
 
     def test_missing_state_silently_head(self):
         (self.root / vcs.STATE_FILE).unlink()

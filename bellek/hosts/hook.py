@@ -472,7 +472,7 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
             st.pop("_corrupt", None)
             if nolock:
                 st[session.NOLOCK] = True
-            return _stop_out(host, *_stop_scan(host, root, st, now), root=root, st=st)
+            return _stop_out(host, None, _tamper_note(*_stop_scan(host, root, st, now)), root=root, st=st)
         return _emit(host, event)
     prefs = views.load_prefs(root)
     if not index.exists(root):
@@ -604,7 +604,8 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
         # Devredilen oturum (bellek devret): kurcalama denetimi burada da çalışır (yukarıda); kaydı ve commit'i
         # çağıran taraf yapar, bu yüzden yalnız "kayıt yok" kapısı ve tur sonu commit'i atlanır.
         if warn or os.environ.get("BELLEK_DEVIR_DERINLIK"):
-            return _stop_out(host, warn, note, root=root, st=st)
+            # Kurcalama/gizli bilgi uyarısı turu sürdürmez (yalnız not); şüpheli yol yine commit'lenmez.
+            return _stop_out(host, None, _tamper_note(warn, note), root=root, st=st)
         dev = _dev_stop(host, root, st, payload, now)
         if dev and host not in DEV_BLOCKING:
             note = f"{note} {dev}" if note else dev  # engelleme yüzeyi yok: sonraki tura bilgi olarak
@@ -1104,6 +1105,12 @@ def _stop_scan(host: str, root: Path, st: dict, now: str) -> tuple[str | None, s
     if sec:
         audit.count(root, now, "secret_blocked", value=len(sec), host=host)
     return _tamper_reason(root, bad, new, guard, ign, sec, hist), note
+
+
+def _tamper_note(warn: str | None, note: str | None) -> str | None:
+    """Tur sonu kurcalama ve gizli bilgi uyarısı engellemez: engellemeyen bilgiyle birleşir. Şüpheli yol yine
+    commit'lenmez ve yol başına oturumda bir kez bildirilir; turu sürdürmek ajanı bekletiyordu."""
+    return " ".join(x for x in (warn, note) if x) or None
 
 
 def _secret_key(p: str, why: str) -> str:

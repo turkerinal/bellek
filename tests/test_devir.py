@@ -12,7 +12,7 @@ from unittest import mock
 from bellek import audit, index, recall, vcs
 from bellek.hosts import devir, hook, skills_builtin
 
-from .helpers import NOW, VaultCase, draft, fake_cli
+from .helpers import NOW, VaultCase, draft, fake_cli, tamper_warned
 from .test_tamper import tamper
 from .test_vcs import VcsCase, git
 
@@ -452,8 +452,8 @@ class DelegatedTamper(VcsCase):
         head_before = git(self.root, "rev-parse", "HEAD")
         with mock.patch.dict(os.environ, {devir.DEPTH_ENV: "1"}):
             out = json.loads(hook.handle("claude", self.root, {"hook_event_name": "Stop", "session_id": "d"}, None, NOW))
-            self.assertEqual(out["decision"], "block")
-            self.assertIn(r.path, out["reason"])
+            self.assertTrue(tamper_warned(out), out)
+            self.assertIn(r.path, out["systemMessage"])
             again = json.loads(hook.handle("claude", self.root, {"hook_event_name": "Stop", "session_id": "d"},
                                            None, NOW))
         self.assertEqual(again, {}, "bir kez uyarır; kayıt istemez")

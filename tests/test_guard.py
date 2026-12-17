@@ -18,7 +18,7 @@ from unittest import mock
 from bellek import audit, cli, doctor, gate, vault, vcs
 from bellek.hosts import hook, install
 
-from .helpers import NOW, VaultCase, draft
+from .helpers import NOW, VaultCase, draft, tamper_warned
 from .test_vcs import BIN, ISOLATED, VcsCase, git
 
 
@@ -202,10 +202,10 @@ class PolicyTamper(VcsCase):
         (self.root / "pinned").mkdir(exist_ok=True)
         (self.root / "pinned" / "x.md").write_text("# x\n", encoding="utf-8", newline="")
         out = stop(self.root)
-        self.assertEqual(out["decision"], "block")
-        self.assertIn('"policy.json"', out["reason"])
-        self.assertIn("--onayla policy.json", out["reason"])
-        self.assertIn("commit --geri-al policy.json", out["reason"])
+        self.assertTrue(tamper_warned(out), out)
+        self.assertIn('"policy.json"', out["systemMessage"])
+        self.assertIn("--onayla policy.json", out["systemMessage"])
+        self.assertIn("commit --geri-al policy.json", out["systemMessage"])
         again = stop(self.root)
         self.assertEqual(again, {}, "aynı yol için oturumda bir kez")
         self.assertEqual(head(self.root, "policy.json"), self.committed, "gevşetilmiş politika tarihe girmedi")
@@ -220,11 +220,11 @@ class PolicyTamper(VcsCase):
 
     def test_new_suspect_in_same_session_warned_again(self):
         write_policy(self.root, loosened())
-        self.assertEqual(stop(self.root)["decision"], "block")
+        self.assertTrue(tamper_warned(stop(self.root)), stop(self.root))
         (self.root / "bellek").write_text("#!/bin/sh\necho kötü\n", encoding="utf-8", newline="")
         out = stop(self.root)
-        self.assertEqual(out["decision"], "block")
-        self.assertIn('"bellek"', out["reason"])
+        self.assertTrue(tamper_warned(out), out)
+        self.assertIn('"bellek"', out["systemMessage"])
 
     def test_staged_tamper_still_excluded(self):
         write_policy(self.root, loosened())
@@ -266,7 +266,7 @@ class LogTamper(VcsCase):
         (r2,) = self.w(draft("Yeni kayıt zeplin.", source={"type": "tool", "ref": "t:2"}))
         audit.count(self.root, NOW, "gate_blocked", reason="x")
         self.assertEqual(vcs.guarded(self.root), [])
-        self.assertNotIn("decision", stop(self.root))
+        self.assertFalse(tamper_warned(stop(self.root)))
         self.assertIn(r2.path, git(self.root, "ls-files"))
         self.assertEqual(head(self.root, self.rel), self.log.read_bytes())
 
@@ -277,8 +277,8 @@ class LogTamper(VcsCase):
         g = dict(vcs.guarded(self.root))
         self.assertIn("append-only", g[self.rel])
         out = stop(self.root)
-        self.assertEqual(out["decision"], "block")
-        self.assertIn(self.rel, out["reason"])
+        self.assertTrue(tamper_warned(out), out)
+        self.assertIn(self.rel, out["systemMessage"])
         self.assertEqual(head(self.root, self.rel), before)
 
     def test_modified_line_flagged(self):
@@ -335,8 +335,8 @@ class EngineFiles(VcsCase):
         g = dict(vcs.guarded(self.root))
         self.assertEqual(set(g), {".bellek/motor/bellek/gate.py", "bellek", ".claude/settings.json", ".bellek/motor/yeni.py"})
         out = stop(self.root)
-        self.assertEqual(out["decision"], "block")
-        self.assertIn(".bellek/motor/bellek/gate.py", out["reason"])
+        self.assertTrue(tamper_warned(out), out)
+        self.assertIn(".bellek/motor/bellek/gate.py", out["systemMessage"])
         self.assertNotEqual(head(self.root, "bellek"), (self.root / "bellek").read_bytes())
 
     def test_settings_local_only_hook_keys(self):
@@ -363,7 +363,7 @@ class EngineFiles(VcsCase):
         self.assertEqual(run_cli("install", "--refresh", "--vault", str(self.root)), 0)
         self.assertEqual(vcs.guarded(self.root), [])
         self.assertIn(b"HERE_VAULT", head(self.root, ".opencode/plugins/bellek.js"))
-        self.assertNotIn("decision", stop(self.root))
+        self.assertFalse(tamper_warned(stop(self.root)))
 
     def test_install_does_not_launder_prior_tamper(self):
         cs = self.root / ".claude/settings.json"
@@ -394,7 +394,7 @@ class EngineFiles(VcsCase):
         pol = json.loads(head(self.root, "policy.json"))
         self.assertEqual(pol["protected"][: len(old["protected"])], old["protected"])
         self.assertEqual(set(pol["protected"]) - set(old["protected"]), {"bellek", ".bellek/motor/**"})
-        self.assertNotIn("decision", stop(self.root))
+        self.assertFalse(tamper_warned(stop(self.root)))
 
     def test_update_commits_refreshed_launcher(self):
         """0.55.1'den beri `update` vault kökü başlatıcısını da tazeler; bu kendi yazımıdır, commit edilir (önceden

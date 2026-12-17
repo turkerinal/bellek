@@ -143,20 +143,32 @@ def ders_esleme_devret(root: Path, eski_idler: list[str], yeni_id: str) -> list[
     return []
 
 
+KARAR_SATIRI = ("- Before a recommendation or decision that changes a setting or default, costs money or quota, or is hard to "
+                "undo: follow the bellek-karar skill (goal, measured vs assumed, pre-mortem; `./bellek karar sina` for a "
+                "fresh-context refutation).\n")
+
+
+def agents_block(root: Path) -> str:
+    """Bu vault'un AGENTS bloğu: `prefs.json` içinde `"karar_kapisi": false` ise karar kapısı satırı çıkar."""
+    from . import karar
+    return AGENTS_BLOCK.replace(KARAR_SATIRI, "") if karar.kalici_kapali(root) else AGENTS_BLOCK
+
+
 def ensure_agents(root: Path) -> bool:
     """AGENTS.md'deki bellek bloğunu bu motorun metniyle yazar; değiştiyse True. İşaretçiler arası bizimdir:
     sürüm güncellemesinde (`install --refresh`) yenilenir, dışındaki metne dokunulmaz."""
+    blok = agents_block(root)
     agents = Path(root) / "AGENTS.md"
     if not agents.exists():
-        _atomic_text(agents, "# AGENTS\n\n" + AGENTS_BLOCK)
+        _atomic_text(agents, "# AGENTS\n\n" + blok)
         return True
     cur = agents.read_text(encoding="utf-8")
     if AGENTS_BLOCK_START not in cur:
-        new = cur.rstrip("\n") + "\n\n" + AGENTS_BLOCK
+        new = cur.rstrip("\n") + "\n\n" + blok
     elif AGENTS_BLOCK_END in cur.split(AGENTS_BLOCK_START, 1)[1]:  # bitiş işaretçisi BAŞLANGIÇTAN sonra olmalı
         a, rest = cur.split(AGENTS_BLOCK_START, 1)
         _, b = rest.split(AGENTS_BLOCK_END, 1)
-        new = a + AGENTS_BLOCK.rstrip("\n") + b
+        new = a + blok.rstrip("\n") + b
     else:
         return False
     if new == cur:
