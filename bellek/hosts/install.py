@@ -758,7 +758,7 @@ def install_global_detected(vault: Path, hosts: tuple[str, ...] = HOSTS, python:
 def install_skills(vault: Path) -> list[str]:
     out = []
     for d in skills_builtin.SKILL_DIRS:
-        for name, text in skills_builtin.SKILLS.items():
+        for name, text in skills_builtin.skills_for(vault).items():
             p = Path(vault) / d / name / "SKILL.md"
             _write(p, text)
             out.append(str(p))

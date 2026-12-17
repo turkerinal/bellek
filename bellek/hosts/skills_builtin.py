@@ -190,4 +190,25 @@ hard-to-undo change because you feel sure.
 """
 
 SKILLS = {"bellek": BELLEK, "bellek-doktor": DOKTOR, "bellek-devir": DEVIR, "bellek-ses": SES, "bellek-karar": KARAR}
+
+# `prefs.json`: `"karar_kapisi": false` iken `bellek-karar` yerine yazılan metin: skill kendiliğinden tetiklenmesin.
+KARAR_KAPALI = """---
+name: bellek-karar
+description: Turned off by the user (prefs.json "karar_kapisi": false). Do not use.
+---
+<!-- bellek:yerleşik skill -->
+
+# bellek-karar — off
+
+The user turned the decision gate off. Do not run its steps or `./bellek karar sina` unless the user asks.
+To turn it back on: remove `"karar_kapisi": false` from `prefs.json`, then `./bellek install --refresh`.
+"""
+
+
+def skills_for(vault) -> dict[str, str]:
+    """Bu vault'a yazılacak skill'ler: karar kapısı kalıcı kapalıysa `bellek-karar` kapalı metniyle."""
+    from .. import karar
+    if karar.kalici_kapali(vault):
+        return {**SKILLS, "bellek-karar": KARAR_KAPALI}
+    return SKILLS
 SKILL_DIRS = (".claude/skills", ".agents/skills", ".opencode/skills", ".kiro/skills")

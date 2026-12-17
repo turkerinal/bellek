@@ -279,12 +279,15 @@ class Stop(AgyCase):
         again = self.fire("PreInvocation", {"invocationNum": 0, "initialNumSteps": 4, "lastUserInput": "devam et"})
         self.assertNotIn("bellek info: x changed", self.text(again))
 
-    def test_tamper_warning_continues_turn(self):
+    def test_tamper_warning_is_a_note_not_continue(self):
+        # Kurcalama uyarısı turu sürdürmez: sonraki turun bağlamına not olarak gider.
         (self.root / "notes").mkdir(exist_ok=True)
         (self.root / "notes" / "2026-11-22-elle.md").write_text("---\nid: x\n---\nelle yazıldı\n", encoding="utf-8", newline="")
         out = self.stop()
-        self.assertEqual(out["decision"], "continue")
-        self.assertIn("no log entry", out["reason"])
+        self.assertNotEqual(out.get("decision"), "continue", out)
+        self.fire("SessionStart", {})
+        nxt = self.fire("PreInvocation", {"invocationNum": 0, "initialNumSteps": 3, "lastUserInput": "devam"})
+        self.assertIn("no log entry", self.text(nxt))
 
 
 class Installer(AgyCase):

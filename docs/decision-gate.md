@@ -31,6 +31,11 @@ was measured, how to roll it back. The trigger is the edit itself, not keywords,
 Project files in a repository (`pyproject.toml`, `.env`) and data folders (`~/.cache`, `~/.local`) do not trigger it.
 Turn it off with `"karar_kapisi": false` in `prefs.json` or `BELLEK_KARAR=0`.
 
+**Turning the whole gate off.** With `"karar_kapisi": false` in `prefs.json`, `./bellek install --refresh` also drops
+the trigger line from the vault's `AGENTS.md` block and replaces the `bellek-karar` skill with a short "off" text, so
+the agent no longer runs the steps or `./bellek karar sina` on its own. Removing the entry and running
+`./bellek install --refresh` again restores both. `BELLEK_KARAR=0` only silences the note; it does not change files.
+
 ## Where the ideas come from
 
 | Source | Taken | Not taken |

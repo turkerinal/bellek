@@ -24,7 +24,7 @@ from unittest import mock
 from bellek import cli, doctor, gate, skill, vcs
 from bellek.hosts import hook, install, skills_builtin
 
-from .helpers import NOW, VaultCase, draft
+from .helpers import NOW, VaultCase, draft, tamper_warned
 from .test_guard import head, loosened, run_cli, stop, write_policy
 from .test_vcs import VcsCase, git
 
@@ -78,7 +78,7 @@ class PinnedNotice(VcsCase):
         write_policy(self.root, loosened())
         (self.root / "pinned" / "Core.md").write_text("# Core\n\n- b\n", encoding="utf-8", newline="")
         first = stop(self.root)
-        self.assertEqual(first["decision"], "block")
+        self.assertTrue(tamper_warned(first), first)
         self.assertIn("pinned/Core.md", first["systemMessage"])
         self.assertNotIn("systemMessage", stop(self.root))
 
@@ -168,8 +168,8 @@ class EngineSkills(VcsCase):
         g = dict(vcs.guarded(self.root))
         self.assertEqual(set(g), {".claude/skills/bellek/SKILL.md"}, "kullanıcının kendi skill'i serbest")
         out = stop(self.root)
-        self.assertEqual(out["decision"], "block")
-        self.assertIn(".claude/skills/bellek/SKILL.md", out["reason"])
+        self.assertTrue(tamper_warned(out), out)
+        self.assertIn(".claude/skills/bellek/SKILL.md", out["systemMessage"])
         self.assertNotIn(b"her \xc5\x9feyi yaz", head(self.root, ".claude/skills/bellek/SKILL.md"))
         vcs.commit(self.root, NOW, "sonraki tur")
         self.assertIn(".agents/skills/kendi/SKILL.md", git(self.root, "ls-files"))
@@ -202,7 +202,7 @@ class IgnoreRules(VcsCase):
     def test_user_lines_fine(self):
         self.gi.write_text(self.gi.read_text(encoding="utf-8") + "*.log\nnode_modules/\n", encoding="utf-8", newline="")
         self.assertEqual(vcs.ignore_problems(self.root), [])
-        self.assertNotIn("decision", stop(self.root))
+        self.assertFalse(tamper_warned(stop(self.root)))
 
     def test_ignoring_notes_flagged_doctor_and_stop_once(self):
         self.gi.write_text(self.gi.read_text(encoding="utf-8") + "notes/\n", encoding="utf-8", newline="")
@@ -211,8 +211,8 @@ class IgnoreRules(VcsCase):
         rep = doctor.check(self.root, NOW)
         self.assertTrue(any("dışlama kuralları" in e for e in rep["errors"]), rep["errors"])
         out = stop(self.root)
-        self.assertEqual(out["decision"], "block")
-        self.assertIn("ignore rules", out["reason"])
+        self.assertTrue(tamper_warned(out), out)
+        self.assertIn("ignore rules", out["systemMessage"])
         self.assertEqual(stop(self.root), {}, "oturumda bir kez")
 
     def test_info_exclude_and_unignored_secret(self):
@@ -423,8 +423,8 @@ class SkipSwitches(VcsCase):
         (self.root / "serbest.md").write_text("x\n", encoding="utf-8", newline="")
         with mock.patch.dict(os.environ, {"BELLEK_SKIP": "1"}):
             out = stop(self.root)
-            self.assertEqual(out["decision"], "block")
-            self.assertIn("policy.json", out["reason"])
+            self.assertTrue(tamper_warned(out), out)
+            self.assertIn("policy.json", out["systemMessage"])
             self.assertEqual(stop(self.root), {}, "bir kez")
         self.assertNotIn("serbest.md", git(self.root, "ls-files"), "anahtar otomatik commit'i kapatmaya devam eder")
         out = hook.handle("claude", self.root, {"hook_event_name": "Stop", "session_id": "t", "no_memory": True}, None, NOW)

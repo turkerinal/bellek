@@ -83,15 +83,16 @@ class GitExcludesTampered(VcsCase):
 
 
 class StopWarnsOnce(VcsCase):
-    def test_stop_blocks_once_with_checkout_hint(self):
+    def test_stop_notes_once_with_checkout_hint(self):
+        # Uyarı turu sürdürmez (engelleme yok), yalnız not; şüpheli yol yine commit'lenmez.
         (r,) = self.w(draft("Sunucu portu 2222."))
         vcs.init(self.root, NOW)
         tamper(self.root / r.path, text="Sunucu portu 1.")
         out = json.loads(hook.handle("claude", self.root, {"hook_event_name": "Stop", "session_id": "t"}, None, NOW))
-        self.assertEqual(out["decision"], "block")
-        self.assertIn("commit --geri-al " + r.path, out["reason"])
+        self.assertNotIn("decision", out)
+        self.assertIn("commit --geri-al " + r.path, out["systemMessage"])
         again = json.loads(hook.handle("claude", self.root, {"hook_event_name": "Stop", "session_id": "t"}, None, NOW))
-        self.assertEqual(again, {}, "aynı oturumda ikinci kez engellemez (döngü yok)")
+        self.assertNotIn(r.path, json.dumps(again), "aynı oturumda ikinci kez bildirilmez")
         n = [c for c in audit.read_counters(self.root) if c["name"] == "tamper_detected"]
         self.assertEqual(len(n), 1)
         head = git(self.root, "show", f"HEAD:{r.path}")

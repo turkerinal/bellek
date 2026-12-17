@@ -105,6 +105,12 @@ def load_prefs(vault: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def kalici_kapali(vault: Path) -> bool:
+    """Kullanıcı karar kapısını kalıcı kapattı mı (`prefs.json`: `"karar_kapisi": false`)? Kapalıysa AGENTS
+    bloğundaki satır ve `bellek-karar` skill'i de çıkar (`install --refresh`); ortam değişkeni dosyalara yansımaz."""
+    return load_prefs(vault).get("karar_kapisi") is False
+
+
 def gate_enabled(vault: Path) -> bool:
     if os.environ.get("BELLEK_KARAR") == "0":
         return False
