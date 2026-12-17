@@ -38,7 +38,6 @@ _BELGESIZ_IZINLI = {
     "proposals": "gece önerileri; kart ve onay kanalı yönetir",
     "export": "tam JSONL dökümü; ileri düzey",
     "git": "setup/github kur git takibini kendisi açar; doctor `git init` önerir",
-    "serve": "yerel ingest/recall sunucusu; ileri düzey",
     "gate": "kapı kararı; kancaların iç aracı",
     "archive": "kart/ajan kimlikle kullanır; kısa kimlik notunda adı geçer",
     "restore": "archive'ın tersi",
