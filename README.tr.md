@@ -145,37 +145,15 @@ Motoru geliştirmek: `~/bellek-projects/bellek/` içinde düzenle → `python3 -
 
 ## Kasa klasörünün adı
 
-Yeni kurulumlar kasayı `~/bellek-vault`'a koyar (0.79.0). Eskiden `~/bellek`'ti; bu ad motorun kendi deposunun da adı
-olduğu için ikisi kolayca karışıyordu. 0.80.0'dan beri var olan `~/bellek` kasası `bellek setup`
-ve `bellek update` sırasında sorulmadan `~/bellek-vault`'a taşınır; 0.81.0'dan beri taşıma doğrulanınca eski klasör
-silinir. Hiçbir adım onay sormaz; `BELLEK_KASA_OTO=0` ikisini de kapatır, `BELLEK_KASA_ESKI_KALSIN=1` eski klasörü bırakır.
-
-```bash
-cd ~/bellek && ./bellek kasa tasi --kuru   # yalnız plan: ne taşınır, ne geride kalır, hangi ayarlar değişir
-./bellek kasa tasi                         # hemen taşı (--eski-kalsin eski klasörü bırakır)
-cd ~/bellek-vault && ./bellek kasa denetle # denetim: ayar, zamanlayıcı, ajan kancaları, Telegram ayarı yeni klasörü gösteriyor mu
-./bellek kasa temizle                      # doğrulanmış taşımadan kalan eski klasörü sil
-```
-
-Taşıma git'in izlediği bütün hafızayı (her not, kural ve günlük, tüm dallar ve etiketler) ve saklamaya değer kısa bir
-durum listesini (açık kurcalama kayıtları, yedek deposunun gizlilik doğrulaması, ücretli LLM kararları, vektör
-önbelleği) kopyalar. Geri kalan her şey (arama indeksi, eski oturum dosyaları, iç hata günlüğü, eski motor kopyaları,
-önbellekler) taşınmaz ve eski klasörle birlikte gider. Eski klasör ancak şunların hepsi doğruysa silinir: `kasa denetle`
-geçer; eski klasörün her dalı ve etiketi yeni kasada vardır; eski klasörde commit edilmemiş değişiklik, git'in izlemediği
-dosya, `git stash` kaydı ya da kendi yok sayma kurallarınızın gizlediği dosya yoktur; başka bir program (açık ajan
-oturumu, sunucu) içinde çalışmıyordur. Biri tutmazsa eski klasör olduğu gibi kalır, çıktı nedenini söyler ve sonraki
-`bellek update` (ya da `bellek kasa temizle`) yeniden dener. Klasör önce tek adımda yeniden adlandırılır, sonra silinir;
-yarıda kalan silme eski adın altında yarım bir kasa bırakmaz. Silindikten sonra `bellek kasa geri`'nin döneceği bir
-kopya kalmaz; ayar dosyalarının yedekleri `~/.config/bellek/tasima-yedek/` içinde durur. `~/.bashrc` gibi kabuk
-dosyalarına dokunulmaz; plan eski klasörü hâlâ anan satırları listeler.
+Yeni kurulumlar kasayı `~/bellek-vault`'a koyar. Hâlâ eski varsayılan `~/bellek`'te duran kasa orada çalışmayı sürdürür
+ve yerinde güncellenir; `setup` ikinci bir kasa açmaz. 0.80.0-0.103.0 sürümlerindeki kendiliğinden taşıma 0.104.0'da
+kaldırıldı.
 
 ## Geliştirme modu
 
 Ajan bir git deposunda ilk kez kod dosyası düzenleyince kendiliğinden açılır: kısa bir önce-test protokolü ve tur sonu test hatırlatması. Kapatmak: `BELLEK_GELISTIRME=0`. Bkz. [docs/development-mode.tr.md](docs/development-mode.tr.md).
 
-## Karar kapısı
-
-Önemli bir öneriden (ayar değiştiren, para harcayan, geri alınması zor) önce ajan `bellek-karar` skill'ini uygular: amaç, ölçülen/varsayılan, ön ölüm, geri alma; riskliler `./bellek karar sina` ile taze bağlamlı, salt okunur bir çürütmeden geçer. `~/.config` ya da `/etc` altında ayar dosyası düzenlenince bir kezlik not gelir. Bkz. [docs/decision-gate.tr.md](docs/decision-gate.tr.md).
+## Değişiklik incelemesi
 
 Bir değişikliği taze bağlamda incelemek için `./bellek devret --review` yalnız tanımı, diff'i ve test sonuçlarını (oturum geçmişi ve hafıza kartı olmadan) salt okunur bir ajana verir; yanıt BLOCKING / NON-BLOCKING / TESTS MISSING / `VERDICT: PASS|FAIL` biçimindedir. Bkz. [docs/review.tr.md](docs/review.tr.md).
 
@@ -223,8 +201,6 @@ bellek rollback
 bellek doctor && bellek status
 bellek kullanim --days 14                             # kayıt başına kart/istem/recall görünmesi, hiç görünmeyen kurallar (salt okuma)
 bellek ders denetle [--baseline-yaz]                  # aktif derslerin test/kural kanıtı denetimi (isteğe bağlı eşleme: .bellek/ders-esleme.json; temel çizgi: .index/ders-baseline.json)
-bellek ders sina <id> [-n 3] [--to claude] [--yeniden]     # ders sınavı: baskı senaryosu, kartsız/kartlı yanıtlar, kör hakem (docs/lesson-exam.tr.md)
-bellek skill denetle [--baseline]                     # kurulu skill sapması: yeni/değişen/silinen skill ve dosyalar (salt okunur; sapmada çıkış 1; --baseline yalnız terminal, docs/skill-audit.tr.md)
 bellek karar denetle                                  # aktif kararlarda eksik komut, bayrak, dosya yolu, S-NN tasarım kaydı veya sürüm denetimi (salt okunur)
 bellek backup && bellek canary <arşiv>
 ```
@@ -244,13 +220,6 @@ reddedilir. Bozuk `yillik:`/`hatirlat:` etiketini `bellek doctor` söyler.
 bellek write --kind fact --text "Örnek'in doğum günü 14 Mart." --entity kisi-ornek --attribute dogum-gunu \
   --tag tarih --tag yillik:03-14 --tag hatirlat:7 --source-type user --ref conv:2026-12-12 \
   --quote "Örnek'in doğum günü 14 Mart" --authored-by user
-```
-
-Mevcut bir Markdown yardımcı vault'undan geçiş — kaynak salt-okunur kalır, köken korunur:
-
-```bash
-bellek import-vault /yol/eski-vault --dry-run
-bellek import-vault /yol/eski-vault
 ```
 
 ## GitHub'a yedek / çok cihaz

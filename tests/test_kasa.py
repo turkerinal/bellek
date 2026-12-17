@@ -1,9 +1,7 @@
 """S-129 / S-130: kasa klasörü `~/bellek-vault`, eski `~/bellek`'ten seçici, otomatik ve geri alınabilir taşıma,
 motor deposu ve kasa izi korumaları."""
 
-import contextlib
 import importlib.util
-import io
 import json
 import os
 import shutil

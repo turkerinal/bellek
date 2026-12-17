@@ -44,9 +44,7 @@ can also manage it directly:
 
 ## Should I use the GPU?
 
-CPU stays the default. After setup, a one-time background check inspects the machine and, if an NVIDIA GPU is present while
-vector search runs on CPU, asks the agent once on a session card to run `./bellek sistem` (`--json` available; `--yeniden`
-re-probes and re-arms the notice; `./bellek prefs --sistem-kontrol off` disables it) and judge whether switching is worthwhile.
+CPU stays the default; nothing proposes a GPU by itself.
 
 Reference trade-off (S-83, 265-record vault, RTX 3050 Laptop, 12 cores):
 
@@ -54,7 +52,7 @@ Reference trade-off (S-83, 265-record vault, RTX 3050 Laptop, 12 cores):
   on GPU), full re-embed from scratch `19→4.7 s`, retrieval quality equal (`±1` case on blind holdout v3; cosine ≥ `0.9995`).
 - **Cost:** RAM `0.6→1.06 GB`, `+350 MB VRAM`, disk `0.23→2.6 GB` venv (`~0.44→2.8 GB` total with the `~0.21 GB` model).
 
-Factors to weigh from `./bellek sistem` before recommending GPU:
+Factors to weigh before recommending GPU:
 
 - **VRAM free vs other GPU work:** leave clear headroom if the user runs local LLMs, games, video work or rendering on the GPU.
 - **RAM headroom:** GPU mode holds ~0.46 GB more system RAM while the server stays warm (up to 120 min idle).

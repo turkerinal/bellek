@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.104.0 — 2026-12-18
+
+Simplification, part 1: nine unused parts removed (S-159). Records and settings are untouched.
+
+- **Removed commands:** `kasa` (moving the vault folder), `sistem` (hardware/GPU check and its card note), `serve` (local
+  HTTP server), `ders sina` (lesson exam), `skill denetle` (skill drift), `karar sina` with the `bellek-karar` skill and the
+  config-file note (decision gate), `import-vault`, `backfill`, `advise`, and `prefs --sistem-kontrol`.
+- **Kept:** `ders denetle`, `karar denetle`, `devret --review`, and the vault protections (the vault never syncs to a
+  public engine repository; a repository that looks like a vault is not pushed to a public remote).
+- **Old `~/bellek` vaults** keep working in place and are no longer moved to `~/bellek-vault`.
+- Updating deletes the installed `bellek-karar` skill file.
+
 ## 0.103.0 — 2026-12-18
 
 Autonomous by default; only irreversible work asks (S-158).

@@ -145,38 +145,15 @@ Developing the engine: edit in `~/bellek-projects/bellek/` → `python3 -m unitt
 
 ## Vault folder name
 
-New installs put the vault in `~/bellek-vault` (0.79.0). It used to be `~/bellek`, which is also the name of the
-engine's own repository, so the two were easy to mix up. From 0.80.0 an existing `~/bellek` vault moves to `~/bellek-vault` by itself
-during `bellek setup` and `bellek update`, without a question, and from 0.81.0 the old folder is deleted once the move
-is verified. Nothing asks for a confirmation; `BELLEK_KASA_OTO=0` turns both off, `BELLEK_KASA_ESKI_KALSIN=1` keeps
-the old folder.
-
-```bash
-cd ~/bellek && ./bellek kasa tasi --kuru   # show the plan only: what moves, what stays behind, which settings change
-./bellek kasa tasi                         # move now (--eski-kalsin keeps the old folder)
-cd ~/bellek-vault && ./bellek kasa denetle # check: config, timers, agent hooks, Telegram settings point to the new folder
-./bellek kasa temizle                      # delete a verified move's old folder that is still there
-```
-
-The move copies all memory that git tracks (every note, rule and log, all branches and tags) plus a short list of
-state worth keeping (open tamper findings, privacy checks of the backup repository, paid LLM decisions, the vector
-cache). Everything else (search index, old session files, internal error log, old engine copies, caches) is not
-carried over and goes away with the old folder. The old folder is deleted only when all of these hold: `kasa denetle`
-passes; every branch and tag of the old folder is in the new vault; the old folder has no uncommitted change, no file
-git does not track, no `git stash` and no file your own ignore rules hide; and no other program (an open agent
-session, a server) is working in it. If any check fails, the old folder is left exactly as it is, the output says why,
-and the next `bellek update` (or `bellek kasa temizle`) tries again. The folder is first renamed in one step and then
-removed, so a failure never leaves half a vault under the old name. After the deletion `bellek kasa geri` has nothing
-to go back to; the backups of the setting files stay in `~/.config/bellek/tasima-yedek/`. Shell files such as
-`~/.bashrc` are never edited; the plan lists any line that still names the old folder.
+New installs put the vault in `~/bellek-vault`. A vault that still lives in the older default `~/bellek` keeps working
+there and is updated in place; `setup` never opens a second one. The automatic move of 0.80.0-0.103.0 was removed in
+0.104.0.
 
 ## Development mode
 
 Turns on by itself when the agent first edits a code file in a git repository: a short test-first protocol and an end-of-turn test reminder. Turn it off with `BELLEK_GELISTIRME=0`. See [docs/development-mode.md](docs/development-mode.md).
 
-## Decision gate
-
-Before an important recommendation (changes a setting, costs money, hard to undo) the agent follows the `bellek-karar` skill: goal, measured vs assumed, pre-mortem, rollback; risky ones go to `./bellek karar sina`, a fresh-context read-only refutation. Editing a config file under `~/.config` or `/etc` adds a one-time note. See [docs/decision-gate.md](docs/decision-gate.md).
+## Change review
 
 To review a change in a fresh context, `./bellek devret --review` hands only the spec, the diff and the test results (no conversation history, no memory card) to a read-only agent, which answers BLOCKING / NON-BLOCKING / TESTS MISSING / `VERDICT: PASS|FAIL`. See [docs/review.md](docs/review.md).
 
@@ -224,8 +201,6 @@ bellek rollback
 bellek doctor && bellek status
 bellek kullanim --days 14                             # per-record card/prompt/recall appearances, rules never shown (read-only)
 bellek ders denetle [--baseline-yaz]                  # audit active lessons for test/rule evidence (optional map: .bellek/ders-esleme.json; baseline: .index/ders-baseline.json)
-bellek ders sina <id> [-n 3] [--to claude] [--yeniden]     # lesson exam: pressure scenario, answers without/with the lesson on the card, blind grader (docs/lesson-exam.md)
-bellek skill denetle [--baseline]                     # installed skill drift: new/changed/removed skills and files (read-only; exit 1 on drift; --baseline terminal only, docs/skill-audit.md)
 bellek karar denetle                                  # audit active decisions for missing commands, flags, file paths, S-NN design records or versions (read-only)
 bellek backup && bellek canary <archive>
 ```
@@ -245,13 +220,6 @@ ID, IBAN and card numbers are rejected by the scanner. `bellek doctor` reports m
 bellek write --kind fact --text "Örnek's birthday is 14 March." --entity kisi-ornek --attribute dogum-gunu \
   --tag tarih --tag yillik:03-14 --tag hatirlat:7 --source-type user --ref conv:2026-12-12 \
   --quote "Örnek's birthday is 14 March" --authored-by user
-```
-
-Migration from an existing Markdown companion vault — the source stays read-only, provenance is preserved:
-
-```bash
-bellek import-vault /yol/eski-vault --dry-run
-bellek import-vault /yol/eski-vault
 ```
 
 ## GitHub backup / multiple devices

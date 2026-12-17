@@ -1,14 +1,7 @@
 """PDF indeksleme, yerel ingest sunucusu, isteğe bağlı danışman, sohbet geçmişi içe aktarma."""
 
-import http.client
-import json
-import os
 import shutil
-import threading
 import unittest
-import urllib.error
-import urllib.request
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
 
 from bellek import audit, index, recall

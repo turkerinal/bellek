@@ -5,10 +5,8 @@ import os
 import subprocess
 import sys
 import tempfile
-import threading
 import tomllib
 import unittest
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
