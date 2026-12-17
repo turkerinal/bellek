@@ -11,7 +11,6 @@ _os.environ["BELLEK_VEKTOR"] = "0"
 # Kancalar testte ayrık `bellek guncelleme kontrol` süreci başlatmasın: ağa çıkıyor, test bitip geçici HOME silindikten
 # sonra ~/.cache/bellek/guncelleme.json yazıp dizini /tmp'de yeniden yaratıyordu (2026-11-30 artık denetimi).
 _os.environ["BELLEK_GUNCELLEME"] = "0"
-# Kancalar testte ayrık `bellek sistem --tara` (gerçek nvidia-smi) süreci başlatmasın (S-111).
 # S-156: geliştiricinin özet modeli seçimi (~/.config/bellek/ozet-model.json) testte gerçek agy/claude çağırmasın.
 _os.environ["BELLEK_OZET_MODEL"] = "0"
 # Windows/macOS: `gece kur` gerçek Görev Zamanlayıcısı/launchd kaydı yapmasın (araçlar mutlak yolla çağrılır, sahte

@@ -41,10 +41,7 @@ ayrıca doğrudan da yönetilebilir:
 
 ## GPU kullanmalı mıyım?
 
-Varsayılan her zaman CPU'dur. Kurulum sonrası tek seferlik bir arka plan taraması makineye bakar; vektör araması CPU'da
-çalışırken NVIDIA GPU bulunursa oturum kartında ajana bir kez `./bellek sistem` (`--json` destekli; `--yeniden` yeniden
-tarar ve notu kurar; `./bellek prefs --sistem-kontrol off` kapatır) çalıştırıp GPU'nun bu kullanıcı için değip
-değmeyeceğini değerlendirmesini söyler.
+Varsayılan her zaman CPU'dur; hiçbir şey kendiliğinden GPU önermez.
 
 Ölçülen kıyas (S-83, 265 kayıtlı vault, RTX 3050 Laptop, 12 çekirdek):
 
@@ -53,7 +50,7 @@ değmeyeceğini değerlendirmesini söyler.
   kosinüs ≥ `0,9995`).
 - **Bedel:** RAM `0,6→1,06 GB`, `+350 MB VRAM`, disk `0,23→2,6 GB` sanal ortam (`~0,21 GB` modelle toplam `~0,44→2,8 GB`).
 
-GPU önermeden önce `./bellek sistem` çıktısına bakarak tartılacak etkenler:
+GPU önermeden önce tartılacak etkenler:
 
 - **Boş VRAM ve diğer GPU işleri:** yerel LLM, oyun, video ya da işleme işleri VRAM kullanıyorsa yeterli boşluk kalmalı.
 - **RAM boşluğu:** GPU kipi sunucu sıcakken (120 dk boşta kalana dek) ~0,46 GB daha fazla sistem RAM'i tutar.

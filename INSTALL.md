@@ -174,9 +174,6 @@ If `doctor` is not `TAMAM`, show its output to the user and investigate. Never r
 - **Language:** the user can use bellek in any language. Agents reply in the user's language and write records in it;
   search works in every script. Only the CLI's own status messages are in Turkish for now. Never translate the user's
   records or tell them to write in Turkish or English.
-- **One-time system check:** after setup, a one-time background check (`./bellek sistem`) may later prompt an agent once
-  to evaluate whether optional NVIDIA GPU vector search is worthwhile and ask the user before switching (turn off with
-  `./bellek prefs --sistem-kontrol off`).
 
 ## 5. Optional features — ask the user, never enable silently
 

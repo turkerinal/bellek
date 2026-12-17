@@ -150,6 +150,22 @@ class EngineSkills(VcsCase):
     def test_constants_match_builtin(self):
         self.assertEqual(set(vcs.ENGINE_SKILLS), set(skills_builtin.SKILLS))
         self.assertEqual(set(vcs.ENGINE_SKILL_DIRS), set(skills_builtin.SKILL_DIRS))
+        self.assertEqual(vcs.KALDIRILAN_SKILLS, skills_builtin.KALDIRILAN)
+
+    def test_kaldirilan_skill_guncellemede_silinir_ve_islenir(self):
+        bizim = self.root / ".claude/skills/bellek-karar/SKILL.md"
+        baska = self.root / ".kiro/skills/bellek-karar/SKILL.md"
+        for p, t in ((bizim, skills_builtin.MARKER + "\neski\n"), (baska, "kullanıcının dosyası\n")):
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(t, encoding="utf-8", newline="")
+        git(self.root, "add", "-A")
+        subprocess.run(["git", "-C", str(self.root), "-c", "user.name=u", "-c", "user.email=u@x", "commit", "-qm", "eski"],
+                       check=True, capture_output=True)
+        self.assertEqual(run_cli("install", "--refresh", "--vault", str(self.root)), 0)
+        self.assertFalse(bizim.parent.exists())
+        self.assertTrue(baska.exists(), "yerleşik işareti taşımayan dosyaya dokunulmaz")
+        self.assertNotIn(".claude/skills/bellek-karar", git(self.root, "ls-files"))
+        self.assertEqual(vcs.guarded(self.root), [])
 
     def test_gate(self):
         for t in (".claude/skills/bellek/SKILL.md", ".agents/skills/bellek-devir/SKILL.md",
