@@ -1424,7 +1424,7 @@ def _night_llm(args, root: Path, now: str) -> int:
             "kart_archived": len(kart.get("archived") or ()),
             "kart_rescoped": len(kart.get("rescoped") or ()),
             "kart_konu": len(kart.get("topics") or ()),
-            "kart_ozet": len(kart.get("ozet") or ()),
+            "kart_ozet": len(kart.get("ozet") or ()), "kart_ozet_takilan": len(kart.get("ozet_takilan") or ()),
             "kart_oneri": (kart.get("oneri") or [])[:5],
             "kart_errors": len(kart.get("errors") or ()),
             "doktor_kaynak": len(dok["kaynak"]["reanchored"]) + len(dok["kaynak"]["archived"])

@@ -559,11 +559,10 @@ class Istek:
         self.soket_yolu = str(self.dizin / f"s-{self.id[:16]}.sock")
         self.dosya = self.dizin / f"istek-{self.id}.json"
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        eski = os.umask(0o177)
-        try:
-            self.sock.bind(self.soket_yolu)
-        finally:
-            os.umask(eski)
+        # umask süreç genelidir: pencere ve uzak onay ayrı iş parçacıklarındayken 0177 kalıcı olabiliyordu (S-155).
+        # Dizin 0700; `listen`den önce bağlanılamaz, izin o arada daralır.
+        self.sock.bind(self.soket_yolu)
+        os.chmod(self.soket_yolu, 0o600)
         self.sock.listen(4)
         self.sock.setblocking(False)
         _yaz_atomik(self.dosya, {**icerik, "bitis_ts": self.bitis_ts, "ozet_sha256": self.ozet,

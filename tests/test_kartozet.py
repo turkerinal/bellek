@@ -115,6 +115,19 @@ class Ozet(Taban):
         self.assertEqual((r["birlesen"], len(r["hata"])), ([], 1))
         self.assertEqual(len(self.uret(model(self.grup))["birlesen"]), 1)
 
+    def test_sureye_sigmayan_grup_hata_sayilmaz_ve_iki_denemede_birakilir(self):
+        yazma = []
+
+        def fetch(path, body):
+            if '"gruplar"' not in body["messages"][0]["content"]:
+                yazma.append(1)
+                raise llm.LLMUnavailable("opencode zaman aşımı (300 sn)")
+            return model(self.grup)(path, body)
+        for beklenen in (1, 1, 0):
+            r = self.uret(fetch)
+            self.assertEqual((r["hata"], len(r["takilan"])), ([], beklenen))
+        self.assertEqual(len(yazma), 2)
+
     def test_ayni_kume_yeniden_sorulmaz(self):
         self.uret(model([]))
         calls = []

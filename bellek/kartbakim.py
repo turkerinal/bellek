@@ -348,6 +348,7 @@ def run_card(root: Path, now: str, *, cfg=None, dry_run: bool = False, max_actio
         finally:
             conn.close()
         summary["ozet"], summary["ozet_red"], summary["ozet_kazanc"] = oz["birlesen"], oz["red"], oz["kazanc"]
+        summary["ozet_takilan"] = oz["takilan"]
         summary["errors"] += [{"id": "kart-ozet", "reason": h} for h in oz["hata"]]
         if oz["birlesen"]:
             cands, omitted, kept, near = candidates(root, now)
