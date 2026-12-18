@@ -200,6 +200,24 @@ class EngineSkills(VcsCase):
         self.assertEqual(vcs.guarded(self.root), [])
         self.assertEqual(head(self.root, ".opencode/skills/bellek/SKILL.md").decode("utf-8"), skills_builtin.SKILLS["bellek"])
 
+    def test_eski_motor_kaldirilan_hostu_host_bayragiyla_verse_de_tazeleme_calisir(self):
+        """0.106.0 canlı güncellemesi: eski motorun `update`'i yeni motoru `install --refresh --host kiro …` ile çağırdı,
+        yeni motor `kiro`yu tanımadığı için tazeleme düştü ve güncelleme geri alındı. Kaldırılan host adı kabul edilir,
+        atlanır ve dosyası temizlenir."""
+        install.setup(self.root)
+        vcs.init(self.root, NOW)
+        eski = self.root / ".pi/extensions/bellek.ts"
+        eski.parent.mkdir(parents=True, exist_ok=True)
+        eski.write_text("// bellek eklentisi — Pi\n", encoding="utf-8", newline="")
+        git(self.root, "add", "-A")
+        subprocess.run(["git", "-C", str(self.root), "-c", "user.name=u", "-c", "user.email=u@x", "commit", "-qm", "eski"],
+                       check=True, capture_output=True)
+        rc = run_cli("install", "--refresh", "--vault", str(self.root), "--json",
+                     "--host", "claude", "--host", "kiro", "--host", "pi", "--host", "omp")
+        self.assertEqual(rc, 0)
+        self.assertFalse(eski.exists())
+        self.assertEqual(vcs.guarded(self.root), [])
+
     def test_kaldirilan_hostlarin_dosyalari_guncellemede_silinir(self):
         """S-163: Kiro, Pi ve OMP desteği kalktı; bellek'in yazdığı eski kopyalar silinir, silme motorun commit'ine girer.
         bellek işareti taşımayan dosyaya dokunulmaz."""

@@ -43,6 +43,9 @@ EMBED_DIR = ".bellek/motor"
 HOSTS = ("claude", "codex", "opencode", "agy", "hermes")
 GLOBAL_BRIDGE_HOSTS = ("claude", "codex", "opencode", "agy")
 HOST_ALIASES = {"antigravity": "agy"}  # 0.36'ya dek tahmine dayalı adaptörün adı
+# S-163: desteği kaldırılan hostlar. Eski motorun `update`'i yeni motoru bu adlarla çağırabilir (`--host kiro`):
+# ad kabul edilir, atlanır; dosyalarını tazeleme temizler.
+KALDIRILAN_HOSTLAR = ("kiro", "pi", "omp")
 # agy PreToolUse eşleyicisi: boş = her araç. Kapı kararı `hook.is_write_tool`dadır (adı yazma çağrıştıran + yol taşıyan
 # araç, kabuk, MCP); agy'nin araç adları kipe göre değişir (`write_file`/`write_to_file`…) ve MCP araç adı biçimi
 # doğrulanmadı: dar bir eşleyici bilinmeyen yazma aracını kapıdan geçirirdi. Maliyet: araç çağrısı başına bir süreç.
@@ -293,7 +296,8 @@ def refresh_hosts(vault: Path, hosts: list[str] | None = None) -> list[str]:
     targets: list[str] = []
     before: dict[str, int | None] = {}
     # Eski motor `update` sırasında kurulu hostu eski adıyla (`antigravity`) verir: yeni adına çevrilir, yinelenmez.
-    names = [HOST_ALIASES.get(h, h) for h in (installed_hosts(vault) if hosts is None else hosts)]
+    names = [HOST_ALIASES.get(h, h) for h in (installed_hosts(vault) if hosts is None else hosts)
+             if h not in KALDIRILAN_HOSTLAR]
     for h in dict.fromkeys(names):
         # install aynı içeriği yazmaz; neyin değiştiği yazımdan önceki/sonraki mtime'dan anlaşılır.
         for p in _host_paths(h, vault):
