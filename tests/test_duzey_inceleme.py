@@ -204,6 +204,17 @@ class TestGhIzinListesi(Duzenek):
         self.assertTrue(self.kapi("gh release create v1 -R ben/baska"))
         self.assertTrue(self.kapi("gh release create v1 && echo x > policy.json", self.root))
 
+    def test_otonomda_tek_dokunus_araciisiz_gecer_yikici_kalir(self):
+        """S-161: otonom mod tek dokunuşu kapsıyorsa o düzeydeki komut kapıdan doğrudan geçer; PIN ve yasak kalır."""
+        from bellek import otonom
+        otonom.yaz(self.root, "dugme")
+        self.assertFalse(self.kapi("gh release create v1"))
+        self.assertFalse(self.kapi("gh pr create -R baskasi/proje --title x"))
+        self.assertTrue(self.kapi("gh issue delete 3 --yes"))
+        self.assertTrue(self.kapi("gh release create v1 && echo x > policy.json", self.root))
+        otonom.yaz(self.root, None)
+        self.assertTrue(self.kapi("gh release create v1"))
+
     def kapi(self, cmd, cwd=None):
         from bellek.hosts import hook
 

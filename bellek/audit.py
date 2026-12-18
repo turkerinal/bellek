@@ -45,6 +45,7 @@ COUNTERS = {
     "dev_mode_on": "geliştirme modu bir depoda açıldı (S-96)",
     "decision_gate_on": "ayar dosyası düzenlenince karar kapısı notu verildi (S-113)",
     "dev_test_gate": "kod son testten sonra değişti, tur sonunda test hatırlatıldı (S-96)",
+    "otonom_gecis": "otonom modda tek dokunuşluk komut kapıdan aracısız geçti (S-161)",
     "auto_episode": "oturum sonu otomatik episode",
     "session_end": "SessionEnd kancası çalıştı",
     "session_idle": "SessionIdle (oturum açık, uzun süre boşta) kancası çalıştı",

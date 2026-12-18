@@ -724,6 +724,8 @@ def _pre_tool(host: str, root: Path, payload: dict, now: str) -> str:
             from .. import duzey
             if duzey.iste_cagrisi(script, cwd, root):  # komutu motor sınıflandırır, sorar ve çalıştırır (S-144)
                 return _emit(host, "PreToolUse")
+            if _otonom_gecer(root, script, cwd, now):  # S-161: otonom modda tek dokunuşluk iş aracısız geçer
+                return _emit(host, "PreToolUse")
             if any("/.git/(gh " in t for t in targets):  # kendi deposunda geri alınabilir iş, kalıcı yayın izni
                 try:
                     if duzey.gh_betik_onaysiz(script, cwd, root):
@@ -871,6 +873,25 @@ def _push_gate(host: str, root: Path, payload: dict, script: str, cwd: str, now:
     except Exception as e:  # noqa: BLE001 — karar üretildi; iz yazılamadı diye karar değişmez
         print(f"bellek: kapı kaydı yazılamadı: {e}", file=sys.stderr)
     return _deny(host, reason)
+
+
+def _otonom_gecer(root: Path, script: str, cwd: str, now: str) -> bool:
+    """S-161: otonom mod tek dokunuşluk işleri kapsıyorsa o düzeydeki komut `bellek iste` aracısı olmadan doğrudan
+    çalışır; yalnız yıkıcı (PIN düzeyi) ve yasak işler kapıda kalır. Vault deposundaki git işi aracısız geçmez (kasa
+    yalnız `bellek` komutlarıyla değişir). Sınıflandırma arızasında geçiş yok: olağan kapı karar verir."""
+    from .. import duzey, otonom
+    from . import bridgegate
+    try:
+        if not otonom.kapsar(duzey.DUGME, root):
+            return False
+        k = duzey.degerlendir(script, cwd, root, bridgegate.check)
+        if k.yasak or k.duzey != duzey.DUGME or any(n.startswith("vault deposunda") for n in k.nedenler):
+            return False
+        audit.count(root, now, "otonom_gecis", neden="; ".join(k.nedenler)[:120])
+        return True
+    except Exception as e:  # noqa: BLE001
+        print(f"bellek: otonom geçiş hesaplanamadı: {type(e).__name__}: {e}", file=sys.stderr)
+        return False
 
 
 def _iste_yolu(root: Path, script: str | None, cwd: str) -> str | None:
