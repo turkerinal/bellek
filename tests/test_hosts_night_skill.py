@@ -38,13 +38,11 @@ class Hooks(VaultCase):
                                              "tool_name": "Edit", "tool_input": {"file_path": "/tmp/x.py"}}))
         self.assertEqual(ok, {})
 
-    def test_stop_blocks_once_then_session_end_writes_episode(self):
+    def test_stop_never_blocks_then_session_end_writes_episode(self):
         run_hook(self.root, {"hook_event_name": "UserPromptSubmit", "session_id": "s2", "prompt": "dosyayı düzelt"})
         run_hook(self.root, {"hook_event_name": "PostToolUse", "session_id": "s2", "tool_name": "Edit", "tool_input": {"file_path": "/tmp/a.py"}})
         first = json.loads(run_hook(self.root, {"hook_event_name": "Stop", "session_id": "s2"}))
-        self.assertEqual(first.get("decision"), "block")
-        again = json.loads(run_hook(self.root, {"hook_event_name": "Stop", "session_id": "s2"}))
-        self.assertEqual(again, {}, "Stop kapısı bir kez çalışır")
+        self.assertEqual(first, {}, "S-165: tur sonu engellenmez")
         run_hook(self.root, {"hook_event_name": "SessionEnd", "session_id": "s2"})
         eps = [p for p in self.notes() if "oturum" in p.name]
         self.assertEqual(len(eps), 1)
@@ -64,7 +62,7 @@ class Hooks(VaultCase):
         run_hook(self.root, {"hook_event_name": "PostToolUse", "session_id": "i1", "tool_name": "Edit", "tool_input": {"file_path": "/tmp/a.py"}},
                  host="opencode")
         note = json.loads(run_hook(self.root, {"hook_event_name": "Stop", "session_id": "i1"}, host="opencode"))
-        self.assertIn("no memory record was written", note["hookSpecificOutput"]["additionalContext"], "uyarı bağlam olarak dönmeli")
+        self.assertNotIn("hookSpecificOutput", note, "S-165: kayıt yok uyarısı yok")
         run_hook(self.root, {"hook_event_name": "SessionIdle", "session_id": "i1"}, host="opencode")
         run_hook(self.root, {"hook_event_name": "SessionIdle", "session_id": "i1"}, host="opencode")
         eps = [p for p in self.notes() if "oturum" in p.name]

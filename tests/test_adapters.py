@@ -80,9 +80,8 @@ class NodeAdapters(AdapterCase):
             console.log(JSON.stringify({{ turn, turn2 }}))
             process.exit(0)
         """)
-        self.assertIn("end of the previous turn", out["turn"])
-        self.assertIn("no memory record was written", out["turn"])
-        self.assertNotIn("end of the previous turn", out["turn2"], "uyarı bir kez taşınır")
+        self.assertNotIn("no memory record was written", out["turn"], "S-165: kayıt yok uyarısı yok")
+        self.assertNotIn("end of the previous turn", out["turn2"])
         eps = [p for p in (self.root / "notes").rglob("*.md") if "oturum" in p.name]
         self.assertEqual(len(eps), 1, "boşta kalınca otomatik özet yazılmalı")
 

@@ -144,7 +144,7 @@ class AgentsRefresh(unittest.TestCase):
 
 
 class SetupGlobalBridge(unittest.TestCase):
-    """setup --global: yalnız makinede kurulu host CLI'leri için global köprü + .bak yedekleri."""
+    """S-165: genel köprü kaldırıldı; setup yalnız kasaya kanca yazar, eski köprüyü temizler."""
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="bellek-setup-global-"))
@@ -167,7 +167,6 @@ class SetupGlobalBridge(unittest.TestCase):
             "TMPDIR": str(self.tmp),
             "BELLEK_VEKTOR": "0",
             "BELLEK_GUNCELLEME": "0",
-            "BELLEK_GLOBAL": "",  # yalıtılmış HOME: varsayılan köprü burada sınanır
         }
 
     def _add_fake_cli(self, name: str):
@@ -179,97 +178,20 @@ class SetupGlobalBridge(unittest.TestCase):
             capture_output=True, text=True, timeout=60, env=self.env, cwd=str(self.home),
         )
 
-    def test_setup_global_bridges_only_present_cli_with_backup(self):
+    def test_setup_kullanici_ayarina_kopru_yazmaz_eskisini_temizler(self):
+        """S-165: setup genel köprü kurmaz (CLI kurulu olsa da); eski köprü girdisini temizler, kullanıcı anahtarı kalır."""
         self._add_fake_cli("claude")
-        orig = '{"existingKey": 1}\n'
         cset = self.home / ".claude" / "settings.json"
         cset.parent.mkdir(parents=True)
-        cset.write_text(orig, encoding="utf-8", newline="")
-
-        r = self._run_b("setup", str(self.home / "bellek"), "--projects", str(self.home / "bellek-projects"), "--no-git", "--global")
+        eski = {"existingKey": 1, "hooks": {"Stop": [{"hooks": [{"type": "command",
+                "command": '/usr/bin/python3 "/eski/.bellek/motor/bin/bellek" hook --host claude --vault "/eski"'}]}]}}
+        cset.write_text(json.dumps(eski), encoding="utf-8", newline="")
+        r = self._run_b("setup", str(self.home / "bellek"), "--projects", str(self.home / "bellek-projects"), "--no-git",
+                        "--global")
         self.assertEqual(r.returncode, 0, f"out={r.stdout}\nerr={r.stderr}")
-        self.assertIn("claude", r.stdout)
-        self.assertIn("bellek install --host claude --global --uninstall", r.stdout)
-
-        data = json.loads(cset.read_text(encoding="utf-8"))
-        self.assertEqual(data.get("existingKey"), 1)
-        self.assertIn("hooks", data)
-        cmd = data["hooks"]["SessionStart"][0]["hooks"][0]["command"]
-        self.assertIn("hook --host claude", cmd)
-        self.assertIn(str(Path(".bellek/motor/bin/bellek")), cmd)
-        bak = self.home / ".claude" / "settings.json.bak.1"
-        self.assertTrue(bak.is_file())
-        self.assertEqual(bak.read_text(encoding="utf-8"), orig)
-
-        self.assertFalse((self.home / ".codex").exists())
-        self.assertFalse((self.home / ".config" / "opencode").exists())
-        self.assertFalse((self.home / ".gemini").exists())
-
-    def test_setup_global_detects_by_config_dir_and_keeps_agy_rules(self):
-        hooks_path = self.home / ".gemini" / "config" / "hooks.json"
-        hooks_path.parent.mkdir(parents=True)
-        orig = json.dumps({"foreign": {"SessionStart": [{"type": "command", "command": "true"}]}}) + "\n"
-        hooks_path.write_text(orig, encoding="utf-8", newline="")
-        (self.home / ".config" / "opencode").mkdir(parents=True)
-
-        r = self._run_b("setup", str(self.home / "bellek"), "--no-projects", "--no-git", "--global")
-        self.assertEqual(r.returncode, 0, f"out={r.stdout}\nerr={r.stderr}")
-        self.assertIn("bellek install --host agy --global --uninstall", r.stdout)
-        self.assertIn("bellek install --host opencode --global --uninstall", r.stdout)
-
-        gdata = json.loads(hooks_path.read_text(encoding="utf-8"))
-        self.assertIn("foreign", gdata)
-        self.assertIn("bellek", gdata)
-        self.assertIn("--bridge", gdata["bellek"]["SessionStart"][0]["command"])
-        self.assertTrue((self.home / ".gemini" / "config" / "hooks.json.bak.1").is_file())
-        self.assertTrue((self.home / ".config" / "opencode" / "plugins" / "bellek.js").is_file())
-        self.assertFalse((self.home / ".claude").exists())
-        self.assertFalse((self.home / ".codex").exists())
-
-    def test_setup_bridges_by_default_without_flag(self):
-        """S-122: ajanın sorusuz kurulumu da küresel köprüyü kendiliğinden kurar (sihirbazdaki varsayılanla aynı)."""
-        self._add_fake_cli("claude")
-        r = self._run_b("setup", str(self.home / "bellek"), "--no-projects", "--no-git", "--sorusuz")
-        self.assertEqual(r.returncode, 0, f"out={r.stdout}\nerr={r.stderr}")
-        self.assertIn("bellek install --host claude --global --uninstall", r.stdout)
-        self.assertIn("hooks", json.loads((self.home / ".claude" / "settings.json").read_text(encoding="utf-8")))
-
-    def test_setup_no_global_flag_and_env_skip_bridge(self):
-        self._add_fake_cli("claude")
-        for extra, env in ((["--no-global"], {}), ([], {"BELLEK_GLOBAL": "0"})):
-            home = self.home / "bellek"
-            shutil.rmtree(home, ignore_errors=True)
-            r = subprocess.run([sys.executable, str(REPO / "bin" / "bellek"), "setup", str(home), "--no-projects",
-                                "--no-git", "--sorusuz", *extra], capture_output=True, text=True, timeout=60,
-                               env={**self.env, **env}, cwd=str(self.home))
-            self.assertEqual(r.returncode, 0, f"out={r.stdout}\nerr={r.stderr}")
-            self.assertFalse((self.home / ".claude").exists(), (extra, env))
-
-    def test_setup_global_touches_nothing_when_no_cli_present(self):
-        r = self._run_b("setup", str(self.home / "bellek"), "--no-projects", "--no-git", "--global")
-        self.assertEqual(r.returncode, 0, f"out={r.stdout}\nerr={r.stderr}")
-        self.assertFalse((self.home / ".claude").exists())
-        self.assertFalse((self.home / ".codex").exists())
-        self.assertFalse((self.home / ".config" / "opencode").exists())
-        self.assertFalse((self.home / ".gemini").exists())
-
-    def test_setup_global_corrupt_host_config_is_fail_open_and_bridges_others(self):
-        from bellek import audit
-        cset = self.home / ".claude" / "settings.json"
-        cset.parent.mkdir(parents=True)
-        cset.write_text("{bozuk json", encoding="utf-8", newline="")
-        self._add_fake_cli("agy")
-
-        r = self._run_b("setup", str(self.home / "bellek"), "--no-projects", "--no-git", "--global")
-        self.assertEqual(r.returncode, 0, f"out={r.stdout}\nerr={r.stderr}")
-        self.assertEqual(cset.read_text(encoding="utf-8"), "{bozuk json")
-        self.assertTrue((self.home / ".gemini" / "config" / "hooks.json").is_file())
-        counters = audit.read_counters(self.home / "bellek")
-        self.assertTrue(any(c["name"] == "failopen_total" and c["labels"].get("where") == "setup:global" for c in counters))
-
-
-if __name__ == "__main__":
-    unittest.main()
+        self.assertIn("eski genel köprü temizlendi", r.stdout)
+        self.assertEqual(json.loads(cset.read_text(encoding="utf-8")), {"existingKey": 1})
+        self.assertTrue((self.home / "bellek" / ".claude" / "settings.json").is_file())  # kasanın kendi kancası
 
 
 class OtomatikDuzeltme(unittest.TestCase):

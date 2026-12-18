@@ -6,7 +6,8 @@
   dosya konumundan vault'u bulur. Codex/Antigravity ortam değişkeni vermediği için kanca,
   çalışma klasöründen yukarı `.bellek-vault` arayan kısa bir önyükleyicidir. Klasör
   taşınsa/klonlansa da hiçbir host için yeniden kurulum gerekmez.
-- **Global köprü** — `--global`: vault dışındaki projelerde de çalışsın diye kullanıcı ayarına.
+- Genel (küresel) köprü 0.107.0'da kaldırıldı (S-165): bellek yalnız kasa klasöründe açılan CLI'de çalışır;
+  güncelleme eski köprü dosyalarındaki bellek girdilerini temizler (`kopru_temizle`).
 
 Kurulum yalnız `bellek` girdilerini ekler/değiştirir; başka kancalara dokunmaz. Var olan dosya
 değiştirilmeden önce `.bak.<n>` yedeği alınır (en yeni 3'ü kalır). `--uninstall` yalnız `bellek hook` girdilerini siler.
@@ -41,7 +42,6 @@ CLAUDE_PRE_MATCHER = f"^({EDIT_MATCHER}|Bash|mcp__.*)$"
 CODEX_EDIT_MATCHER = EDIT_MATCHER + "|Bash"
 EMBED_DIR = ".bellek/motor"
 HOSTS = ("claude", "codex", "opencode", "agy", "hermes")
-GLOBAL_BRIDGE_HOSTS = ("claude", "codex", "opencode", "agy")
 HOST_ALIASES = {"antigravity": "agy"}  # 0.36'ya dek tahmine dayalı adaptörün adı
 # S-163: desteği kaldırılan hostlar. Eski motorun `update`'i yeni motoru bu adlarla çağırabilir (`--host kiro`):
 # ad kabul edilir, atlanır; dosyalarını tazeleme temizler.
@@ -310,6 +310,8 @@ def refresh_hosts(vault: Path, hosts: list[str] | None = None) -> list[str]:
                 before.setdefault(p, stamp(p))
         targets += install_skills(vault)
     targets += _kaldirilan_host_dosyalari(vault)
+    if os.environ.get("BELLEK_KOPRU_TEMIZLE") != "0":  # testler gerçek HOME'a dokunmasın
+        targets += kopru_temizle()
     prune_backups(vault)  # önceki sürümlerin biriktirdiği `.bak.N` (raporlanmaz: host dosyası değişmedi)
     from .. import vault as V
     agents = [str(vault / "AGENTS.md")] if V.ensure_agents(vault) else []  # 0.7.4'e kadar güncellemede yenilenmiyordu
@@ -369,15 +371,6 @@ def _bootstrap(host: str, py: str) -> str:
     return f'{py} -c "{code}"'
 
 
-def _global_launcher(vault: Path | None) -> Path:
-    """Global köprü vault'ta gömülü motor varsa onu çağırır: kaynak klon değişse de köprü kararlı kalır."""
-    if vault is not None:
-        emb = Path(vault).resolve() / EMBED_DIR / "bin" / "bellek"
-        if emb.is_file():
-            return emb
-    return LAUNCHER
-
-
 def _quote_py(py: str) -> str:
     """Boşluklu yorumlayıcı YOLUNU tırnaklar (`C:\\Program Files\\...\\python.exe` tırnaksız bölünür). `py -3` gibi
     çok sözcüklü önek yol değildir, dokunulmaz; boşluksuz yol da değişmez (Linux komutları bayt bayt aynı)."""
@@ -386,18 +379,18 @@ def _quote_py(py: str) -> str:
     return f'"{py}"'
 
 
-def _cmd(host: str, vault: Path, portable: bool, python: str | None = None, *, global_bridge: bool = False) -> str:
+def _cmd(host: str, vault: Path, portable: bool, python: str | None = None) -> str:
     py = _quote_py(python or (DEFAULT_PY if portable else sys.executable))
     if portable and host == "claude":
         return f'{py} "$CLAUDE_PROJECT_DIR/{EMBED_DIR}/bin/bellek" hook --host claude --vault "$CLAUDE_PROJECT_DIR"'
     if portable and host in ("codex", "agy"):
         return _bootstrap(host, py)
-    launcher = (Path(vault) / EMBED_DIR / "bin" / "bellek") if portable else (_global_launcher(vault) if global_bridge else LAUNCHER)
+    launcher = (Path(vault) / EMBED_DIR / "bin" / "bellek") if portable else LAUNCHER
     return f'{py} "{launcher}" hook --host {host} --vault "{vault}"'
 
 
-def _hooks_block(host: str, vault: Path, portable: bool, python: str | None = None, *, global_bridge: bool = False) -> dict:
-    c = _cmd(host, vault, portable, python, global_bridge=global_bridge)
+def _hooks_block(host: str, vault: Path, portable: bool, python: str | None = None) -> dict:
+    c = _cmd(host, vault, portable, python)
     h = lambda t=5: [{"type": "command", "command": c, "timeout": t}]  # noqa: E731
     m = CODEX_EDIT_MATCHER if host == "codex" else EDIT_MATCHER
     pre = CLAUDE_PRE_MATCHER if host == "claude" else m
@@ -500,13 +493,13 @@ def _load_json(path: Path) -> dict:
 
 
 def _merge_settings(path: Path, host: str, vault: Path, uninstall: bool, portable: bool,
-                    python: str | None = None, *, global_bridge: bool = False) -> str:
+                    python: str | None = None) -> str:
     if uninstall and not path.exists():
         return str(path)  # D-6: kaldırma olmayan dosyayı yaratmaz
     data = _load_json(path)
     hooks = _strip_ours(data.get("hooks") if isinstance(data.get("hooks"), dict) else {})
     if not uninstall:
-        for ev, groups in _hooks_block(host, vault, portable, python, global_bridge=global_bridge).items():
+        for ev, groups in _hooks_block(host, vault, portable, python).items():
             hooks.setdefault(ev, []).extend(groups)
     if hooks:
         data["hooks"] = hooks
@@ -536,8 +529,7 @@ def _merge_settings(path: Path, host: str, vault: Path, uninstall: bool, portabl
     return str(path)
 
 
-def _opencode_plugin(vault: Path | None, portable: bool, python: str | None = None,
-                     *, global_bridge: bool = False) -> str:
+def _opencode_plugin(vault: Path | None, portable: bool, python: str | None = None) -> str:
     src = (Path(__file__).parent / "opencode_plugin.js").read_text(encoding="utf-8")
     esc = lambda s: str(s).replace("\\", "\\\\")  # noqa: E731
     if portable:
@@ -551,8 +543,7 @@ def _opencode_plugin(vault: Path | None, portable: bool, python: str | None = No
         src = src.replace('const LAUNCHER = "__LAUNCHER__"', f'const LAUNCHER = join(HERE_VAULT, "{EMBED_DIR}", "bin", "bellek")')
         src = src.replace('const VAULT = process.env.BELLEK_VAULT || "__VAULT__"', "const VAULT = process.env.BELLEK_VAULT || HERE_VAULT")
         return src
-    launcher = _global_launcher(vault) if global_bridge else LAUNCHER
-    return (src.replace("__PYTHON__", esc(sys.executable)).replace("__LAUNCHER__", esc(launcher))
+    return (src.replace("__PYTHON__", esc(sys.executable)).replace("__LAUNCHER__", esc(LAUNCHER))
                .replace("__VAULT__", esc(vault)))
 
 
@@ -614,18 +605,14 @@ provides_hooks:
 """
 
 
-def install(host: str, vault: Path, *, global_bridge: bool = False, uninstall: bool = False,
+def install(host: str, vault: Path, *, uninstall: bool = False,
             portable: bool = False, python: str | None = None) -> list[str]:
     vault = Path(vault).resolve()
     host = HOST_ALIASES.get(host, host)
     done: list[str] = []
     if host == "claude":
-        if global_bridge:
-            target = Path.home() / ".claude" / "settings.json"
-        else:
-            target = vault / ".claude" / ("settings.json" if portable else "settings.local.json")
-        done.append(_merge_settings(target, host, vault, uninstall, portable and not global_bridge,
-                                    python, global_bridge=global_bridge))
+        target = vault / ".claude" / ("settings.json" if portable else "settings.local.json")
+        done.append(_merge_settings(target, host, vault, uninstall, portable, python))
     elif host == "hermes":
         d = vault / ".hermes" / "plugins" / "bellek"
         if uninstall:
@@ -638,9 +625,8 @@ def install(host: str, vault: Path, *, global_bridge: bool = False, uninstall: b
         # çalışan bir geçide eklenti eklemek dışarıya dönük bir değişikliktir.
         done.append(str(d))
     elif host == "codex":
-        base = (Path.home() / ".codex") if global_bridge else (vault / ".codex")
-        done.append(_merge_settings(base / "hooks.json", host, vault, uninstall, portable and not global_bridge,
-                                    python, global_bridge=global_bridge))
+        base = vault / ".codex"
+        done.append(_merge_settings(base / "hooks.json", host, vault, uninstall, portable, python))
         cfg = base / "config.toml"
         txt = cfg.read_text(encoding="utf-8") if cfg.exists() else ""
         if not uninstall:
@@ -650,26 +636,23 @@ def install(host: str, vault: Path, *, global_bridge: bool = False, uninstall: b
                 _write(cfg, new_txt)
                 done.append(str(cfg))
     elif host == "opencode":
-        p = (Path.home() / ".config" / "opencode" / "plugins" / "bellek.js") if global_bridge else (vault / ".opencode" / "plugins" / "bellek.js")
+        p = vault / ".opencode" / "plugins" / "bellek.js"
         if uninstall:
             if p.exists():
                 p.unlink()
         else:
-            _write(p, _opencode_plugin(vault, portable and not global_bridge, python,
-                                       global_bridge=global_bridge), backup=global_bridge)
+            _write(p, _opencode_plugin(vault, portable, python))
         done.append(str(p))
     elif host == "agy":
-        # agy 1.5.14 CANLI doğrulandı (DECISIONS S-90): iş alanı `.agents/hooks.json` (vault içi, taşınabilir) ve
-        # kişisel `~/.gemini/config/hooks.json` (vault dışı projeler için mutlak yollu köprü).
-        p = (Path.home() / ".gemini" / "config" / "hooks.json") if global_bridge else (vault / ".agents" / "hooks.json")
+        # agy 1.5.14 CANLI doğrulandı (DECISIONS S-90): iş alanı `.agents/hooks.json` (vault içi, taşınabilir).
+        p = vault / ".agents" / "hooks.json"
         if uninstall and not p.exists():
             return [str(p)]
         data = _load_json(p)
         data.pop("bellek", None)
         if not uninstall:
-            c = _cmd("agy", vault, portable and not global_bridge, python, global_bridge=global_bridge)
-            tail = " --bridge" if global_bridge else ""  # vault içinde vault'un kendi kancası varsa köprü sessiz kalır
-            h = lambda ev: {"type": "command", "command": f"{c} --event {ev}{tail}", "timeout": AGY_TIMEOUT}  # noqa: E731
+            c = _cmd("agy", vault, portable, python)
+            h = lambda ev: {"type": "command", "command": f"{c} --event {ev}", "timeout": AGY_TIMEOUT}  # noqa: E731
             data["bellek"] = {"SessionStart": [h("SessionStart")], "PreInvocation": [h("PreInvocation")],
                               "PreToolUse": [{"matcher": AGY_PRE_MATCHER, "hooks": [h("PreToolUse")]}],
                               "PostToolUse": [{"matcher": AGY_POST_MATCHER, "hooks": [h("PostToolUse")]}],
@@ -685,44 +668,50 @@ def install(host: str, vault: Path, *, global_bridge: bool = False, uninstall: b
     return done
 
 
-def _global_host_present(host: str, home: Path | None = None) -> bool:
-    """Bu makinede host CLI'si var mı (PATH'te ikili ya da ayar klasörü mevcut)?"""
+def kopru_dosyalari(home: Path | None = None) -> dict[str, Path]:
+    """0.106 ve öncesinin kurduğu genel köprü dosyaları (S-165'te kaldırıldı)."""
     h = Path(home) if home is not None else Path.home()
-    if host == "claude":
-        return bool(shutil.which("claude")) or (h / ".claude").is_dir()
-    if host == "codex":
-        return bool(shutil.which("codex")) or (h / ".codex").is_dir()
-    if host == "opencode":
-        return bool(shutil.which("opencode")) or (h / ".config" / "opencode").is_dir()
-    if host == "agy":
-        return (
-            bool(shutil.which("agy"))
-            or (h / ".gemini" / "antigravity-cli").is_dir()
-            or (h / ".gemini" / "config").is_dir()
-        )
-    return False
+    return {"claude": h / ".claude" / "settings.json", "codex": h / ".codex" / "hooks.json",
+            "opencode": h / ".config" / "opencode" / "plugins" / "bellek.js",
+            "agy": h / ".gemini" / "config" / "hooks.json"}
 
 
-def detect_global_hosts(hosts: tuple[str, ...] | list[str] = GLOBAL_BRIDGE_HOSTS,
-                        home: Path | None = None) -> list[str]:
-    """Kurulu bulunan ve global köprüyü destekleyen hostlar (sıralı, benzersiz)."""
-    want = {HOST_ALIASES.get(x, x) for x in hosts}
-    return [h for h in GLOBAL_BRIDGE_HOSTS if h in want and _global_host_present(h, home=home)]
-
-
-def install_global_detected(vault: Path, hosts: tuple[str, ...] = HOSTS, python: str | None = None) -> dict:
-    """Yalnız makinede kurulu host CLI'leri için global köprüyü kurar (.bak yedekleriyle; tek host hatası diğerini durdurmaz)."""
-    detected = detect_global_hosts(hosts)
-    bridged: list[str] = []
-    files: list[str] = []
-    failed: list[tuple[str, str]] = []
-    for h in detected:
+def kopru_temizle(home: Path | None = None) -> list[str]:
+    """Eski genel köprü dosyalarından YALNIZ bellek girdilerini çıkarır (S-165): kullanıcının kendi ayarları,
+    izinleri ve kancaları kalır; değişen paylaşılan dosyanın `.bak` yedeği alınır. Bozuk JSON'a dokunulmaz."""
+    done: list[str] = []
+    for host, p in kopru_dosyalari(home).items():
         try:
-            files += install(h, vault, global_bridge=True, python=python)
-            bridged.append(h)
-        except (ValueError, OSError) as e:
-            failed.append((h, str(e)))
-    return {"detected": detected, "bridged": bridged, "files": files, "failed": failed}
+            if not p.is_file():
+                continue
+            if host == "opencode":
+                if p.read_text(encoding="utf-8", errors="replace").startswith("// bellek OpenCode eklentisi"):
+                    p.unlink()
+                    done.append(str(p))
+                continue
+            data = _load_json(p)
+            if host == "agy":
+                if "bellek" not in data:
+                    continue
+                data.pop("bellek")
+            else:
+                old = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
+                new = _strip_ours(old)
+                if new == old:
+                    continue
+                if new:
+                    data["hooks"] = new
+                else:
+                    data.pop("hooks", None)
+            if data:
+                _write(p, json.dumps(data, ensure_ascii=False, indent=2) + "\n", backup=True)
+            else:
+                _backup(p)
+                p.unlink()
+            done.append(str(p))
+        except (OSError, ValueError) as e:
+            print(f"bellek: eski genel köprü temizlenemedi ({p}): {e}", file=sys.stderr)
+    return done
 
 
 def install_skills(vault: Path) -> list[str]:

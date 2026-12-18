@@ -10,6 +10,7 @@ Bu modül YAPMAZ: ağ kullanmaz, model çağırmaz, skor hesaplamaz, enjeksiyon 
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -321,6 +322,21 @@ def _finalize_source(root: Path, src: dict, now: str) -> dict:
     return src
 
 
+def _esnek_source(root: Path, dr, src: dict, now: str) -> dict:
+    """S-165: CLI'dan gelen AJAN yazımında dosya kaynağı doğrulanamazsa (dosya yok / alıntı dosyada yok) kayıt
+    reddedilmez, araç (`tool`) kaynağıyla yazılır: dosya doğrulaması iddiası düşer, kayıt kalır. Kullanıcı beyanı,
+    gece ve doktor bakımı yolları bu esnekliği almaz (onlarda doğrulama şarttır)."""
+    try:
+        return _finalize_source(root, src, now)
+    except schema.ValidationError as e:
+        if not (dr.extra.get("_esnek_kaynak") and dr.authored_by == "agent"
+                and e.code in ("source.missing", "source.quote_not_found")):
+            raise
+        audit.count(root, now, "kaynak_esnetildi", code=e.code)
+        print(f"bellek: not: {e.code}; kaynak doğrulanamadı, kayıt araç kaynağıyla (tool) yazıldı.", file=sys.stderr)
+        return _finalize_source(root, {**src, "type": "tool"}, now)
+
+
 # Kartta, recall satırında ve görünümlerde SATIR İÇİ basılan alanlar. Gövde (body) ve
 # kaynak alıntısı çok satırlı olabilir; bunlara dokunulmaz.
 ONE_LINE_FIELDS = ("pattern", "why_wrong", "owner", "reason_code", "due")
@@ -363,14 +379,15 @@ def _build(root: Path, dr: Draft, now: str, turn_id: str) -> tuple[dict, str]:
         "kind": dr.kind, "scope": dr.scope, "text": text, "status": "active",
         "created": now, "valid_from": dr.extra.get("valid_from", now), "turn_id": turn_id,
         "authored_by": dr.authored_by, "supersedes": sorted(set(dr.supersedes)),
-        "source": _finalize_source(root, src, now),
+        "source": _esnek_source(root, dr, src, now),
     }
     for k in ("agent", "entity", "attribute"):
         v = _flat(getattr(dr, k))
         if v:
             meta[k] = v
     for k, v in _one_line_extra(dr.extra).items():
-        if k in ("valid_from", "_user_verified", "_user_unverified_reason", "_zincir_birlestir", "_konu_ata"):
+        if k in ("valid_from", "_user_verified", "_user_unverified_reason", "_zincir_birlestir", "_konu_ata",
+                 "_esnek_kaynak"):
             continue
         if v not in (None, "", []):
             meta[k] = v

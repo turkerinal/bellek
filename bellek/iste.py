@@ -48,7 +48,7 @@ def _gorunen(betik: str) -> str:
     return betik if "\n" not in betik else "\n".join("│ " + x for x in betik.split("\n"))
 
 
-def hazirla(argv: list[str], cwd: str, vault: Path | None, neden: str | None, kopru) -> dict:
+def hazirla(argv: list[str], cwd: str, vault: Path | None, neden: str | None) -> dict:
     """Komutu doğrular, düzeyini ve onay metnini kurar. Sormaz, çalıştırmaz."""
     if not argv or not any(a.strip() for a in argv):
         raise IsteError("komut yok: `bellek iste --neden \"…\" -- <komut>`")
@@ -62,7 +62,7 @@ def hazirla(argv: list[str], cwd: str, vault: Path | None, neden: str | None, ko
         d, nedenler, calis = g["duzey"], [g["aciklama"]], g["argv"]
         ek, env, sonra = "\n" + g["metin"], g["env"], g["sonra"]
     else:
-        k = duzey.degerlendir(betik, cwd, vault, kopru)
+        k = duzey.degerlendir(betik, cwd, vault)
         if k.yasak:
             raise IsteError(k.yasak)
         # Kapı `iste` çağrısının içine bakmaz: oradaki insan kapıları ve gönderim taraması burada uygulanır.
@@ -100,11 +100,11 @@ def shlex_sozcukler(betik: str) -> list[str]:
     return [x for x in shellgate._tokens(betik.replace("\n", " ; ")) if x]
 
 
-def calistir(argv: list[str], cwd: str, vault: Path | None, neden: str | None, now: str, kopru, ask=None) -> int:
+def calistir(argv: list[str], cwd: str, vault: Path | None, neden: str | None, now: str, ask=None) -> int:
     """Sorar; onaylanırsa çalıştırır. Dönüş: komutun çıkış kodu, ret 1. Doğrulama/kanal hatası `IsteError`."""
     from . import audit, uzakonay, yetki
     githubyaz.ortami_temizle()
-    h = hazirla(argv, cwd, vault, neden, kopru)
+    h = hazirla(argv, cwd, vault, neden)
 
     def say(sonuc: str) -> None:
         if vault is not None:
@@ -126,7 +126,7 @@ def calistir(argv: list[str], cwd: str, vault: Path | None, neden: str | None, n
             print("bellek iste: kullanıcı onaylamadı; komut çalıştırılmadı. Başka yoldan deneme.", file=sys.stderr)
             return 1
         # Onay beklenirken (dakikalar) depo, ad, dosya ya da düzey değişmiş olabilir: yeniden hazırla ve karşılaştır.
-        s = hazirla(argv, cwd, vault, neden, kopru)
+        s = hazirla(argv, cwd, vault, neden)
         if any(s[x] != h[x] for x in ("argv", "env", "dosyalar", "duzey", "metin")):
             say("degisti")
             raise IsteError("onaydan sonra komutun kullandığı içerik değişti; çalıştırılmadı. Yeniden iste")

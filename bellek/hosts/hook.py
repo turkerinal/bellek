@@ -265,23 +265,7 @@ def _agy_early(root: Path, payload: dict, event: str | None) -> str | None:
         return _emit("agy", event)  # arka plan işi sürerken tur bitmiş sayılmaz
     elif event in ("PostInvocation", "SessionEnd", "PreCompact"):
         return _emit("agy", event)
-    # PreToolUse hiçbir zaman susturulmaz: vault alt dizininde agy'nin vault kancasını yükleyip yüklemediği doğrulanmadı,
-    # kapıyı iki kez çalıştırmak zararsız, atlamak açıktır. İki kopyanın aynı günlük/sayaç satırını iki kez yazmasını
-    # `handle` içindeki `audit.tekil_cagri` önler (kanca çift koşması, 2026-12-13).
-    if event != "PreToolUse" and payload.get("_bridge") and _agy_local_hooks(root, payload.get("cwd")):
-        return _emit("agy", event or "")  # küresel köprü: vault'un kendi kancası zaten aynı olayı işliyor
     return None
-
-
-def _agy_local_hooks(root: Path, cwd) -> bool:
-    """Çalışma dizini vault içinde ve vault'un `.agents/hooks.json`'ı bellek kancası taşıyor mu?"""
-    try:
-        if not isinstance(cwd, str) or not cwd or not gate.inside_vault(root, cwd):
-            return False
-        txt = (Path(root) / ".agents" / "hooks.json").read_text(encoding="utf-8", errors="replace")
-        return " hook --host " in txt or "'hook','--host'" in txt
-    except (OSError, ValueError):
-        return False
 
 
 def _agy_text(out: str) -> str:
@@ -398,10 +382,7 @@ def handle(host: str, root: Path, payload: dict, event: str | None, now: str) ->
     ev = event or payload.get("hook_event_name")
     if ev == "PreToolUse":
         payload = _clean(payload)
-        # Küresel köprü + kasanın kendi kancası aynı çağrıyı iki kez getirir: kapı İKİ kopyada da karar verir
-        # (hangisinin yüklendiği doğrulanamaz), ama aynı günlük/sayaç satırı yalnız bir kez yazılır.
-        with audit.tekil_cagri(_cagri_izi(host, payload)):
-            return _pre_tool(host, root, payload, now)
+        return _pre_tool(host, root, payload, now)
     if _kanca_sessiz() or _tasinmis(root):
         return ""
     from .. import constants as C
@@ -420,26 +401,6 @@ def handle(host: str, root: Path, payload: dict, event: str | None, now: str) ->
             return _handle(host, root, payload, event, now)
         finally:
             lock.__exit__(None, None, None)
-
-
-_CAGRI_KIMLIK = ("tool_use_id", "toolCallId", "tool_call_id", "callID", "call_id")
-
-
-def _cagri_izi(host: str, payload: dict) -> str | None:
-    """Araç çağrısının kopyalar arasında aynı kalan parmak izi: host, oturum, araç adı, araç girdisi ve host'un verdiği
-    çağrı kimliği (Claude `tool_use_id`, agy `toolCall.id`, OpenCode `callID`). Köprünün eklediği `_bridge` ve kancanın
-    kendi alanları dışarıda kalır. Kimlik yoksa aynı girdili iki çağrı `kanca_tekil_sn` içinde tek sayılır."""
-    try:
-        kimlik = [payload.get(k) for k in _CAGRI_KIMLIK if payload.get(k) not in (None, "")]
-        tc = payload.get("toolCall")
-        if isinstance(tc, dict) and tc.get("id") not in (None, ""):
-            kimlik.append(tc.get("id"))
-        iz = {"host": host, "session": str(payload.get("session_id") or payload.get("conversationId") or ""),
-              "tool": str(payload.get("tool_name") or ""), "input": payload.get("tool_input"), "id": kimlik}
-        return hashlib.sha256(json.dumps(iz, ensure_ascii=False, sort_keys=True, default=str)
-                              .encode("utf-8")).hexdigest()
-    except (TypeError, ValueError):
-        return None
 
 
 def _clean(v):
@@ -588,10 +549,6 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
 
     if event == "Stop":
         if payload.get("stop_hook_active"):
-            if host == "agy" and st.get("stop_blocked") and st.get("edits"):
-                # agy'de SessionEnd yok: tek hatırlatmanın ardından gelen devam turunda hâlâ kayıt yoksa yazma
-                # garantisi (deterministik episode) burada devreye girer (SessionIdle ile aynı yol).
-                return _handle(host, root, payload, "SessionIdle", now, nolock)
             return _emit(host, event)
         # Görünümler her tur sonunda: yalnız değişen sayfa yazılır (ms düzeyi), commit'e bu turla girer.
         # Önceden yalnız SessionEnd'de üretiliyordu; oturumu açık tutan hostlarda hiç yenilenmiyordu.
@@ -615,31 +572,20 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
             # `stop_hook_active` taşır ve kapıları atlar; ayrı engellense hafıza kapısı o tur hiç çalışmazdı (canlı).
             block = " ".join(x for x in (dev, block) if x) or None
             return _stop_out(host, block, note, root=root, st=st)
-        if st.get("opt_out") or st.get("stop_blocked"):
-            # Yalnız "kayıt yok" kapısı atlanır: yukarıda yenilenen görünümler kirli kalmasın (açık oturum SessionEnd görmez).
-            vcs.commit(root, now, f"bellek: tur sonu {key} ({host})")
-            _otomatik_senkron(root, now)
-            return _out(None)
-        from .. import constants as C
-        if len(st.get("edits") or []) < C.get("stop_gate_min_edits") or st.get(session.NOLOCK):
-            vcs.commit(root, now, f"bellek: tur sonu {key} ({host})")
-            _otomatik_senkron(root, now)
-            return _out(None)
-        writes = _session_writes(root, key, st.get("started"), st=st)
-        session.save(root, st)  # günlük imleci: sonraki tur yalnız yeni satırları okur
-        if writes > 0:
-            vcs.commit(root, now, f"bellek: tur sonu {key} ({host})")
-            _otomatik_senkron(root, now)
-            return _out(None)
-        st["stop_blocked"] = True
-        session.save(root, st)
-        audit.count(root, now, "stop_gate_block", host=host)
-        reason = (f"bellek: {len(st['edits'])} file(s) changed in this session but no memory record was written. "
-                  "Choose ONE: (1) if there is a lasting result, decision or lesson, save it with its source: "
-                  f"`./bellek write --session {key} --kind episode --text \"<one sentence>\" --source-type tool --ref <changed file>` "
-                  "(use `--kind decision` or `--kind lesson` when that fits); (2) if nothing is worth saving, say in "
-                  "one sentence why and end your reply. This reminder appears only once.")
-        return _out(reason)  # engelleme yüzeyi olmayan hostlarda bilgi olarak
+        if host == "agy" and st.get("edits") and not st.get("opt_out") and not st.get(session.NOLOCK) \
+                and _session_writes(root, key, st.get("started"), strict=True, st=st) == 0:
+            # agy'de SessionEnd/SessionIdle yok: kayıt yazılmamış turun özeti tur sonunda kendiliğinden yazılır.
+            try:
+                _auto_episode(root, key, host, scope, st.get("edits") or [], now)
+            except Exception as e:  # noqa: BLE001 — özet yazılamazsa tur bozulmaz; sayılır
+                audit.count(root, now, "failopen_total", where="auto_episode", error=type(e).__name__)
+                _hata(root, now, "hook/auto_episode", e, host)
+            session.save(root, st)
+        # S-165: tur sonu hiçbir zaman engellenmez ("kayıt yok" kapısı kalktı, 30 günde 78 engelleme). Kayıt
+        # yazılmamış oturumun özeti SessionEnd/SessionIdle'da kendiliğinden yazılır (`_auto_episode`).
+        vcs.commit(root, now, f"bellek: tur sonu {key} ({host})")
+        _otomatik_senkron(root, now)
+        return _out(None)
 
     if event == "PreCompact":
         # Sıkıştırma sonrası SessionStart(source=compact) kartı yeniden enjekte eder; burada
@@ -744,12 +690,7 @@ def _pre_tool(host: str, root: Path, payload: dict, now: str) -> str:
             out = _gate_targets(host, root, payload, tool, targets, cwd, now, shell=True)
             if _is_deny(out):
                 return out
-        # Köprü kapısı hedefsiz betikte de çalışır: yorumlayıcı kodu yolunu çalışma anında kurar (`Path.home()/…`).
-        if targets or script:
-            out = _bridge_gate(host, root, payload, tool, targets, cwd, now, shell=True, script=script)
-            if out is not None:
-                return out
-            # İzinli bir yazma hedefi (`2>/tmp/err`) sudo denetimini atlatmaz: ikisinden biri RET verirse RET kazanır.
+        # İzinli bir yazma hedefi (`2>/tmp/err`) sudo denetimini atlatmaz: ikisinden biri RET verirse RET kazanır.
         if script:
             out = _push_gate(host, root, payload, script, cwd, now)
             if out is not None:
@@ -767,11 +708,6 @@ def _pre_tool(host: str, root: Path, payload: dict, now: str) -> str:
     targets = edit_targets(ti)
     if not targets:
         return _emit(host, "PreToolUse")
-    # Köprü kapısı önce: vault dışı köprü dosyası için kasa kapısı `outside_vault` İZİN kaydı yazıp ardından RET
-    # gelmesin (aynı çağrıya çelişkili iki iz).
-    out = _bridge_gate(host, root, payload, tool, targets, cwd, now, shell=False)
-    if out is not None:
-        return out
     return _gate_targets(host, root, payload, tool, targets, cwd, now)
 
 
@@ -820,36 +756,6 @@ def _golge(root: Path, payload: dict, script: str, cwd: str, now: str) -> str | 
     return red
 
 
-def _bridge_gate(host: str, root: Path, payload: dict, tool: str, targets: list[str], cwd: str, now: str,
-                 shell: bool, script: str | None = None) -> str | None:
-    """Küresel köprü kapısı (`bridgegate`): ajan vault dışındaki kendi kanca dosyasını kaldıramaz. RET metni ya da
-    None. Sezgi arızası çağrıyı durdurmaz (fail-open, sayılır): vault dışı yollarda kapı arızası oturumu kilitlemez."""
-    from . import bridgegate
-    try:
-        reason = bridgegate.check(targets, cwd, shell=shell, ti=payload.get("tool_input"), tool=tool, script=script)
-    except Exception as e:  # noqa: BLE001
-        print(f"bellek: köprü kapısı çözümleyemedi: {type(e).__name__}: {e}", file=sys.stderr)
-        audit.count(root, now, "failopen_total", where="bridge_gate", error=type(e).__name__)
-        return None
-    if reason is None:
-        return None
-    key = session.session_key(str(payload.get("session_id") or payload.get("conversationId") or "anon"))
-    audit.count(root, now, "gate_blocked", reason="bridge", **({"via": "shell"} if shell else {}))
-    try:
-        audit.log_event(root, now, {"turn_id": f"{key}-{now}", "op": "gate", "id": f"gate:{tool}",
-                                    "path": gate.safe_log_path(reason.split(":", 1)[-1]), "content_hash": "-",
-                                    "policy_sha256": gate.policy_sha256(root), "permit": False,
-                                    "reason": reason, "session": key})
-    except Exception as e:  # noqa: BLE001 — karar üretildi; iz yazılamadı diye karar değişmez
-        print(f"bellek: kapı kaydı yazılamadı: {e}", file=sys.stderr)
-    yol = _iste_yolu(root, script, cwd) if shell else None
-    if yol and "/.gemini/antigravity-cli/" in reason:
-        return _deny(host, f"bellek gate: blocked ({reason}). This is agy's own settings/hook file. {yol}")
-    return _deny(host, f"bellek gate: blocked ({reason}). To restore bellek's hook no approval is needed: "
-                       "`bellek install --host <host> --global`. Edits that keep bellek's entries intact go through the "
-                       f"Edit/Write tool. Otherwise: {yol}" if yol else bridgegate.deny_text(reason))
-
-
 def _push_gate(host: str, root: Path, payload: dict, script: str, cwd: str, now: str) -> str | None:
     """Proje deposu gönderim kapısı (`pushgate`): vault dışı depoda açık/bilinmeyen uzağa `git push` öncesi gizlilik
     taraması; sır varsa RET. Sezgi/tarama arızası çağrıyı durdurmaz (fail-open, sayılır): asıl güvence insan onayıdır."""
@@ -878,11 +784,10 @@ def _otonom_gecer(root: Path, script: str, cwd: str, now: str) -> bool:
     çalışır; yalnız yıkıcı (PIN düzeyi) ve yasak işler kapıda kalır. Vault deposundaki git işi aracısız geçmez (kasa
     yalnız `bellek` komutlarıyla değişir). Sınıflandırma arızasında geçiş yok: olağan kapı karar verir."""
     from .. import duzey, otonom
-    from . import bridgegate
     try:
         if not otonom.kapsar(duzey.DUGME, root):
             return False
-        k = duzey.degerlendir(script, cwd, root, bridgegate.check)
+        k = duzey.degerlendir(script, cwd, root)
         if k.yasak or k.duzey != duzey.DUGME or any(n.startswith("vault deposunda") for n in k.nedenler):
             return False
         audit.count(root, now, "otonom_gecis", neden="; ".join(k.nedenler)[:120])
@@ -896,9 +801,8 @@ def _iste_yolu(root: Path, script: str | None, cwd: str) -> str | None:
     """RET edilen komutun doğru yolu (`bellek iste`), düzeyiyle birlikte. Onayla da yapılamıyorsa (`yasak`) ya da
     sınıflandırılamadıysa None: çağıran kendi metnini verir."""
     from .. import duzey
-    from . import bridgegate
     try:
-        k = duzey.degerlendir(script or "", cwd, root, bridgegate.check)
+        k = duzey.degerlendir(script or "", cwd, root)
         if k.yasak or k.duzey == duzey.ONAYSIZ:
             return None
         if any(n.startswith("root yetkisiyle") for n in k.nedenler):
@@ -1477,13 +1381,16 @@ def build_parser():
     ap.add_argument("--host", choices=(*HOSTS, *HOST_ALIASES), required=True)
     ap.add_argument("--vault", required=True)
     ap.add_argument("--event")
-    ap.add_argument("--bridge", action="store_true", help="küresel köprü: vault'un kendi kancası varsa sessiz kal (agy)")
+    # S-165: genel köprü kaldırıldı. Güncellemeden kalmış eski agy köprüsü `--bridge` ile çağırır: hiçbir şey yapılmaz.
+    ap.add_argument("--bridge", action="store_true", help=argparse.SUPPRESS)
     return ap
 
 
 def main(argv: list[str]) -> int:
     _io.utf8_stdio()
     a = build_parser().parse_args(argv)
+    if a.bridge:
+        return 0
     a.host = HOST_ALIASES.get(a.host, a.host)
     root = Path(a.vault).expanduser()
     now = utcnow()
@@ -1501,8 +1408,6 @@ def main(argv: list[str]) -> int:
         if not isinstance(payload, dict):
             payload, parsed = {}, False
             raise ValueError("host yükü JSON nesnesi değil")
-        if a.bridge:
-            payload["_bridge"] = True
         out = handle(a.host, root, payload, a.event, now)
     except Exception as e:  # noqa: BLE001 — kanca sınırı: fail-open, SAYILIR ve stderr'e yazılır (D8)
         print(f"bellek hook hatası ({a.host}/{a.event}): {type(e).__name__}: {e}", file=sys.stderr)

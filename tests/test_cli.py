@@ -51,17 +51,19 @@ class Cli(VaultCase):
         hook.handle("claude", self.root, {"hook_event_name": "UserPromptSubmit", "session_id": "cli-s1",
                                           "prompt": "bugün hava güzel; bundan sonra bana üstadım de"}, None, "2026-11-12T12:00:00Z")
         key = session.session_key("cli-s1")
+        # S-165: doğrulanamayan kullanıcı alıntısı reddedilmez, kayıt AJAN kaydına düşer (kullanıcı beyanı sayılmaz).
+        def ajan_mi(res):
+            self.assertEqual(res["status"], "written", res)
+            txt = (self.root / res["path"]).read_text(encoding="utf-8")
+            self.assertIn("\"authored_by\": \"agent\"", txt)
+            self.assertIn("\"type\": \"tool\"", txt)
         # Saldırı: tek kelimelik alıntıyla söylenmemiş iddia.
-        (bad,) = self._user_write("Kullanıcı yarın İstanbul'a taşınıyor.", "hava", "--ref", f"oturum:{key}", code=3)
-        self.assertEqual(bad["status"], "rejected")
-        self.assertIn("çok kısa", bad["reason"])
+        ajan_mi(self._user_write("Kullanıcı yarın İstanbul'a taşınıyor.", "hava", "--ref", f"oturum:{key}")[0])
         # Saldırı: gerçek söz ama metinle ilgisiz.
-        (bad,) = self._user_write("Kullanıcı yarın İstanbul'a taşınıyor.", "bana üstadım de", "--ref", f"oturum:{key}", code=3)
-        self.assertIn("örtüşmüyor", bad["reason"])
+        ajan_mi(self._user_write("Kullanıcı yarın Ankara'ya taşınıyor.", "bana üstadım de", "--ref", f"oturum:{key}")[0])
         # Saldırı: var olmayan oturum.
-        (bad,) = self._user_write("Kullanıcıya üstadım diye hitap edilir.", "bana üstadım de", "--ref", "x",
-                                  "--session", "000000000000", code=3)
-        self.assertIn("oturum bulunamadı", bad["reason"])
+        ajan_mi(self._user_write("Kullanıcıya efendi diye hitap edilir.", "bana üstadım de", "--ref", "x",
+                                 "--session", "000000000000")[0])
         # Meşru: ref'teki oturum, --session ile ve hiç oturum verilmeden (etkin oturum).
         (ok,) = self._user_write("Kullanıcıya üstadım diye hitap edilir.", "bana üstadım de", "--ref", f"oturum:{key}")
         self.assertEqual(ok["status"], "written", ok)
