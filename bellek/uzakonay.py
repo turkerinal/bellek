@@ -176,7 +176,9 @@ def ayar_surumu() -> int | None:
 
 
 def etkin() -> bool:
-    return destekleniyor() and ayar() is not None
+    # BELLEK_UZAK_ONAY=0: bu süreç ve alt süreçleri Telegram'a soru açmaz (testler; kapatmak yalnız kanal azaltır,
+    # onay yine gerekir: kanal kalmazsa istek reddedilir).
+    return destekleniyor() and os.environ.get("BELLEK_UZAK_ONAY") != "0" and ayar() is not None
 
 
 def omur() -> int:

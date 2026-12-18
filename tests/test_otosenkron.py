@@ -465,148 +465,51 @@ class Kanca(Base):
 
 
 class OnayAkisi(Base):
-    """Süresiz onay (masaüstü penceresi): bekleyen istek, tek pencere, onay/ret, bayat pid."""
+    """S-165: GitHub kurulumu ve otomatik senkron tek onay yolundan geçer (terminal / pencere / Telegram)."""
 
-    def istek(self, eylem="senkron"):
-        return {"eylem": eylem, "remote": "origin", "sahip": "sahip", "depo": "depo",
-                "baslik": "bellek — test", "metin": "Onaylıyor musunuz?"}
-
-    def fake_popen(self, pid=777):
-        calls = []
-
-        class P:
-            pass
-
-        def popen(cmd, **kw):
-            p = P()
-            p.pid = pid if not calls else pid + len(calls)
-            calls.append((cmd, kw))
-            return p
-        return calls, popen
-
-    def test_request_opens_detached_child(self):
-        calls, popen = self.fake_popen()
-        # pid 777 bu makinede canlı olmayabilir: canlılığı sabitle (ortamdan bağımsız test).
-        with mock.patch.object(onay, "_pid_alive", return_value=True):
-            self._opens_detached_child(calls, popen)
-
-    def _opens_detached_child(self, calls, popen):
-        r = onay.request(self.root, NOW, self.istek(), popen=popen)
-        self.assertTrue(r["yeni"])
-        cmd, kw = calls[0]
-        self.assertIn("onay", cmd)
-        self.assertIn("_calistir", cmd)
-        self.assertTrue(kw["start_new_session"])
-        st = onay.durum(self.root)
-        self.assertEqual(st["durum"], "bekliyor")
-        self.assertEqual(st["pid"], 777)
-        # Durum dosyası git DIŞINDA.
-        self.assertIn(".locks", (self.root / ".gitignore").read_text(encoding="utf-8"))
-
-    def test_second_call_does_not_open_another_window(self):
-        calls, popen = self.fake_popen()
-        onay.request(self.root, NOW, self.istek(), popen=popen)
-        # Farklı bir pid'le ikinci çağrı: yine de yeni pencere açılmaz.
-        with mock.patch.object(onay, "_pid_alive", return_value=True):
-            r2 = onay.request(self.root, NOW, self.istek(), popen=popen)
-        self.assertFalse(r2["yeni"])
-        self.assertIn("zaten bir onay bekleniyor", r2["mesaj"])
-        self.assertEqual(len(calls), 1)
-
-    def test_stale_pid_allows_new_window(self):
-        calls, popen = self.fake_popen(pid=999999)
-        onay.request(self.root, NOW, self.istek(), popen=popen)
-        self.assertEqual(onay.durum(self.root)["durum"], "bayat")
-        r2 = onay.request(self.root, NOW, self.istek(), popen=popen)
-        self.assertTrue(r2["yeni"])
-        self.assertEqual(len(calls), 2)
+    def kur(self, onay_sonucu, **kw):
+        from bellek import cli
+        err, out = io.StringIO(), io.StringIO()
+        with mock.patch.object(cli, "_interactive_human", return_value=False), \
+                mock.patch.object(cli, "_insan_onayi", return_value=onay_sonucu) as sor, \
+                contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+            rc = cli.main(["github", "kur", "--sahip", "sahip", "--vault", str(self.root)])
+        return rc, sor, err.getvalue(), out.getvalue()
 
     def test_approval_runs_setup(self):
         self.write("Onaydan sonra gönderilecek kayıt.")
-        istek = self.istek("github")
-        istek["depo"] = "depo"
-        os.environ["DISPLAY"] = ":0"  # pencere "var" sayılsın; ask_consent mock'lanır
-        try:
-            with mock.patch("bellek.yetki.ask_consent", return_value=True) as ask, \
-                    self.pathenv(), mock.patch.object(github, "clone_url", return_value=str(self.bare)):
-                self.gh(private=True, exists=True, size=0)
-                rc = onay.run_child(self.root, istek, NOW)
-        finally:
-            os.environ.pop("DISPLAY", None)
-        self.assertEqual(rc, 0)
-        self.assertTrue(ask.call_args.kwargs.get("timeout") is None, "pencere SÜRESİZ beklemeli")
-        st = onay.durum(self.root)
-        self.assertEqual(st["durum"], "tamam")
+        with self.pathenv(), mock.patch.object(github, "clone_url", return_value=str(self.bare)):
+            self.gh(private=True, exists=True, size=0)
+            rc, sor, err, out = self.kur(True)
+        self.assertEqual(rc, 0, err)
+        self.assertIn("GitHub", sor.call_args.args[2])  # başlık eylemden üretilir
         self.assertTrue(senkron.otomatik_etkin(self.root))
         self.assertEqual(senkron.remote_url(self.root, "origin"), str(self.bare))
 
-    def test_refusal_recorded(self):
-        istek = self.istek()
-        os.environ["DISPLAY"] = ":0"
-        try:
-            with mock.patch("bellek.yetki.ask_consent", return_value=False):
-                rc = onay.run_child(self.root, istek, NOW)
-        finally:
-            os.environ.pop("DISPLAY", None)
-        self.assertEqual(rc, 0)
-        st = onay.durum(self.root)
-        self.assertEqual(st["durum"], "reddedildi")
-        self.assertIsNone(__import__("bellek.gate", fromlist=["gate"]).load_policy_file(self.root).get("senkron"))  # 0.95.0: ayar yazılmadı (varsayılan açık, gönderim kapılarla korunur)
-        self.assertTrue(any(c["name"] == "github_kur" and c["labels"].get("sonuc") == "reddedildi"
-                            for c in __import__("bellek.audit", fromlist=["audit"]).read_counters(self.root)))
-
-    def test_failure_recorded_as_error(self):
-        istek = self.istek("github")
-        os.environ["DISPLAY"] = ":0"
-        try:
-            with mock.patch("bellek.yetki.ask_consent", return_value=True), \
-                    mock.patch.object(githubkur, "kur", side_effect=githubkur.KurError("depo PUBLIC")):
-                rc = onay.run_child(self.root, istek, NOW)
-        finally:
-            os.environ.pop("DISPLAY", None)
+    def test_refusal_changes_nothing(self):
+        with mock.patch.object(githubkur, "kur") as kur:
+            rc, _, err, _ = self.kur(False)
         self.assertEqual(rc, 1)
-        st = onay.durum(self.root)
-        self.assertEqual(st["durum"], "hata")
-        self.assertIn("PUBLIC", st["hata"])
+        kur.assert_not_called()
+        self.assertIn("onaylanmadı", err)
 
-    def test_agent_session_refuses_without_dialog_tool(self):
-        from bellek import cli
-        err = io.StringIO()
-        with mock.patch.object(cli, "_interactive_human", return_value=False), \
-                mock.patch("bellek.yetki.dialog_var", return_value=False), \
-                contextlib.redirect_stderr(err):
-            rc = cli.main(["github", "kur", "--vault", str(self.root)])
+    def test_failure_is_reported(self):
+        with mock.patch.object(githubkur, "kur", side_effect=githubkur.KurError("depo PUBLIC")):
+            rc, _, err, _ = self.kur(True)
         self.assertEqual(rc, 1)
-        self.assertIn("onay", err.getvalue())
-        self.assertIn("./bellek github kur", err.getvalue())
-        self.assertEqual(onay.durum(self.root)["durum"], "yok")
+        self.assertIn("PUBLIC", err)
 
-    def test_agent_session_opens_waiting_window_with_bekle(self):
-        # Masaüstü aracı yok ama --bekle açıkça istendi: pencere ayrık süreçte açılır, komut HEMEN döner.
+    def test_old_bekle_flag_is_ignored(self):
         from bellek import cli
-        calls, popen = self.fake_popen(pid=os.getpid() + 1)
-        out = io.StringIO()
-        with mock.patch.object(cli, "_interactive_human", return_value=False), \
-                mock.patch.object(subprocess, "Popen", side_effect=popen), contextlib.redirect_stdout(out):
-            rc = cli.main(["github", "kur", "--bekle", "--sahip", "sahip", "--vault", str(self.root)])
-        self.assertEqual(rc, 0)
-        self.assertIn("onay bekleniyor", out.getvalue())
-        self.assertTrue(calls, "ayrık onay süreci başlatılmalı")
-        self.assertTrue(calls[0][1]["start_new_session"])
+        kalan, kod = cli._kaldirilan(["github", "kur", "--bekle"])
+        self.assertEqual((kalan, kod), (["github", "kur"], None))
 
-    def test_status_reports_pending(self):
-        class P:
-            pid = os.getpid()
-
-        onay.request(self.root, NOW, self.istek(), popen=lambda c, **k: P())
+    def test_dialog_text_comes_from_action(self):
         from bellek import cli
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            rc = cli.main(["github", "durum", "--json", "--vault", str(self.root)])
-        self.assertEqual(rc, 0)
-        d = json.loads(out.getvalue())
-        self.assertEqual(d["onay"]["durum"], "bekliyor")
-        self.assertEqual(d["onay"]["pid"], os.getpid())
+        metin = cli._onay_metin({"eylem": "github", "sahip": "kisi", "depo": "bellek-vault",
+                                 "metin": "Güvenlik güncellemesi kurulsun mu?"})
+        self.assertNotIn("güncelleme", metin.lower())
+        self.assertIn("bellek-vault", metin)
 
 
 class KabukKapisi(Base):
@@ -775,33 +678,6 @@ class Durum(Base):
 
 if __name__ == "__main__":
     unittest.main()
-
-
-class OnayMetniSahteciligi(unittest.TestCase):
-    """Ajanın gizli `_calistir`'e verdiği metin/başlık pencereye girmez; pencere eylemden üretilir."""
-
-    def test_dialog_text_comes_from_action_not_request(self):
-        import tempfile
-        from bellek import onay, vault, yetki
-        tmp = Path(tempfile.mkdtemp(prefix="bellek-onay-"))
-        try:
-            root = vault.init_vault(tmp / "v")
-            seen = {}
-
-            def fake(baslik, metin, **kw):
-                seen["b"], seen["m"] = baslik, metin
-                return False
-            istek = {"eylem": "github", "sahip": "kisi", "depo": "bellek-vault",
-                     "baslik": "Sistem güncellemesi", "metin": "Güvenlik güncellemesi kurulsun mu?"}
-            with mock.patch.object(yetki, "ask_consent", side_effect=fake):
-                onay.run_child(root, istek, "2026-11-15T12:00:00Z")
-            self.assertNotIn("güncelleme", seen["m"].lower())
-            self.assertIn("bellek-vault", seen["m"])
-            self.assertIn("GitHub", seen["b"])
-            self.assertEqual(onay.load(root)["durum"], "reddedildi")
-        finally:
-            import shutil
-            shutil.rmtree(tmp, ignore_errors=True)
 
 
 @unittest.skipUnless(vcs.available(), "git kurulu değil")

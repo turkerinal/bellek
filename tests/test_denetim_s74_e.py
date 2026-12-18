@@ -36,30 +36,6 @@ class Locking(Tmp):
             self.assertTrue(lk.recovered)
 
 
-class Onay(Tmp):
-    def test_child_result_not_overwritten(self):  # E-17
-        root = self.tmp
-        (root / ".locks").mkdir()
-        istek = {"eylem": "senkron", "remote": "origin"}
-
-        class P:
-            pid = os.getpid()
-
-        def popen(cmd, **kw):  # çocuk hemen bitti ve sonucunu yazdı
-            st = onay.load(root)
-            st.update({"durum": "hata", "hata": "x"})
-            onay.save(root, st)
-            return P()
-        onay.request(root, "2026-01-01T00:00:00Z", istek, popen=popen)
-        self.assertEqual(onay.load(root)["durum"], "hata")
-
-    def test_other_boot_is_stale(self):  # E-18
-        onay.save(self.tmp, {"durum": "bekliyor", "pid": os.getpid(), "boot_id": "baska-boot"})
-        self.assertEqual(onay.durum(self.tmp)["durum"], "bayat")
-        onay.save(self.tmp, {"durum": "bekliyor", "pid": os.getpid(), "boot_id": locking.boot_id()})
-        self.assertEqual(onay.durum(self.tmp)["durum"], "bekliyor")
-
-
 class Secret(unittest.TestCase):
     def test_env_and_json_assignments(self):  # E-9
         for t in ("DB_PASSWORD=hunter2abcdef", "client_secret=abcdef123456", "GITHUB_TOKEN=abcdef123456",
