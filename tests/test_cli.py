@@ -276,6 +276,14 @@ class KaldirilanKomutlar(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertIn("0.105.0'da kaldırıldı", err)
 
+    def test_0_106_0_kaldirilanlar(self):
+        for argv in (("kullanim", "--days", "3"), ("github-yaz", "--neden", "x", "--", "gh", "repo", "view"),
+                     ("ses", "durum")):
+            rc, err = self._calis(*argv)
+            self.assertEqual(rc, 0, argv)
+            self.assertIn("0.106.0'da kaldırıldı", err)
+        self.assertIn("ses` ek paketidir", self._calis("ses", "kur")[1])
+
     def test_eski_pin_kurulumu_doctorda_soylenir(self):
         from unittest import mock
         from bellek import doctor

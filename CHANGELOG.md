@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.106.0 — 2026-12-19
+
+Simplification, part 3 (S-163): unused parts removed, voice moved to an optional package.
+
+- **Agent hosts:** Kiro, Pi and OMP support was removed (none of them was ever used). Codex and Hermes stay. `bellek
+  update` deletes the hook files bellek wrote for them (`.kiro/hooks/bellek.json`, `.pi/extensions/bellek.ts`,
+  `.omp/hooks/pre/bellek.ts`, the `bellek*` skills under `.kiro/skills/`) and commits the deletion; a file without
+  bellek's marker is left alone.
+- **Voice moved out:** `bellek ses` and the built-in `bellek-ses` skill are now the `ses` package in bellek-extra
+  (`ses kur|durum|kaldir`, skill `seslendirme`). Paths are unchanged, so an existing install keeps running and is
+  recognised without reinstalling. `bellek update` removes the old skill copy.
+- **Personal layer removed:** people, yearly dates and routines (`kisi-<name>` entities, `yillik:`/`hatirlat:` tags,
+  the card's "About the user" section and its doctor check) were never used; its 0.04 card share went back to pinned
+  notes. Such records are now ordinary `fact` records. `--private` records still stay off the card and the nightly LLM.
+- **Commands:** `bellek kullanim` and the old alias `bellek github-yaz` (use `bellek iste`) were removed; calling them
+  prints one line and exits 0.
+- **Docs:** the old security research, security fix note, brainstorm and design note left the repository (git history,
+  e.g. `v0.105.1`).
+- **Kept on purpose:** `backup`/`canary` (bellek-servis takes and verifies a daily backup with them), the shadow-mode
+  framework (it carries the four enforced shell classes), the detached approval window of `github kur`, Windows support
+  (no dead code found; the VC++ helper makes vector search work on a clean Windows 11).
+
 ## 0.105.1 — 2026-12-18
 
 - **Sudo gate false alarm fixed (S-162):** text inside Python code (a `print`, a string written to a file) no longer
