@@ -639,3 +639,13 @@ class TestSohbetSecimi(Ortam):
                 mock.patch.dict(os.environ, {"XDG_STATE_HOME": ""}), mock.patch("builtins.print"):
             self.assertEqual(cli_mod.main(["uzak-onay", "kur"]), 0)
         self.assertEqual(uzakonay.ayar()["sohbetler"], [111])
+
+
+def setUpModule():  # S-165: tests/__init__ uzak onayı kapatır; bu modül onu sınar
+    import os as _o
+    _o.environ.pop("BELLEK_UZAK_ONAY", None)
+
+
+def tearDownModule():
+    import os as _o
+    _o.environ["BELLEK_UZAK_ONAY"] = "0"
