@@ -2859,7 +2859,7 @@ def _commit_approve(args, root: Path, now: str) -> int:
 
 def cmd_zamanla(args) -> int:
     """S-165: OpenChamber olmadan zamanlanmış ajan görevi (işletim sisteminin zamanlayıcısı)."""
-    from . import zamanla
+    from .hosts import zamanla
     root = find_vault(args.vault)
     now = utcnow()
     try:

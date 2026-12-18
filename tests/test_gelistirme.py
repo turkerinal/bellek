@@ -207,15 +207,13 @@ class TestKapisi(Base):
         self.assertNotIn("after the last test run", json.dumps(self.stop("c3", host="claude")))
 
     def test_hafiza_kapisi_sonraki_stopta(self):
-        # Test hatırlatması not olarak düşer; "kayıt yok" kapısı aynı Stop'ta çalışmaya devam eder.
+        # Test hatırlatması not olarak düşer; tur durdurulmaz (S-165).
         t = self._transcript(("Edit", {"file_path": self.py}))
         run(self.root, {"hook_event_name": "PostToolUse", "session_id": "c4", "cwd": str(self.root),
                         "tool_name": "Edit", "tool_input": {"file_path": self.py}})
         first = self.stop("c4", host="claude", transcript_path=t)
         self.assertIn("after the last test run", first.get("systemMessage", ""))
-        self.assertIn("no memory record", first["reason"])
-        second = self.stop("c4", host="claude", transcript_path=t, stop_hook_active=True)
-        self.assertEqual(second, {})
+        self.assertNotIn("decision", first, "S-165: Stop turu hiç durdurmaz")
 
 
 if __name__ == "__main__":

@@ -46,8 +46,9 @@ class TopicOnOtherKinds(VaultCase):
         self.assertIn("topic", r.stdout + r.stderr)
 
     def test_rejected_write_prints_no_note(self):
-        r = self.run_cli("write", "--kind", "fact", "--text", "x kaydı", "--source-type", "file", "--ref",
-                         "yok.md", "--quote", "olmayan alıntı", "--topic", "agy")
+        # S-165: bulunamayan dosya kaynağı artık reddetmez (araç kaynağına düşer); boş --ref hâlâ reddedilir.
+        r = self.run_cli("write", "--kind", "fact", "--text", "x kaydı", "--source-type", "tool", "--ref", "",
+                         "--topic", "agy")
         self.assertNotEqual(r.returncode, 0)
         self.assertNotIn("etiket", r.stderr)
 

@@ -173,12 +173,13 @@ class DoctorFixes(VaultCase):
             if prev:
                 d.supersedes = [prev]
             prev = self.w(d, now=NOW.replace("12:00", f"12:0{i}"))[0].id
-        warn = [w for w in doctor.check(self.root, NOW)["warnings"] if "süpersede zinciri" in w]
-        self.assertEqual(len(warn), 1)
-        # S-138: uyarı zincirin başını (en yeni halka) uzunluğuyla adlandırır; eski ara halkalar listelenmez.
-        self.assertIn("sozcuk7x", warn[0])
-        self.assertIn("(8)", warn[0])
-        self.assertNotIn("sozcuk3x", warn[0])
+        rep = doctor.check(self.root, NOW)
+        self.assertFalse([w for w in rep["warnings"] if "zincir" in w], "S-165: zincir uyarı değil bilgi")
+        heads = rep["info"]["supersede_chains"]["heads"]
+        # S-138: zincirin başı (en yeni halka) uzunluğuyla adlandırılır; eski ara halkalar listelenmez.
+        self.assertEqual(len(heads), 1)
+        self.assertIn("(8)", heads[0])
+        self.assertEqual(rep["info"]["supersede_chains"]["longest"], 8)
 
 
 class SkillSymlink(VaultCase):

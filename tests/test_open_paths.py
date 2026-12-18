@@ -151,20 +151,13 @@ class HookOptOutAndStop(VaultCase):
         out = json.loads(hook_run(self.root, {"hook_event_name": "Stop", "session_id": "aktif", "stop_hook_active": True}))
         self.assertEqual(out, {}, "Stop kancası kendi devamında yeniden engellerse döngü olur")
 
-    def test_sessionless_write_after_start_counts_hook_write_does_not(self):
+    def test_stop_never_blocks_even_without_record(self):
+        # S-165: kayıtsız düzenlemeli tur da durdurulmaz; hiçbir hostta.
         self._edited("s2")
-        # Kancanın kendi yazımı (authored_by=hook) "ajan kaydetti" sayılmaz.
-        vault.write(self.root, [draft("Kanca yazımı.", authored_by="hook")], now=NOW, turn_id="h")
-        self.assertEqual(json.loads(hook_run(self.root, {"hook_event_name": "Stop", "session_id": "s2"}))["decision"], "block")
-        self._edited("s3")
-        # --session verilmeden yazılan ajan kaydı, oturum başladıktan sonraysa sayılır.
-        vault.write(self.root, [draft("Oturumsuz ajan kaydı.")], now=NOW, turn_id="a")
-        self.assertEqual(json.loads(hook_run(self.root, {"hook_event_name": "Stop", "session_id": "s3"})), {})
-
-    def test_non_claude_host_stop_is_informational(self):
+        self.assertEqual(json.loads(hook_run(self.root, {"hook_event_name": "Stop", "session_id": "s2"})), {})
         self._edited("oc")
         out = hook.handle("hermes", self.root, {"hook_event_name": "Stop", "session_id": "oc"}, None, NOW)
-        self.assertIn("no memory record was written", out)
+        self.assertNotIn("no memory record", out or "")
 
 
 # ---------------------------------------------------------------- serbest belge: YAML frontmatter (index._doc_meta)

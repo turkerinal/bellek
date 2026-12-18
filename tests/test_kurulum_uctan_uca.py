@@ -5,7 +5,7 @@ Yerel depodan (ağsız) `git clone`, `bin/bellek setup`, sürüm/doctor/recall/g
 `UserPromptSubmit` → `./bellek write` → `Stop` → ikinci `SessionStart`, varsayılan kısa kimlikler),
 ikinci `setup` ile eşgüçlülük (idempotency), ayrıca bayraksız varsayılanlarla (çevrimdışı vektör
 fail-open, sahte `opencode`/`claude`/`systemctl` ile gece LLM, geçici OpenChamber `settings.json`
-+ yedek), `setup --global` ve `--no-vektor`/`--no-gece`/`--no-openchamber` dışlama doğrulaması.
++ yedek), yok sayılan `setup --global` ve `--no-vektor`/`--no-gece`/`--no-openchamber` dışlama doğrulaması.
 """
 
 import hashlib
@@ -82,7 +82,7 @@ def _clean_env(home: Path, bindir: Path | None = None) -> dict[str, str]:
                 if d not in path_parts:
                     path_parts.append(d)
         path_val = os.pathsep.join(path_parts)
-    # Yalıtılmış HOME: global köprü burada gerçek varsayılanla (açık) sınanır (S-122), CLEAN_ENV'deki kapatma kalkar.
+    # Yalıtılmış HOME: eski köprü temizliği (S-165) burada gerçek varsayılanla (açık) sınanır, CLEAN_ENV kapatması kalkar.
     return {
         **{k: v for k, v in CLEAN_ENV.items() if k != "BELLEK_KOPRU_TEMIZLE"},
         "PATH": path_val,
@@ -157,7 +157,7 @@ class KurulumUctanUca(unittest.TestCase):
         # Ortam yalıtımı: üst ortamdan hiçbir BELLEK_* sızmaz, BELLEK_GUNCELLEME=0;
         # BELLEK_GECE_ZAMANLAYICI=0: Windows/macOS'ta gerçek Görev Zamanlayıcısı/launchd kaydı yapılmaz.
         self.assertEqual({k for k in self.env if k.startswith("BELLEK_")},
-                         {"BELLEK_GUNCELLEME", "BELLEK_VEKTOR", "BELLEK_GECE_ZAMANLAYICI"})
+                         {"BELLEK_GUNCELLEME", "BELLEK_VEKTOR", "BELLEK_GECE_ZAMANLAYICI", "BELLEK_UZAK_ONAY"})
         self.assertEqual(self.env["BELLEK_GUNCELLEME"], "0")
         self.assertEqual(self.env["HOME"], str(self.home))
 
@@ -308,7 +308,7 @@ class KurulumUctanUca(unittest.TestCase):
 
     def test_setup_global_fake_claude_and_offline_vektor(self):
         """INSTALL.md varsayılan kurulum komutu (`setup ... --global`, bayraksız vektör/gece) ağsız ve yalıtılmış ortamda:
-        - Sahte `claude` ikilisiyle yalnız `.claude/settings.json` (+ `.bak.1` yedeği) yazılır.
+        - S-165: `--global` kabul edilir ve yok sayılır; kullanıcının `.claude/settings.json`'una dokunulmaz.
         - Çevrimdışı pip ile varsayılan vektör yine 0 döner, yeniden deneme satırını basar, yarım venv bırakmaz,
           sözcüksel recall ve doctor TAMAM çalışır."""
         bindir = _hermetic_bin(self.tmp / "fakebin", with_claude=True)
@@ -338,23 +338,19 @@ class KurulumUctanUca(unittest.TestCase):
             cwd=self.home, env=setup_env,
         )
         self.assertEqual(setup_r.returncode, 0, f"out:\n{setup_r.stdout}\nerr:\n{setup_r.stderr}")
-        self.assertIn("global köprü: claude", setup_r.stdout)
-        self.assertIn("bellek install --host claude --global --uninstall", setup_r.stdout)
+        self.assertNotIn("köprü", setup_r.stdout)
         self.assertNotIn("OpenChamber", setup_r.stdout)
         vlines = [ln for ln in setup_r.stdout.splitlines() if "vektör:" in ln]
         self.assertEqual(len(vlines), 1, setup_r.stdout)
         # Windows'ta vektör kapsam dışı: kurulum önermek yerine desteklenmediğini söyler.
         self.assertIn("bellek vektor kur" if vektor.supported() else "bu platformda desteklenmiyor", vlines[0])
 
-        # Vault ve projeler dışındaki dosyalar TAM OLARAK config.json + claude settings + .bak.1 olmalı.
+        # Vault ve projeler dışında yalnız config.json yazılır; kullanıcının ayar dosyası aynen kalır.
         self.assertEqual(
             _files_outside(self.home, self.vault, self.projects),
-            [".claude/settings.json", ".claude/settings.json.bak.1", ".config/bellek/config.json"],
+            [".claude/settings.json", ".config/bellek/config.json"],
         )
-        self.assertEqual((self.home / ".claude" / "settings.json.bak.1").read_text(encoding="utf-8"), orig_settings)
-        merged = json.loads(cset.read_text(encoding="utf-8"))
-        self.assertIs(merged.get("existingUserSetting"), True)
-        self.assertIn("hooks", merged)
+        self.assertEqual(cset.read_text(encoding="utf-8"), orig_settings)
         self.assertFalse((self.home / ".local" / "share" / "bellek" / "vektor" / "venv").exists())
         self.assertFalse((self.home / ".config" / "bellek" / "vektor.json").exists())
 
@@ -372,7 +368,7 @@ class KurulumUctanUca(unittest.TestCase):
         self.assertEqual(doc.returncode, 0, f"doctor stdout:\n{doc.stdout}\nstderr:\n{doc.stderr}")
         self.assertTrue(doc.stdout.startswith("TAMAM"), doc.stdout)
 
-        # İkinci `setup --global --no-vektor`: eşgüçlü (ek `.bak.2` oluşmaz).
+        # İkinci `setup --global --no-vektor`: eşgüçlü.
         setup2 = self._run(
             [str(self.src / "bin" / "bellek"), "setup", str(self.vault),
              "--projects", str(self.projects), "--global", "--no-vektor"],
@@ -382,7 +378,7 @@ class KurulumUctanUca(unittest.TestCase):
         self.assertNotIn("vektör:", setup2.stdout)
         self.assertEqual(
             _files_outside(self.home, self.vault, self.projects),
-            [".claude/settings.json", ".claude/settings.json.bak.1", ".config/bellek/config.json"],
+            [".claude/settings.json", ".config/bellek/config.json"],
         )
 
     def test_setup_gece_with_fake_opencode_and_claude_e2e(self):
@@ -461,7 +457,6 @@ class KurulumUctanUca(unittest.TestCase):
                          {"buffer": "75%", "keep": {"tokens": 30000}})
 
         want_outside = sorted([
-            ".claude/settings.json",
             ".config/bellek/config.json",
             ".config/bellek/gece.env",
             ".config/bellek/gece.json",
@@ -470,7 +465,6 @@ class KurulumUctanUca(unittest.TestCase):
             ".config/openchamber/settings.json",
             f".config/openchamber/{oc_baks[0].name}",
             ".config/opencode/opencode.json",
-            ".config/opencode/plugins/bellek.js",
         ] + ([".config/systemd/user/bellek-bakim.service", ".config/systemd/user/bellek-bakim.timer",  # S-125
               ".config/systemd/user/bellek-gece.service", ".config/systemd/user/bellek-gece.timer"]
              if sys.platform.startswith("linux") else []))  # zamanlayıcı yalnız Linux'ta (systemd)
@@ -481,7 +475,7 @@ class KurulumUctanUca(unittest.TestCase):
         d = json.loads(durum.stdout)
         self.assertEqual((d["enabled"], d["backend"], d["cli"]), (True, "cli", "opencode"))
 
-        # Benzer iki kayıt yazıp gece.env ile `night --llm` koş: global köprü kurulu olsa da kanca tetiklenmez.
+        # Benzer iki kayıt yazıp gece.env ile `night --llm` koş: gece CLI koşusu kanca oturumu açmaz.
         for i, txt in enumerate((
             "Sunucu yedeği her gece saat ikide restic ile alınır ve doğrulanır.",
             "Sunucu yedeği her gece restic ile alınır.",

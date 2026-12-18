@@ -676,8 +676,8 @@ class HookCommandQuotesInterpreter(unittest.TestCase):
     def test_interpreter_with_spaces_is_quoted(self):
         from bellek.hosts import install
         for py in ("C:\\Program Files\\Python314\\python.exe", "/opt/my python/bin/python3"):
-            for host, portable, gb in (("agy", False, True), ("claude", False, False), ("codex", False, True)):
-                c = install._cmd(host, Path("/v"), portable, py, global_bridge=gb)
+            for host, portable in (("agy", False), ("claude", False), ("codex", False)):
+                c = install._cmd(host, Path("/v"), portable, py)
                 self.assertTrue(c.startswith(f'"{py}" '), c)
 
     def test_plain_interpreter_unchanged(self):
