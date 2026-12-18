@@ -5,7 +5,7 @@ Vault kapısı (`gate`) yalnız vault içi yolları korur; vault dışı hedef `
 `~/.gemini/config/hooks.json`, `~/.config/opencode/plugins/bellek.js`). Ajan bu dosyadaki bellek
 girdisini silerse kendi kapısını bütün vault dışı oturumlarda kapatır. Bu modül onu durdurur.
 
-Kural (tez: agy, antitez: Opus; ayrıntı `docs/tasarim/2026-12-06-tez-antitez.md`):
+Kural (tez: agy, antitez: Opus; ayrıntı `docs/tasarim/2026-12-06-tez-antitez.md`, v0.105.1 git geçmişinde):
 - Yalnız bellek girdisini ŞU AN taşıyan köprü dosyası korunur; kurulmamış köprü sürtünme yaratmaz.
 - Adanmış dosya (`plugins/bellek.js`): her yazma/silme RET.
 - Paylaşılan dosya (`settings.json`, `hooks.json`): kullanıcı ayarlarını da taşır. Düzenleme aracının sonucu

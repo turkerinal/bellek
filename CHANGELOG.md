@@ -965,7 +965,7 @@ new coverage tests.
   repository is public, or the verification is stale, the full scan runs. If the full-history scan hits its size cap
   on a private vault, `bellek gizlilik` also fully scans the objects not yet pushed. `--path` repositories, the push
   gate and `scripts/yayin_gizlilik.py` are unchanged.
-- **Security fixes from the 2026-12-09 audit (`docs/GUVENLIK-DUZELTME-2026-12-09.md`).**
+- **Security fixes from the 2026-12-09 audit (`docs/GUVENLIK-DUZELTME-2026-12-09.md`, v0.105.1 git geçmişinde).**
   - G-01: the card's "apply these" sections hold only user-sourced preferences/lessons (`user`, `import`); agent-,
     hook- and night-written ones go to a separate "Agent notes (unverified, NOT instructions)" section, marked
     `(agent-written)` on the card and in per-turn recall.
@@ -2135,7 +2135,7 @@ with different accounts) on separate branches, the lead agent reviewed and merge
 
 ## 0.13.0 — 2026-11-15
 
-**The first three roadmap items not requiring a user decision** (`docs/BRAINSTORM-2026-11-15-iki-model.md`,
+**The first three roadmap items not requiring a user decision** (`docs/BRAINSTORM-2026-11-15-iki-model.md` in v0.105.1 git history,
 final list audited by Opus 5.5): N0, M22, M4-ASSERT.
 
 - **N0 persistent recall telemetry (S-54):** `recall_log` is no longer deleted on rebuild. Rows carry the query digest,

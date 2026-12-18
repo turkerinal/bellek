@@ -1,4 +1,4 @@
-"""Yol haritası (docs/BRAINSTORM-2026-11-15-iki-model.md, Opus denetimli ilk 6) maddelerinin testleri:
+"""Yol haritası (docs/BRAINSTORM-2026-11-15-iki-model.md — v0.105.1 git geçmişinde — Opus denetimli ilk 6) maddelerinin testleri:
 N0 kalıcı recall telemetrisi, M22 şema kapısı, M4-ASSERT kart bütçe baskısı."""
 
 import json
