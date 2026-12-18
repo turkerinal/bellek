@@ -249,3 +249,33 @@ class Cli(VaultCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KaldirilanKomutlar(unittest.TestCase):
+    """S-160: kaldırılan komut ya da seçenek motoru durdurmaz; ileti verilir, çıkış 0."""
+
+    def _calis(self, *argv):
+        import contextlib
+        import io
+        from bellek import cli
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = cli.main(list(argv))
+        return rc, err.getvalue()
+
+    def test_kaldirilan_komut_sifirla_doner(self):
+        for argv in (("kasa", "tasi"), ("sistem",), ("serve",), ("import-vault", "x"), ("backfill",),
+                     ("advise", "@abcd"), ("ders", "sina"), ("skill", "denetle"), ("karar", "sina", "--oneri", "x")):
+            rc, err = self._calis(*argv)
+            self.assertEqual(rc, 0, argv)
+            self.assertIn("0.104.0'da kaldırıldı", err)
+
+    def test_kaldirilan_secenek_yok_sayilir(self):
+        from bellek import cli
+        self.assertEqual(cli._kaldirilan(["prefs", "--sistem-kontrol", "off", "--json"])[0], ["prefs", "--json"])
+        self.assertEqual(cli._kaldirilan(["prefs", "--sistem-kontrol=on"])[0], ["prefs"])
+
+    def test_yazim_hatasinda_oneri(self):
+        with self.assertRaises(SystemExit) as cm:
+            self._calis("recal", "x")
+        self.assertEqual(cm.exception.code, 2)
