@@ -270,6 +270,21 @@ class KaldirilanKomutlar(unittest.TestCase):
             self.assertEqual(rc, 0, argv)
             self.assertIn("0.104.0'da kaldırıldı", err)
 
+    def test_pin_komutu_kaldirildi(self):
+        for op in ("kur", "durum", "kaldir"):
+            rc, err = self._calis("pin", op)
+            self.assertEqual(rc, 0)
+            self.assertIn("0.105.0'da kaldırıldı", err)
+
+    def test_eski_pin_kurulumu_doctorda_soylenir(self):
+        from unittest import mock
+        from bellek import doctor
+        rep = {"warnings": []}
+        with mock.patch("bellek.doctor.os.path.lexists", side_effect=lambda y: y == "/etc/bellek-pin.json"):
+            doctor._eski_pin(rep)
+        self.assertEqual(len(rep["warnings"]), 1)
+        self.assertIn("sudo rm -rf /etc/bellek-pin.json", rep["warnings"][0])
+
     def test_kaldirilan_secenek_yok_sayilir(self):
         from bellek import cli
         self.assertEqual(cli._kaldirilan(["prefs", "--sistem-kontrol", "off", "--json"])[0], ["prefs", "--json"])

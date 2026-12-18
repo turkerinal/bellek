@@ -53,11 +53,12 @@ terminalinizde). Ayar `policy.json`dadır (`"otonom": "dugme"` ya da `"pin"`) ve
 bağlı her cihazda geçerli olur.
 
 - Kendi terminalinizden (SSH dahil) `otonom ac` hemen açar. Ajan açmak isterse bir kez sorulur; kanal yoksa açılmaz.
-- Ajan kapıda yine `bellek iste`ye yönlendirilir, ama iş beklemeden çalışır; kapı mesajı bunu söyler.
+- Tek dokunuşluk işler kapıdan doğrudan geçer, `bellek iste` adımı yoktur (S-161, `otonom_gecis` sayacı). PIN
+  düzeyindeki işler yine `bellek iste`ye yönlendirilir ve sorulur: masaüstünde tek onay, Telegram'da 4 haneli kod.
 - Her sormadan onay `log/counters.jsonl`a (`otonom_onay`) yazılır; PIN düzeyindekiler Telegram kuruluysa bilgi olarak
   bildirilir (yanıt beklenmez).
-- Değişmeyenler: hiçbir onayla yapılmayan işler (örneğin vault'u `git push` ile göndermek), PIN'siz root (root için
-  `bellek pin kur` ya da `bellek yetki kur --onaysiz`), `pin` ve `uzak-onay` kurulumunun kullanıcı terminali istemesi.
+- Değişmeyenler: hiçbir onayla yapılmayan işler (örneğin vault'u `git push` ile göndermek), root komutları (root
+  olarak yalnız `bellek yetki` kataloğu çalışır), `uzak-onay` kurulumunun kullanıcı terminali istemesi.
 - `--pin` ile ajan `policy.json`, ajan kancaları ve vault'un git ayarı dahil her şeyi sormadan değiştirebilir.
 
 ## Telegram'da PIN düzeyindeki işler: rastgele 4 haneli kod (S-146)
@@ -74,13 +75,10 @@ basarsınız. Yönlendirici yazdığınız rakamları siler; asistana ve günlü
   denetime ve hiçbir bellek kaydına girmez. İstek kapanınca kod mesajı düzenlenir, kod sohbette kalmaz.
 - Telegram'a ulaşılamazsa onay çıkmaz: masaüstü penceresi ya da terminal de yoksa ajan açık hata alır, siz bilgisayardan
   onaylarsınız. Düğme PIN düzeyindeki işi tek başına asla onaylamaz.
-- `bellek iste` ile istenen root komutu gerçek PIN'li root yardımcısını kullanır: yalnız bilgisayarda sorulur,
-  Telegram'dan sorulmaz.
 
-İsteğe bağlı PIN (`./bellek pin kur`, `./bellek pin durum`, `./bellek pin kaldir`) masaüstü penceresi, terminal ve `bellek iste` root
-komutları için durur. 6-12 rakamdır ve root'a ait küçük bir yardımcı (`/usr/local/libexec/bellek-pin`) doğrular; beş yanlış
-PIN 15 dakika kilitler, sonra süre uzar. PIN yokken PIN düzeyindeki işler masaüstünde ve terminalde uyarıyla birlikte düz
-evet/hayır olarak sorulur.
+Masaüstünde ve terminalde PIN düzeyindeki iş uyarıyla birlikte tek onaydır. Sabit PIN ve root yardımcısı
+0.105.0'da kaldırıldı (S-161); `bellek iste` artık root komutu çalıştırmaz. Eski yardımcı kurulu kaldıysa `./bellek doctor`
+silinecek dosyaları söyler.
 
 ## Telegram onayını açmak
 
@@ -109,7 +107,7 @@ kesilmez: uzunsa birden çok mesaja bölünür, 14.000 karakteri aşarsa uzaktan
   önce mesajdaki komutu okuyun.
 - Onayladığınız betik dosyasının içeriği mesajda görünmez; adı ve özeti görünür, özet sabitlenir.
 - Bot belirtecini bilen bir ajan yanlış anahtar göndererek hakları yakabilir ya da kanalı 15 dakika kilitleyebilir: bu
-  hizmet engellemedir, onay değil. İsteğe bağlı PIN de aynı yolla kilitlenir; `./bellek pin kur` açar.
+  hizmet engellemedir, onay değil.
 - Ortak birincil grup kullanan çok kullanıcılı makinede o gruptakiler ayar dosyasını (belirteç dahil) okuyabilir.
 - Kiralık uzak PC'nin sahibi (root) her şeyi görebilir; bu kanal ona karşı koruma sağlamaz.
 

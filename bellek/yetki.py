@@ -716,13 +716,12 @@ def dialog_var() -> bool:
 
 
 
-_PIN_YOK = ("\n\nUYARI: bu iş PIN düzeyindedir (çok tehlikeli ya da geri alınamaz); bu pencere yalnız evet/hayır sorar. "
-            "Telegram'dan onaylarsanız bellek sohbetinize rastgele 4 haneli bir kod gönderir ve aynısını yazmanızı ister "
-            "(PIN kurmanız gerekmez).")
+_PIN_YOK = ("\n\nUYARI: bu iş çok tehlikeli ya da geri alınamaz. Telegram'dan onaylarsanız bellek sohbetinize rastgele "
+            "4 haneli bir kod gönderir ve aynısını yazmanızı ister.")
 
 
 def ask_consent(baslik: str, metin: str, timeout: int | None = ONAY_TIMEOUT, *,
-                yok_mesaji: str | None = None, baglam: dict | None = None, root=None, dogrulayici=None) -> bool:
+                yok_mesaji: str | None = None, baglam: dict | None = None, root=None) -> bool:
     """Modelin cevaplayamayacağı kanaldan evet/hayır sorar: masaüstü penceresi (kdialog/zenity, MUTLAK yol;
     PATH'e konan sahte araç çağrılmaz), yoksa ajan dışı etkileşimli terminal. Zaman aşımı ve her belirsizlik
     RET'tir. `timeout=None`: pencere KAPANANA kadar bekler (kullanıcı telefonundan dönene kadar onay
@@ -733,28 +732,20 @@ def ask_consent(baslik: str, metin: str, timeout: int | None = ONAY_TIMEOUT, *,
     masaüstü/terminal ile aynı anda sorulur, İLK GELEN KAZANIR. İkisi de yoksa yalnız uzak kanal sorar; uzak isteğin
     ömrü dolunca RET.
 
-    S-144: işin düzeyi bağlamdan gelir (`duzey.baglam_duzeyi`). PIN düzeyinde masaüstü penceresi ve terminal, PIN
-    kuruluysa PIN ister (kurulu değilse uyarıyla evet/hayır sorar). S-146: Telegram PIN düzeyinde PIN'e dayanmaz: motor
-    yetkili sohbete isteğe özel rastgele 4 haneli kod gönderir, aynısı yazılınca ya da tuşlanınca onaylanır. Telegram'a
-    iletilemezse (yalnız uzak kanal varsa) açık hata: sessizce düğmeyle onaylanmaz. `baglam["root_pin"]`: çağıran
-    doğrulanmış PIN'le root yardımcısını çalıştıracaksa Telegram sorulmaz (kod PIN'i sağlayamaz).
-    `dogrulayici`: o PIN doğrulayıcısı (masaüstü/terminal).
+    S-144/S-161: işin düzeyi bağlamdan gelir (`duzey.baglam_duzeyi`). PIN düzeyinde masaüstü penceresi ve terminal tek
+    onayla (uyarıyla) sorar; Telegram ise (S-146) yetkili sohbete isteğe özel rastgele 4 haneli kod gönderir, aynısı
+    yazılınca ya da tuşlanınca onaylanır. Telegram'a iletilemezse (yalnız uzak kanal varsa) açık hata: sessizce düğmeyle
+    onaylanmaz.
 
     S-150: `root` vault'unda otonom mod işin düzeyini kapsıyorsa hiçbir kanal sorulmaz: evet sayılır, iz yazılır
-    (`otonom.onayla`). PIN'li root yolu (`root_pin`) bunun dışındadır: o yol PIN'in kendisini ister."""
-    from . import duzey, otonom, pin
+    (`otonom.onayla`)."""
+    from . import duzey, otonom
     seviye = duzey.baglam_duzeyi(baglam)
-    if root is not None and not (baglam or {}).get("root_pin") and otonom.kapsar(seviye, root):
+    if root is not None and otonom.kapsar(seviye, root):
         otonom.onayla(root, baslik, metin, seviye, baglam)
         return True
-    text = _plain(metin)
-    pinli = None
-    if seviye == duzey.PIN:
-        if pin.kurulu():
-            pinli = dogrulayici or pin.Dogrulayici()
-        else:
-            text += _PIN_YOK
-    uzak = None if (baglam or {}).get("root_pin") else _uzak_istek(baslik, _plain(metin), baglam, root)
+    text = _plain(metin) + (_PIN_YOK if seviye == duzey.PIN else "")
+    uzak = _uzak_istek(baslik, _plain(metin), baglam, root)
     son = None if timeout is None else time.monotonic() + timeout + 5
     try:
         if os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"):
@@ -762,12 +753,10 @@ def ask_consent(baslik: str, metin: str, timeout: int | None = ONAY_TIMEOUT, *,
                 if not os.access(tool, os.X_OK):
                     continue
                 try:
-                    return _pencere_sor(tool, baslik, text, timeout, son, uzak, pinli)
+                    return _pencere_sor(tool, baslik, text, timeout, son, uzak)
                 except OSError:
                     continue
         if _human_tty():
-            if pinli is not None:
-                return _terminal_pin(text, uzak, timeout, pinli)
             prompt = text.replace("Onaylıyor musunuz?", "Onaylıyorsanız 'evet' yazın:") + " "
             if uzak is not None:
                 return _ilk_gelen_terminal(prompt, uzak, timeout)
@@ -814,35 +803,14 @@ def _uzak_istek(baslik: str, text: str, baglam: dict | None, root):
     return None
 
 
-def _pencere_sor(tool: str, baslik: str, text: str, timeout: int | None, son: float | None, uzak, pinli) -> bool:
-    """Masaüstü penceresi. PIN düzeyinde parola kutusu; yanlışta yeniden sorar (hak bitene dek)."""
-    kd = tool.endswith("kdialog")
-
-    def evet_hayir() -> list[str]:
-        if kd:
-            return [tool, "--title", baslik, "--warningyesno", text, "--yes-label", "Onayla", "--no-label", "Reddet"]
-        return [tool, "--question", "--title", baslik, "--text", text, "--ok-label", "Onayla", "--cancel-label",
-                "Reddet", "--width", "560", "--no-markup", *([] if timeout is None else [f"--timeout={timeout}"])]
-    if pinli is None:
-        return _pencere(evet_hayir(), uzak, son)[0]
-    uyari = ""
-    if not kd:  # zenity'nin gizli giriş kutusu metni biçimlendirir: ayrıntı düz metin penceresinde gösterilir
-        ok, _ = _pencere(evet_hayir(), uzak, son)
-        if not ok or (uzak is not None and uzak.karar):
-            return ok
-    while True:
-        cmd = ([tool, "--title", baslik, "--password", f"{text}\n\n{uyari}PIN:"] if kd else
-               [tool, "--entry", "--hide-text", "--title", baslik, "--text", f"{uyari}PIN:"])
-        ok, girilen = _pencere(cmd, uzak, son)
-        if not ok or (uzak is not None and uzak.karar):
-            return ok
-        sonuc = pinli.dene(girilen.strip())
-        if sonuc == "dogru":
-            return True
-        if sonuc != "yanlis" or pinli.kalan <= 0:
-            print("bellek: PIN doğrulanamadı" + (" (kilitli; `bellek pin durum`)" if pinli.kilitli else ""), file=sys.stderr)
-            return False
-        uyari = f"Yanlış PIN ({pinli.kalan} deneme kaldı). "
+def _pencere_sor(tool: str, baslik: str, text: str, timeout: int | None, son: float | None, uzak) -> bool:
+    """Masaüstü penceresi: Onayla / Reddet (her düzeyde tek onay, S-161)."""
+    if tool.endswith("kdialog"):
+        cmd = [tool, "--title", baslik, "--warningyesno", text, "--yes-label", "Onayla", "--no-label", "Reddet"]
+    else:
+        cmd = [tool, "--question", "--title", baslik, "--text", text, "--ok-label", "Onayla", "--cancel-label",
+               "Reddet", "--width", "560", "--no-markup", *([] if timeout is None else [f"--timeout={timeout}"])]
+    return _pencere(cmd, uzak, son)[0]
 
 
 def _pencere(cmd: list[str], uzak, son: float | None) -> tuple[bool, str]:
@@ -893,34 +861,6 @@ def _satir_bekle(prompt: str, uzak, son: float | None) -> tuple[str | None, bool
             if k is not None:
                 sys.stdout.write("\n(Telegram'dan yanıtlandı)\n")
                 return None, k
-
-
-def _terminal_pin(text: str, uzak, timeout, pinli) -> bool:
-    """Terminalde yankısız PIN girişi; Telegram da aynı anda yanıtlayabilir."""
-    import termios
-    son = None if timeout is None else time.monotonic() + timeout
-    fd = sys.stdin.fileno()
-    eski = termios.tcgetattr(fd)
-    yeni = termios.tcgetattr(fd)
-    yeni[3] &= ~termios.ECHO
-    prompt = text + "\n\nOnaylıyorsanız PIN'i yazın (boş = reddet): "
-    try:
-        termios.tcsetattr(fd, termios.TCSAFLUSH, yeni)
-        while True:
-            satir, k = _satir_bekle(prompt, uzak, son)
-            if k is not None:
-                return k
-            if not (satir or "").strip():
-                return False
-            s = pinli.dene(satir.strip())
-            if s == "dogru":
-                return True
-            if s != "yanlis" or pinli.kalan <= 0:
-                return False
-            prompt = f"\nYanlış PIN ({pinli.kalan} deneme kaldı): "
-    finally:
-        termios.tcsetattr(fd, termios.TCSAFLUSH, eski)
-        sys.stdout.write("\n")
 
 
 def _human_tty() -> bool:

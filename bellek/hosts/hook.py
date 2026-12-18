@@ -904,9 +904,7 @@ def _iste_yolu(root: Path, script: str | None, cwd: str) -> str | None:
         if k.yasak or k.duzey == duzey.ONAYSIZ:
             return None
         if any(n.startswith("root yetkisiyle") for n in k.nedenler):
-            from .. import pin
-            if not pin.durum()["calistir"]:
-                return None
+            return None  # S-161: root komutu `bellek iste`den çalışmaz (sudoers kataloğu ya da kullanıcının terminali)
         return duzey.iste_yonergesi(k, script or "", root)
     except Exception as e:  # noqa: BLE001 — yönerge süs: karar değişmez
         print(f"bellek: onay yolu hesaplanamadı: {type(e).__name__}: {e}", file=sys.stderr)
@@ -956,10 +954,6 @@ def _sudo_gate(host: str, root: Path, payload: dict, script: str | None, now: st
         audit.count(root, now, "failopen_total", where="sudo_gate", error=type(e).__name__)
         return _emit(host, "PreToolUse")
     key = session.session_key(str(payload.get("session_id") or payload.get("conversationId") or "anon"))
-    if reason is None and not matched and "sudo" in (script or ""):
-        # `bellek yetki` kurulu olmasa da PIN'li root yolu açıksa root komutu oradan geçer (S-144).
-        yol = _iste_yolu(root, script, cwd)
-        reason = "root" if yol and "root yetkisiyle" in yol else None
     if reason is None:
         for name in matched:  # sudoers'ın izinlediği eylem kabuktan doğrudan çağrıldı: iz bırakır
             yetki._log(root, now, name, yetki.CATALOG[name]["argv"], None, via="kabuk", session=key)

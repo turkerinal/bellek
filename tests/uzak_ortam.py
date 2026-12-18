@@ -1,39 +1,21 @@
 """Uzak onay testleri için süreç içi sahte güven kaynağı ve sahte Telegram. Üründe karşılığı yoktur: ortam
 değişkeniyle açılamaz, ağ kullanılmaz."""
 
-import json
 import os
-import subprocess
 import time
 from pathlib import Path
 from unittest import mock
 
-from bellek import pin, uzakonay
+from bellek import uzakonay
 
 TOKEN = "123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-DOGRU_PIN = "482915"
 
 
-def pin_kur(test, calistir: bool = False, dogru: str = DOGRU_PIN) -> None:
-    """Süreç içi sahte PIN yardımcısı (root yok). Çalıştırılan root argv'leri `test.pin_cagrilari`nda."""
-    test.pin_cagrilari = []
-
-    def cagir(op, istek=None, **kw):
-        if op == "durum":
-            v = {"kurulu": True, "calistir": calistir, "bekle_sn": 0}
-        elif op == "dogrula":
-            v = {"sonuc": "dogru"} if istek["pin"] == dogru else {"sonuc": "yanlis", "kalan": 4}
-        else:
-            if not calistir or istek["pin"] != dogru:
-                return subprocess.CompletedProcess([], 97)
-            test.pin_cagrilari.append(istek["argv"])
-            return subprocess.CompletedProcess([], 0)
-        return subprocess.CompletedProcess([], 0, stdout=json.dumps(v).encode())
-    # `_dokumu_kapat` gerçek süreçte geri alınamaz: test süreci kendi /proc'unu okuyamaz olurdu (test_pin alt süreçte sınar).
-    for ad, yeni in (("_cagir", cagir), ("_dokumu_kapat", lambda: None)):
-        m = mock.patch.object(pin, ad, yeni)
-        m.start()
-        test.addCleanup(m.stop)
+def dokum_kapatma(test) -> None:
+    """`_dokumu_kapat` gerçek süreçte geri alınamaz: test süreci kendi /proc'unu okuyamaz olurdu."""
+    m = mock.patch.object(uzakonay, "_dokumu_kapat", lambda: None)
+    m.start()
+    test.addCleanup(m.stop)
 
 
 def _sahte_root(betik: str, girdi: bytes = b"") -> None:

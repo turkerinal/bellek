@@ -463,6 +463,16 @@ _SONUC_METNI = {True: "✅ Onaylandı.", False: "❌ Reddedildi.",
                 None: "⏹ Kapandı (ekrandan yanıtlandı ya da süre doldu)."}
 
 
+def _dokumu_kapat() -> None:
+    """Bu süreç onay kodu taşıyacak: aynı kullanıcının süreçleri (onu başlatan ajan dahil) belleğini okuyamasın, ptrace
+    edemesin (Linux `PR_SET_DUMPABLE=0`). En iyi çaba: ajan, motorun değiştirilmiş kopyasını da çalıştırabilir (RESIDUAL-RISK)."""
+    try:
+        import ctypes
+        ctypes.CDLL(None, use_errno=True).prctl(4, 0, 0, 0, 0)
+    except Exception:  # noqa: BLE001 — Linux dışı: çağrı yok
+        pass
+
+
 def kod_uret() -> str:
     """İsteğe özel 4 haneli kod: kriptografik rastgele (`secrets`), baştaki sıfırlar korunur."""
     return f"{secrets.randbelow(10000):04d}"
@@ -601,8 +611,7 @@ class Istek:
     def _kod_gonder(self, soh: int, simdi: float) -> bool:
         """Onayla'dan sonra kodu YALNIZ bu sohbete gönderir (yazı ya da tuş takımıyla girilir). Gitmezse kod hemen silinir:
         onay çıkmaz."""
-        from . import pin
-        pin._dokumu_kapat()  # kod bu süreçte tutulur: aynı kullanıcının süreçleri belleğini okuyamasın (en iyi çaba)
+        _dokumu_kapat()  # kod bu süreçte tutulur: aynı kullanıcının süreçleri belleğini okuyamasın (en iyi çaba)
         kod = kod_uret()
         self._kod.yeni(kod, min(simdi + KOD_OMUR, self.bitis_ts))
         self._kod_sohbet, self._tuslar, self._girilen = soh, {}, ""

@@ -7,8 +7,7 @@ sormadan onaylar. Ayar yoksa (varsayılan) kapalıdır. `policy.json` korumalıd
 
 Kapsam: onay boğazı `yetki.ask_consent`. Modun kapsadığı düzeydeki soru pencereye, terminale ya da Telegram'a gitmeden
 evet sayılır; iz sayaca yazılır, PIN düzeyindeki iş Telegram etkinse bilgi olarak bildirilir (yanıt beklenmez).
-Değişmeyenler: `yasak` işler, PIN'siz root (PIN yardımcısı ve sudoers sınırı), kullanıcı terminali isteyen kurulum
-komutları (`pin`, `uzak-onay`).
+Değişmeyenler: `yasak` işler, root (yalnız sudoers kataloğu), kullanıcı terminali isteyen kurulum komutu (`uzak-onay`).
 """
 
 from __future__ import annotations

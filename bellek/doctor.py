@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 from datetime import datetime, timezone
@@ -452,8 +453,21 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
     from . import kasa
     kasa.doktor(root, report)  # S-129: motor deposuna bağlı uzak, taşınmış kasa, eski yol izleri
     _cihazlar(root, now, report)
+    _eski_pin(report)
     report["ok"] = not report["errors"]
     return report
+
+
+ESKI_PIN = ("/usr/local/libexec/bellek-pin", "/etc/sudoers.d/bellek-pin", "/etc/bellek-pin.json", "/var/lib/bellek-pin")
+
+
+def _eski_pin(report: dict) -> None:
+    """S-161: sabit PIN yardımcısı kaldırıldı. Eski kurulumun root dosyaları kaldıysa (motor artık kullanmaz) kullanıcıya
+    kendi terminalinde silmesi için tek komut söylenir; motor root dosyasına dokunmaz."""
+    kalan = [y for y in ESKI_PIN if os.path.lexists(y)]
+    if kalan:
+        report["warnings"].append("eski PIN yardımcısı kurulu kalmış (0.105.0'dan beri kullanılmıyor); kendi terminalinizde "
+                                  f"kaldırın: sudo rm -rf {' '.join(kalan)}")
 
 
 def _pinned_paragraphs(body: str) -> list[str]:

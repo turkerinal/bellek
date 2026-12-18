@@ -55,11 +55,12 @@ in `policy.json` (`"otonom": "dugme"` or `"pin"`) and travels with the vault, so
 
 - From your own terminal (SSH included) `otonom ac` turns it on at once. If the agent asks for it, you are asked once;
   with no channel it stays off.
-- The gate still routes the agent to `bellek iste`, but the job runs without waiting, and the gate message says so.
+- One-tap jobs pass the gate directly, with no `bellek iste` step (S-161, counted as `otonom_gecis`). PIN-level jobs are
+  still routed to `bellek iste` and asked: one approval at the desktop, the 4-digit code on Telegram.
 - Every auto-approval is counted in `log/counters.jsonl` (`otonom_onay`); PIN-level ones are sent to Telegram as a
   notice when Telegram is set up (no answer expected).
-- Unchanged: jobs no approval allows (e.g. `git push` of the vault), root without a PIN (use `bellek pin kur` or
-  `bellek yetki kur --onaysiz`), and `pin` / `uzak-onay` setup needing your own terminal.
+- Unchanged: jobs no approval allows (e.g. `git push` of the vault), root commands (only the
+  `bellek yetki` catalog runs as root), and `uzak-onay` setup needing your own terminal.
 - With `--pin` the agent can change anything without asking, including `policy.json`, agent hooks and the vault's git
   settings.
 
@@ -78,13 +79,9 @@ The router deletes the digits you typed and never passes them to the assistant o
   and the code is gone from the chat.
 - If Telegram cannot be reached, no approval comes out: with no desktop window or terminal the agent gets an error and you
   approve at the computer. A button never approves a PIN-level job by itself.
-- A root command run through `bellek iste` uses the root PIN helper, which needs a real PIN: it is asked only at the
-  computer, never on Telegram.
 
-An optional PIN (`./bellek pin kur`, `./bellek pin durum`, `./bellek pin kaldir`) still exists for the desktop window, the terminal and
-root commands through `bellek iste`. It is 6 to 12 digits and is checked by a small root-owned helper
-(`/usr/local/libexec/bellek-pin`); five wrong PINs lock it for 15 minutes, then longer. Without a PIN, PIN-level jobs are
-asked at the desktop and in the terminal as a plain yes/no with a warning.
+At the desktop and in the terminal a PIN-level job is one approval with a warning. The fixed PIN and its root helper were removed in 0.105.0 (S-161); `bellek iste` no longer runs root commands. If an old helper is still
+installed, `./bellek doctor` names the files to delete.
 
 ## Turning Telegram approval on
 
@@ -113,6 +110,6 @@ asked remotely. Every event is audited and nothing is approved by itself.
   expect, and read the command in the message first.
 - An approved script file is shown by name and hash, not by content.
 - An agent that knows the bot token can burn tries or lock the channel for 15 minutes by sending wrong keys: a denial of
-  service, never an approval. The optional PIN can be locked the same way; `./bellek pin kur` clears it.
+  service, never an approval.
 
 Threat model and protocol in detail: [uzak-onay.tr.md](uzak-onay.tr.md).
