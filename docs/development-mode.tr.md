@@ -10,8 +10,8 @@ tahmini yoktur, tetikleyici düzenlemenin kendisidir. Belge ve ayar dosyaları (
   sonrası commit). Depo kayıtlı bir projeyse ve oturum başka kapsamda açıldıysa (ör. OpenChamber oturumu vault'ta,
   düzenlenen proje başka klasörde) **o projenin dersleri ve tercihleri** de gelir; kartta görünmüyorlardı.
 - **Test hatırlatması, bölüm başına bir kez:** kod son test komutundan sonra değiştiyse tur sonunda hatırlatır.
-  Claude Code ve Codex'te tur sürer (`decision: block`); OpenCode'da engelleme yüzeyi yoktur, not sonraki tura
-  gider. Bir test komutu (`pytest`, `unittest`, `npm test`, `cargo test`, `go test`, `make check`… tam liste
+  Turu hiçbir zaman durdurmaz (S-161): Claude Code ve Codex'te kullanıcıya not olarak görünür; OpenCode'da not sonraki
+  tura gider. Bir test komutu (`pytest`, `unittest`, `npm test`, `cargo test`, `go test`, `make check`… tam liste
   `bellek/gelistirme.py`) çalışınca bölüm kapanır; yeni bir kod düzenlemesi yeni bölüm açar. Test yoksa ajan bunu
   tek cümleyle söyler.
 - Kapatmak: `prefs.json` içinde `"gelistirme": false` ya da ortamda `BELLEK_GELISTIRME=0`.

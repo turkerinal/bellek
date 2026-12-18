@@ -10,7 +10,7 @@ guessing, the trigger is the edit itself. Documentation and config files (`.md`,
   each step). If the repository is a registered project and the session was opened in another scope (e.g. an OpenChamber session in the vault,
   the edited project in another folder), **that project's lessons and preferences** come too; they weren't visible on the card.
 - **Test reminder, once per episode:** if code changed after the last test command, it reminds at turn end.
-  In Claude Code and Codex the turn continues (`decision: block`); OpenCode has no blocking surface, the note goes to the next
+  It never stops the turn (S-161): Claude Code and Codex show it as a note to the user; in OpenCode the note goes to the next
   turn. When a test command (`pytest`, `unittest`, `npm test`, `cargo test`, `go test`, `make check`… full list in
   `bellek/gelistirme.py`) runs, the episode closes; a new code edit opens a new episode. If there are no tests, the agent says so
   in one sentence.

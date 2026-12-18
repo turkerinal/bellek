@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.105.0 — 2026-12-18
+
+Simplification, part 2 (S-161): everything except destructive jobs runs without approval.
+
+- **Autonomous mode:** a one-tap command now passes the agent gate directly; the `bellek iste` step is gone for it
+  (counted as `otonom_gecis`). Git operations in the vault still go through bellek. Destructive (PIN-level) and forbidden
+  jobs are unchanged.
+- **Destructive jobs:** one approval at the desktop or terminal (with a warning); on Telegram the random 4-digit code
+  (S-146). The fixed PIN, its root helper and `bellek pin` were removed; `bellek iste` no longer runs root commands (the
+  `bellek yetki` sudoers catalog stays). `bellek doctor` names the files of an old helper install, if any are left.
+- **Development mode:** the end-of-turn test reminder no longer stops the turn in Claude Code or Codex; it is a note.
+- **Shell gate:** the counting-only `sir_okuma` shadow class was removed; sending a secret file out is still asked.
+- **Docs:** four old audit documents left the repository (they stay in git history, e.g. `v0.104.1`).
+
 ## 0.104.1 — 2026-12-18
 
 - **Removed commands no longer stop the caller (S-160):** `kasa`, `sistem`, `serve`, `import-vault`, `backfill`,
