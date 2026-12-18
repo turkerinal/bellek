@@ -2857,6 +2857,49 @@ def _commit_approve(args, root: Path, now: str) -> int:
     return 0 if res["committed"] and not refused else 1
 
 
+def cmd_zamanla(args) -> int:
+    """S-165: OpenChamber olmadan zamanlanmış ajan görevi (işletim sisteminin zamanlayıcısı)."""
+    from . import zamanla
+    root = find_vault(args.vault)
+    now = utcnow()
+    try:
+        if args.op == "liste":
+            isler = zamanla.yukle()
+            satir = [f"{ad}: {i.get('saat') or 'her ' + str(i.get('her_dk')) + ' dk'} · {i.get('ajan')} · {i.get('mod')} · "
+                     f"{' '.join(i.get('istem', '').split())[:80]}" for ad, i in sorted(isler.items())]
+            _out(args, {"isler": isler}, "\n".join(satir) or "zamanlanmış görev yok")
+            return 0
+        if not args.ad:
+            print("bellek zamanla: iş adı gerekli", file=sys.stderr)
+            return 2
+        if args.op == "sil":
+            r = zamanla.sil(args.ad)
+            _out(args, r, f"{args.ad}: " + ("silindi" if r["silindi"] else "yoktu") +
+                 (f" · kaldırılan: {len(r['kaldirilan'])}" if r["kaldirilan"] else ""))
+            return 0 if r["silindi"] or r["kaldirilan"] else 1
+        if args.op == "calistir":
+            r = zamanla.calistir(root, args.ad, now)
+            _out(args, r, f"{args.ad}: {'tamam' if r['ok'] else 'BAŞARISIZ'} · {r['ozet']}")
+            return 0 if r["ok"] else 1
+        # ekle
+        if args.yaz and not _interactive_human():
+            # Dosya değiştiren başsız iş, ajan oturumundan kullanıcının haberi olmadan kurulmasın.
+            istek = {"baslik": "bellek — zamanlanmış yazma görevi",
+                     "metin": f"Zamanlanmış görev '{args.ad}' dosya değiştirebilecek kipte kurulsun mu?\n\n"
+                              f"İstem: {args.istem[:400]}\n\nOnaylıyor musunuz?", "eylem": "zamanla"}
+            if not _onay_al(root, now, istek):
+                print("bellek zamanla: --yaz onaylanmadı; hiçbir şey kurulmadı", file=sys.stderr)
+                return 1
+        r = zamanla.ekle(root, args.ad, args.istem or "", ajan=args.ajan, saat=args.saat, her_dk=args.her, yaz=args.yaz)
+    except zamanla.ZamanlaError as e:
+        print(f"bellek zamanla: {e}", file=sys.stderr)
+        return 2
+    ne = r.get("saat") or f"her {r.get('her_dk')} dk"
+    _out(args, r, "\n".join([f"{r['ad']}: {ne} · {r['ajan']} · {r['mod']} · zamanlayıcı {r['zamanlayici']}",
+                             *[f"uyarı: {u}" for u in r["uyarilar"]], "sonuç her çalışmada hafızaya episode olarak yazılır"]))
+    return 0
+
+
 def cmd_devret(args) -> int:
     """Kullanıcı istediğinde işi öteki CLI'ye ver; sonucu yazdır, devri hafızaya kaydet."""
     from .hosts import devir
@@ -4422,6 +4465,14 @@ def build_parser() -> argparse.ArgumentParser:
                    help="motor komutu dışında değişen korumalı yolu ya da elle değişmiş notu geri al: commit'lenmemişse "
                         "HEAD'deki hâline, doctor'un gösterdiği motor dışı commit/D14 bulgusuysa güvenilen içeriğe "
                         "döndürüp motorla commit'le; ajan da çalıştırabilir, günlük geri alınmaz")
+    s = p("zamanla", cmd_zamanla, "zamanlanmış ajan görevi (OpenChamber gerekmez; systemd/Görev Zamanlayıcısı/launchd)")
+    s.add_argument("op", choices=("ekle", "liste", "sil", "calistir"), help="ekle | liste | sil | calistir (şimdi çalıştır)")
+    s.add_argument("ad", nargs="?", help="iş adı (küçük harf, rakam, '-')")
+    s.add_argument("--istem", help="ajana verilecek istem")
+    s.add_argument("--saat", help="her gün HH:MM (yerel saat)")
+    s.add_argument("--her", type=int, metavar="DK", help="her DK dakikada bir (15-1440)")
+    s.add_argument("--ajan", choices=("claude", "opencode", "agy"), help="varsayılan: kurulu ilk CLI")
+    s.add_argument("--yaz", action="store_true", help="dosya değiştirebilsin (varsayılan salt okunur)")
     s = p("devret", cmd_devret, "işi öteki CLI'ye ver (claude ↔ opencode ↔ agy); sonuç döner, devir hafızaya yazılır")
     s.add_argument("--to", required=True, choices=("claude", "opencode", "agy"))
     s.add_argument("gorev", nargs="*", help="görev metni (gereken bağlamı içersin); --review'da tanım (spec)")

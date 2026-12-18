@@ -156,6 +156,19 @@ Turns on by itself when the agent first edits a code file in a git repository: a
 
 To review a change in a fresh context, `./bellek devret --review` hands only the spec, the diff and the test results (no conversation history, no memory card) to a read-only agent, which answers BLOCKING / NON-BLOCKING / TESTS MISSING / `VERDICT: PASS|FAIL`. See [docs/review.md](docs/review.md).
 
+## Scheduled tasks
+
+`bellek zamanla` runs an agent prompt on a schedule without any GUI: systemd user timers on Linux, Task Scheduler on Windows, launchd on macOS. The run happens headless in the vault (read-only unless `--yaz`) and its result is saved as an episode.
+
+```bash
+./bellek zamanla ekle sabah-ozet --istem "Summarize yesterday's records and open tasks" --saat 08:30 --ajan claude
+./bellek zamanla liste
+./bellek zamanla calistir sabah-ozet
+./bellek zamanla sil sabah-ozet
+```
+
+The job list lives on the device (`~/.config/bellek/zamanla.json`), not in the vault. Adding a `--yaz` job from an agent session needs your approval.
+
 ## Updates and errors
 
 - **New version:** at session start, before doing what you asked, the agent recommends updating and insists; once you agree it runs `./bellek guncelleme uygula` (in the clone: fetch tags and fast-forward to the highest `vX.Y.Z` tag, verifying a signed tag and showing a diff summary, `./bellek update` in the vault, then `./bellek doctor`) and returns to your request. Nothing installs without your approval. Turn it off with `bellek guncelleme kapat`.
