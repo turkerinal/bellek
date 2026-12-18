@@ -29,7 +29,7 @@ gelen yanıt kazanır, ötekiler kapanır. Onaydan sonra komut bir kez çalış�
 gösterilen commit'lere, `gh` gösterilen depoya (`GH_REPO` verilmiş olsa da) sabitlenir, komutta adı geçen dosyaların
 özeti alınır ve yanıttan sonra hepsi yeniden hazırlanıp karşılaştırılır. Arada bir şey değiştiyse çalışmaz. `gh auth`,
 `codespace`, `alias`, `config` ve `extension` hiç sorulmaz; gönderim önce gizli bilgi taramasından geçer; vault bu yoldan
-gönderilmez. `./bellek github-yaz --neden "<neden>" -- <komut>` aynı komutun eski adıdır.
+gönderilmez.
 
 Seçtiğiniz depoların sürümlerini ajan sormadan yayımlasın isterseniz depoları `policy.json`a siz eklersiniz:
 `"onaysiz_yayin": ["sahip/depo"]`. Yalnız `gh release create`, `upload` ve `edit`i kapsar.

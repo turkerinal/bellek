@@ -30,8 +30,7 @@ The first answer wins and the others close. After approval the command runs once
 pinned to the commits shown, `gh` is pinned to the repository shown (also when `GH_REPO` is set), files named in the
 command are hashed, and everything is prepared and compared again after your answer. If anything changed meanwhile, it
 does not run. `gh auth`, `codespace`, `alias`, `config` and `extension` are never offered, a push is scanned for secrets
-first, and the vault is never pushed this way. `./bellek github-yaz --neden "<why>" -- <command>` is the old name of the
-same command.
+first, and the vault is never pushed this way.
 
 To let the agent publish releases of chosen repositories without asking, add them to `policy.json` yourself:
 `"onaysiz_yayin": ["owner/repo"]`. It covers only `gh release create`, `upload` and `edit`.

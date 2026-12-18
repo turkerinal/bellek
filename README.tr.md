@@ -199,7 +199,6 @@ bellek gece ozet-model claude:claude-haiku-5-5        # yalnız kart özetleri i
 bellek update --check && bellek update                # gömülü motoru yenile (başarısızsa geri alır)
 bellek rollback
 bellek doctor && bellek status
-bellek kullanim --days 14                             # kayıt başına kart/istem/recall görünmesi, hiç görünmeyen kurallar (salt okuma)
 bellek ders denetle [--baseline-yaz]                  # aktif derslerin test/kural kanıtı denetimi (isteğe bağlı eşleme: .bellek/ders-esleme.json; temel çizgi: .index/ders-baseline.json)
 bellek karar denetle                                  # aktif kararlarda eksik komut, bayrak, dosya yolu, S-NN tasarım kaydı veya sürüm denetimi (salt okunur)
 bellek backup && bellek canary <arşiv>

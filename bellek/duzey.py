@@ -632,11 +632,11 @@ def degerlendir(script: str, cwd: str, vault: Path | None, kopru, hedefler: list
 
 
 def iste_cagrisi(script: str | None, cwd: str, vault: Path) -> bool:
-    """Betik TEK bir `bellek iste …` / `bellek github-yaz …` çağrısı mı (önünde yalnız `cd <dizin> &&` olabilir)? Öyleyse
+    """Betik TEK bir `bellek iste …` çağrısı mı (önünde yalnız `cd <dizin> &&` olabilir)? Öyleyse
     içindeki komut kapıda ayrıca reddedilmez: motor onu kendisi sınıflandırır ve onayı kendisi sorar. Kabukta önceden
     çalışacak her şey (ikame, yönlendirme, boru, ikinci komut) ve bu vault'unki olmayan program olağan kapıdan geçer."""
     s = (script or "").strip()
-    if "iste" not in s and "github-yaz" not in s:
+    if "iste" not in s:
         return False
     # Tek tırnak dışında ikame/yönlendirme/ayraç: kabuk komutu değiştirir ya da ek iş yapar.
     disi = re.sub(r"'[^']*'", "", s)
@@ -650,7 +650,7 @@ def iste_cagrisi(script: str | None, cwd: str, vault: Path) -> bool:
     if len(w) > 3 and w[0] == "cd" and w[2] == "&&":
         cwd = os.path.join(cwd, os.path.expanduser(w[1]))
         w = w[3:]
-    if "&&" in [x for x in _ham_sozcukler(s)][3:] or len(w) < 3 or w[1] not in ("iste", "github-yaz") or "/" not in w[0]:
+    if "&&" in [x for x in _ham_sozcukler(s)][3:] or len(w) < 3 or w[1] != "iste" or "/" not in w[0]:
         return False
     try:
         return os.path.realpath(os.path.join(cwd, os.path.expanduser(w[0]))) == os.path.realpath(Path(vault) / "bellek")
