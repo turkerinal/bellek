@@ -69,7 +69,7 @@ CREATE TABLE IF NOT EXISTS future_schema(path TEXT PRIMARY KEY, id TEXT, schema 
 # 10: hece yazılarının (Hint, Tay, Khmer...) işaretleri korunur, Tay/Lao/Myanmar/Khmer ikililere bölünür: terimler değişti.
 # 11: terim üretiminin parmak izi sürüme girer (textnorm.terim_parmak_izi): ek tablosu ya da tokenizer değişince
 #     indeks kendiliğinden yeniden kurulur (0.75.0 tabloyu değiştirip sürümü 10'da bırakmıştı).
-# 12: notes_meta.tags (kişisel katman: `yillik:AA-GG` etiketi kartta yaklaşan tarihi verir; satır sonuyla ayrılır).
+# 12: notes_meta.tags (`cihaz:<ad>` gibi etiket kuralları için; satır sonuyla ayrılır).
 INDEX_VERSION = "12." + textnorm.terim_parmak_izi()
 RECALL_LOG_COLS = ("ts", "session", "query", "candidates", "returned", "omitted_budget", "omitted_threshold",
                    "top_score", "duration_ms", "reason", "query_hash", "terms", "scope", "mode", "hit_ids")
