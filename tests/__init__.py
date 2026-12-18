@@ -54,6 +54,7 @@ _yetki.ROOT_STATE_PATH = _os.path.join(_tempfile.gettempdir(), "bellek-test-yok"
 from bellek import uzakonay as _uzakonay
 
 _uzakonay.AYAR_YOLU = _os.path.join(_tempfile.gettempdir(), "bellek-test-yok", "uzak-onay.json")
+_os.environ["BELLEK_UZAK_ONAY"] = "0"  # alt süreçler (bin/bellek) de gerçek Telegram isteği açmasın
 
 # Windows: SystemRoot vb. olmadan alt süreç kriptoyu/Winsock'u başlatamaz ("SSLError: unknown error", Win11'de
 # ölçüldü). Testler POSIX anlamında hermetik ortam (yalnız PATH/HOME/XDG) kurar; burada YALNIZ işletim sisteminin

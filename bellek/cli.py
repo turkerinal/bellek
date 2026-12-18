@@ -3258,13 +3258,18 @@ def _canary_self_test(archive: Path, now: str) -> int:
         _io.rmtree(d, ignore_errors=True)
 
 
-def _onay_istek(root: Path, now: str, istek: dict, bekle: bool) -> dict:
-    """Onay penceresini ayrık süreçte açar (S-61). `bekle` verilmezse yalnız masaüstü varsa açılır."""
-    from . import onay, yetki
-    if not (bekle or yetki.dialog_var()):
-        raise onay.OnayError("masaüstü penceresi yok (görüntü oturumu/kdialog-zenity): `--bekle` ver "
-                             "ya da komutu kendi terminalinde çalıştır")
-    return onay.request(root, now, istek)
+def _onay_al(root: Path, now: str, istek: dict) -> bool:
+    """S-165: GitHub kurulumu ve otomatik senkron onayı tek onay yolundan alınır: kullanıcının kendi terminalinde
+    soru, ajan oturumunda masaüstü penceresi ya da Telegram (`_insan_onayi`). Ayrık bekleyen süreç yok."""
+    from . import yetki
+    if _interactive_human():
+        try:
+            return yetki.ask_consent(istek["baslik"], istek["metin"], timeout=yetki.ONAY_TIMEOUT)
+        except yetki.YetkiError as e:
+            print(f"bellek: {e}", file=sys.stderr)
+            return False
+    return _insan_onayi(root, now, istek["baslik"], istek["metin"], {"tur": "onay", "eylem": istek["eylem"]},
+                        "onay gerekir; kendi terminalinde çalıştır", "onay_kanal_yok")
 
 
 def _onay_metin(istek: dict) -> str:
@@ -3285,13 +3290,9 @@ def cmd_github(args) -> int:
     # `baglan` ikinci cihazda vault'u İLK kez klonlar: henüz vault yoktur, aranmaz.
     root = None if args.op == "baglan" else find_vault(args.vault)
     if args.op == "durum":
-        st = onay.durum(root)
         sy = senkron_durum(root, now)
-        d = {"onay": st, "senkron": sy}
-        lines = [f"onay: {st['durum']}" + (f" · {st.get('ts')}" if st.get("ts") else "")
-                 + (f" · depo {st.get('depo')}" if st.get("depo") else "")
-                 + (f" · sonuç {st.get('bitti')}" if st.get("bitti") else "")
-                 + (f" · HATA: {st['hata']}" if st.get("hata") else "")]
+        d = {"senkron": sy}
+        lines = []
         lines += _senkron_lines(sy)
         _out(args, d, "\n".join(lines))
         return 0
@@ -3317,36 +3318,18 @@ def cmd_github(args) -> int:
              "remote": args.remote or "origin", "aciklama": args.aciklama or "",
              "baslik": "bellek — GitHub'a private yedek"}
     istek["metin"] = _onay_metin(istek)
-    human = _interactive_human()
-    if human:
-        try:
-            ok = yetki.ask_consent(istek["baslik"], istek["metin"], timeout=yetki.ONAY_TIMEOUT)
-        except yetki.YetkiError as e:
-            print(f"bellek github kur: {e}", file=sys.stderr)
-            return 1
-        if not ok:
-            print("bellek github kur: kullanıcı onaylamadı; hiçbir şey yapılmadı", file=sys.stderr)
-            return 1
-        try:
-            res = githubkur.kur(root, now, sahip=args.sahip, depo=istek["depo"], aciklama=istek["aciklama"],
-                                remote=istek["remote"])
-        except (githubkur.KurError, github.GithubError, senkron.SyncError, yetki.YetkiError) as e:
-            print(f"bellek github kur: {e}", file=sys.stderr)
-            return 1
-        _out(args, res, "\n".join([f"GitHub yedeği hazır: {res['depo']} (PRIVATE)", *res["adimlar"],
-                                   "ikinci cihaz:", "  " + res["ikinci_cihaz"].replace("\n", "\n  ")]))
-        return 0
-    # Ajan/başsız oturum: onayı kendimiz veremeyiz; pencere varsa ayrık süreçte SÜRESİZ aç.
-    try:
-        pend = _onay_istek(root, now, istek, args.bekle)
-    except onay.OnayError as e:
-        print(f"bellek github kur: onay gerekir (private depo + notların/günlüklerin yüklenmesi + otomatik senkron).\n"
-              f"  {e}\n"
-              f"  Kendi terminalinde çalıştır: ./bellek github kur" +
-              (f" --depo {istek['depo']}" if istek.get("depo") else "") + " --bekle", file=sys.stderr)
+    if not _onay_al(root, now, istek):
+        print("bellek github kur: onaylanmadı; hiçbir şey yapılmadı", file=sys.stderr)
         return 1
-    _out(args, pend, pend["mesaj"] + "\n" + "onay penceresi: masaüstünde. Sonuç: `bellek github durum`.\n"
-         "Kendi terminalinden hemen onaylamak için: ./bellek github kur")
+    try:
+        res = githubkur.kur(root, now, sahip=args.sahip, depo=istek["depo"], aciklama=istek["aciklama"],
+                            remote=istek["remote"])
+    except (githubkur.KurError, github.GithubError, senkron.SyncError, yetki.YetkiError) as e:
+        print(f"bellek github kur: {e}", file=sys.stderr)
+        return 1
+    audit.count(root, now, "github_kur", sonuc="tamam", eylem="github")
+    _out(args, res, "\n".join([f"GitHub yedeği hazır: {res['depo']} (PRIVATE)", *res["adimlar"],
+                               "ikinci cihaz:", "  " + res["ikinci_cihaz"].replace("\n", "\n  ")]))
     return 0
 
 
@@ -3460,25 +3443,15 @@ def cmd_senkron(args) -> int:
     istek = {"eylem": "senkron", "remote": args.remote or senkron.otomatik_ayar(root)["uzak"],
              "baslik": "bellek — otomatik senkron onayı"}
     istek["metin"] = _onay_metin(istek)
-    if _interactive_human():
-        from . import yetki
-        if not yetki.ask_consent(istek["baslik"], istek["metin"], timeout=yetki.ONAY_TIMEOUT):
-            print("bellek senkron otomatik: kullanıcı onaylamadı", file=sys.stderr)
-            return 1
-        try:
-            res = onay.perform(root, now, istek)
-        except Exception as e:  # noqa: BLE001 — ileti kullanıcıya
-            print(f"bellek senkron otomatik: {e}", file=sys.stderr)
-            return 1
-        _out(args, res, f"otomatik senkron açık · uzak {res['uzak']} (policy.json; depoyla birlikte gider)")
-        return 0
-    try:
-        pend = _onay_istek(root, now, istek, args.bekle)
-    except onay.OnayError as e:
-        print(f"bellek senkron otomatik --ac: onay gerekir.\n  {e}\n"
-              "  Kendi terminalinde çalıştır: ./bellek senkron otomatik --ac --bekle", file=sys.stderr)
+    if not _onay_al(root, now, istek):
+        print("bellek senkron otomatik: onaylanmadı", file=sys.stderr)
         return 1
-    _out(args, pend, pend["mesaj"] + "\nSonuç: `bellek senkron durum`")
+    try:
+        res = onay.perform(root, now, istek)
+    except Exception as e:  # noqa: BLE001 — ileti kullanıcıya
+        print(f"bellek senkron otomatik: {e}", file=sys.stderr)
+        return 1
+    _out(args, res, f"otomatik senkron açık · uzak {res['uzak']} (policy.json; depoyla birlikte gider)")
     return 0
 
 
@@ -3795,9 +3768,8 @@ def _tazele_dikkat(root: Path) -> None:
 
 def extra_parsers() -> dict[str, argparse.ArgumentParser]:
     """`main()` içinde `build_parser()` öncesi yönlendirilen ek alt komutların ayrıştırıcıları."""
-    from . import onay
     from .hosts import hook
-    return {"hook": hook.build_parser(), "onay": onay.build_parser()}
+    return {"hook": hook.build_parser()}
 
 
 # ---------------------------------------------------------------- cihazdan cihaza iş (S-135)
@@ -4502,9 +4474,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("op", choices=("durum", "otomatik", "hedef"))
     s.add_argument("--sabitle", action="store_true",
                    help="hedef: şimdiki depoyu gönderim hedefi olarak sabitle (yalnız kendi terminalinden)")
-    s.add_argument("--ac", action="store_true", help="otomatik senkronu AÇ (insan onayı: TTY ya da --bekle)")
+    s.add_argument("--ac", action="store_true", help="otomatik senkronu AÇ (insan onayıyla)")
     s.add_argument("--kapat", action="store_true", help="otomatik senkronu KAPAT (onaysız; kapatmak güvenli)")
-    s.add_argument("--bekle", action="store_true", help="onay penceresini ayrık süreçte SÜRESİZ aç")
     s.add_argument("--remote", help="uzak ad (varsayılan: policy'deki/`origin`)")
     s = p("github", cmd_github, "GitHub yedeği: kur (private depo + otomatik senkron) | baglan | durum")
     s.add_argument("op", nargs="?", default="durum", choices=("kur", "baglan", "durum"))
@@ -4514,8 +4485,6 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--sahip", help="kur: GitHub kullanıcı/organizasyon (varsayılan: giriş yapan)")
     s.add_argument("--remote", help="kur: uzak ad (varsayılan origin)")
     s.add_argument("--aciklama", help="kur: depo açıklaması")
-    s.add_argument("--bekle", action="store_true",
-                   help="onay penceresini ayrık süreçte SÜRESİZ aç (bilgisayardan uzaktayken)")
     p("status", cmd_status, "pano: sayaçlar, recall, enjeksiyon")
     s = p("backup", cmd_backup, "authored içeriği tar.gz + SHA-256 manifest olarak yedekle")
     s.add_argument("--out")
@@ -4587,7 +4556,8 @@ KALDIRILAN_ALT = {
     ("skill", "denetle"): "skill dosyalarını üretmek için `./bellek skill`",
     ("karar", "sina"): "ikinci görüş için `./bellek devret --review`; bayat kararlar için `./bellek karar denetle`",
 }
-KALDIRILAN_SECENEKLER = {"--sistem-kontrol": (1, "0.104.0"), "--global": (0, "0.107.0"), "--no-global": (0, "0.107.0")}
+KALDIRILAN_SECENEKLER = {"--sistem-kontrol": (1, "0.104.0"), "--global": (0, "0.107.0"), "--no-global": (0, "0.107.0"),
+                         "--bekle": (0, "0.107.0")}
 # seçenek: (ardından gelen değer sayısı, kaldırıldığı sürüm)
 
 
@@ -4641,9 +4611,6 @@ def main(argv: list[str] | None = None) -> int:
     if argv and argv[0] == "hook":
         from .hosts import hook  # BELLEK_KANCA=0 denetimi hook.handle'da: PreToolUse kapısı onunla kapanmaz (G-03)
         return hook.main(argv[1:])
-    if argv and argv[0] == "onay":
-        from . import onay
-        return onay.main(argv[1:])
     if argv and argv[0] in ("mcp-kopru", "mcp-baslik"):
         return _mcp_yardimci(argv[0], argv[1:])
     parser = build_parser()

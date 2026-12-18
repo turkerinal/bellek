@@ -67,5 +67,19 @@ class EsnekYazim(VaultCase):
         self.cli("write", "--kind", "fact", "--text", "x y z", "--source-type", "tool", "--ref", "", code=3)
 
 
+
+class UzakOnayTestYalitimi(unittest.TestCase):
+    def test_ortam_degiskeni_uzak_onayi_kapatir(self):
+        import os
+        from unittest import mock
+        from bellek import uzakonay
+        with mock.patch.object(uzakonay, "ayar", return_value={"sohbetler": [1]}), \
+                mock.patch.dict(os.environ, {"BELLEK_UZAK_ONAY": "0"}):
+            self.assertFalse(uzakonay.etkin())
+        with mock.patch.object(uzakonay, "ayar", return_value={"sohbetler": [1]}), \
+                mock.patch.dict(os.environ, {"BELLEK_UZAK_ONAY": "1"}):
+            self.assertEqual(uzakonay.etkin(), uzakonay.destekleniyor())
+
+
 if __name__ == "__main__":
     unittest.main()

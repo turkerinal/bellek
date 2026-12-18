@@ -88,7 +88,7 @@ def kur(root: Path, now: str, *, sahip: str | None = None, depo: str = VARSAYILA
     slug = f"{sahip}/{depo}"
     adimlar: list[str] = []
     # Komuttan ÖNCE şüpheli görünen korumalı yollar: bu komutun yazdığı policy.json bunlara katılırsa
-    # aklanmaz (kurcalama uyarısı sürer). `--bekle` sürecinde de aynı kural.
+    # aklanmaz (kurcalama uyarısı sürer).
     pre = vcs.guarded_paths(root) if vcs.is_repo(root) else []
 
     st = github.repo_state(sahip, depo)
