@@ -1,4 +1,4 @@
-"""Taze bağlamlı kod incelemesi: `bellek devret --review` (P2-7, docs/INCELEME-2026-12-01 §1.9).
+"""Taze bağlamlı kod incelemesi: `bellek devret --review` (P2-7, INCELEME-2026-12-01 §1.9, v0.104.1 git geçmişinde).
 
 Yazan ajan kendi işini incelerse kendi gerekçesini miras alır ve onaylar. Burada inceleyiciye yalnız test edilen şey
 gider: tanım (spec ya da görev metni), `git diff` ve test çıktısı. Oturum geçmişi, yazarın gerekçesi ve hafıza kartı

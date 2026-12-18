@@ -1709,7 +1709,7 @@ def _sir_net(name: str, args: list[str], cwd: str | None, out: list) -> None:
 
 # ---------------------------------------------------------------- etkiler: yıkıcı silme / dışa gönderim / ödeme
 #
-# G-02 (docs/GUVENLIK-DENETIM-2026-12-09.md): politikanın `destructive`, `external_comm`, `payment` eksenleri kabuk
+# G-02 (`GUVENLIK-DENETIM-2026-12-09` (v0.104.1 git geçmişinde)): politikanın `destructive`, `external_comm`, `payment` eksenleri kabuk
 # kapısının canlı yolunda hiç sorulmuyordu. Bu bölüm KARAR VERMEYEN üç sezgi sağlar; gölge sınıfları (`golge`:
 # `yikici_silme`, `disari_gonderim`, `odeme`) onları çağırır ve eksen kararını (`gate.decide`) orada sorar.
 #   yikici_silme    : vault DIŞINDA geri dönüşsüz silme (`rm -r`, `shred`, `find -delete`, aygıt yazma). Vault içi silme
