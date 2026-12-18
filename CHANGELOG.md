@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.106.1 — 2026-12-19
+
+- **Update from 0.105.x fixed (S-164):** the old engine's `bellek update` calls the new engine with the installed hosts
+  (`install --refresh --host kiro …`); 0.106.0 no longer knew `kiro`, `pi` and `omp`, so the host refresh failed and the
+  update was rolled back. These names are now accepted and skipped, and their old files are cleaned up. Emptied host
+  folders (`.omp`, `.pi`, `.kiro`) are removed too.
+
 ## 0.106.0 — 2026-12-19
 
 Simplification, part 3 (S-163): unused parts removed, voice moved to an optional package.
