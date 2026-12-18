@@ -55,9 +55,12 @@ class Suzgec(VaultCase):
         self.assertEqual(len(bugun_ozel), 5)
 
     def test_ozel_kapali_arama(self):
+        # S-163: kişisel katman kalktı; özel kayıt kapalı cihazda yalnız `private` kayıt düşer.
+        acik = self.ara()
         with sahte_cihaz(ozel=False):
-            self.assertEqual(self.ara(), ["Sunucu yedeği her gece üçte alınır."])
-            self.assertEqual(self.ara(include_private=True), ["Sunucu yedeği her gece üçte alınır."])
+            self.assertEqual(self.ara(), acik)
+            self.assertEqual(self.ara(include_private=True), acik)
+        self.assertNotIn("Yedek diskinin gizli konumu dolapta.", acik)
 
     def test_ozel_izinli_dalli_cihaz_degismez(self):
         bugun = self.ara()
@@ -73,21 +76,16 @@ class Suzgec(VaultCase):
         finally:
             conn.close()
         self.assertEqual(kalan, {r["id"] for r in hepsi if not kisisel.ozel_kayit_mi(r)})
-        self.assertEqual(len(kalan), 13)  # sunucu + 12 dolgu
+        self.assertEqual(len(kalan), 16)  # private dışı: sunucu, kişi, rutin, yıldönümü + 12 dolgu
 
     def test_kart_ve_tur_baglami(self):
-        bugun = inject.build_card(self.root, "global", now=NOW).text
-        self.assertIn("People: ornek", bugun)
-        self.assertIn("(11-14)", bugun)
         with sahte_cihaz(ozel=False):
             kart = inject.build_card(self.root, "global", now=NOW).text
             text, _ = inject.prompt_context(self.root, "Ornek yedek için ne dedi?", "global", now=NOW,
                                             session="s1", turn_id="t1")
-        self.assertNotIn("People:", kart)
-        self.assertNotIn("(11-14)", kart)
-        self.assertNotIn("Ornek yedek anahtarını", text)
+        self.assertNotIn("gizli konumu", kart)
         self.assertNotIn("gizli konumu", text)
-        self.assertNotIn("Pazar sabahı", text)
+        self.assertNotIn("People:", kart)  # S-163: kişi dizini satırı yok
 
 
 class IsListesi(VaultCase):
