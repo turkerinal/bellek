@@ -2213,7 +2213,7 @@ def cmd_setup(args) -> int:
         _cihaz_parcalari_geri(root, _tanitildi, getattr(args, "cihazdan", None))
     from .hosts import skills_builtin
     print(f"  motor: {install.EMBED_DIR}/ · hostlar: {', '.join(hosts)} · skill: {', '.join(skills_builtin.SKILLS)}")
-    print("  Bu klasörde `claude`, `opencode`, `pi` ya da `omp` açmak yeterli. Codex için /hooks ile güven onayı ver.")
+    print("  Bu klasörde `claude` ya da `opencode` açmak yeterli. Codex için /hooks ile güven onayı ver.")
     _kt = _katalog_oto_tazele(root)
     if _kt:
         print(f"  {_kt}")
@@ -4627,7 +4627,7 @@ def build_parser() -> argparse.ArgumentParser:
     p("skill", cmd_skill, "skill kayıtlarından SKILL.md üret")
     s = p("setup", cmd_setup, "taşınabilir vault: motoru göm + tüm hostları + skill'leri kur")
     s.add_argument("path", nargs="?")
-    s.add_argument("--host", action="append", choices=("claude", "codex", "opencode", "kiro", "agy", "antigravity", "omp", "pi", "hermes"))
+    s.add_argument("--host", action="append", choices=("claude", "codex", "opencode", "agy", "antigravity", "hermes"))
     s.add_argument("--python", help="kancalarda yorumlayıcı (varsayılan: python3; Windows: py -3)")
     s.add_argument("--no-git", action="store_true", help="vault'u git ile izleme (varsayılan: izle)")
     s.add_argument("--projects", help="proje çalışma klasörü (varsayılan: vault'un yanındaki bellek-projects/)")
@@ -4654,7 +4654,7 @@ def build_parser() -> argparse.ArgumentParser:
     p("rollback", cmd_rollback, "önceki gömülü motora dön")
     s = p("install", cmd_install, "host kancalarını kur")
     s.add_argument("--refresh", action="store_true", help="kurulu taşınabilir hostları ve skill'leri bu motorla yeniden yaz")
-    s.add_argument("--host", action="append", choices=("claude", "codex", "opencode", "kiro", "agy", "antigravity", "omp", "pi", "hermes"))
+    s.add_argument("--host", action="append", choices=("claude", "codex", "opencode", "agy", "antigravity", "hermes"))
     s.add_argument("--portable", action="store_true", help="gömülü motoru ve göreli yolları kullan")
     s.add_argument("--global", dest="global_bridge", action="store_true", help="vault dışı projeler için kullanıcı ayarına yaz")
     s.add_argument("--uninstall", action="store_true")

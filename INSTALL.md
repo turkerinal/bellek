@@ -1,6 +1,6 @@
 # bellek — installation guide for AI agents
 
-> **For AI agents (Claude Code, OpenCode, Codex, Kiro, Antigravity `agy`, Pi, OMP, Hermes, …):** a user gave you a link
+> **For AI agents (Claude Code, OpenCode, Codex, Antigravity `agy`, Hermes, …):** a user gave you a link
 > to this file and asked you to install bellek. This file is the complete procedure. You do **not** need to clone the
 > repository first or read anything else: follow the steps below in order. Every step is idempotent and needs no
 > interactive input. Talk to the user in **their** language (this file is in English only so every agent can read it).

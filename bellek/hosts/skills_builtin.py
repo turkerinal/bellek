@@ -158,4 +158,5 @@ SKILLS = {"bellek": BELLEK, "bellek-doktor": DOKTOR, "bellek-devir": DEVIR, "bel
 KALDIRILAN = ("bellek-karar",)
 MARKER = "<!-- bellek:yerleşik skill -->"
 
-SKILL_DIRS = (".claude/skills", ".agents/skills", ".opencode/skills", ".kiro/skills")
+SKILL_DIRS = (".claude/skills", ".agents/skills", ".opencode/skills")
+KALDIRILAN_DIRS = (".kiro/skills",)  # S-163: güncelleme buradaki bellek skill'lerini siler

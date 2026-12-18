@@ -1,4 +1,4 @@
-"""Tek kanca giriş noktası: `bellek hook --host <claude|codex|opencode|kiro> --vault V`.
+"""Tek kanca giriş noktası: `bellek hook --host <claude|codex|opencode|agy|hermes> --vault V`.
 
 stdin'den host olay JSON'u okur, stdout'a host biçiminde yanıt yazar. Fail-open:
 her arıza turu durdurmaz ama SAYILIR (failopen_total + inject_fail) ve stderr'e yazılır.
@@ -36,7 +36,7 @@ from pathlib import Path
 
 from .. import _io, audit, filescan, gate, gelistirme, index, inject, projects, session, shellgate, vault, vcs, vektor, views
 
-HOSTS = ("claude", "codex", "opencode", "kiro", "agy", "omp", "pi", "hermes")
+HOSTS = ("claude", "codex", "opencode", "agy", "hermes")
 # `antigravity` (0.36'ya dek tahmine dayalı adaptör) agy'nin eski adıdır: aynı adaptöre çözülür.
 HOST_ALIASES = {"antigravity": "agy"}
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch", "edit", "write", "patch", "multiedit",
@@ -172,8 +172,6 @@ def utcnow() -> str:
 
 
 def _emit(host: str, event: str, context: str = "", extra: dict | None = None) -> str:
-    if host == "kiro":
-        return context
     if host == "agy":
         if event == "PreToolUse":
             return json.dumps(extra or {"decision": "allow"}, ensure_ascii=False)  # karar zorunlu alan; allow = sonraki politikaya bırak
@@ -1503,8 +1501,6 @@ def main(argv: list[str]) -> int:
         if not isinstance(payload, dict):
             payload, parsed = {}, False
             raise ValueError("host yükü JSON nesnesi değil")
-        if a.host == "kiro" and not payload.get("prompt"):
-            payload["prompt"] = os.environ.get("USER_PROMPT", "")
         if a.bridge:
             payload["_bridge"] = True
         out = handle(a.host, root, payload, a.event, now)
@@ -1517,7 +1513,7 @@ def main(argv: list[str]) -> int:
         except OSError as e2:
             print(f"bellek: sayaç da yazılamadı: {e2}", file=sys.stderr)
         _hata(root, now, f"hook/{a.event or payload.get('hook_event_name') or payload.get('hookEventName') or '?'}", e, a.host)
-        out = "" if a.host == "kiro" else "{}"
+        out = "{}"
         if not parsed:
             payload = _salvage(raw, root)
         if a.host == "agy":

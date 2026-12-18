@@ -490,7 +490,7 @@ def ignore_problems(root: Path) -> list[tuple[str, str]]:
     if not is_repo(root):
         return []
     root = Path(root)
-    # Kurulu olmayan hostun dosyası ve kullanılmayan sır yoklanmaz: kullanıcının `.kiro/` gibi bir dizini
+    # Kurulu olmayan hostun dosyası ve kullanılmayan sır yoklanmaz: kullanıcının `.codex/` gibi bir dizini
     # global dışlama dosyasında tutması kurulu olmayan bir host için her oturum uyarı doğurmasın.
     extra = [p for p in (*sorted(HOST_SET), *(f"{d}/{n}/SKILL.md" for d in ENGINE_SKILL_DIRS for n in ENGINE_SKILLS))
              if (root / p).exists()]
@@ -563,20 +563,22 @@ HOST_FILES = {
     "claude": (".claude/settings.json",),
     "codex": (".codex/hooks.json", ".codex/config.toml"),
     "opencode": (".opencode/plugins/bellek.js",),
-    "pi": (".pi/extensions/bellek.ts",),
-    "omp": (".omp/hooks/pre/bellek.ts",),
     "hermes": (".hermes/plugins/bellek/__init__.py", ".hermes/plugins/bellek/plugin.yaml"),
-    "kiro": (".kiro/hooks/bellek.json",),
     "agy": (".agents/hooks.json",),
 }
-HOST_SET = frozenset(p for ps in HOST_FILES.values() for p in ps)
+# S-163: desteği kaldırılan hostların (Kiro, Pi, OMP) eski kanca dosyaları. Güncelleme bellek'in yazdığı kopyayı siler;
+# silme motorun commit'ine girer ve dosya o zamana dek host dosyası gibi korunur.
+KALDIRILAN_HOST_FILES = (".kiro/hooks/bellek.json", ".pi/extensions/bellek.ts", ".omp/hooks/pre/bellek.ts")
+HOST_SET = frozenset((*(p for ps in HOST_FILES.values() for p in ps), *KALDIRILAN_HOST_FILES))
 # Motorun kurduğu skill'ler (hosts/skills_builtin.SKILLS, SKILL_DIRS; test eşitliği denetler). Ajana
 # talimattır: motor dışında değişirse korumalı yapılandırma gibi ele alınır. `bellek*` adı motora ayrılmıştır
 # (skill.validate prosedür skill'ine bu adı vermez); kapıdaki `.claude/skills/bellek*/**` ile aynı kural.
 ENGINE_SKILLS = ("bellek", "bellek-doktor", "bellek-devir", "bellek-ses")
 KALDIRILAN_SKILLS = ("bellek-karar",)  # güncelleme kurulu kopyayı siler; silme de motorun commit'ine girer
-ENGINE_SKILL_DIRS = (".claude/skills", ".agents/skills", ".opencode/skills", ".kiro/skills")
-SKILL_WRITES = tuple(f"{d}/{n}/" for d in ENGINE_SKILL_DIRS for n in (*ENGINE_SKILLS, *KALDIRILAN_SKILLS))
+ENGINE_SKILL_DIRS = (".claude/skills", ".agents/skills", ".opencode/skills")
+KALDIRILAN_SKILL_DIRS = (".kiro/skills",)  # S-163: Kiro desteği kalktı; güncelleme oradaki bellek skill'lerini siler
+SKILL_WRITES = tuple(f"{d}/{n}/" for d in ENGINE_SKILL_DIRS for n in (*ENGINE_SKILLS, *KALDIRILAN_SKILLS)) + tuple(
+    f"{d}/{n}/" for d in KALDIRILAN_SKILL_DIRS for n in (*ENGINE_SKILLS, *KALDIRILAN_SKILLS))
 # Host'un kendisinin de yazdığı dosya: yalnız kancaları değiştiren anahtarlar izlenir.
 HOST_KEY_FILES = {".claude/settings.local.json": ("hooks", "disableAllHooks")}
 # Motor komutlarının kendi commit'lerinde güvendiği yollar (`trust_except` ile daraltılır).
@@ -604,7 +606,7 @@ def guard_class(rel: str) -> str | None:
 
 
 def _engine_skill(rel: str) -> bool:
-    for d in ENGINE_SKILL_DIRS:
+    for d in (*ENGINE_SKILL_DIRS, *KALDIRILAN_SKILL_DIRS):
         if rel.startswith(d + "/"):
             name = rel[len(d) + 1:].split("/", 1)
             return len(name) == 2 and name[0].startswith("bellek")

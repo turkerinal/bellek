@@ -92,7 +92,7 @@ _SPLIT_SHELL_RE = re.compile(r"\s*(?:&&|\|\||;|\|)\s*")
 
 # Harici CLI adları: düz metinde hemen önünde bunlar varsa tekil `--bayrak` bellek bayrağı sayılmaz.
 _EXT_TOOLS = frozenset({
-    "git", "agy", "claude", "opencode", "codex", "kiro", "pacman", "gh", "curl", "wget",
+    "git", "agy", "claude", "opencode", "codex", "pacman", "gh", "curl", "wget",
     "python", "python3", "pytest", "pip", "pipx", "systemctl", "sudo", "rm", "tar", "find", "ssh",
 })
 

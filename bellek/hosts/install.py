@@ -3,7 +3,7 @@
 İki biçim:
 - **Gömülü (taşınabilir) vault** — `bellek setup <vault>`: motor `<vault>/.bellek/motor/`
   altına kopyalanır, Claude Code kancası `$CLAUDE_PROJECT_DIR` ile, OpenCode eklentisi kendi
-  dosya konumundan vault'u bulur. Codex/Kiro/Antigravity ortam değişkeni vermediği için kanca,
+  dosya konumundan vault'u bulur. Codex/Antigravity ortam değişkeni vermediği için kanca,
   çalışma klasöründen yukarı `.bellek-vault` arayan kısa bir önyükleyicidir. Klasör
   taşınsa/klonlansa da hiçbir host için yeniden kurulum gerekmez.
 - **Global köprü** — `--global`: vault dışındaki projelerde de çalışsın diye kullanıcı ayarına.
@@ -40,7 +40,7 @@ CLAUDE_PRE_MATCHER = f"^({EDIT_MATCHER}|Bash|mcp__.*)$"
 # gönderir (canlı gözlem, 2026-11-13). Bash eşleşmezse kanca hiç çağrılmaz ve notes/ korumasız kalır.
 CODEX_EDIT_MATCHER = EDIT_MATCHER + "|Bash"
 EMBED_DIR = ".bellek/motor"
-HOSTS = ("claude", "codex", "opencode", "kiro", "agy", "omp", "pi", "hermes")
+HOSTS = ("claude", "codex", "opencode", "agy", "hermes")
 GLOBAL_BRIDGE_HOSTS = ("claude", "codex", "opencode", "agy")
 HOST_ALIASES = {"antigravity": "agy"}  # 0.36'ya dek tahmine dayalı adaptörün adı
 # agy PreToolUse eşleyicisi: boş = her araç. Kapı kararı `hook.is_write_tool`dadır (adı yazma çağrıştıran + yol taşıyan
@@ -255,10 +255,7 @@ def installed_hosts(vault: Path) -> list[str]:
         "claude": (".claude/settings.json", EMBED_DIR),
         "codex": (".codex/hooks.json", EMBED_DIR, PORTABLE_MARK),
         "opencode": (".opencode/plugins/bellek.js", EMBED_DIR),
-        "pi": (".pi/extensions/bellek.ts",),
-        "omp": (".omp/hooks/pre/bellek.ts",),
         "hermes": (".hermes/plugins/bellek/__init__.py",),
-        "kiro": (".kiro/hooks/bellek.json", EMBED_DIR, PORTABLE_MARK),
         "agy": (".agents/hooks.json", EMBED_DIR, PORTABLE_MARK),
     }
     for host in HOSTS:
@@ -308,6 +305,7 @@ def refresh_hosts(vault: Path, hosts: list[str] | None = None) -> list[str]:
                 p = str(vault / d / name / "SKILL.md")
                 before.setdefault(p, stamp(p))
         targets += install_skills(vault)
+    targets += _kaldirilan_host_dosyalari(vault)
     prune_backups(vault)  # önceki sürümlerin biriktirdiği `.bak.N` (raporlanmaz: host dosyası değişmedi)
     from .. import vault as V
     agents = [str(vault / "AGENTS.md")] if V.ensure_agents(vault) else []  # 0.7.4'e kadar güncellemede yenilenmiyordu
@@ -388,7 +386,7 @@ def _cmd(host: str, vault: Path, portable: bool, python: str | None = None, *, g
     py = _quote_py(python or (DEFAULT_PY if portable else sys.executable))
     if portable and host == "claude":
         return f'{py} "$CLAUDE_PROJECT_DIR/{EMBED_DIR}/bin/bellek" hook --host claude --vault "$CLAUDE_PROJECT_DIR"'
-    if portable and host in ("codex", "kiro", "agy"):
+    if portable and host in ("codex", "agy"):
         return _bootstrap(host, py)
     launcher = (Path(vault) / EMBED_DIR / "bin" / "bellek") if portable else (_global_launcher(vault) if global_bridge else LAUNCHER)
     return f'{py} "{launcher}" hook --host {host} --vault "{vault}"'
@@ -554,11 +552,6 @@ def _opencode_plugin(vault: Path | None, portable: bool, python: str | None = No
                .replace("__VAULT__", esc(vault)))
 
 
-def _ts_adapter(host: str, up: str, python: str | None) -> str:
-    src = (Path(__file__).parent / "pi_extension.ts").read_text(encoding="utf-8")
-    return src.replace("__HOST__", host).replace("__UP__", up).replace("__PYTHON__", (python or DEFAULT_PY).split()[0])
-
-
 _FEAT_HDR = re.compile(r"^[ \t]*\[features\][ \t]*(#.*)?$", re.M)
 _FEAT_HOOKS = re.compile(r"^[ \t]*hooks[ \t]*=[ \t]*true\b", re.M)
 
@@ -629,16 +622,6 @@ def install(host: str, vault: Path, *, global_bridge: bool = False, uninstall: b
             target = vault / ".claude" / ("settings.json" if portable else "settings.local.json")
         done.append(_merge_settings(target, host, vault, uninstall, portable and not global_bridge,
                                     python, global_bridge=global_bridge))
-    elif host in ("pi", "omp"):
-        if global_bridge:
-            raise ValueError(f"{host} için global köprü yok; eklenti vault'ta çalışır")
-        p = vault / (".pi/extensions/bellek.ts" if host == "pi" else ".omp/hooks/pre/bellek.ts")
-        if uninstall:
-            if p.exists():
-                p.unlink()
-        else:
-            _write(p, _ts_adapter(host, "../.." if host == "pi" else "../../..", python))
-        done.append(str(p))
     elif host == "hermes":
         d = vault / ".hermes" / "plugins" / "bellek"
         if uninstall:
@@ -670,21 +653,6 @@ def install(host: str, vault: Path, *, global_bridge: bool = False, uninstall: b
         else:
             _write(p, _opencode_plugin(vault, portable and not global_bridge, python,
                                        global_bridge=global_bridge), backup=global_bridge)
-        done.append(str(p))
-    elif host == "kiro":
-        if global_bridge:
-            raise ValueError("kiro için global köprü yok")
-        p = vault / ".kiro" / "hooks" / "bellek.json"
-        if uninstall:
-            if p.exists():
-                p.unlink()
-        else:
-            c = _cmd("kiro", vault, portable, python)
-            spec = {"version": "v1", "hooks": [
-                {"name": f"bellek {ev}", "trigger": ev, **({"matcher": "write"} if ev == "PostToolUse" else {}),
-                 "action": {"type": "command", "command": f"{c} --event {ev}"}, "timeout": 10}
-                for ev in ("SessionStart", "UserPromptSubmit", "PostToolUse", "Stop")]}
-            _write(p, json.dumps(spec, ensure_ascii=False, indent=2) + "\n")
         done.append(str(p))
     elif host == "agy":
         # agy 1.5.14 CANLI doğrulandı (DECISIONS S-90): iş alanı `.agents/hooks.json` (vault içi, taşınabilir) ve
@@ -761,14 +729,39 @@ def install_skills(vault: Path) -> list[str]:
             _write(p, text)
             out.append(str(p))
         for name in skills_builtin.KALDIRILAN:
-            p = Path(vault) / d / name / "SKILL.md"
-            try:
-                if not p.is_symlink() and skills_builtin.MARKER in p.read_text(encoding="utf-8"):
-                    p.unlink()
-                    out.append(str(p))
-                    p.parent.rmdir()
-            except (OSError, UnicodeDecodeError):  # yok, okunamıyor ya da klasörde başka dosya var: dokunma
-                pass
+            out += _bizimse_sil(Path(vault) / d / name / "SKILL.md", skills_builtin.MARKER)
+    for d in skills_builtin.KALDIRILAN_DIRS:
+        for name in (*skills_builtin.SKILLS, *skills_builtin.KALDIRILAN):
+            out += _bizimse_sil(Path(vault) / d / name / "SKILL.md", skills_builtin.MARKER)
+    return out
+
+
+def _bizimse_sil(p: Path, isaret: str) -> list[str]:
+    """Dosya bellek'in yazdığı kopyaysa (içinde `isaret` varsa) siler, boşalan klasörleri kaldırır. Değilse dokunmaz."""
+    try:
+        if p.is_symlink() or isaret not in p.read_text(encoding="utf-8"):
+            return []
+        p.unlink()
+    except (OSError, UnicodeDecodeError):  # yok ya da okunamıyor: dokunma
+        return []
+    for d in (p.parent, p.parent.parent):
+        try:
+            d.rmdir()
+        except OSError:  # klasörde başka dosya var
+            break
+    return [str(p)]
+
+
+# S-163: desteği kaldırılan hostların (Kiro, Pi, OMP) bellek'in yazdığı kanca dosyaları; içerik işaretiyle tanınır.
+_KALDIRILAN_HOSTLAR = ((".kiro/hooks/bellek.json", "bellek SessionStart"),
+                       (".pi/extensions/bellek.ts", "// bellek eklentisi"),
+                       (".omp/hooks/pre/bellek.ts", "// bellek eklentisi"))
+
+
+def _kaldirilan_host_dosyalari(vault: Path) -> list[str]:
+    out: list[str] = []
+    for rel, isaret in _KALDIRILAN_HOSTLAR:
+        out += _bizimse_sil(Path(vault) / rel, isaret)
     return out
 
 

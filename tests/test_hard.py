@@ -137,7 +137,7 @@ class HookFuzz(VaultCase):
                 out = hook.handle(host, self.root, payload, None, NOW)
             except Exception as e:  # noqa: BLE001 — testin konusu: istisna olmamalı
                 self.fail(f"#{i} {host} {payload.get('hook_event_name')}: {type(e).__name__}: {e} · {str(payload)[:300]}")
-            if host != "kiro" and out:
+            if out:
                 json.loads(out)
 
     def test_main_reads_binary_garbage_stdin(self):

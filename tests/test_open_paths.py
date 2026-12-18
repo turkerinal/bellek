@@ -163,7 +163,7 @@ class HookOptOutAndStop(VaultCase):
 
     def test_non_claude_host_stop_is_informational(self):
         self._edited("oc")
-        out = hook.handle("kiro", self.root, {"hook_event_name": "Stop", "session_id": "oc"}, None, NOW)
+        out = hook.handle("hermes", self.root, {"hook_event_name": "Stop", "session_id": "oc"}, None, NOW)
         self.assertIn("no memory record was written", out)
 
 

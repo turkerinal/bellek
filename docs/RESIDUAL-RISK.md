@@ -31,7 +31,7 @@ Each row below represents a bypass **family** (not individual spellings) and map
 
 ## Architectural boundaries (not per-command shell patterns)
 
-- **Hosts without blocking PreToolUse hooks:** Pi, Kiro, and Hermes do not enforce PreToolUse denials (S-46); vault integrity there relies on S-43 turn-end tamper detection and git history.
+- **Hosts without blocking PreToolUse hooks:** Hermes does not enforce PreToolUse denials (S-46); vault integrity there relies on S-43 turn-end tamper detection and git history.
 - **Parser crash fail-open:** uncaught exceptions inside `shellgate.write_targets` or `bridgegate.check` fail open in `bellek/hosts/hook.py` and increment `failopen_total` (direct Edit/Write tools remain fail-closed per D7).
 - **`.git/` internals:** files under `.git/` (such as `.git/hooks/pre-commit` or `.git/config`) are untracked by `git status`, so S-43 `stop_scan` does not list them; `bellek doctor` reports executable hooks and dangerous local config via `vcs.repo_exec_hazards`, and bellek's own git calls isolate themselves with `vcs.SAFE_CFG`.
 - **Relocated host config directories:** `bridgegate` protects the same `Path.home()` paths that `bellek install --global` writes; hooks relocated via `CLAUDE_CONFIG_DIR` or `XDG_CONFIG_HOME` are outside its path set.
