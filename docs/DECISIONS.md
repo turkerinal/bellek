@@ -373,7 +373,7 @@ ve `bellek*` kimlikleri asla önerilmez; `doctor` toplam tanım karakterini info
 Öldürücü testler: `test_skillscan`.
 
 **S-54. Recall telemetrisi kalıcıdır; ham sorgu metni yalnız kullanıcı onayıyla saklanır (0.13.0, N0).** Opus 5.5
-denetimi (2026-11-15, `docs/BRAINSTORM-2026-11-15-iki-model.md`): `recall_log` her yeniden kurmada siliniyordu;
+denetimi (2026-11-15, `docs/BRAINSTORM-2026-11-15-iki-model.md`, v0.105.1 git geçmişinde): `recall_log` her yeniden kurmada siliniyordu;
 boş-oran otopsisi (N1) ve kör holdout v2 (M1) için gereken ≥2-4 haftalık pencere fiziken birikemiyordu. Ayrıca
 satır, kullanıcı prompt'unun ilk 500 karakterini onay sorulmadan tutuyordu. Karar: `recall_log` yeniden kurmada
 `injections` gibi taşınır; her satır sorgu özeti (`query_hash`, boşluk-normalize sha256), terimler, kapsam, mod
