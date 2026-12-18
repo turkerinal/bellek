@@ -15,7 +15,7 @@ Uygulamadan sonra karşı taraf farkı inceler; her commit öncesi tam test tak�
 | P2 | Ajan yazımlarının en sık red nedeni `--topic` yanlış türde: son 2 haftada 25 red (19'u `fact`); ajan her seferinde yeniden denemek zorunda | `counters.jsonl` `write_rejected code=topic`; `schema.py` `topic yalnız preference/lesson kaydında` | orta (ergonomi, token) |
 | P3 | İkinci en sık red `source.quote_not_found` (23, ajan `fact`); hata iletisi ajana alıntının dosyada nerede saptığını söylemiyor | `counters.jsonl`; `vault._finalize_source` | orta |
 | P4 | `bellek gizlilik` yalnız vault'u tarar; proje depoları push öncesi taranamıyor (`push_check` zaten her git kökünü kabul ediyor) | açık görev; `cli.py` `cmd_gizlilik` | orta |
-| P5 | Kabuk kapısının atlatma aileleri tek paragraf (S-46); aile başına fixture ve "hangi kipte durur" kaydı yok | açık görev; `docs/INCELEME-2026-12-01` §1.7 | orta |
+| P5 | Kabuk kapısının atlatma aileleri tek paragraf (S-46); aile başına fixture ve "hangi kipte durur" kaydı yok | açık görev; `INCELEME-2026-12-01` §1.7 (v0.104.1 git geçmişinde) | orta |
 | P6 | `destructive`/`external_comm`/`payment` eksenlerinin canlı çağıranı yok; `rm -rf ~`, `curl -d @.env` sessiz | S-20; açık görev "çıkış sınırı … gölge kipte ölç" | orta (önce gölge ölçüm) |
 | P7 | Vault verisi: bayat kaynak oranı %13.5, süpersede zinciri ≥5, kart taşıyor | `bellek doctor` | kullanıcı/gece işi (kod değil) |
 

@@ -175,7 +175,7 @@ ayrışırsa sonuç "şüpheli" olur — geçmez, ama "sır bulundu" diye de yan
 `motor: desen|entropi|ikisi` alanını taşır.
 
 **Dürüst sınır.** İki dedektör de aynı kişi tarafından yazıldığı için hataları ilişkilidir; bu,
-`ARASTIRMA-DENETIMI.md`'deki ρ≈0,85 argümanının küçük ölçekli hâlidir. Kaçırmayı **azaltır**,
+`ARASTIRMA-DENETIMI` (v0.104.1 git geçmişinde)'deki ρ≈0,85 argümanının küçük ölçekli hâlidir. Kaçırmayı **azaltır**,
 sıfırlamaz; DECISIONS'a bu cümleyle girmeli.
 
 **Kabul testi.** Yalnız desenin yakaladığı örnek, yalnız entropinin yakaladığı örnek, ikisinin de
@@ -250,4 +250,4 @@ bir S-xx kaydı yazılır; "yapıldı" demek için testin kırmızıdan yeşile 
 - `cc-safety-net`: <https://github.com/kenryu42/cc-safety-net>
 - Anthropic kod inceleme harness'i: <https://github.com/anthropics/defending-code-reference-harness>
 - Proje içi dayanaklar: `docs/DECISIONS.md` S-20 (ölü eksenler), S-46 (kabuk kapısı sınırı), S-91
-  (artımlı gizlilik taraması), `docs/ARASTIRMA-DENETIMI.md` (bağımsız kanıt argümanı)
+  (artımlı gizlilik taraması), `ARASTIRMA-DENETIMI` (v0.104.1 git geçmişinde) (bağımsız kanıt argümanı)

@@ -1,6 +1,6 @@
 # Güvenlik düzeltmeleri — 2026-12-09
 
-Kaynak: `docs/GUVENLIK-DENETIM-2026-12-09.md` (commit 2834758). Dal: `guvenlik-duzeltme-2026-12-09`
+Kaynak: `GUVENLIK-DENETIM-2026-12-09` (v0.104.1 git geçmişinde) (commit 2834758). Dal: `guvenlik-duzeltme-2026-12-09`
 (`main`'den; birleştirilmedi, itilmedi). Yöntem: her bulgu için önce başarısız test, sonra düzeltme, sonra tüm takım.
 Tüm takım: `python3 -m unittest discover -t . -s tests -q` → **2002 test, OK (1 atlandı)**, 214 sn.
 

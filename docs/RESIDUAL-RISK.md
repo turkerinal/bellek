@@ -42,7 +42,7 @@ New shell rule classes start in **shadow mode** (`bellek/golge.py`). In that mod
 
 Each class has a mode in `policy.json`: `"kabuk_siniflari": {"<class>": "shadow" | "enforce" | "off"}`. `policy.json` is protected, so only the user can change it. An unknown class, an invalid mode or an unreadable policy keeps the class default. In `enforce`, a match is a normal gate denial (`gate_blocked` with `reason: golge:<class>`, `op: gate`, `permit: false`), applied only after the existing gates allow the command. Existing enforced classes (write gate, bridge gate, root-command gate, proposal decisions) keep their decisions and messages. A detector crash fails open and is counted (`failopen_total`, `where: golge`). Apply-patch calls are not classified.
 
-`bellek gate --golge [--gun N]` (default 7 days) prints per-class counts, the reason split and the last five redacted examples. After about a week the user decides whether to enforce (open question in `docs/INCELEME-2026-12-01-guvenlik-ve-gelistirme.md`: false-positive rate below 5%).
+`bellek gate --golge [--gun N]` (default 7 days) prints per-class counts, the reason split and the last five redacted examples. After about a week the user decides whether to enforce (open question in `INCELEME-2026-12-01-guvenlik-ve-gelistirme` (v0.104.1 git geçmişinde): false-positive rate below 5%).
 
 | Class | Default | Detects | Allowed (no event) | Not seen (accepted) | Known false-positive risk |
 |---|---|---|---|---|---|

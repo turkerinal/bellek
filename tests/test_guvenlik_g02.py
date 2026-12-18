@@ -1,4 +1,4 @@
-"""G-02 (docs/GUVENLIK-DENETIM-2026-12-09.md): `destructive` / `external_comm` / `payment` eksenleri canlı yolda sorulur.
+"""G-02 (`GUVENLIK-DENETIM-2026-12-09` (v0.104.1 git geçmişinde)): `destructive` / `external_comm` / `payment` eksenleri canlı yolda sorulur.
 
 Denetimin dört kanıt komutu artık kabuk kapısının gölge sınıflarında yakalanır (`shellgate.effects`):
   yikici_silme    (eksen destructive)   : vault dışında geri dönüşsüz silme

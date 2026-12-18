@@ -1,4 +1,4 @@
-"""G-01 (docs/GUVENLIK-DENETIM-2026-12-09.md): ajan kaynaklı preference/lesson kartın "apply these" bölümüne girmez.
+"""G-01 (`GUVENLIK-DENETIM-2026-12-09` (v0.104.1 git geçmişinde)): ajan kaynaklı preference/lesson kartın "apply these" bölümüne girmez.
 
 Kanıt zinciri (denetimdeki uçtan uca kanıtın testi): güvenilmez bir dosyadan alıntı + ajan imzasıyla yazılan
 "kural" → vault.write `written` döner (yazım kapısı bunu ENGELLEMEZ; alıntı koşulu yetmez) → kart. Eski davranışta
