@@ -44,34 +44,44 @@ class Zincir(VaultCase):
         return json.loads(r.stdout) if json_out else r.stdout
 
     def warn(self):
-        return [w for w in doctor.check(self.root, NOW)["warnings"] if "süpersede zinciri" in w]
+        """S-165: zincir doctor'da uyarı değil bilgidir: eşik üstü başlar `info.supersede_chains.heads`."""
+        sc = doctor.check(self.root, NOW)["info"].get("supersede_chains") or {}
+        return [", ".join(sc["heads"])] if sc.get("heads") else []
+
+    def gece(self):
+        return zincir.birlestir_otomatik(self.root, _t(50))
 
     def test_doctor_names_chain_head_with_length(self):
         ids = self.chain(7)
         (w,) = self.warn()
         self.assertIn(f"{ids[-1]} (7)", w)  # düzeltilecek baş ve uzunluğu
         self.assertNotIn(ids[0], w)  # eski ara halkalar listeyi doldurmaz
-        self.assertIn("1 zincir", w)
-        self.assertIn("bellek zincir birlestir", w)
+        self.assertFalse([x for x in doctor.check(self.root, NOW)["warnings"] if "süpersede zinciri" in x])
 
     def test_threshold_unchanged_short_chain_silent(self):
         self.chain(4)
         self.assertEqual(self.warn(), [])
 
-    def test_dry_run_writes_nothing(self):
+    def test_plan_writes_nothing(self):
         ids = self.chain(6)
         before = sorted(p.name for p in self.notes())
-        out = self.cli("zincir", "birlestir", ids[-1], json_out=True)
-        self.assertTrue(out["dry_run"])
-        self.assertEqual(out["length"], 6)
-        self.assertEqual(out["supersedes"], sorted(ids))
+        conn = index.connect(self.root)
+        try:
+            pl = zincir.plan(conn, ids[-1])
+        finally:
+            conn.close()
+        self.assertEqual(pl["length"], 6)
+        self.assertEqual(pl["supersedes"], sorted(ids))
         self.assertEqual(sorted(p.name for p in self.notes()), before)
         self.assertEqual(len(self.warn()), 1)
+
+    def test_removed_cli_command_is_tolerated(self):
+        self.assertEqual(self.cli("zincir", "birlestir", "x"), "")
 
     def test_apply_collapses_without_touching_old_records(self):
         ids = self.chain(6)
         old = {p: p.read_bytes() for p in self.notes()}
-        self.cli("zincir", "birlestir", ids[-1], "--uygula")
+        self.assertEqual(self.gece(), [ids[-1]])
         for p, b in old.items():  # eski kayıtlar birebir yerinde
             self.assertEqual(p.read_bytes(), b, p)
         conn = index.connect(self.root)
@@ -91,13 +101,12 @@ class Zincir(VaultCase):
         # Eski halkanın okuması zincirin ucuna çözülür.
         show = self.cli("show", ids[0], json_out=True)
         self.assertEqual(show["derived"]["latest"], [{"id": new[0], "state": "active"}])
-        # Yeniden uygulamak bir şey yazmaz.
-        again = self.cli("zincir", "birlestir", new[0], "--uygula", json_out=True)
-        self.assertTrue(again.get("already"))
+        # Yeniden çalışmak bir şey yazmaz.
+        self.assertEqual(self.gece(), [])
 
     def test_chain_grows_again_after_collapse_warns_again(self):
         ids = self.chain(6)
-        self.cli("zincir", "birlestir", ids[-1], "--uygula")
+        self.gece()
         conn = index.connect(self.root)
         try:
             head = [n for n, s in index.validity(conn).items() if s == "active"][0]
@@ -135,9 +144,12 @@ class Zincir(VaultCase):
 
     def test_refuses_non_head_and_inactive(self):
         ids = self.chain(3)
-        err = self.cli("zincir", "birlestir", ids[0], code=1)
-        self.assertEqual(err, "")
-        self.cli("zincir", "birlestir", "yok-boyle-kayit", code=1)
+        conn = index.connect(self.root)
+        try:
+            self.assertIn("etkin değil", zincir.plan(conn, ids[0])["error"])
+            self.assertIn("bilinmeyen", zincir.plan(conn, "yok-boyle-kayit")["error"])
+        finally:
+            conn.close()
 
     def test_lesson_mapping_and_user_record_preserved(self):
         # Kullanıcı dersi: metin/alıntı birebir kopyalanır, kullanıcının sözü kalır (S-98 `konu ata` gibi).
@@ -151,10 +163,13 @@ class Zincir(VaultCase):
             self.assertEqual(r.status, "written", r.reason)
             prev = r.id
             ids.append(r.id)
-        out = self.cli("zincir", "birlestir", ids[-1], "--uygula", json_out=True)
-        (res,) = out
-        self.assertEqual(res["status"], "written", res)
-        show = self.cli("show", res["id"], json_out=True)
+        self.assertEqual(self.gece(), [ids[-1]])
+        conn = index.connect(self.root)
+        try:
+            (new,) = [n for n, s in index.validity(conn).items() if s == "active"]
+        finally:
+            conn.close()
+        show = self.cli("show", new, json_out=True)
         self.assertEqual(show["meta"]["authored_by"], "user")
         self.assertEqual(show["meta"]["pattern"], "p")
 
@@ -163,12 +178,13 @@ class Zincir(VaultCase):
             self.w(draft(f"Sürüm 0.{i}.", entity="motor", attribute="surum", source={"type": "tool", "ref": f"t:{i}"}),
                    now=_t(i))
         self.assertEqual(self.warn(), [])
-        out = self.cli("zincir", json_out=True)
-        self.assertEqual(out["deep"], [])
+        conn = index.connect(self.root)
+        try:
+            self.assertEqual(zincir.chains(conn)["deep"], [])
+        finally:
+            conn.close()
 
     def test_keyed_timeline_merge_says_why(self):
-        # 0.85→main denemesi: aynı entity/attribute ile açıkça --supersedes zinciri "hiçbir kaydı geçersiz
-        # kılmıyor" diyordu; kayıt eskiyi geçersiz kılıyor, yalnız sayılmıyor.
         prev = None
         for i in range(6):
             d = draft(f"Kapı kodu {i} kodx{i}", entity="kapi", attribute="kod", source={"type": "tool", "ref": f"k:{i}"})
@@ -176,19 +192,27 @@ class Zincir(VaultCase):
                 d.supersedes = [prev]
             (r,) = self.w(d, now=_t(i))
             prev = r.id
-        env = {**os.environ, "BELLEK_VAULT": str(self.root)}
-        env.pop("CLAUDECODE", None)
-        r = subprocess.run([sys.executable, str(BIN), "zincir", "birlestir", prev], capture_output=True, text=True,
-                           timeout=120, env=env, stdin=subprocess.DEVNULL)
-        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("zaman çizgisi", r.stderr)
-        self.assertNotIn("hiçbir kaydı", r.stderr)
+        conn = index.connect(self.root)
+        try:
+            err = zincir.plan(conn, prev)["error"]
+        finally:
+            conn.close()
+        self.assertIn("zaman çizgisi", err)
+        self.assertNotIn("hiçbir kaydı", err)
 
     def test_list_reports_deep_heads(self):
         ids = self.chain(6)
         self.chain(2, word="kisa")
-        out = self.cli("zincir", json_out=True)
+        conn = index.connect(self.root)
+        try:
+            out = zincir.chains(conn)
+        finally:
+            conn.close()
         self.assertEqual([d["id"] for d in out["deep"]], [ids[-1]])
         self.assertEqual(out["deep"][0]["members"], 5)
-        txt = self.cli("zincir", "--esik", "2")
-        self.assertIn(ids[-1], txt)
+
+    def test_night_run_merges(self):
+        from bellek import night
+        ids = self.chain(6)
+        summary = night.run(self.root, _t(55))
+        self.assertEqual(summary["zincir"], [ids[-1]])

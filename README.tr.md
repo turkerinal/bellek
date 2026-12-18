@@ -183,12 +183,9 @@ bellek task add "Holdout v2 üret" --due 2026-11-20
 bellek task done <id>
 bellek show <id> [@kısa ...]                         # en çok 10 kimlik tek çağrıda; verilen sırayla, yinelenen bir kez (S-89)
 bellek dispute <id> --reason "yanlış ölçüm"          # dosya değişmez, karar kaydı yazılır
-bellek zincir [--esik 5]                              # 5+ halkalı supersede zincirleri, baş kayda göre (salt okunur)
-bellek zincir birlestir <baş> [--uygula]              # başı yeni kayıt olarak yazar, eski halkaların hepsini doğrudan supersede eder (--uygula yoksa yalnız plan)
 bellek card                                           # oturum kartını gör
 bellek card --breakdown [--short-ids off]             # kartın karakter dökümü: önek/kimlik/metin payı (S-88/S-107)
-bellek receipt --summary "Sonuç" --ref src/x.py --learned "Tek cümle öğrenim"
-bellek recap --days 7 && bellek views                 # son olaylar, current/ görünümleri
+bellek recap --days 7                                 # son olaylar
 bellek prefs ekonomik                                 # normal | ekonomik | manuel
 bellek prefs --short-ids off                          # kart ve kanca bağlamında kısa kimlik [@xxxx] (varsayılan açık; show/dispute/archive/restore/unut/task çözer)
 bellek prefs --dikkat off                             # oturum kartındaki bekleyen dikkat satırını kapat (varsayılan açık; ya da prefs.json'da `"dikkat": false`)

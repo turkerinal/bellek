@@ -16,7 +16,7 @@ from pathlib import Path
 
 from . import index, textnorm
 
-MARK = "<!-- bellek:türetilmiş görünüm — elle düzenleme; `bellek views` yeniden üretir -->"
+MARK = "<!-- bellek:türetilmiş görünüm — elle düzenleme; her tur sonunda yeniden üretilir -->"
 
 
 def _rows(root: Path):

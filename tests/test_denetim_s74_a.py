@@ -161,17 +161,6 @@ class Cli(VaultCase):
         self.assertEqual(r.returncode, 1)
         self.assertNotIn("Traceback", r.stderr)
 
-    def test_a9_export_bozuk_not_atlar(self):  # A-9
-        self.cli("write", "--kind", "fact", "--text", "dışa aktarılacak kayıt", "--source-type", "tool", "--ref", "x:1")
-        bad = self.root / "notes" / "2026" / "01"
-        bad.mkdir(parents=True, exist_ok=True)
-        (bad / "2026-01-01-bozuk.md").write_text("frontmatter yok", encoding="utf-8", newline="")
-        (bad / "2026-01-02-ikili.md").write_bytes(b"\xff\xfe bozuk")
-        r = self.cli("export")
-        self.assertNotIn("Traceback", r.stderr)
-        self.assertIn("dışa aktarılacak", r.stdout)
-        self.assertEqual(r.returncode, 1)
-
     def test_a11_kinds_kirpilir_ve_denetlenir(self):  # A-11
         self.assertEqual(self.cli("recall", "deneme", "--kinds", "fact, lesson").returncode, 0)
         r = self.cli("recall", "deneme", "--kinds", "yokturbu")

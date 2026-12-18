@@ -36,7 +36,6 @@ _BELGESIZ_IZINLI = {
     "ortak": "setup/install'ın kurduğu ortak MCP/skill düzeni",
     "night": "gece turunun kendisi; zamanlayıcı çalıştırır",
     "proposals": "gece önerileri; kart ve onay kanalı yönetir",
-    "export": "tam JSONL dökümü; ileri düzey",
     "git": "setup/github kur git takibini kendisi açar; doctor `git init` önerir",
     "gate": "kapı kararı; kancaların iç aracı",
     "skill": "gece turu prosedür kayıtlarından SKILL.md üretir; elle gerekmez",
@@ -44,7 +43,6 @@ _BELGESIZ_IZINLI = {
     "archive": "kart/ajan kimlikle kullanır; kısa kimlik notunda adı geçer",
     "restore": "archive'ın tersi",
     "unut": "çıktısı kendi kullanımını anlatır",
-    "zincir liste": "varsayılan eylem; `bellek zincir` ile belgelenmiş",
     "is liste": "varsayılan eylem; `bellek is` ile belgelenmiş",
     "cihaz durum": "varsayılan eylem; `bellek cihaz` ile belgelenmiş",
     "hata liste": "varsayılan eylem; `bellek hata` ile belgelenmiş",
@@ -275,19 +273,19 @@ class BelgeKomutlari(unittest.TestCase):
 
 class KirikBoru(unittest.TestCase):
     def test_okuyan_erken_kapanirsa_sessiz_cikar(self):
-        # `bellek export | head`: okuyan kapanınca yığın izi ya da "beklenmeyen iç hata" kaydı olmamalı.
+        # `bellek recap | head`: okuyan kapanınca yığın izi ya da "beklenmeyen iç hata" kaydı olmamalı.
         class Kapali(io.StringIO):
             def write(self, s):
                 raise BrokenPipeError(32, "Broken pipe")
 
         err = io.StringIO()
         with contextlib.redirect_stdout(Kapali()), contextlib.redirect_stderr(err):
-            orijinal = cli.cmd_export
+            orijinal = cli.cmd_recap
             try:
-                cli.cmd_export = lambda args: print("{}") or 0
-                rc = cli.main(["export"])
+                cli.cmd_recap = lambda args: print("{}") or 0
+                rc = cli.main(["recap"])
             finally:
-                cli.cmd_export = orijinal
+                cli.cmd_recap = orijinal
         self.assertEqual(rc, 141)
         self.assertEqual(err.getvalue(), "")
 
