@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.104.1 — 2026-12-18
+
+- **Removed commands no longer stop the caller (S-160):** `kasa`, `sistem`, `serve`, `import-vault`, `backfill`,
+  `advise`, `ders sina`, `skill denetle` and `karar sina` print one line (removed in 0.104.0, nothing done, what to use
+  instead) and exit 0, so an old script or agent keeps going. `--sistem-kontrol` is ignored with a note.
+- **Typos:** an unknown command now names the closest one (`recal` → `./bellek recall`); it still exits 2.
+
 ## 0.104.0 — 2026-12-18
 
 Simplification, part 1: nine unused parts removed (S-159). Records and settings are untouched.

@@ -4843,9 +4843,68 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
+# Kaldırılan komutlar (S-160): çağıran betik ya da ajan durmasın; bilgi verilir, hiçbir şey yapılmaz, çıkış 0.
+KALDIRILAN_KOMUTLAR = {
+    "kasa": "kasa olduğu yerde çalışır; taşıma gerekmez",
+    "sistem": "vektör durumu için `./bellek vektor durum`",
+    "serve": "yerel sunucu yok; vektör sunucusu için `./bellek vektor serve`",
+    "import-vault": "kayıt eklemek için `./bellek write`",
+    "backfill": "oturum özetleri tur sonunda kendiliğinden yazılır",
+    "advise": "ikinci görüş için `./bellek devret --review`",
+}
+KALDIRILAN_ALT = {
+    ("ders", "sina"): "ders denetimi için `./bellek ders denetle`",
+    ("skill", "denetle"): "skill dosyalarını üretmek için `./bellek skill`",
+    ("karar", "sina"): "ikinci görüş için `./bellek devret --review`; bayat kararlar için `./bellek karar denetle`",
+}
+KALDIRILAN_SECENEKLER = {"--sistem-kontrol": 1}  # seçenek: ardından gelen değer sayısı
+
+
+def _kaldirilan(argv: list[str]) -> tuple[list[str], int | None]:
+    """Kaldırılan komutu ya da seçeneği yakala: ileti ver, işi durdurma (S-160)."""
+    if not argv:
+        return argv, None
+    cmd = argv[0]
+    alt = argv[1] if len(argv) > 1 else None
+    yerine = KALDIRILAN_ALT.get((cmd, alt)) if alt else None
+    ad = f"{cmd} {alt}" if yerine else cmd
+    yerine = yerine or KALDIRILAN_KOMUTLAR.get(cmd)
+    if yerine:
+        print(f"bellek: `{ad}` 0.104.0'da kaldırıldı, hiçbir şey yapılmadı; {yerine}", file=sys.stderr)
+        return argv, 0
+    kalan, i = [], 0
+    while i < len(argv):
+        a = argv[i]
+        ad = a.split("=", 1)[0]
+        if ad in KALDIRILAN_SECENEKLER:
+            print(f"bellek: `{ad}` 0.104.0'da kaldırıldı, yok sayıldı", file=sys.stderr)
+            i += 1 if "=" in a else 1 + KALDIRILAN_SECENEKLER[ad]
+            continue
+        kalan.append(a)
+        i += 1
+    return kalan, None
+
+
+def _komut_oner(argv: list[str], parser: argparse.ArgumentParser) -> None:
+    """Bilinmeyen komutta en yakın komutu öner (yazım hatası); argparse hatası yine çıkar."""
+    if not argv or argv[0].startswith("-"):
+        return
+    import difflib
+    komutlar = [a for act in parser._actions if isinstance(act, argparse._SubParsersAction) for a in act.choices]
+    if argv[0] in komutlar:
+        return
+    yakin = difflib.get_close_matches(argv[0], komutlar, n=1, cutoff=0.6)
+    if yakin:
+        print(f"bellek: `{argv[0]}` diye bir komut yok; bunu mu demek istediniz: `./bellek {yakin[0]}`",
+              file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     _io.utf8_stdio()
     argv = list(sys.argv[1:] if argv is None else argv)
+    argv, rc = _kaldirilan(argv)
+    if rc is not None:
+        return rc
     if argv and argv[0] == "hook":
         from .hosts import hook  # BELLEK_KANCA=0 denetimi hook.handle'da: PreToolUse kapısı onunla kapanmaz (G-03)
         return hook.main(argv[1:])
@@ -4854,7 +4913,9 @@ def main(argv: list[str] | None = None) -> int:
         return onay.main(argv[1:])
     if argv and argv[0] in ("mcp-kopru", "mcp-baslik"):
         return _mcp_yardimci(argv[0], argv[1:])
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    _komut_oner(argv, parser)
+    args = parser.parse_args(argv)
     if args.cmd == "task":
         if args.op == "add":
             args.text = args.text_or_id
