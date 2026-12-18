@@ -148,7 +148,9 @@ function tracker(parentOf, cwd, onEvict = () => {}) {
         await send("PostToolUse", id, { tool_name: tool, tool_input: { command: args.command }, plugin_dev: 1 })
       }
     },
-    async compact(id) { const s = get(id); if (s) await start(s, id, "compact") },
+    // S-165: OpenCode girdileri (kart dahil) sıkıştırmada korunur (ölçüm 2026-12-19); kart yeniden istenmez,
+    // yalnız oturumun ilgili-kayıt tekrar süzgeci sıfırlanır (PreCompact).
+    async compact(id) { const s = get(id); if (s) await send("PreCompact", id) },
     async stop(id) {
       const s = get(id)
       if (!s || !s.awaitingStop) return

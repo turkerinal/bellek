@@ -452,6 +452,12 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
             st["started"] = now
         if host == "agy":
             st["card_sent"] = True
+        if host == "opencode" and payload.get("source") != "compact" and st.get("kart"):
+            # S-165 (ölçüm 2026-12-19): OpenCode kartı kalıcı bir girdide tutar; sunucu yeniden başlayınca eklenti kartı
+            # yeniden ister ve DEĞİŞEN kart konuşmaya yeni ileti olarak eklenir (bir oturumda 85 kez). Oturumun kartı
+            # bir kez kurulur; aynı oturum aynı metni alır, girdi değişmez.
+            session.save(root, st)
+            return _emit_card(host, event, st["kart"], st.get("kart_oturum") or inject.session_block(key))
         try:
             index.catch_up(root, now)
         except Exception as e:  # noqa: BLE001 — fail-open: kart yine de girer
@@ -481,6 +487,8 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
         text += "\n\n" + rules
         _guncelleme_kontrol(root, now)  # S-121: bildirim kartın sonuna DEĞİL, ilk tur bağlamının başına girer
         _openchamber_oto(root, now)  # S-123: OpenChamber/OpenCode fark edilince önerilen ayarlar kendiliğinden
+        if host == "opencode":
+            st["kart"], st["kart_oturum"] = text, sess
         session.save(root, st)
         return _emit_card(host, event, text, sess)
 

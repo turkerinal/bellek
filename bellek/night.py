@@ -257,14 +257,20 @@ def run(root: Path, now: str, dry_run: bool = False) -> dict:
         if all(r.status in ("written", "noop") for r in res):
             applied.append(meta["id"])
             os.replace(p, Path(root) / "proposals" / ".expired" / p.name)
-    from . import skill
+    from . import skill, zincir
+    try:
+        zincirler = zincir.birlestir_otomatik(root, now)  # S-165: doctor uyarısı yerine kendiliğinden
+    except Exception as e:  # noqa: BLE001 — fail-open: zincir birleştirme arızası gece turunu düşürmez, sayılır
+        print(f"bellek: gece zincir birleştirmesi atlandı: {type(e).__name__}: {e}", file=sys.stderr)
+        audit.count(root, now, "failopen_total", where="night:zincir", error=type(e).__name__)
+        zincirler = []
     skills = skill.sync(root, now)
     sessions = prune_sessions(root, now)
     open_n = len(list_proposals(root))
     audit.count(root, now, "proposals_open", value=open_n)
     dikkat = _update_dikkat(root, now)
     summary = {"expired": expired, "proposed": made, "applied": applied, "blocked": blocked,
-               "skills": skills, "open": open_n, "sessions_pruned": len(sessions), "dikkat": dikkat}
+               "skills": skills, "zincir": zincirler, "open": open_n, "sessions_pruned": len(sessions), "dikkat": dikkat}
     audit.log_event(root, now, {"turn_id": f"night-{now}", "op": "night", "id": f"night-{now[:10]}",
                                 "path": "proposals/", "content_hash": "-", "policy_sha256": gate.policy_sha256(root),
                                 "summary": json.dumps(summary, ensure_ascii=False, sort_keys=True)})

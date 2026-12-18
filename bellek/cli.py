@@ -426,69 +426,6 @@ def _topic_rows(conn):
             if st.get(r["id"]) == "active"]
 
 
-def cmd_zincir(args) -> int:
-    """S-138 süpersede zincirleri: `zincir` ölçer (salt okunur), `zincir birlestir <baş>` başı aynı içerikle
-    yeniden yazıp bütün eski halkaları doğrudan geçersiz kılan planı gösterir; yalnız `--uygula` yazar.
-    Hiçbir eski kayıt dosyası değişmez ya da silinmez."""
-    from . import zincir
-    root = find_vault(args.vault)
-    conn = index.connect(root)
-    try:
-        if args.op != "birlestir":
-            res = zincir.chains(conn, threshold=args.esik)
-            lines = [f"zincir başı {res['heads']} · elle kenar {res['edges']} · uzunluk dağılımı "
-                     + ", ".join(f"{k}:{v}" for k, v in res["length_dist"].items())]
-            for d in res["deep"]:
-                lines.append(f"  {d['length']:>3}  {d['id']}  ({d['kind']}, {d['state']}, {d['members']} eski halka)")
-            if not res["deep"]:
-                lines.append(f"  eşik ({res['threshold']}) ve üstü zincir yok")
-            if res["collapsed"]:
-                lines.append(f"birleşik (tek tarihçe kenarı): {len(res['collapsed'])}")
-            if res["cycle"]:
-                lines.append(f"döngü: {', '.join(res['cycle'][:10])}")
-            if res["deep"]:
-                lines.append("tek tarihçe kenarına indirmek için: bellek zincir birlestir <baş> (kuru çalıştırma; --uygula yazar)")
-            _out(args, res, "\n".join(lines))
-            return 0
-        if not args.id:
-            print("bellek: kullanım: bellek zincir birlestir <baş-id> [--uygula]", file=sys.stderr)
-            return 2
-        try:
-            head = _resolve_one(root, args.id)
-        except Exception as e:  # noqa: BLE001 — kısa kimlik çözülemedi (belirsiz ya da yok): tahmin yok
-            print(f"bellek: kimlik çözülemedi: {e}", file=sys.stderr)
-            return 1
-        pl = zincir.plan(conn, head)
-    finally:
-        conn.close()
-    if "error" in pl:
-        if pl.get("already"):
-            _out(args, pl, f"değişiklik yok: {pl['error']}")
-            return 0
-        print(f"bellek: {pl['error']}", file=sys.stderr)
-        return 1
-    meta, body, _ = vault.read_note(root, head)
-    summary = (f"baş: {head} ({pl['kind']}) · uzunluk {pl['length']} → {pl['after']} · "
-               f"{len(pl['members'])} eski halka tek tarihçe kenarına iner\n"
-               f"yeni kayıt başın metnini, kaynağını ve yazarını birebir taşır; eski kayıt dosyaları değişmez, silinmez")
-    if not args.uygula:
-        _out(args, pl | {"dry_run": True}, summary + "\n" + "\n".join(f"  geçersiz kılınacak: {m}" for m in pl["supersedes"])
-             + "\nkuru çalıştırma: hiçbir şey yazılmadı (uygulamak için --uygula)")
-        return 0
-    src = {k: meta["source"][k] for k in ("type", "ref", "quote") if meta["source"].get(k)}
-    extra = {k: meta[k] for k in zincir.RESTATE_FIELDS if meta.get(k) not in (None, "", [])}
-    extra["valid_from"] = meta["valid_from"]
-    extra["_zincir_birlestir"] = True
-    if meta.get("authored_by") == "user":
-        extra["_user_verified"] = True  # metin ve alıntı birebir kopyadır, yeni iddia yoktur (S-98 `konu ata` gibi)
-    dr = vault.Draft(kind=meta["kind"], text=meta["text"], source=src, scope=meta["scope"], body=body,
-                     agent=meta.get("agent"), entity=meta.get("entity"), attribute=meta.get("attribute"),
-                     supersedes=pl["supersedes"], authored_by=meta.get("authored_by") or "agent", extra=extra)
-    if not args.json:
-        print(summary)
-    return _do_write(root, [dr], args)
-
-
 def cmd_konu(args) -> int:
     """S-98 konu katmanı: `konu` listeler, `konu oner` konusuz kayda konu önerir (yazmaz), `konu ata` atar."""
     from . import inject
@@ -909,32 +846,6 @@ def cmd_task(args) -> int:
     return 0
 
 
-def cmd_receipt(args) -> int:
-    """Oturum sonucu: kaynak bağlantılı episode (+ isteğe bağlı öğrenim kaydı)."""
-    root = find_vault(args.vault)
-    summary = Path(args.summary_file).read_text(encoding="utf-8") if args.summary_file else (args.summary or "")
-    if not summary.strip():
-        print("bellek: --summary ya da --summary-file gerekli", file=sys.stderr)
-        return 2
-    first = summary.strip().splitlines()[0][:500]
-    refs = list(args.ref or [])
-    for r in refs:
-        if not (root / r).exists() and not Path(r).expanduser().exists():
-            print(f"bellek: --ref yok: {r}", file=sys.stderr)
-            return 2
-    links = [u for u in (args.link or []) if u.startswith(("http://", "https://"))]
-    body = summary.strip() + ("\n\n## Kaynaklar\n" + "\n".join(f"- {x}" for x in refs + links) if refs or links else "")
-    sess = args.session or "manuel"
-    drafts = [vault.Draft(kind="episode", text=first, body=body, scope=_scope(args, root),
-                          source={"type": "tool", "ref": f"bellek-receipt:{sess}:{utcnow()}"},
-                          extra={"evidence": refs + links} if refs or links else {})]
-    if args.learned:
-        drafts.append(vault.Draft(kind="fact", text=args.learned[:500], scope=_scope(args, root),
-                                  source={"type": "tool", "ref": f"bellek-receipt:{sess}:ogrenim"},
-                                  extra={"tags": ["ogrenim"], **({"evidence": refs + links} if refs or links else {})}))
-    return _do_write(root, drafts, args)
-
-
 def cmd_recap(args) -> int:
     from . import views
     root = find_vault(args.vault)
@@ -942,12 +853,6 @@ def cmd_recap(args) -> int:
     _out(args, items, "\n".join(f"{i['created'][:16].replace('T', ' ')} · {i['kind']}"
                                  + (f"[{i['task_state']}]" if i["task_state"] else "") + f" · {i['text']}"
                                  + ("" if i["state"] == "active" else f" ({i['state']})") for i in items) or "(kayıt yok)")
-    return 0
-
-
-def cmd_views(args) -> int:
-    from . import views
-    _out(args, views.build(find_vault(args.vault)))
     return 0
 
 
@@ -2625,28 +2530,6 @@ def cmd_install(args) -> int:
     _engine_commit(root, utcnow(), f"bellek: install {' '.join(args.host)}" + (" --uninstall" if args.uninstall else ""),
                    pre, host_writes)
     return 0
-
-
-def cmd_export(args) -> int:
-    root = find_vault(args.vault)
-    from . import frontmatter
-    conn = index.connect(root)
-    try:
-        st = index.validity(conn)
-    finally:
-        conn.close()
-    bozuk = 0
-    for p in index.note_paths(root):
-        try:
-            meta, body = frontmatter.parse(p.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, frontmatter.FrontmatterError) as e:
-            print(f"bellek: {p.name} dışa aktarılamadı ({type(e).__name__}); atlandı", file=sys.stderr)
-            bozuk += 1
-            continue
-        if st.get(meta.get("id")) == "forgotten":  # unutulan metin dışa da sızmaz (S-58)
-            continue
-        print(json.dumps({**meta, "body": body}, ensure_ascii=False, sort_keys=True))
-    return 1 if bozuk else 0
 
 
 def _autocommit(root: Path, now: str, message: str) -> dict:
@@ -4394,13 +4277,6 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("ids", nargs="*")
     s.add_argument("--konu")
 
-    s = p("zincir", cmd_zincir, "süpersede zincirleri: liste (varsayılan; salt okunur) | birlestir <baş> "
-                                "(kuru çalıştırma; --uygula yazar) (S-138)")
-    s.add_argument("op", nargs="?", choices=("liste", "birlestir"))
-    s.add_argument("id", nargs="?")
-    s.add_argument("--esik", type=int, help="liste: bu uzunluk ve üstü (varsayılan chain_depth_warn)")
-    s.add_argument("--uygula", action="store_true", help="birlestir: planı yaz (yoksa yalnız gösterir)")
-
     s = p("extra", cmd_extra, "isteğe bağlı ek paketler: guncelle | liste | ara <sözcük...> | goster <ad> | kur <ad> | otomatik")
     s.add_argument("op", choices=("guncelle", "liste", "ara", "goster", "kur", "otomatik"))
     s.add_argument("ad", nargs="?")
@@ -4422,17 +4298,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--scope")
     s.add_argument("--all", action="store_true")
 
-    s = p("receipt", cmd_receipt, "oturum sonucunu kaynaklarıyla kaydet")
-    s.add_argument("--summary")
-    s.add_argument("--summary-file")
-    s.add_argument("--ref", action="append")
-    s.add_argument("--link", action="append")
-    s.add_argument("--learned", help="kalıcı öğrenim (tek cümle)")
-    s.add_argument("--session")
-    s.add_argument("--scope")
     s = p("recap", cmd_recap, "son N günün olayları")
     s.add_argument("--days", type=int, default=7)
-    p("views", cmd_views, "current/ insan görünümlerini üret")
     s = p("prefs", cmd_prefs, "bağlam modu: normal | ekonomik | manuel")
     s.add_argument("mode", nargs="?", choices=("normal", "ekonomik", "manuel"))
     s.add_argument("--short-ids", choices=("on", "off"), help="kartta ve kanca bağlamında kısa kimlik [@xxxx] (S-88/S-107; varsayılan açık)")
@@ -4570,7 +4437,6 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--host", action="append", choices=("claude", "codex", "opencode", "agy", "antigravity", "hermes", "kiro", "pi", "omp"))
     s.add_argument("--portable", action="store_true", help="gömülü motoru ve göreli yolları kullan")
     s.add_argument("--uninstall", action="store_true")
-    p("export", cmd_export, "tüm kayıtları JSONL olarak dök")
     s = p("commit", cmd_commit, "vault'u git'e işle (yazma kilidi altında)")
     s.add_argument("-m", "--message")
     s.add_argument("--onayla", nargs="+", metavar="YOL",
@@ -4708,6 +4574,11 @@ KALDIRILAN_KOMUTLAR = {
     "advise": "ikinci görüş için `./bellek devret --review`",
     "kullanim": ("0.106.0", "kayıtların karta girip girmediğini `./bellek doctor` ve `./bellek status` gösterir"),
     "github-yaz": ("0.106.0", "aynı iş için `./bellek iste --neden \"<neden>\" -- <komut>`"),
+    "zincir": ("0.107.0", "uzun süpersede zincirlerini gece turu kendiliğinden tek tarihçe kenarına indirir"),
+    "receipt": ("0.107.0", "iş sonucu için `./bellek write --kind episode --text \"<sonuç>\"`; kayıt yazılmayan oturumun "
+                           "özeti kendiliğinden yazılır"),
+    "views": ("0.107.0", "current/ görünümleri her tur sonunda kendiliğinden üretilir"),
+    "export": ("0.107.0", "kayıtlar notes/ altında düz Markdown; yedek için `./bellek backup`"),
     "ses": ("0.106.0", "seslendirme artık `ses` ek paketidir (`./bellek extra goster ses`); kurulu sunucu çalışmaya "
                        "devam eder"),
 }
@@ -4798,7 +4669,7 @@ def main(argv: list[str] | None = None) -> int:
     except KeyError as e:
         print(f"bellek: bulunamadı: {e}", file=sys.stderr)
         return 1
-    except BrokenPipeError:  # `bellek export | head`: okuyan erken kapandı; ileti yok, çıkışta yeniden patlamasın
+    except BrokenPipeError:  # `bellek recap | head`: okuyan erken kapandı; ileti yok, çıkışta yeniden patlamasın
         try:
             devnull = os.open(os.devnull, os.O_WRONLY | _io.O_BINARY)
             os.dup2(devnull, sys.stdout.fileno())

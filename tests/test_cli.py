@@ -87,11 +87,10 @@ class Cli(VaultCase):
         self.assertEqual(self.run_cli("task", "list", json_out=True), [])
         self.assertEqual(self.run_cli("task", "list", "--all", json_out=True)[0]["task_state"], "done")
         (self.root / "x.py").write_text("print(1)\n", encoding="utf-8", newline="")
-        self.run_cli("receipt", "--summary", "İş bitti\nayrıntı", "--ref", "x.py", "--learned", "Kanıtla kapat")
+        self.run_cli("write", "--kind", "episode", "--text", "İş bitti")
         recap = self.run_cli("recap", "--days", "3650", json_out=True)
         self.assertTrue(any(r["kind"] == "episode" and r["text"] == "İş bitti" for r in recap))
-        self.run_cli("receipt", "--summary", "olmayan", "--ref", "yok.py", code=2)
-        self.assertGreater(self.run_cli("views", json_out=True)["pages"], 3)
+        self.assertEqual(self.run_cli("receipt", "--summary", "x"), "")  # S-165: kaldırıldı, iş durmaz
         self.assertEqual(self.run_cli("prefs", "ekonomik", json_out=True)["card_chars"], 1200)
 
     def test_task_add_body_kept_through_state_change(self):
@@ -120,8 +119,6 @@ class Cli(VaultCase):
         self.run_cli("backup", "--out", str(arc))
         res = self.run_cli("canary", str(arc), "--target", str(self.tmp / "geri"), json_out=True)
         self.assertEqual(res["verdict"], "green")
-        lines = [json.loads(x) for x in self.run_cli("export").splitlines()]
-        self.assertEqual(len(lines), 2)
 
     def test_gate_and_projects(self):
         self.run_cli("gate", "notes/2026/11/a.md", code=1)

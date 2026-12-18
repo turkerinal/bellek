@@ -8,7 +8,7 @@ kalır (`bellek show <eski-id>` hâlâ açılır, `recall --as-of` eskisini bulu
 - Eşik (`chain_depth_warn`) değişmez; döngü ayrı işaretlenir ve ayrıca bildirilir, birleştirilemez.
 - Birleştirilmiş baş, zincirin geri kalanını doğrudan kapsadığı için derinliği 2 sayılır (kendisi + tek
   tarihçe kenarı). Ondan sonra eklenen her elle halka yeniden sayılır: zincir tekrar uzarsa uyarı geri gelir.
-- Birleştirme bir kayıttır (yazan, zaman, kaynak), kendiliğinden yapılmaz: `bellek zincir birlestir <baş>`
+- Birleştirme bir kayıttır (yazan, zaman, kaynak); S-165'ten beri gece turu eşik üstü zincirleri kendiliğinden birleştirir
   varsayılan kuru çalıştırmadır; yalnız `--uygula` yazar.
 
 Derinlik yalnız elle kurulan (`--supersedes`) ya da anahtarı farklı kayıtları bağlayan halkaları sayar;
@@ -186,3 +186,38 @@ def plan(conn: sqlite3.Connection, head: str) -> dict:
         return {"error": f"{head} zaten tek tarihçe kenarıyla birleşik (uzunluk {dep})", "already": True}
     return {"head": head, "kind": row["kind"], "length": dep, "after": 2, "members": members,
             "supersedes": sorted({head, *members})}
+
+
+def draft(root, head: str, pl: dict):
+    """Planın yazım taslağı: baş AYNI metin, kaynak ve yazarla yeniden yazılır, bütün eski halkaları doğrudan
+    geçersiz kılar. Hiçbir eski kayıt dosyası değişmez ya da silinmez."""
+    from . import vault
+    meta, body, _ = vault.read_note(root, head)
+    src = {k: meta["source"][k] for k in ("type", "ref", "quote") if meta["source"].get(k)}
+    extra = {k: meta[k] for k in RESTATE_FIELDS if meta.get(k) not in (None, "", [])}
+    extra["valid_from"] = meta["valid_from"]
+    extra["_zincir_birlestir"] = True
+    if meta.get("authored_by") == "user":
+        extra["_user_verified"] = True  # metin ve alıntı birebir kopyadır, yeni iddia yoktur (S-98 `konu ata` gibi)
+    return vault.Draft(kind=meta["kind"], text=meta["text"], source=src, scope=meta["scope"], body=body,
+                       agent=meta.get("agent"), entity=meta.get("entity"), attribute=meta.get("attribute"),
+                       supersedes=pl["supersedes"], authored_by=meta.get("authored_by") or "agent", extra=extra)
+
+
+def birlestir_otomatik(root, now: str) -> list[str]:
+    """S-165: eşik ve üstü bütün zincirleri gece turunda tek tarihçe kenarına indirir (anlam aynen korunur: baş
+    birebir yeniden yazılır). Döngü ve hatalı plan atlanır. Birleştirilen başların listesi döner."""
+    from . import vault
+    conn = index.connect(root)
+    try:
+        plans = [(d["id"], plan(conn, d["id"])) for d in chains(conn)["deep"]]
+    finally:
+        conn.close()
+    done = []
+    for head, pl in plans:
+        if "error" in pl:
+            continue
+        res = vault.write(root, [draft(root, head, pl)], now=now, turn_id=f"night-zincir-{now}", session="")
+        if all(r.status in ("written", "noop") for r in res):
+            done.append(head)
+    return done

@@ -232,8 +232,8 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
         # (sürüm 0.4.8 → 0.4.9 → …): uzunluğu kusur değildir, sayılmaz. Yalnız elle kurulan
         # (`--supersedes`) ya da anahtarı farklı kayıtları bağlayan halkalar derinliğe girer.
         # S-138: uyarı zincirin BAŞINI (en yeni, düzeltilecek halka) adlandırır, eski ara halkaları değil; eşik
-        # ve döngü denetimi aynıdır. Başı bütün eski halkaları doğrudan kapsayan zincir (`bellek zincir
-        # birlestir`, tek tarihçe kenarı) 2 sayılır; sonra eklenen her elle halka yeniden sayılır.
+        # ve döngü denetimi aynıdır. Başı bütün eski halkaları doğrudan kapsayan zincir (gece turunun
+        # birleştirmesi, tek tarihçe kenarı) 2 sayılır; sonra eklenen her elle halka yeniden sayılır.
         from . import zincir
         zc = zincir.chains(conn)
         max_depth = zc["threshold"]
@@ -243,10 +243,8 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
         if zc["deep"]:
             heads = [f"{d['id']} ({d['length']})" for d in zc["deep"][:5]]
             more = f" +{len(zc['deep']) - 5}" if len(zc["deep"]) > 5 else ""
-            report["warnings"].append(
-                f"süpersede zinciri ≥{max_depth}: {len(zc['deep'])} zincir, baş (uzunluk): {', '.join(heads)}{more} "
-                "(elle inceleme önerilir; ayrıntı `bellek zincir`, tek tarihçe kenarına indirmek için "
-                "`bellek zincir birlestir <baş>` — varsayılan kuru çalıştırma, kayıt silmez)")
+            # S-165: uyarı değil bilgi; gece turu zinciri kendisi tek tarihçe kenarına indirir (kayıt silmez).
+            report["info"]["supersede_chains"]["heads"] = heads + ([more.strip()] if more else [])
         if zc["cycle"]:
             report["warnings"].append(f"süpersede döngüsü: {zc['cycle'][:5]} (elle inceleme önerilir)")
         # 7. kaynak çürümesi
