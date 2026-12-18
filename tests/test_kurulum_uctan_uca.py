@@ -84,7 +84,7 @@ def _clean_env(home: Path, bindir: Path | None = None) -> dict[str, str]:
         path_val = os.pathsep.join(path_parts)
     # Yalıtılmış HOME: global köprü burada gerçek varsayılanla (açık) sınanır (S-122), CLEAN_ENV'deki kapatma kalkar.
     return {
-        **{k: v for k, v in CLEAN_ENV.items() if k != "BELLEK_GLOBAL"},
+        **{k: v for k, v in CLEAN_ENV.items() if k != "BELLEK_KOPRU_TEMIZLE"},
         "PATH": path_val,
         "HOME": str(home), "USERPROFILE": str(home),
     }

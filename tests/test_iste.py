@@ -19,7 +19,7 @@ from unittest import mock
 
 from bellek import _io, duzey, githubyaz, iste, pushgate, shellgate, uzakonay, vcs, yetki
 from bellek.githubyaz import GithubYazError
-from bellek.hosts import bridgegate, hook
+from bellek.hosts import hook
 
 from .helpers import CLEAN_ENV, NOW, VaultCase
 from .test_vcs import ISOLATED
@@ -114,10 +114,10 @@ class Ortam(VaultCase):
         return _git(self.repo, "rev-parse", "HEAD")
 
     def hazirla(self, *argv, neden="gerekli"):
-        return iste.hazirla(list(argv), str(self.repo), self.root, neden, bridgegate.check)
+        return iste.hazirla(list(argv), str(self.repo), self.root, neden)
 
     def calistir(self, *argv, ask=None, neden="gerekli"):
-        return iste.calistir(list(argv), str(self.repo), self.root, neden, NOW, bridgegate.check, ask=ask)
+        return iste.calistir(list(argv), str(self.repo), self.root, neden, NOW, ask=ask)
 
     def izler(self):
         return self.iz.read_text(encoding="utf-8").splitlines() if self.iz.exists() else None
@@ -125,7 +125,7 @@ class Ortam(VaultCase):
 
 class TestDuzeyler(Ortam):
     def duzey(self, betik, cwd=None):
-        return duzey.degerlendir(betik, str(cwd or self.repo), self.root, bridgegate.check)
+        return duzey.degerlendir(betik, str(cwd or self.repo), self.root)
 
     def test_onaysiz(self):
         for b in ("ls -la", "python3 -m unittest", "git commit -am x", "git checkout -b dal", "git rebase main",

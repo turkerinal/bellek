@@ -197,7 +197,6 @@ CONSTANTS: dict[str, dict] = {
     "skill_when_max": {"value": 300, "class": "VARSAYILAN", "ref": "PROVISIONAL"},
     "skill_body_max_lines": {"value": 200, "class": "VARSAYILAN", "ref": "PROVISIONAL"},
     # --- kanca ---
-    "stop_gate_min_edits": {"value": 1, "class": "VARSAYILAN", "ref": "PROVISIONAL"},
     # Kanca içi zaman bütçesi (sn), kurulan host zaman aşımının altında (install: 5 sn, SessionEnd 3 sn):
     # yorumlayıcı açılışı ve çıktı için ~1 sn pay. Git çağrıları kalan bütçeyle sınırlanır; commit'e
     # yetmeyecekse ERTELENİR (sonraki tur/SessionEnd), yarıda kesilmez.
@@ -255,10 +254,6 @@ CONSTANTS: dict[str, dict] = {
     # Art arda hata eşiği aşılmış VE son başarılı senkrondan bu kadar saat geçmişse kritik: doctor HATA, kartta
     # dikkat satırı (kısa ağ kesintisi gürültü yapmaz; yedeğin saatlerce geride kalması sessiz geçmez).
     "senkron_kritik_saat": {"value": 6, "class": "VARSAYILAN", "ref": "test:test_otosenkron.Durum"},
-    # Çalışan otomatik senkron işaretçisi (pid) bu yaştan eskiyse bayat sayılır ve yeni tetiklemeyi engellemez.
-    # Aynı araç çağrısını işleyen ikinci kanca kopyasının (küresel köprü + kasanın kendi kancası) aynı günlük/sayaç
-    # satırını yazmadığı pencere (sn). Kopyalar ~0,2-1 sn arayla koşar (ölçüm: kasa günlüğü 2026-12-12).
-    "kanca_tekil_sn": {"value": 10, "class": "VARSAYILAN", "ref": "test:test_kanca_tekil.KancaTekil"},
     "senkron_kilit_bayat_sn": {"value": 1800, "class": "VARSAYILAN", "ref": "test:test_otosenkron.Kanca"},
     # --- fixture tabanı (Faz 0') ---
     "fixture_recall5_floor": {"value": 0.90, "class": "BASLANGIC", "ref": "fixture:tr32"},

@@ -17,13 +17,13 @@ Herhangi bir klasörde bir ajan CLI'si (Claude Code, OpenCode, Codex, agy…) a�
 https://raw.githubusercontent.com/turkerinal/bellek/main/INSTALL.md dosyasını izleyerek bellek'i kur.
 ```
 
-Önceden bir şey klonlaman gerekmez: ajan [INSTALL.md](INSTALL.md)'yi okur, nelerin kurulup indirileceğini ve açılacağını önce söyler, tek komutla (`bin/bellek setup ... --global`) kurar, doğrular ve isteğe bağlı özellikleri (gerekirse alternatif LLM uç noktası, GitHub yedeği, yeni sürüm bildirimi) sorar. Aynı dosya GitHub'da: https://github.com/turkerinal/bellek/blob/main/INSTALL.md
+Önceden bir şey klonlaman gerekmez: ajan [INSTALL.md](INSTALL.md)'yi okur, nelerin kurulup indirileceğini ve açılacağını önce söyler, tek komutla (`bin/bellek setup ...`) kurar, doğrular ve isteğe bağlı özellikleri (gerekirse alternatif LLM uç noktası, GitHub yedeği, yeni sürüm bildirimi) sorar. Aynı dosya GitHub'da: https://github.com/turkerinal/bellek/blob/main/INSTALL.md
 
 ### Elle kurulum
 
 ```bash
 git clone https://github.com/turkerinal/bellek.git ~/bellek-projects/bellek                  # kaynak; vault'a değil
-~/bellek-projects/bellek/bin/bellek setup "$HOME/bellek-vault" --projects "$HOME/bellek-projects" --global
+~/bellek-projects/bellek/bin/bellek setup "$HOME/bellek-vault" --projects "$HOME/bellek-projects"
 cd ~/bellek-vault && claude                                                                        # ya da: opencode — her projede çalışır
 ```
 
@@ -33,7 +33,7 @@ macOS; git, Python, kurulu ajan CLI'leri ve o sisteme özgü notlar), en sonda *
 `o` ile tek tek özelleştirmenizi sağlar. Ajanlar ve betikler sihirbazı görmez (terminal yok ya da bayrak verildi);
 dili `--dil tr|en|<dil adı>` ile verirler, sihirbazı tamamen kapatmak için `--sorusuz`.
 
-`setup` üç özelliği bayrak gerekmeden varsayılan olarak açar (hepsi hata anında fail-open çalışır): yerel CPU vektör araması (diskte ~451 MB / 0,44 GB; kapatmak: `--no-vektor`), giriş yapılmış OpenCode veya Claude Code oturumunuzla anahtarsız gece LLM denetimi (gece başına en çok 20 CLI çağrısı; kaldırmak: `bellek gece kaldir`, kurulumda atlamak: `--no-gece`) ve OpenChamber/OpenCode kuruluysa önerilen ayarları kurma (çakışan üç araç kapalı, sıcak tutma ve sıkıştırma [docs/cache.tr.md](docs/cache.tr.md)'deki gibi; yedekli; güncellemeden sonra ve oturum başında yeniden bakılır, sonradan kurulan da yakalanır; sizin sonraki değişikliğiniz korunur; görmek/geri almak: `./bellek openchamber`, atlamak: `--no-openchamber` ya da `BELLEK_OPENCHAMBER=0`). Global köprü de varsayılan açıktır (atlamak: `--no-global`): yalnız bu makinede kurulu ajan CLI'leri için `.bak` yedeğiyle köprü ekler (geri alma: `bellek install --host <host> --global --uninstall`). Eski `--vektor` ve `--gece` bayrakları uyumluluk için kabul edilir.
+`setup` üç özelliği bayrak gerekmeden varsayılan olarak açar (hepsi hata anında fail-open çalışır): yerel CPU vektör araması (diskte ~451 MB / 0,44 GB; kapatmak: `--no-vektor`), giriş yapılmış OpenCode veya Claude Code oturumunuzla anahtarsız gece LLM denetimi (gece başına en çok 20 CLI çağrısı; kaldırmak: `bellek gece kaldir`, kurulumda atlamak: `--no-gece`) ve OpenChamber/OpenCode kuruluysa önerilen ayarları kurma (çakışan üç araç kapalı, sıcak tutma ve sıkıştırma [docs/cache.tr.md](docs/cache.tr.md)'deki gibi; yedekli; güncellemeden sonra ve oturum başında yeniden bakılır, sonradan kurulan da yakalanır; sizin sonraki değişikliğiniz korunur; görmek/geri almak: `./bellek openchamber`, atlamak: `--no-openchamber` ya da `BELLEK_OPENCHAMBER=0`). bellek yalnız kasa klasöründe açılan ajan CLI'sinde çalışır; kullanıcı genelindeki CLI ayarlarına bir şey eklenmez (0.107.0'dan beri). Eski `--vektor` ve `--gece` bayrakları uyumluluk için kabul edilir.
 
 Hedef verilmezse `setup` vault'u `~/bellek-vault`'a kurar (içinde bulunduğunuz vault'u, `~/.config/bellek/config.json`'daki
 vault'u ya da eski kurulumun `~/bellek` vault'unu yeniden kullanır), proje çalışma
@@ -96,8 +96,7 @@ olamayacak bir kelime modelin cevabında göründü — enjeksiyon gerçekten si
 
 ### Antigravity CLI (`agy`)
 
-`bellek setup` vault'a `.agents/hooks.json` yazar, `cd ~/bellek-vault && agy` ek adım istemez. Vault dışı projeler için:
-`~/bellek-vault/bellek install --host agy --global --vault ~/bellek-vault` (`--uninstall` kaldırır). Kanca ayrıntıları: [docs/hosts.tr.md](docs/hosts.tr.md).
+`bellek setup` vault'a `.agents/hooks.json` yazar, `cd ~/bellek-vault && agy` ek adım istemez. Kanca ayrıntıları: [docs/hosts.tr.md](docs/hosts.tr.md).
 
 ### OpenChamber ile kullanım
 

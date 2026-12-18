@@ -546,10 +546,9 @@ def _vault_git_duzeyi(words: list[str], vault: Path, dizin: str | None = None) -
     return sub, DUGME
 
 
-def degerlendir(script: str, cwd: str, vault: Path | None, kopru, hedefler: list[str] | None = None) -> Karar:
+def degerlendir(script: str, cwd: str, vault: Path | None, hedefler: list[str] | None = None) -> Karar:
     """Betiğin düzeyi: en ağır parçasınınki. Ağ yazımı, root, silme, sızdırma ve korumalı yol ölçütleri kapıyla aynı
-    çözümleyicilerden gelir (`shellgate`, `yetki`). `kopru`: ajan kancası denetimi (`hosts.bridgegate.check`); çekirdek host
-    modülünü içe aktarmadığı için çağıran verir (D11)."""
+    çözümleyicilerden gelir (`shellgate`, `yetki`)."""
     from . import yetki
     k = Karar()
     if not (script or "").strip():
@@ -609,9 +608,6 @@ def degerlendir(script: str, cwd: str, vault: Path | None, kopru, hedefler: list
         else:
             k.yasak = (f"korumalı vault yolu ({rel}) elle değiştirilmez: kayıt `bellek write`, düzeltme "
                        "`--supersedes`, geri alma `bellek commit --geri-al`")
-    kanca = kopru(hedefler, cwd, shell=True, ti={"command": script}, tool="Bash", script=script)
-    if kanca:
-        k.ekle(PIN, f"ajan kancası/izin dosyası değişiyor ({kanca})")
     for b in shellgate.effects(script, cwd, vault):
         if b["sinif"] == "yikici_silme":
             d = silme_duzeyi(b.get("tam") or b["yol"], b["neden"], vault)

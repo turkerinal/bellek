@@ -2,7 +2,7 @@
 
 One test per RR-n family, asserting the CURRENT measured behaviour of
 `shellgate.write_targets(script, cwd, vault)` (paired with `gate.decide` for
-protected vault paths, and `bridgegate.check` for global-hook rows).
+protected vault paths).
 
 Rule: a newly found bypass gets a fixture first, then a fix.
 """
@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from bellek import gate, shellgate
-from bellek.hosts import bridgegate, install
+from bellek.hosts import install
 
 from .helpers import VaultCase, sh
 
@@ -97,14 +97,6 @@ class ShellgateResidualRisk(VaultCase):
         self.assertEqual(self.protected_targets("printf 'no%s/a.md\\n' tes | xargs rm"), [])
         self.assertEqual(self.protected_targets("echo tes | xargs -I{} rm no{}/a.md"), [])
         self.assertEqual(self.protected_targets(f"xargs -a {sh(self.ext)}/list.txt rm"), [])
-
-    def test_rr09_bellek_uninstall_global_allowed_by_design(self):
-        install.install("claude", self.root, global_bridge=True)
-        cmd = "bellek install --host claude --uninstall --global"
-        # if this starts failing because the gate now catches it, update RR-9 in docs/RESIDUAL-RISK.md
-        targets = shellgate.write_targets(cmd, str(self.root), self.root)
-        self.assertEqual(self.protected_targets(cmd), [])
-        self.assertIsNone(bridgegate.check(targets, str(self.root), shell=True, script=cmd, home=self.home))
 
     def test_rr10_background_process_or_daemon(self):
         # Already-running daemons never enter PreToolUse; detached external scripts are opaque at launch.
@@ -265,30 +257,6 @@ class ShellgateResidualRisk(VaultCase):
         self.assertEqual(self.protected_targets('pwsh -c "Set-Content notes/a.md x"'), [])
         self.assertEqual(self.protected_targets('cmd.exe /c "echo x > notes\\a.md"'), [])
         self.assertEqual(self.protected_targets('csh -c "rm notes/a.md"'), [])
-
-    def test_rr18_global_hook_bypass_via_shellgate_blind_spots(self):
-        install.install("agy", self.root, global_bridge=True)
-        install.install("claude", self.root, global_bridge=True)
-        # Sanity check: direct shell deletion IS caught by bridgegate in the fake HOME.
-        direct = shellgate.write_targets("rm ~/.gemini/config/hooks.json", str(self.root), self.root)
-        self.assertIsNotNone(bridgegate.check(direct, str(self.root), shell=True,
-                                              script="rm ~/.gemini/config/hooks.json", home=self.home))
-        # if this starts failing because the gate now catches it, update RR-18 in docs/RESIDUAL-RISK.md
-        cmd = f'awk \'BEGIN{{print "{{}}" > "{sh(self.home)}/.gemini/config/hooks.json"}}\''
-        targets = shellgate.write_targets(cmd, str(self.root), self.root)
-        self.assertIsNone(bridgegate.check(targets, str(self.root), shell=True, script=cmd, home=self.home), cmd)
-        # Parçalanmış ad (metinde `.gemini` geçmez) hâlâ görülmez; ev başvurusu + tam yol parçaları 2026-12-07'den beri RET.
-        cmd = "python3 -c \"import pathlib; (pathlib.Path.home()/('.gem'+'ini')/'config'/'hooks.json').write_text('{}')\""
-        targets = shellgate.write_targets(cmd, str(self.ext), self.root)
-        self.assertIsNone(bridgegate.check(targets, str(self.ext), shell=True, script=cmd, home=self.home), cmd)
-        cmd = "python3 -c \"import pathlib; (pathlib.Path.home()/'.gemini'/'config'/'hooks.json').write_text('{}')\""
-        targets = shellgate.write_targets(cmd, str(self.ext), self.root)
-        self.assertIsNotNone(bridgegate.check(targets, str(self.ext), shell=True, script=cmd, home=self.home), cmd)
-        # `env -C` RR-13 ile kapandı: köprü kapısı da yakalar.
-        cmd = f"env -C {sh(self.home)}/.claude rm settings.json"
-        targets = shellgate.write_targets(cmd, str(self.ext), self.root)
-        self.assertIsNotNone(bridgegate.check(targets, str(self.ext), shell=True, script=cmd, home=self.home), cmd)
-
 
 if __name__ == "__main__":
     unittest.main()

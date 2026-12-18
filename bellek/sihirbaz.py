@@ -45,7 +45,6 @@ METIN = {
         "v_vektor": "Yerel vektör araması (CPU, ~0.44 GB indirme)",
         "v_gece": "Gece LLM denetimi (OpenCode/Claude Code girişinle, 03:30)",
         "v_openchamber": "OpenChamber çakışan araç ayarlarını kapat",
-        "v_global": "Global köprü (tüm proje klasörlerinde bellek)",
         "v_git": "Vault'u git ile izle (yalnız yerel commit)",
         "acik": "açık",
         "kapali": "kapalı",
@@ -85,7 +84,6 @@ METIN = {
         "v_vektor": "Local vector search (CPU, ~0.44 GB download)",
         "v_gece": "Nightly LLM review (your OpenCode/Claude Code login, 03:30)",
         "v_openchamber": "Turn off conflicting OpenChamber tools",
-        "v_global": "Global bridge (bellek in every project folder)",
         "v_git": "Track the vault with git (local commits only)",
         "acik": "on",
         "kapali": "off",
@@ -275,7 +273,6 @@ def _ozet(out, m: dict, s: dict, t: dict, vault: Path, projeler: Path | None) ->
     out(f"   {m['v_gece']}: {d('gece')}")
     if t["openchamber"]:
         out(f"   {m['v_openchamber']}: {d('openchamber')}")
-    out(f"   {m['v_global']}: {d('global')}")
     out(f"   {m['v_git']}: {d('git', bool(t['git']))}")
 
 
@@ -304,7 +301,7 @@ def _devam(vault: Path, projeler: Path | None, kod: str, ad: str, *, inp, out, e
     for n in _notlar(t, m):
         out(f"   ! {n}")
     out("")
-    s = {"vektor": t["vektor"] and env.get("BELLEK_VEKTOR") != "0", "gece": True, "openchamber": t["openchamber"], "global": True,
+    s = {"vektor": t["vektor"] and env.get("BELLEK_VEKTOR") != "0", "gece": True, "openchamber": t["openchamber"],
          "git": bool(t["git"])}
     s["vcredist"] = bool(s["vektor"] and t.get("vcredist_eksik"))
     out(m["kur_baslik"])
@@ -322,7 +319,6 @@ def _devam(vault: Path, projeler: Path | None, kod: str, ad: str, *, inp, out, e
         s["gece"] = _evet_hayir(inp, m, m["v_gece"], True)
         if t["openchamber"]:
             s["openchamber"] = _evet_hayir(inp, m, m["v_openchamber"], True)
-        s["global"] = _evet_hayir(inp, m, m["v_global"], True)
         if t["git"]:
             s["git"] = _evet_hayir(inp, m, m["v_git"], True)
         s["vcredist"] = bool(s["vektor"] and t.get("vcredist_eksik"))
@@ -350,8 +346,8 @@ def gerekli(args, interaktif: bool) -> bool:
         return True
     if getattr(args, "sorusuz", False) or not interaktif:
         return False
-    bayraklar = ("host", "python", "no_git", "projects", "no_projects", "no_vektor", "vektor", "global_bridge",
-                 "no_global", "no_gece", "gece", "no_openchamber", "dil", "json", "vcredist")
+    bayraklar = ("host", "python", "no_git", "projects", "no_projects", "no_vektor", "vektor",
+                 "no_gece", "gece", "no_openchamber", "dil", "json", "vcredist")
     return not any(getattr(args, b, None) for b in bayraklar)
 
 

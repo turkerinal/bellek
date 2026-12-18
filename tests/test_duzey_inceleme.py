@@ -15,7 +15,6 @@ from unittest import mock
 
 from bellek import cli, duzey, githubyaz, iste, pushgate, shellgate, yetki
 from bellek.githubyaz import GithubYazError
-from bellek.hosts import bridgegate
 
 from .test_iste import D, O, P, Ortam, _git
 
@@ -34,7 +33,7 @@ class Duzenek(Ortam):
         (self.ev / "X" / "b").mkdir()
 
     def duzey(self, betik, cwd=None):
-        return duzey.degerlendir(betik, str(cwd or self.repo), self.root, bridgegate.check)
+        return duzey.degerlendir(betik, str(cwd or self.repo), self.root)
 
     def bekle(self, beklenen, *betikler, cwd=None):
         for b in betikler:

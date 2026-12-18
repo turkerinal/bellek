@@ -132,7 +132,7 @@ class SessionLockTimeout(VaultCase):
         self.assertNotIn("decision", out, "engellendiği kaydedilemeyen kapı her turda engellerdi")
         self.assertFalse(session.load(self.root, session.session_key("s2")).get("stop_blocked"))
         out = json.loads(run_hook(self.root, {"hook_event_name": "Stop", "session_id": "s2"}))
-        self.assertEqual(out.get("decision"), "block", "kilit alınınca kapı olağan çalışır")
+        self.assertNotIn("decision", out, "S-165: tur sonu hiçbir zaman engellenmez")
 
     def test_session_start_still_injects(self):
         self.w(draft("Kullanıcıya üstadım diye hitap edilir.", kind="preference"))
@@ -281,8 +281,7 @@ class IncrementalWrites(VaultCase):
         run_hook(self.root, {"hook_event_name": "PostToolUse", "session_id": "i1", "tool_name": "Edit",
                              "tool_input": {"file_path": "/tmp/x.py"}})
         with mock.patch.object(audit, "iter_log", side_effect=AssertionError("tam tarama")):
-            self.assertEqual(json.loads(run_hook(self.root, {"hook_event_name": "Stop", "session_id": "i1"}))
-                             .get("decision"), "block")
+            self.assertNotIn("decision", json.loads(run_hook(self.root, {"hook_event_name": "Stop", "session_id": "i1"})))
             run_hook(self.root, {"hook_event_name": "SessionEnd", "session_id": "i1"})
         self.assertIn("log_writes", session.load(self.root, session.session_key("i1")))
         self.assertTrue(counters(self.root, "auto_episode"))

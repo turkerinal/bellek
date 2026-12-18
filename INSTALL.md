@@ -15,11 +15,11 @@
 ## Summary (the whole job)
 
 1. Tell the user briefly what will be created, downloaded and enabled by default, and that they can opt out of vector
-   search (`--no-vektor`), nightly LLM review (`--no-gece`), OpenChamber/OpenCode settings (`--no-openchamber`), or the
-   global bridge (`--no-global`) (step 0).
+   search (`--no-vektor`), nightly LLM review (`--no-gece`) or OpenChamber/OpenCode settings (`--no-openchamber`)
+   (step 0).
 2. Check `python3` ≥ 3.10.12 and `git` (step 1). Missing → stop and tell the user.
-3. Run the single command block of step 2 (clone or update, then `bin/bellek setup ... --global`; add `--no-vektor`,
-   `--no-gece`, `--no-openchamber` or `--no-global` **only** if the user said no in step 0).
+3. Run the single command block of step 2 (clone or update, then `bin/bellek setup ...`; add `--no-vektor`,
+   `--no-gece` or `--no-openchamber` **only** if the user said no in step 0).
 4. Run the checks of step 3; `doctor` must print `TAMAM`.
 5. Tell the user how to use it (step 4) and ask the optional questions in step 5 (alternative nightly LLM endpoint if
    needed, GitHub backup, new-version notice).
@@ -55,15 +55,14 @@ Tell the user plainly what will happen by default before running anything:
   so a later install is picked up; a value the user changes afterwards is kept. When OpenChamber runs behind a UI
   password, the app-held settings wait until it is closed. When neither is installed, does nothing and prints nothing;
   on failure it is fail-open (exit 0); inspect or undo via `./bellek openchamber`.
-- **Global bridge (default ON; opt-out: `--no-global` or `BELLEK_GLOBAL=0`):** connects bellek across all project folders
-  **only** for the agent CLIs already present on this machine (`claude`, `codex`, `opencode`, `agy`), taking `.bak`
-  backups of any existing setting file first and never touching CLIs that are not installed.
+- **Only in the vault folder:** bellek's hooks are written into the vault (`.claude/`, `.codex/`, `.opencode/`,
+  `.agents/`); nothing is added to user-wide CLI settings. An older global bridge is cleaned on `setup`/`update`.
 - **Network access during install:** downloads source code from **GitHub** (`git clone`), CPU vector packages from
   **PyPI**, and the embedding model from **Hugging Face**; **no user data is sent**. (If nightly auto-detection checks
   Claude Code login, it sends a single `"ping"` prompt with no user data; nightly reviews thereafter send record texts
   to the user's own OpenCode or Claude Code provider.)
 - **Opt-out & custom paths:** tell the user they can say **no** to vector search, nightly LLM review, OpenChamber tool
-  adjustment, or the global bridge (or ask for different folder paths, e.g. if `~/bellek-vault` already exists). Do not ask
+  adjustment (or ask for different folder paths, e.g. if `~/bellek-vault` already exists). Do not ask
   anything else yet; proceed once they agree.
 
 ## 1. Prerequisites
@@ -92,7 +91,7 @@ Pick the repository URL:
 - Anything else, or unsure: `https://github.com/turkerinal/bellek.git`.
 
 Then run this block as is (only `BELLEK_REPO` and `BELLEK_DIL` change; add `--no-vektor`, `--no-gece` or
-`--no-openchamber` or `--no-global` **only** if the user said no to it in step 0). Set `BELLEK_DIL` to the
+`--no-openchamber` **only** if the user said no to it in step 0). Set `BELLEK_DIL` to the
 language the user talks to you in: `tr`, `en`, or the language's own name (e.g. `Deutsch`). It is written to
 `pinned/Core.md` and `~/.config/bellek/config.json`, so every agent talks to the user in that language. It clones on
 the first run and fast-forwards an existing clone:
@@ -105,7 +104,7 @@ BELLEK_KASA="$HOME/bellek-vault"
 # Older installs keep their vault at ~/bellek: reuse it, never create a second vault next to it.
 if [ -f "$HOME/bellek/.bellek-vault" ] && [ ! -f "$HOME/bellek/.bellek-tasindi.json" ]; then BELLEK_KASA="$HOME/bellek"; fi
 if [ -d "$BELLEK_SRC/.git" ]; then git -C "$BELLEK_SRC" pull --ff-only; else git clone "$BELLEK_REPO" "$BELLEK_SRC"; fi
-cd "$HOME" && "$BELLEK_SRC/bin/bellek" setup "$BELLEK_KASA" --projects "$HOME/bellek-projects" --global --dil "$BELLEK_DIL"
+cd "$HOME" && "$BELLEK_SRC/bin/bellek" setup "$BELLEK_KASA" --projects "$HOME/bellek-projects" --dil "$BELLEK_DIL"
 ```
 
 What to know about it:
@@ -124,8 +123,6 @@ What to know about it:
   still want GPU can run `./bellek vektor kur --gpu` manually later. If CPU vector install fails (offline, missing
   venv/pip, disk), `setup` still exits 0, cleans up any half-installed venv, prints the reason and the retry command
   (`./bellek vektor kur`), and recall works lexically.
-- `--global` bridges only the CLIs found on this machine and prints which hosts were bridged plus the exact undo
-  command (`bellek install --host <host> --global --uninstall`).
 - **Nightly LLM review is ON by default** (opt-out `--no-gece`; `--gece` stays accepted as a no-op): auto-detects an
   authenticated OpenCode or Claude Code login (order: OpenCode first, then Claude Code; never `agy`) and runs `gece kur`
   with `0600` settings under `~/.config/bellek/` (never in the vault) and a daily `03:30` `systemd --user` timer when
@@ -143,7 +140,7 @@ What to know about it:
   the move is verified; neither asks a question, so do not ask the user to confirm it. If the output says the move or
   the deletion was put off, show the user that line (see README → "Vault folder name").
 - `git pull --ff-only` fails (the clone has local changes): do not reset or delete anything; show the user the error.
-- Other locations: `"$BELLEK_SRC/bin/bellek" setup <vault-folder> --projects <projects-folder> --global`.
+- Other locations: `"$BELLEK_SRC/bin/bellek" setup <vault-folder> --projects <projects-folder>`.
 
 ## 3. Verify
 
@@ -158,11 +155,9 @@ If `doctor` is not `TAMAM`, show its output to the user and investigate. Never r
 
 ## 4. Tell the user how to use it
 
-- Memory works automatically in the vault (`~/bellek-vault`) and — for every agent CLI bridged by `--global` — in any project
-  folder too (Codex also needs a one-time trust approval via `/hooks`).
-- If `--global` was skipped or another agent CLI is installed later, bridge it anytime with
-  `~/bellek-vault/bellek install --host <host> --global --vault ~/bellek-vault` (and undo with `--uninstall`). For `agy`,
-  `--host agy --global` adds only a `bellek` entry to `~/.gemini/config/hooks.json`.
+- Memory works automatically when an agent CLI is opened in the vault folder (`~/bellek-vault`); there is no global
+  hook in other folders (since 0.107.0). Work on projects from the vault session in the projects folder. Codex needs a
+  one-time trust approval via `/hooks`.
 - Short IDs (`[@xxxx]`) are **ON by default** on the session card and hook recall context (`./bellek show @xxxx`
   resolves them; turn off with `./bellek prefs --short-ids off`).
 - OpenChamber: opening the vault folder as a project is enough; if OpenChamber was installed, `setup` already turned off
@@ -213,15 +208,15 @@ the new-version notice:
 - **Never ask the user to paste an API key or secret into the chat**, and never store or write secrets (passwords, keys,
   tokens) into vault records or files.
 - Never edit files under `notes/` by hand; records are written with `./bellek write`.
-- No `sudo`, no system package installs, and no global setting changes outside what the user agreed to in step 0
-  (`--global` bridges the detected CLIs with `.bak` backups; when OpenChamber is installed, `setup` turns off its three
+- No `sudo`, no system package installs, and no global setting changes outside what the user agreed to in step 0 (when
+  OpenChamber is installed, `setup` turns off its three
   conflicting tool keys with a backup unless `--no-openchamber` was passed).
 
 ## 7. Later
 
 - Update: `cd ~/bellek-projects/bellek && git pull && cd ~/bellek-vault && ./bellek update` (check first:
   `./bellek update --check`).
-- Uninstall: `./bellek install --uninstall --host <host>` (and `--global` for bridged hosts) removes hooks;
+- Uninstall: `./bellek install --uninstall --host <host>` removes hooks;
   `./bellek vektor kaldir` removes vector search; `./bellek gece kaldir` removes nightly LLM review. The vault folder is
   the user's data, do not delete it.
 - Full documentation: [README.md](README.md) (Turkish: [README.tr.md](README.tr.md)).

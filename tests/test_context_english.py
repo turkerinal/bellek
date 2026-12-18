@@ -165,15 +165,13 @@ class HookMessagesEnglish(VaultCase):
         self.assertIn("Do NOT retry", reason)
         self.assertEqual(TR.findall(reason), [])
 
-    def test_stop_gate_reason_is_english(self):
+    def test_stop_has_no_blocking_reason(self):
+        """S-165: tur sonu engellenmez; ajana Türkçe ya da İngilizce engelleme metni gitmez."""
         run_hook(self.root, {"hook_event_name": "UserPromptSubmit", "session_id": "st", "prompt": "edit something"})
         run_hook(self.root, {"hook_event_name": "PostToolUse", "session_id": "st", "tool_name": "Write",
                              "tool_input": {"file_path": "/tmp/x.txt"}})
         out = json.loads(run_hook(self.root, {"hook_event_name": "Stop", "session_id": "st"}))
-        self.assertIn("no memory record was written", out["reason"])
-        self.assertIn("Choose ONE", out["reason"])
-        self.assertEqual(TR.findall(out["reason"]), [])
-
+        self.assertNotIn("reason", out)
 
 if __name__ == "__main__":
     unittest.main()

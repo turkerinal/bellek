@@ -351,7 +351,13 @@ def cmd_write(args) -> int:
     body = args.body or ""
     if args.body_file:
         body = Path(args.body_file).read_text(encoding="utf-8")
-    src = {"type": args.source_type, "ref": args.ref, "quote": args.quote}
+    # S-165 esneklik: kaynak türü/ref verilmezse ajan yazımı reddedilmez; oturum kimliği kaynak olur.
+    sid0 = args.session or session.env_session()
+    ref = args.ref if args.ref is not None else (f"session:{sid0}" if sid0 else "session:bilinmiyor")
+    st = args.source_type or ("file" if (args.quote and args.ref and not args.ref.startswith("session:")) else "tool")
+    if st == "user" and args.authored_by != "user":
+        st = "tool"
+    src = {"type": st, "ref": ref, "quote": args.quote}
     extra: dict = {}
     for k in ("state", "due", "pattern", "why_wrong", "reason_code", "action", "target"):
         v = getattr(args, k, None)
@@ -381,6 +387,7 @@ def cmd_write(args) -> int:
         extra["state"] = "open"
     if args.skill_json:
         extra["skill"] = json.loads(Path(args.skill_json).read_text(encoding="utf-8"))
+    dusuruldu = ""
     if args.authored_by == "user":
         # Oturum: önce --session, yoksa --ref içindeki `session:<id>` (eski: `oturum:<id>`); ikisi de yoksa host ortamındaki
         # oturum kimliği, o da yoksa tek etkin oturum (son 30 dk birden çok oturum varsa red: session.pick_session).
@@ -388,14 +395,24 @@ def cmd_write(args) -> int:
         ok, why = session.verify_user_quote(root, args.quote, args.text, sid)
         if not ok and _interactive_human():
             ok, why = True, ""
-        extra["_user_verified"] = ok
-        if why:
-            extra["_user_unverified_reason"] = why
+        if not ok:
+            # S-165: doğrulanamayan kullanıcı alıntısı reddedilmez; kayıt AJAN kaydı olarak (araç kaynağıyla) yazılır.
+            # Güven yükselmez: kullanıcı beyanı sayılmaz, kartta "ajan notu" olarak durur.
+            args.authored_by = "agent"
+            src["type"] = "tool"
+            dusuruldu = why or "alıntı kullanıcı mesajında bulunamadı"
+        else:
+            extra["_user_verified"] = True
+    if args.authored_by == "agent":
+        extra["_esnek_kaynak"] = True
     dr = vault.Draft(kind=args.kind, text=args.text, source=src, scope=_scope(args, root), body=body,
                      agent=args.agent, entity=args.entity, attribute=args.attribute,
                      supersedes=args.supersedes or [], authored_by=args.authored_by, extra=extra)
     res: list = []
     code = _do_write(root, [dr], args, res)
+    if dusuruldu and any(r.status == "written" for r in res):
+        print(f"bellek: not: kullanıcı alıntısı doğrulanamadı ({dusuruldu}); kayıt ajan kaydı olarak yazıldı.",
+              file=sys.stderr)
     if topic_tag and any(r.status == "written" for r in res):
         print(f"bellek: not: --topic yalnız preference/lesson kaydında konudur; bu {args.kind} kaydında etiket "
               f"(--tag {topic_tag}) olarak saklandı. Proje kapsamı için --scope kullan.", file=sys.stderr)
@@ -1872,7 +1889,6 @@ def cmd_iste(args) -> int:
     """S-144: onay gereken komut (`bellek iste --neden "…" -- <komut>`). Düzeyi `duzey` belirler,
     onayı kullanıcı verir (pencere, terminal, Telegram), motor komutu bir kez çalıştırır."""
     from . import iste
-    from .hosts import bridgegate
     komut = list(args.komut or [])
     if komut[:1] == ["--"]:
         komut = komut[1:]
@@ -1882,7 +1898,7 @@ def cmd_iste(args) -> int:
         print(f"bellek iste: {e}", file=sys.stderr)
         return 2
     try:
-        return iste.calistir(komut, os.getcwd(), root, args.neden, utcnow(), bridgegate.check)
+        return iste.calistir(komut, os.getcwd(), root, args.neden, utcnow())
     except iste.IsteError as e:
         print(f"bellek iste: {e}", file=sys.stderr)
         return 2
@@ -2159,8 +2175,6 @@ def _setup_sihirbaz(args, root: Path) -> Path | None:
     args.no_vektor = not s["vektor"]
     args.no_gece = not s["gece"]
     args.no_openchamber = not s["openchamber"]
-    args.global_bridge = s["global"]
-    args.no_global = not s["global"]
     args.no_git = not s["git"]
     args.vcredist = bool(s.get("vcredist"))
     args.dil = s["dil"]
@@ -2248,23 +2262,10 @@ def cmd_setup(args) -> int:
                 if vcs.is_repo(root) and not args.no_git:
                     _autocommit(root, vnow, "bellek: setup (vektör atlandı)")
                 print(f"  vektör: kurulamadı ({vres['reason']}); arama sözcüksel kalır — tekrar: ./bellek vektor kur")
-    # S-122: global köprü varsayılan açık (sihirbazla aynı); `--no-global` ya da BELLEK_GLOBAL=0 atlar, `--global` zorlar.
-    if getattr(args, "global_bridge", False) or (not getattr(args, "no_global", False)
-                                                 and os.environ.get("BELLEK_GLOBAL") != "0"):
-        gnow = utcnow()
-        gres = install.install_global_detected(root, hosts, python=args.python)
-        if gres["bridged"]:
-            undo = " · ".join(f"bellek install --host {h} --global --uninstall" for h in gres["bridged"])
-            print(f"  global köprü: {', '.join(gres['bridged'])} (geri al: {undo})")
-            if "codex" in gres["bridged"]:
-                print("  not: Codex küresel kancası için Codex içinde /hooks ile güven onayı gerekir")
-        elif not gres["failed"]:
-            print("  global köprü: kurulu host CLI bulunamadı (sonradan: bellek install --host <host> --global --vault <vault>)")
-        for h, why in gres["failed"]:
-            audit.count(root, gnow, "failopen_total", where="setup:global", host=h, error=why[:120])
-            print(f"  global köprü UYARI ({h}): {why}")
-        if gres["failed"] and vcs.is_repo(root) and not args.no_git:
-            _autocommit(root, gnow, "bellek: setup (global köprü uyarısı)")
+    # S-165: genel köprü yok; eski kurulumun girdileri temizlenir (BELLEK_KOPRU_TEMIZLE=0: testler gerçek HOME'a dokunmaz)
+    eski_kopru = install.kopru_temizle() if os.environ.get("BELLEK_KOPRU_TEMIZLE") != "0" else []
+    if eski_kopru:
+        print(f"  eski genel köprü temizlendi: {len(eski_kopru)} dosya (bellek yalnız kasa klasöründe çalışır)")
     if not getattr(args, "no_gece", False):
         from . import gece
         cur_g = gece.load_config()
@@ -2617,7 +2618,7 @@ def cmd_install(args) -> int:
         if not args.host:
             return 0
     for h in args.host:
-        for p in install.install(h, root, global_bridge=args.global_bridge, uninstall=args.uninstall, portable=args.portable):
+        for p in install.install(h, root, uninstall=args.uninstall, portable=args.portable):
             print(("kaldırıldı" if args.uninstall else "kuruldu") + f": {h} → {p}")
     if "codex" in args.host and not args.uninstall:
         print("not: Codex kanca dosyası değişince Codex içinde /hooks ile güven onayı gerekir")
@@ -4353,8 +4354,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--body")
     s.add_argument("--body-file")
     s.add_argument("--scope")
-    s.add_argument("--source-type", required=True, choices=schema.SOURCE_TYPES)
-    s.add_argument("--ref", required=True)
+    s.add_argument("--source-type", choices=schema.SOURCE_TYPES,
+                   help="verilmezse: --quote ve --ref varsa file, yoksa tool (S-165)")
+    s.add_argument("--ref", help="verilmezse oturum: session:<id> (S-165)")
     s.add_argument("--quote")
     s.add_argument("--entity")
     s.add_argument("--attribute")
@@ -4547,8 +4549,6 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--no-projects", action="store_true", help="proje çalışma klasörü oluşturma")
     s.add_argument("--no-vektor", action="store_true", help="kurulumda CPU vektör aramasını kurma (varsayılan: kur; BELLEK_VEKTOR=0 de atlar)")
     s.add_argument("--vektor", action="store_true", help="uyumluluk bayrağı (CPU vektör araması artık varsayılan açık)")
-    s.add_argument("--global", dest="global_bridge", action="store_true", help="uyumluluk bayrağı (global köprü artık varsayılan açık; BELLEK_GLOBAL=0'ı da geçersiz kılar)")
-    s.add_argument("--no-global", action="store_true", help="kurulumda global köprü kurma (varsayılan: makinede kurulu CLI'ler için .bak yedeğiyle kur; BELLEK_GLOBAL=0 de atlar)")
     s.add_argument("--no-gece", action="store_true", help="kurulumda gece LLM denetimini kurma (varsayılan: kur)")
     s.add_argument("--cihazdan", metavar="ID", help="kasadaki bu cihazın parçalarını (belirteçler, MCP, skill'ler) bu "
                    "cihaza kur; yeni klonda kasada tek cihaz varsa kendiliğinden kurulur")
@@ -4569,7 +4569,6 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--refresh", action="store_true", help="kurulu taşınabilir hostları ve skill'leri bu motorla yeniden yaz")
     s.add_argument("--host", action="append", choices=("claude", "codex", "opencode", "agy", "antigravity", "hermes", "kiro", "pi", "omp"))
     s.add_argument("--portable", action="store_true", help="gömülü motoru ve göreli yolları kullan")
-    s.add_argument("--global", dest="global_bridge", action="store_true", help="vault dışı projeler için kullanıcı ayarına yaz")
     s.add_argument("--uninstall", action="store_true")
     p("export", cmd_export, "tüm kayıtları JSONL olarak dök")
     s = p("commit", cmd_commit, "vault'u git'e işle (yazma kilidi altında)")
@@ -4717,7 +4716,8 @@ KALDIRILAN_ALT = {
     ("skill", "denetle"): "skill dosyalarını üretmek için `./bellek skill`",
     ("karar", "sina"): "ikinci görüş için `./bellek devret --review`; bayat kararlar için `./bellek karar denetle`",
 }
-KALDIRILAN_SECENEKLER = {"--sistem-kontrol": 1}  # seçenek: ardından gelen değer sayısı
+KALDIRILAN_SECENEKLER = {"--sistem-kontrol": (1, "0.104.0"), "--global": (0, "0.107.0"), "--no-global": (0, "0.107.0")}
+# seçenek: (ardından gelen değer sayısı, kaldırıldığı sürüm)
 
 
 def _kaldirilan(argv: list[str]) -> tuple[list[str], int | None]:
@@ -4738,8 +4738,9 @@ def _kaldirilan(argv: list[str]) -> tuple[list[str], int | None]:
         a = argv[i]
         ad = a.split("=", 1)[0]
         if ad in KALDIRILAN_SECENEKLER:
-            print(f"bellek: `{ad}` 0.104.0'da kaldırıldı, yok sayıldı", file=sys.stderr)
-            i += 1 if "=" in a else 1 + KALDIRILAN_SECENEKLER[ad]
+            n, surum = KALDIRILAN_SECENEKLER[ad]
+            print(f"bellek: `{ad}` {surum}'da kaldırıldı, yok sayıldı", file=sys.stderr)
+            i += 1 if "=" in a else 1 + n
             continue
         kalan.append(a)
         i += 1

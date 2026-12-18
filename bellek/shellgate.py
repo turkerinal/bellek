@@ -138,14 +138,6 @@ class _PushOut(list):
         self.pushes: list[tuple[Path | None, list[str]]] = []
 
 
-class _CodeOut(list):
-    """Yazma hedefi listesi + betikteki yorumlayıcı kodları (`python3 -c`, `node -e`, yorumlayıcı heredoc gövdesi)."""
-
-    def __init__(self):
-        super().__init__()
-        self.codes: list[str] = []
-
-
 class _KomutOut(list):
     """Yazma hedefi listesi + betikteki bütün basit komutlar (sarmalayıcısız sözcükler, çözülemeyen ad dahil)."""
 
@@ -159,14 +151,6 @@ def commands(script: str, cwd: str) -> list[tuple[list[str], str | None]]:
     out = _KomutOut()
     _script(script or "", _Ctx(Path(cwd)), out, None, 0)
     return out.komutlar
-
-
-def interpreter_code(script: str, cwd: str, vault: Path | None = None) -> list[str]:
-    """Betikte yorumlayıcıya verilen kod metinleri (`bash -c`, `$(…)`, `eval` içindekiler dahil). Köprü kapısı
-    (`bridgegate`) çözülemeyen yol kuran kodu metninden değerlendirir."""
-    out = _CodeOut()
-    _script(script, _Ctx(Path(cwd)), out, vault, 0)
-    return out.codes
 
 
 def push_calls(script: str, cwd: str, vault: Path | None = None) -> list[tuple[Path | None, list[str]]]:
@@ -475,8 +459,6 @@ def _segment_in(seg: list[str], cwd: Path, out: list, vault, depth: int, bodies:
             for a in _plain_args(args, consumes=("-e", "-E", "-I", "-M")):
                 _add(a, cwd, out, vault)
         for c in ([code] if code is not None else []) + list(bodies):
-            if isinstance(out, _CodeOut):
-                out.codes.append(c)
             _code(c, cwd, out, vault, name, depth)
         return cwd
     if name == "mv":

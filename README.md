@@ -17,13 +17,13 @@ Open any agent CLI (Claude Code, OpenCode, Codex, agy…) in any folder and send
 Install bellek by following https://raw.githubusercontent.com/turkerinal/bellek/main/INSTALL.md
 ```
 
-Nothing needs to be cloned first: the agent reads [INSTALL.md](INSTALL.md), tells you what will be created, downloaded and enabled, installs with a single command (`bin/bellek setup ... --global`), verifies it and asks about optional features (alternative LLM endpoint if needed, GitHub backup, new-version notice). The same file on GitHub: https://github.com/turkerinal/bellek/blob/main/INSTALL.md
+Nothing needs to be cloned first: the agent reads [INSTALL.md](INSTALL.md), tells you what will be created, downloaded and enabled, installs with a single command (`bin/bellek setup ...`), verifies it and asks about optional features (alternative LLM endpoint if needed, GitHub backup, new-version notice). The same file on GitHub: https://github.com/turkerinal/bellek/blob/main/INSTALL.md
 
 ### Manual install
 
 ```bash
 git clone https://github.com/turkerinal/bellek.git ~/bellek-projects/bellek                  # source; not into the vault
-~/bellek-projects/bellek/bin/bellek setup "$HOME/bellek-vault" --projects "$HOME/bellek-projects" --global
+~/bellek-projects/bellek/bin/bellek setup "$HOME/bellek-vault" --projects "$HOME/bellek-projects"
 cd ~/bellek-vault && claude                                                                        # or: opencode — works in any project too
 ```
 
@@ -33,7 +33,7 @@ Windows, macOS; git, Python, installed agent CLIs and notes for that system), an
 **Enter** or lets you customize each item with `c`. Agents and scripts never see the wizard (no terminal, or flags
 given); they pass the language with `--dil tr|en|<language name>`, and `--sorusuz` turns the wizard off entirely.
 
-`setup` turns three things ON by default (no flags needed; all fail open): local CPU vector search (~451 MB / 0.44 GB on disk; opt-out `--no-vektor`), keyless nightly LLM review using your existing OpenCode or Claude Code login (capped at 20 CLI calls/night; turn off with `bellek gece kaldir`, opt-out `--no-gece`), and the recommended OpenChamber/OpenCode settings when they are installed (the three conflicting tools off, keep-warm and compaction per [docs/cache.md](docs/cache.md); backups taken; also re-checked after updates and at session start, so a later install is picked up; your own later changes are kept; inspect/undo via `./bellek openchamber`, opt-out `--no-openchamber` or `BELLEK_OPENCHAMBER=0`). The global bridge is also ON by default (opt-out `--no-global`): it bridges only the agent CLIs found on this machine (with `.bak` backups; undo with `bellek install --host <host> --global --uninstall`). Legacy `--vektor` and `--gece` flags remain accepted as no-ops.
+`setup` turns three things ON by default (no flags needed; all fail open): local CPU vector search (~451 MB / 0.44 GB on disk; opt-out `--no-vektor`), keyless nightly LLM review using your existing OpenCode or Claude Code login (capped at 20 CLI calls/night; turn off with `bellek gece kaldir`, opt-out `--no-gece`), and the recommended OpenChamber/OpenCode settings when they are installed (the three conflicting tools off, keep-warm and compaction per [docs/cache.md](docs/cache.md); backups taken; also re-checked after updates and at session start, so a later install is picked up; your own later changes are kept; inspect/undo via `./bellek openchamber`, opt-out `--no-openchamber` or `BELLEK_OPENCHAMBER=0`). bellek works only when an agent CLI is opened in the vault folder; nothing is added to user-wide CLI settings (since 0.107.0). Legacy `--vektor` and `--gece` flags remain accepted as no-ops.
 
 If no target is given, `setup` installs the vault at `~/bellek-vault` (it reuses the vault you are in, the one in
 `~/.config/bellek/config.json`, or an older install's `~/bellek`), sets up the project
@@ -96,8 +96,7 @@ be in the training data appeared in the model's answer — the injection really 
 
 ### Antigravity CLI (`agy`)
 
-`bellek setup` writes `.agents/hooks.json` into the vault, so `cd ~/bellek-vault && agy` needs no extra step. For projects outside
-the vault: `~/bellek-vault/bellek install --host agy --global --vault ~/bellek-vault` (`--uninstall` removes it). Hook details: [docs/hosts.md](docs/hosts.md).
+`bellek setup` writes `.agents/hooks.json` into the vault, so `cd ~/bellek-vault && agy` needs no extra step. Hook details: [docs/hosts.md](docs/hosts.md).
 
 ### Using with OpenChamber
 

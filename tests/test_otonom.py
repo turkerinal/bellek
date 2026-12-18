@@ -172,10 +172,9 @@ class TestIste(Ortam):
 
     def test_yasak_otonomda_da_yasak(self):
         from bellek import iste
-        from bellek.hosts import bridgegate
         otonom.yaz(self.root, "pin")
         with self.assertRaises(iste.IsteError):  # kasa deposu yalnız `bellek senkron` yolundan gönderilir
-            iste.calistir(["git", "push", "origin", "main"], str(self.root), self.root, "gerekli", NOW, bridgegate.check)
+            iste.calistir(["git", "push", "origin", "main"], str(self.root), self.root, "gerekli", NOW)
 
     def test_kapi_yonergesi_beklemeyi_soylemez(self):
         k = duzey.Karar()

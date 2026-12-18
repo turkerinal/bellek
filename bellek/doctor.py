@@ -931,48 +931,35 @@ AGY_EVENTS = ("SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Sto
 
 
 def _agy(root: Path, report: dict) -> None:
-    """agy kanca dosyalarının sağlığı (yalnız okur; bilgi + UYARI, HATA üretmez). Vault'un `.agents/hooks.json`'ı ve
-    kişisel `~/.gemini/config/hooks.json` köprüsü: bellek girdisi yoksa sessiz geçer. Bakılanlar: dosya çözülüyor mu,
-    beş olay da var mı (PreToolUse yoksa agy yazma kapısı YOK), köprü bu vault'u gösteriyor mu, vault ve köprü birlikte
-    kuruluysa köprü `--bridge` taşıyor mu (yoksa kart ve görünümler iki kez işlenir)."""
+    """agy vault kanca dosyasının sağlığı (`.agents/hooks.json`; yalnız okur, UYARI üretir): çözülüyor mu, beş olay
+    da var mı (PreToolUse yoksa agy yazma kapısı YOK). S-165: genel köprü yok; eski köprü girdisi kaldıysa uyarır."""
     import json as _json
-    files = {"vault": Path(root) / ".agents" / "hooks.json",
-             "köprü": Path.home() / ".gemini" / "config" / "hooks.json"}
-    found: dict[str, dict] = {}
-    for label, p in files.items():
-        if not p.is_file():
-            continue
+    from .hosts import install as _ins
+    p = Path(root) / ".agents" / "hooks.json"
+    mine = None
+    if p.is_file():
         try:
             data = _json.loads(p.read_text(encoding="utf-8-sig"))
+            mine = data.get("bellek") if isinstance(data, dict) else None
         except (OSError, ValueError) as e:
-            if "bellek" in (p.read_text(encoding="utf-8", errors="replace") if p.exists() else ""):
-                report["warnings"].append(f"agy: {label} kanca dosyası okunamadı ({p}): {type(e).__name__}")
-            continue
-        mine = data.get("bellek") if isinstance(data, dict) else None
-        if isinstance(mine, dict):
-            found[label] = mine
-    if not found:
-        return
-    info = report["info"].setdefault("agy", {})
-    info["kanca_dosyalari"] = sorted(found)
-    for label, mine in found.items():
+            report["warnings"].append(f"agy: kanca dosyası okunamadı ({p}): {type(e).__name__}")
+    if isinstance(mine, dict):
         missing = [e for e in AGY_EVENTS if not mine.get(e)]
         if missing:
             gate = " (PreToolUse yok: agy'de yazma kapısı KAPALI)" if "PreToolUse" in missing else ""
-            report["warnings"].append(f"agy: {label} kancalarında eksik olay: {', '.join(missing)}{gate} (`bellek install --host agy{' --global' if label == 'köprü' else ' --refresh'}`)")
-    br = found.get("köprü")
-    if br:
-        cmds = [h.get("command", "") for g in (br.get("PreToolUse") or []) for h in (g.get("hooks") or [])] \
-            + [h.get("command", "") for h in (br.get("SessionStart") or [])]
-        txt = " ".join(c for c in cmds if isinstance(c, str))
-        m = re.search(r'--vault "([^"]+)"', txt)
-        if m and Path(m.group(1)).resolve() != Path(root).resolve():
-            report["info"]["agy"]["kopru_vault"] = m.group(1)
-        elif m and not Path(m.group(1)).is_dir():
-            report["warnings"].append(f"agy: köprü var olmayan vault'u gösteriyor: {m.group(1)}")
-        if "vault" in found and "--bridge" not in txt:
-            report["warnings"].append("agy: vault kancası ve küresel köprü birlikte kurulu ama köprüde `--bridge` yok; "
-                                      "vault içinde olaylar iki kez işlenir (`bellek install --host agy --global` yeniden kurar)")
+            report["warnings"].append(f"agy: kancalarda eksik olay: {', '.join(missing)}{gate} (`bellek install --refresh`)")
+    kalan = []
+    for host, kp in _ins.kopru_dosyalari().items():
+        try:
+            txt = kp.read_text(encoding="utf-8", errors="replace") if kp.is_file() else ""
+        except OSError:
+            continue
+        if (txt.startswith("// bellek OpenCode eklentisi") if host == "opencode" else
+                ('"bellek"' in txt) if host == "agy" else (_ins.MARK in txt)):
+            kalan.append(host)
+    if kalan:
+        report["warnings"].append(f"eski genel köprü girdisi duruyor ({', '.join(kalan)}); bellek yalnız kasa klasöründe "
+                                  "çalışır: `bellek install --refresh` temizler")
 
 
 def _backups(root: Path, now: str, report: dict, fix_safe: bool) -> None:

@@ -102,15 +102,10 @@ class Context(AgyCase):
         self.fire("PreInvocation", {"invocationNum": 0, "initialNumSteps": 2, "lastUserInput": "özel şey [kaydetme]"})
         self.assertTrue(self.state()["opt_out"])
 
-    def test_bridge_is_silent_when_vault_has_own_hooks(self):
+    def test_old_bridge_flag_is_silent(self):
+        """S-165: güncellemeden kalmış eski köprü `--bridge` ile çağırır; motor hiçbir şey yapmaz."""
         cmd = self.cmd("SessionStart") + " --bridge"
         self.assertEqual(self.fire("SessionStart", {}, cmd=cmd), {})
-        outside = self.tmp / "dis"
-        outside.mkdir()
-        # köprü dışı bir cwd'de kartı verir (vault'un kendi kancası orada çalışmaz)
-        bridge = f'{install._cmd("agy", self.root, False)} --event SessionStart --bridge'
-        out = self.fire("SessionStart", {"cwd": str(outside), "workspacePaths": [str(outside)]}, cwd=outside, cmd=bridge)
-        self.assertIn("üstadım", self.text(out))
 
 
 class Gate(AgyCase):
@@ -249,16 +244,15 @@ class Stop(AgyCase):
         self.assertEqual(self.stop(fullyIdle=False), {})
         self.assertFalse(self.state().get("stop_blocked"))
 
-    def test_unrecorded_edit_continues_once_then_writes_guarantee_episode(self):
+    def test_unrecorded_edit_never_blocks_and_writes_episode(self):
+        """S-165: tur sonu engellenmez; agy'de SessionEnd olmadığı için özet tur sonunda kendiliğinden yazılır."""
         self.post_edit("/tmp/baska.txt")
-        first = self.stop()
-        self.assertEqual(first["decision"], "continue")
-        self.assertIn("no memory record was written", first["reason"])
-        # devam turunda hâlâ kayıt yok: yeniden engellenmez, deterministik episode yazılır
-        second = self.stop(continuationActive=True, executionNum=1)
-        self.assertEqual(second, {})
+        self.assertEqual(self.stop(), {})
         rows = [json.loads(x) for f in (self.root / "log").glob("*.jsonl") for x in f.read_text(encoding="utf-8").splitlines()]
-        self.assertTrue(any(r.get("op") == "write" and r.get("authored_by") == "hook" for r in rows))
+        self.assertEqual(sum(1 for r in rows if r.get("op") == "write" and r.get("authored_by") == "hook"), 1)
+        self.assertEqual(self.stop(), {})  # ikinci tur sonu yeni özet yazmaz
+        rows = [json.loads(x) for f in (self.root / "log").glob("*.jsonl") for x in f.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(sum(1 for r in rows if r.get("op") == "write" and r.get("authored_by") == "hook"), 1)
 
     def test_record_written_in_session_passes(self):
         self.post_edit("/tmp/baska.txt")
@@ -303,36 +297,6 @@ class Installer(AgyCase):
         self.assertEqual(grouped["matcher"], "")  # her araç: bilinmeyen yazma aracı da kapıdan geçer
         self.assertNotIn(str(self.root), json.dumps(self.spec))  # taşınabilir: mutlak yol yok
 
-    def test_global_bridge_install_and_uninstall_keeps_foreign_hooks(self):
-        ctx, h = self.home()
-        with ctx:
-            p = h / ".gemini" / "config" / "hooks.json"
-            p.parent.mkdir(parents=True)
-            p.write_text(json.dumps({"mine": {"Stop": [{"type": "command", "command": "./x.sh"}]}}), encoding="utf-8", newline="")
-            self.assertEqual(install.install("agy", self.root, global_bridge=True), [str(p)])
-            data = json.loads(p.read_text(encoding="utf-8"))
-            self.assertIn("mine", data)
-            def walk(x):
-                if isinstance(x, dict):
-                    return ([x["command"]] if "command" in x else []) + [c for v in x.values() for c in walk(v)]
-                return [c for v in x for c in walk(v)] if isinstance(x, list) else []
-            cmds = " ".join(walk(data["bellek"]))  # JSON kaçışı çözülmüş komut metni
-            self.assertIn("--bridge", cmds)
-            self.assertIn(f'--vault "{self.root}"', cmds)
-            self.assertEqual(data["bellek"]["PreToolUse"][0]["hooks"][0]["timeout"], install.AGY_TIMEOUT)
-            before = p.read_text(encoding="utf-8")
-            install.install("agy", self.root, global_bridge=True)  # yeniden kurulum: yinelenmez
-            self.assertEqual(p.read_text(encoding="utf-8"), before)
-            install.install("agy", self.root, global_bridge=True, uninstall=True)
-            self.assertEqual(list(json.loads(p.read_text(encoding="utf-8"))), ["mine"])
-
-    def test_uninstall_removes_file_when_only_ours(self):
-        ctx, h = self.home()
-        with ctx:
-            install.install("agy", self.root, global_bridge=True)
-            install.install("agy", self.root, global_bridge=True, uninstall=True)
-            self.assertFalse((h / ".gemini" / "config" / "hooks.json").exists())
-
     def test_legacy_antigravity_name_and_format_are_replaced(self):
         legacy = {"bellek": {"PreInvocation": [{"type": "command", "command": "old", "timeout": 5}],
                              "Stop": [{"type": "command", "command": "old", "timeout": 5}]}}
@@ -346,16 +310,6 @@ class Installer(AgyCase):
         self.assertIn("agy", install.installed_hosts(self.root))
         install.refresh_hosts(self.root, ["agy"])
         self.assertIn("PreToolUse", json.loads((self.root / ".agents/hooks.json").read_text(encoding="utf-8"))["bellek"])
-
-    def test_invalid_user_file_is_not_touched(self):
-        ctx, h = self.home()
-        with ctx:
-            p = h / ".gemini" / "config" / "hooks.json"
-            p.parent.mkdir(parents=True)
-            p.write_text("{ kırık", encoding="utf-8", newline="")
-            with self.assertRaises(ValueError):
-                install.install("agy", self.root, global_bridge=True)
-            self.assertEqual(p.read_text(encoding="utf-8"), "{ kırık")
 
     def test_refresh_accepts_old_antigravity_name(self):
         """0.36'dan `bellek update`: eski motor kurulu hostu `antigravity` diye verir; tazeleme çökmeden `agy`ye geçer."""
@@ -381,9 +335,8 @@ class Doctor(AgyCase):
         home.mkdir()
         rep = self.run_doctor(home)
         self.assertEqual([w for w in rep["warnings"] if w.startswith("agy")], [])
-        self.assertEqual(rep["info"]["agy"]["kanca_dosyalari"], ["vault"])
         (self.root / ".agents" / "hooks.json").unlink()
-        self.assertNotIn("agy", self.run_doctor(home)["info"])
+        self.assertEqual([w for w in self.run_doctor(home)["warnings"] if w.startswith("agy")], [])
 
     def test_missing_pretooluse_is_warned(self):
         p = self.root / ".agents" / "hooks.json"
@@ -392,16 +345,6 @@ class Doctor(AgyCase):
         p.write_text(json.dumps(d), encoding="utf-8", newline="")
         rep = self.run_doctor(self.tmp)
         self.assertTrue(any("PreToolUse yok" in w for w in rep["warnings"]), rep["warnings"])
-
-    def test_bridge_without_bridge_flag_next_to_vault_hooks_is_warned(self):
-        home = self.tmp / "h3"
-        (home / ".gemini" / "config").mkdir(parents=True)
-        with mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}):
-            install.install("agy", self.root, global_bridge=True)
-        p = home / ".gemini" / "config" / "hooks.json"
-        p.write_text(p.read_text(encoding="utf-8").replace(" --bridge", ""), encoding="utf-8", newline="")
-        rep = self.run_doctor(home)
-        self.assertTrue(any("--bridge" in w for w in rep["warnings"]), rep["warnings"])
 
 
 if __name__ == "__main__":

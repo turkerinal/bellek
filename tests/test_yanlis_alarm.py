@@ -4,7 +4,6 @@ import subprocess
 import unittest
 
 from bellek import gate, shellgate, yetki
-from bellek.hosts import bridgegate
 
 from .helpers import VaultCase
 
@@ -150,21 +149,6 @@ class RootMetni(unittest.TestCase):
                   f"cat > B.md <<'E'\nx\nE\n{S} rm x", f"python3 - <<'P'\nprint(1)\nP\n{S} rm x",
                   f"cat > s.sh <<'E'\n{S} rm x\nE\nsh s.sh"):
             self.assertIsNotNone(self.karar(c), c)
-
-
-class KopruMetni(VaultCase):
-    def test_metin_gecer_yazma_ret(self):
-        ev = self.tmp / "ev"
-        p = ev / ".config" / "opencode" / "plugins" / "bellek.js"
-        p.parent.mkdir(parents=True)
-        p.write_text("//", encoding="utf-8", newline="")
-
-        def k(kod):
-            c = "python3 - <<'E'\n" + kod + "\nE"
-            return bridgegate.check([], str(self.tmp), shell=True, script=c, home=ev)
-        self.assertIsNone(k("from pathlib import Path\nPath('t.py').write_text('''x = \"~/.config/opencode\"\n"
-                            "plugins/bellek.js\n''')"))
-        self.assertIsNotNone(k("import os\nopen(os.path.expanduser('~/.config/opencode/plugins/bellek.js'),'w')"))
 
 
 if __name__ == "__main__":

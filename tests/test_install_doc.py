@@ -36,7 +36,8 @@ class InstallDocTest(unittest.TestCase):
 
     def test_blok_hedefi_acikca_verir_ve_idempotenttir(self):
         b = _kurulum_blogu()
-        self.assertIn('setup "$BELLEK_KASA" --projects "$HOME/bellek-projects" --global', b)
+        self.assertIn('setup "$BELLEK_KASA" --projects "$HOME/bellek-projects" --dil', b)
+        self.assertNotIn("--global", b)  # S-165: genel köprü yok
         # S-129: yeni kurulum ~/bellek-vault; eski kurulumun ~/bellek kasası yeniden kullanılır, ikinci kasa açılmaz.
         self.assertIn('BELLEK_KASA="$HOME/bellek-vault"', b)
         self.assertIn('[ -f "$HOME/bellek/.bellek-vault" ]', b)
@@ -61,7 +62,7 @@ class InstallDocTest(unittest.TestCase):
             self.assertIn(needle, INSTALL, f"INSTALL.md eksik: {needle}")
         agents = (KOK / "AGENTS.md").read_text(encoding="utf-8")
         self.assertIn("INSTALL.md", agents)
-        for needle in ("--global", "--no-vektor", "--no-gece", "--no-openchamber"):
+        for needle in ("--no-vektor", "--no-gece", "--no-openchamber"):
             self.assertIn(needle, agents, f"AGENTS.md eksik: {needle}")
         self.assertNotIn("Never enable the GitHub backup", agents)
         for p in (KOK / "docs" / "vector-search.md", KOK / "docs" / "vector-search.tr.md"):

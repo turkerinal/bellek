@@ -4,7 +4,7 @@ This repository is the source of the **bellek** memory engine (not a vault). A v
 NOT in this repository.
 
 - If a user gave you this repository (or a link to [INSTALL.md](INSTALL.md)) and asked you to **install bellek**:
-  read [INSTALL.md](INSTALL.md) and follow its steps (one command: `bin/bellek setup ... --global`; CPU vector search,
+  read [INSTALL.md](INSTALL.md) and follow its steps (one command: `bin/bellek setup ...`; CPU vector search,
   keyless nightly LLM review via OpenCode/Claude Code, and the recommended OpenChamber/OpenCode settings when installed are ON
   by default with `--no-vektor`, `--no-gece`, `--no-openchamber` opt-outs). Disclose defaults and offer optional network
   features (alternative nightly LLM endpoint, GitHub backup) at install exactly as [INSTALL.md](INSTALL.md) says; never

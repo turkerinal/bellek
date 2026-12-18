@@ -42,8 +42,9 @@ class Calistir(unittest.TestCase):
     def test_enter_enter_turkce_varsayilanlar(self):
         s, out = self.run_w("", "")
         self.assertEqual((s["dil"], s["dil_adi"]), ("tr", "Türkçe"))
-        self.assertEqual({k: s[k] for k in ("vektor", "gece", "global", "git", "openchamber")},
-                         {"vektor": True, "gece": True, "global": True, "git": True, "openchamber": False})
+        self.assertEqual({k: s[k] for k in ("vektor", "gece", "git", "openchamber")},
+                         {"vektor": True, "gece": True, "git": True, "openchamber": False})
+        self.assertNotIn("global", s)  # S-165: genel köprü sorusu yok
         self.assertEqual((s["vault"], s["projeler"]), (Path("/v"), Path("/p")))
         # sıra: önce dil, sonra işletim sistemi, sonra kurulum
         self.assertLess(out.index("1) Dil"), out.index("2) İşletim sistemi"))
@@ -65,14 +66,14 @@ class Calistir(unittest.TestCase):
         self.assertEqual(s["dil"], "tr")
 
     def test_ozellestir_kapatir_ve_yol_degistirir(self):
-        s, _ = self.run_w("1", "o", "/baska/v", "", "h", "h", "h", "h", "e")
+        s, _ = self.run_w("1", "o", "/baska/v", "", "h", "h", "h", "e")
         self.assertEqual(s["vault"], Path("/baska/v"))
         self.assertEqual(s["projeler"], Path("/p"))
-        self.assertEqual([s[k] for k in ("vektor", "gece", "global", "git")], [False, False, False, False])
+        self.assertEqual([s[k] for k in ("vektor", "gece", "git")], [False, False, False])
 
     def test_ozellestirme_onayi_hayir_iptal(self):
         with self.assertRaises(sihirbaz.Iptal):
-            self.run_w("1", "o", "", "", "", "", "", "", "h")
+            self.run_w("1", "o", "", "", "", "", "", "h")
 
     def test_q_ve_ctrl_d_iptal(self):
         with self.assertRaises(sihirbaz.Iptal):
@@ -122,17 +123,17 @@ class Calistir(unittest.TestCase):
 class Gerekli(unittest.TestCase):
     def ns(self, **kw):
         base = dict(host=None, python=None, no_git=False, projects=None, no_projects=False, no_vektor=False,
-                    vektor=False, global_bridge=False, no_gece=False, gece=False, no_openchamber=False, dil=None,
+                    vektor=False, no_gece=False, gece=False, no_openchamber=False, dil=None,
                     json=False, sihirbaz=False, sorusuz=False)
         return argparse.Namespace(**{**base, **kw})
 
     def test_kurallar(self):
         self.assertTrue(sihirbaz.gerekli(self.ns(), True))
         self.assertFalse(sihirbaz.gerekli(self.ns(), False))  # ajan/terminalsiz: asla
-        self.assertFalse(sihirbaz.gerekli(self.ns(global_bridge=True), True))  # bayrak veren bilir
+        self.assertFalse(sihirbaz.gerekli(self.ns(no_gece=True), True))  # bayrak veren bilir
         self.assertFalse(sihirbaz.gerekli(self.ns(dil="tr"), True))
         self.assertFalse(sihirbaz.gerekli(self.ns(sorusuz=True), True))
-        self.assertTrue(sihirbaz.gerekli(self.ns(sihirbaz=True, global_bridge=True), False))
+        self.assertTrue(sihirbaz.gerekli(self.ns(sihirbaz=True, no_gece=True), False))
 
     def test_varsayilan_dil(self):
         self.assertEqual(sihirbaz.varsayilan_dil({"LANG": "tr_TR.UTF-8"}), "tr")
@@ -186,8 +187,8 @@ class SetupUctanUca(unittest.TestCase):
 
     def test_sihirbaz_baska_dil_ozellestir(self):
         v = self.home / "bellek"
-        # 3=başka dil, Deutsch, c=özelleştir, yollar aynı, vektör/gece/global/git hayır, onay evet
-        r = self.run_b("setup", str(v), "--host", "claude", "--sihirbaz", stdin="3\nDeutsch\nc\n\n\nn\nn\nn\nn\ny\n")
+        # 3=başka dil, Deutsch, c=özelleştir, yollar aynı, vektör/gece/git hayır, onay evet
+        r = self.run_b("setup", str(v), "--host", "claude", "--sihirbaz", stdin="3\nDeutsch\nc\n\n\nn\nn\nn\ny\n")
         self.assertEqual(r.returncode, 0, r.stdout[-1500:] + r.stderr[-800:])
         self.assertIn("2) Operating system", r.stdout)
         self.assertIn("**Deutsch**", (v / "pinned/Core.md").read_text(encoding="utf-8"))
