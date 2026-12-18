@@ -19,11 +19,9 @@ into an existing repository, clone it instead), writes the remote as `origin`, r
 lives in `policy.json` (the agent can't write that file, it can only turn it off), and because it travels with the repository, every device
 that clones the repository syncs automatically.
 
-**If you're away from the computer, the approval isn't lost.** If the agent session has a desktop window (or you pass `--bekle`),
-the approval window opens in a separate process **indefinitely**; the command returns immediately, and when you come back and
-press "Onayla" (Approve), the installation proceeds by itself. Only one window opens at a time; the result is shown by
-`bellek github durum` (or `bellek senkron durum`): pending / done / rejected / error.
-If you run `./bellek github kur` from your own terminal, you approve instantly.
+**One approval path.** From your own terminal the question is asked right there. From an agent session the same
+question opens as a desktop window, or on Telegram if remote approval is set up (`bellek uzak-onay`); without either
+channel the command stops and asks you to run it in your own terminal. Nothing waits in the background.
 
 Automatic sync: at every session start and turn end (after the commit), a detached, silent
 `bellek sync --otomatik` runs; at most once per `senkron_min_aralik_sn` (300 s = 5 minutes), without overlapping.

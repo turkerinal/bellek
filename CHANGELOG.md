@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.107.0 — 2026-12-19
+
+Simplification, part 4 (S-165): bellek works only where you open a CLI in the vault; fewer stops, fewer commands.
+
+- **Global bridges removed:** bellek no longer writes hooks into your user settings (`~/.claude/settings.json`,
+  `~/.codex/hooks.json`, the OpenCode user plugin, `~/.gemini/config/hooks.json`). Hooks live only in the vault, so
+  memory and the shell gate are active only in sessions opened in the vault folder. `setup` and `update` remove the old
+  global entries bellek wrote (only bellek's own entries; a `.bak` copy is kept, a corrupt file is left alone).
+  `--global`/`--no-global` are accepted and ignored. Doctor warns if an old entry is still there.
+- **Turn end never blocks:** the Stop hook no longer stops a turn for a missing memory record; it commits and syncs.
+- **Flexible writes:** `--source-type` and `--ref` are optional (default: the current session, type `tool`). A user
+  quote that cannot be verified, or an agent's file quote that is not found, no longer rejects the record: it is written
+  with a weaker source (`agent`/`tool`) and a note is printed. An empty `--ref` is still rejected.
+- **OpenCode card once per session:** OpenCode keeps instruction entries across compaction and appends every changed
+  card as a new message (measured: one session got the card 85 times). The card is now built once per session and
+  reused; compaction no longer refetches it. New preferences arrive through per-turn recall.
+- **Supersede chains merge by themselves:** the nightly run merges long chains; the doctor shows them as info.
+- **Commands removed:** `receipt`, `views`, `export`, `zincir` (calling them prints one line and exits 0).
+- **One approval path:** `github kur` and `senkron otomatik --ac` ask once, through the same path as other approvals
+  (own terminal, desktop window or Telegram). The detached waiting window and its state file are gone; `--bekle` is
+  accepted and ignored.
+- **New `bellek zamanla`:** scheduled agent prompts without OpenChamber, using systemd user timers (Linux), Task
+  Scheduler (Windows) or launchd (macOS). Runs are headless in the vault, read-only unless `--yaz`, and each result is
+  saved as an episode. The job list is per device (`~/.config/bellek/zamanla.json`).
+- **Tests:** never touch your real HOME or Telegram (`BELLEK_KOPRU_TEMIZLE=0`, `BELLEK_UZAK_ONAY=0`).
+
 ## 0.106.1 — 2026-12-19
 
 - **Update from 0.105.x fixed (S-164):** the old engine's `bellek update` calls the new engine with the installed hosts
