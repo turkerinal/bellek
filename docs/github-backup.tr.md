@@ -19,11 +19,9 @@ depoya yabancı geçmiş itilmez, klonla), uzağı `origin` yazar, `bellek gizli
 `policy.json`dadır (ajan o dosyayı yazamaz, yalnız kapatabilir) ve depoyla birlikte gittiği için depoyu
 klonlayan her cihaz otomatik senkronlanır.
 
-**Bilgisayardan uzaktaysanız onay kaybolmaz.** Ajan oturumunda masaüstü penceresi varsa (ya da `--bekle`
-verirseniz) onay penceresi ayrı bir süreçte **süresiz** açılır; komut hemen döner, siz dönüp
-"Onayla"ya basınca kurulum kendiliğinden yapılır. Bir seferde tek pencere açılır; sonucu
-`bellek github durum` (ya da `bellek senkron durum`) gösterir: bekliyor / tamam / reddedildi / hata.
-Kendi terminalinizden `./bellek github kur` çalıştırırsanız anında onaylarsınız.
+**Tek onay yolu.** Kendi terminalinizden çalıştırırsanız soru orada sorulur. Ajan oturumundan aynı soru masaüstü
+penceresi olarak, uzak onay kuruluysa (`bellek uzak-onay`) Telegram'dan gelir; iki kanal da yoksa komut durur ve kendi
+terminalinizde çalıştırmanızı ister. Arka planda bekleyen bir şey kalmaz.
 
 Otomatik senkron: her oturum başında ve tur sonunda (commit'ten sonra) ayrık ve sessiz bir
 `bellek sync --otomatik` çalışır; en çok `senkron_min_aralik_sn` (300 sn = 5 dakika) aralıkla, üst üste binmeden.
