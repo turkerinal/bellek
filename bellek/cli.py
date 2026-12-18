@@ -1869,7 +1869,7 @@ def _iste_kasasi(arg: str | None) -> Path:
 
 
 def cmd_iste(args) -> int:
-    """S-144: onay gereken komut (`bellek iste --neden "…" -- <komut>`); eski adı `github-yaz`. Düzeyi `duzey` belirler,
+    """S-144: onay gereken komut (`bellek iste --neden "…" -- <komut>`). Düzeyi `duzey` belirler,
     onayı kullanıcı verir (pencere, terminal, Telegram), motor komutu bir kez çalıştırır."""
     from . import iste
     from .hosts import bridgegate
@@ -3379,18 +3379,6 @@ def cmd_status(args) -> int:
     return 0
 
 
-def cmd_kullanim(args) -> int:
-    """S-87: salt okuma kullanım raporu (indeks `mode=ro`; kurmaz, yükseltmez)."""
-    from . import kullanim
-    root = find_vault(args.vault)
-    if args.days < 1 or args.limit < 0:
-        print("bellek: --days en az 1, --limit en az 0 olmalı", file=sys.stderr)
-        return 2
-    d = kullanim.report(root, utcnow(), args.days)
-    _out(args, d, kullanim.render(d, args.limit))
-    return 0
-
-
 def cmd_backup(args) -> int:
     from . import backup
     root = find_vault(args.vault)
@@ -4623,10 +4611,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("op", choices=("durum", "kur", "kapat", "bekleyenler"))
     s.add_argument("--sohbet", action="append", help="kur: izinli Telegram sohbet kimliği (tekrarlanabilir)")
     s.add_argument("--omur", type=int, help="kur: istek ömrü, saniye (60–1800, varsayılan 600)")
-    for ad_ in ("iste", "github-yaz"):
+    for ad_ in ("iste",):
         s = p(ad_, cmd_iste, "onay gereken komutu kullanıcıya sorar (pencere, terminal ya da Telegram; düzeyi motor "
-                             "belirler: onaysız / tek dokunuş / PIN), onaylanırsa bir kez çalıştırır"
-              if ad_ == "iste" else "`iste`nin eski adı")
+                             "belirler: onaysız / tek dokunuş / PIN), onaylanırsa bir kez çalıştırır")
         s.add_argument("--neden", help="onay sorusunda gösterilecek somut gerekçe (zorunlu)")
         s.add_argument("komut", nargs=argparse.REMAINDER,
                        help="`--` sonrası komut; bileşik kabuk komutu tek (tırnaklı) argüman olarak verilir")
@@ -4752,9 +4739,6 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--bekle", action="store_true",
                    help="onay penceresini ayrık süreçte SÜRESİZ aç (bilgisayardan uzaktayken)")
     p("status", cmd_status, "pano: sayaçlar, recall, enjeksiyon")
-    s = p("kullanim", cmd_kullanim, "kullanım raporu: kayıt başına kart/istem/recall görünmesi, hiç görünmeyen kurallar (salt okuma)")
-    s.add_argument("--days", type=int, default=14, help="pencere (gün, varsayılan 14)")
-    s.add_argument("--limit", type=int, default=20, help="metin çıktısında liste başına satır (varsayılan 20; --json hepsini verir)")
     s = p("backup", cmd_backup, "authored içeriği tar.gz + SHA-256 manifest olarak yedekle")
     s.add_argument("--out")
     s = p("canary", cmd_canary, "yedeği boş dizine aç, doğrula, 8 spot kontrol (yedek çalışıyor mu)")
@@ -4810,6 +4794,8 @@ KALDIRILAN_KOMUTLAR = {
     "import-vault": "kayıt eklemek için `./bellek write`",
     "backfill": "oturum özetleri tur sonunda kendiliğinden yazılır",
     "advise": "ikinci görüş için `./bellek devret --review`",
+    "kullanim": ("0.106.0", "kayıtların karta girip girmediğini `./bellek doctor` ve `./bellek status` gösterir"),
+    "github-yaz": ("0.106.0", "aynı iş için `./bellek iste --neden \"<neden>\" -- <komut>`"),
 }
 KALDIRILAN_ALT = {
     ("ders", "sina"): "ders denetimi için `./bellek ders denetle`",

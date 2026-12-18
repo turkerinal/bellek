@@ -199,7 +199,6 @@ bellek gece ozet-model claude:claude-haiku-5-5        # separate, faster model f
 bellek update --check && bellek update                # refresh the embedded engine (rolls back on failure)
 bellek rollback
 bellek doctor && bellek status
-bellek kullanim --days 14                             # per-record card/prompt/recall appearances, rules never shown (read-only)
 bellek ders denetle [--baseline-yaz]                  # audit active lessons for test/rule evidence (optional map: .bellek/ders-esleme.json; baseline: .index/ders-baseline.json)
 bellek karar denetle                                  # audit active decisions for missing commands, flags, file paths, S-NN design records or versions (read-only)
 bellek backup && bellek canary <archive>
