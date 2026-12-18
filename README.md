@@ -104,7 +104,7 @@ the vault: `~/bellek-vault/bellek install --host agy --global --vault ~/bellek-v
 Open the vault folder as a project; the `.opencode/plugins/bellek.js` plugin loads by itself. When OpenChamber or OpenCode is noticed, bellek sets the recommended settings up by itself (conflicting tools off, keep-warm, compaction; with backups) at setup, after updates and at session start; `--no-openchamber` / `BELLEK_OPENCHAMBER=0` skips. `./bellek openchamber` shows the status, backup and recommendations, and `./bellek openchamber --uygula` applies everything (also over your own changes) plus skill-deny rules. Details: [docs/hosts.md](docs/hosts.md).
 
 - **Cache, keep-warm and compaction (including hosted providers):** recommended settings and measurements in [docs/cache.md](docs/cache.md).
-- **Read aloud (Turkish, optional):** `./bellek ses kur` installs a local EMA Lightning voice; see [docs/voice.md](docs/voice.md).
+- **Read aloud (Turkish, optional):** the `ses` package in [bellek-extra](docs/extra.md) installs a local EMA Lightning voice (`./bellek extra goster ses`).
 
 ## Extra packages (optional)
 
