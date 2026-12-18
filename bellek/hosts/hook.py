@@ -608,8 +608,8 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
             # Kurcalama/gizli bilgi uyarısı turu sürdürmez (yalnız not); şüpheli yol yine commit'lenmez.
             return _stop_out(host, None, _tamper_note(warn, note), root=root, st=st)
         dev = _dev_stop(host, root, st, payload, now)
-        if dev and host not in DEV_BLOCKING:
-            note = f"{note} {dev}" if note else dev  # engelleme yüzeyi yok: sonraki tura bilgi olarak
+        if dev:  # S-161: test hatırlatması turu durdurmaz, yalnız not olarak düşer
+            note = f"{note} {dev}" if note else dev
             dev = None
 
         def _out(block):
@@ -1178,8 +1178,7 @@ def _stale_note(root: Path, st: dict, now: str, note: str | None) -> str | None:
     return f"{note} {extra}" if note else extra
 
 
-# S-96 geliştirme modu. Test hatırlatmasının ENGELLEYEN hostları (Stop `decision: block` turu sürdürür).
-DEV_BLOCKING = frozenset({"claude", "codex"})
+# S-96 geliştirme modu. S-161: test hatırlatması hiçbir hostta turu engellemez; yalnız not olarak düşer.
 # Test komutlarının görüldüğü hostlar: claude oturum dökümünden, codex PostToolUse(Bash)'ten, opencode eklentinin
 # yolladığı test komutundan. Ötekilerde test komutu kancaya hiç gelmez: kapı her turda yanlış alarm verirdi.
 DEV_TEST_HOSTS = frozenset({"claude", "codex", "opencode"})
@@ -1248,7 +1247,7 @@ def _dev_stop(host: str, root: Path, st: dict, payload: dict, now: str) -> str |
         st["dev_noted"] = dirty[0]
         session.save(root, st)
         audit.count(root, now, "dev_test_gate", host=host)
-        return gelistirme.test_reason(len(dirty[1]), dirty[2], host in DEV_BLOCKING)
+        return gelistirme.test_reason(len(dirty[1]), dirty[2], False)
     except Exception as e:  # noqa: BLE001
         audit.count(root, now, "failopen_total", where="dev_stop", error=type(e).__name__)
         return None

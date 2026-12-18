@@ -125,11 +125,12 @@ class Protokol(Base):
 
 
 class TestKapisi(Base):
-    def test_codex_testsiz_degisiklik_bir_kez_engeller(self):
+    def test_codex_testsiz_degisiklik_bir_kez_hatirlatir_engellemez(self):
+        # S-161: hatırlatma turu durdurmaz; kullanıcıya görünen not olarak düşer.
         self.edit("t1", self.py, host="codex")
         first = self.stop("t1")
-        self.assertEqual(first.get("decision"), "block")
-        self.assertIn("after the last test run", first["reason"])
+        self.assertIn("after the last test run", json.dumps(first))
+        self.assertNotIn("after the last test run", first.get("reason", ""))
         second = self.stop("t1")
         self.assertNotIn("after the last test run", json.dumps(second, ensure_ascii=False), "aynı bölümde bir kez")
 
@@ -143,7 +144,7 @@ class TestKapisi(Base):
     def test_test_disi_komut_temizlemez(self):
         self.edit("t3", self.py, host="codex")
         self.bash("t3", "ls tests")
-        self.assertEqual(self.stop("t3").get("decision"), "block")
+        self.assertIn("after the last test run", json.dumps(self.stop("t3")))
 
     def test_belge_degisikligi_tetiklemez(self):
         self.edit("t4", self.md, host="codex")
@@ -184,8 +185,8 @@ class TestKapisi(Base):
         t = self._transcript(("Edit", {"file_path": self.py}), ("Bash", {"command": "pytest"}),
                              ("Edit", {"file_path": self.py}))
         out = self.stop("c1", host="claude", transcript_path=t)
-        self.assertEqual(out.get("decision"), "block")
-        self.assertIn("after the last test run", out["reason"])
+        self.assertIn("after the last test run", out.get("systemMessage", ""))
+        self.assertNotIn("after the last test run", out.get("reason", ""))
         self.assertNotIn("after the last test run", json.dumps(self.stop("c1", host="claude", transcript_path=t)))
 
     def test_claude_test_sonda_ise_gecer(self):
@@ -206,13 +207,12 @@ class TestKapisi(Base):
         self.assertNotIn("after the last test run", json.dumps(self.stop("c3", host="claude")))
 
     def test_hafiza_kapisi_sonraki_stopta(self):
-        # Test kapısı engelledikten sonra bir sonraki Stop'ta "kayıt yok" kapısı yine çalışır.
+        # Test hatırlatması not olarak düşer; "kayıt yok" kapısı aynı Stop'ta çalışmaya devam eder.
         t = self._transcript(("Edit", {"file_path": self.py}))
         run(self.root, {"hook_event_name": "PostToolUse", "session_id": "c4", "cwd": str(self.root),
                         "tool_name": "Edit", "tool_input": {"file_path": self.py}})
         first = self.stop("c4", host="claude", transcript_path=t)
-        self.assertIn("after the last test run", first["reason"])
-        # Canlı: engellemeden sonraki Stop `stop_hook_active` taşır ve kapılar atlanır; iki hatırlatma tek engellemede.
+        self.assertIn("after the last test run", first.get("systemMessage", ""))
         self.assertIn("no memory record", first["reason"])
         second = self.stop("c4", host="claude", transcript_path=t, stop_hook_active=True)
         self.assertEqual(second, {})
