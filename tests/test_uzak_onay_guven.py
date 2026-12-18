@@ -181,3 +181,13 @@ class TestAdAlani(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def setUpModule():  # S-165: tests/__init__ uzak onayı kapatır; bu modül onu sınar
+    import os as _o
+    _o.environ.pop("BELLEK_UZAK_ONAY", None)
+
+
+def tearDownModule():
+    import os as _o
+    _o.environ["BELLEK_UZAK_ONAY"] = "0"
