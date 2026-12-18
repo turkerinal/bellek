@@ -22,6 +22,10 @@ from .helpers import CLEAN_ENV, NOW, VaultCase, claude_hook_shell, draft
 NODE = shutil.which("node")
 
 
+def _rmtree(p):
+    shutil.rmtree(p)
+
+
 class AdapterCase(VaultCase):
     def setUp(self):
         super().setUp()
@@ -46,31 +50,6 @@ class AdapterCase(VaultCase):
 
 @unittest.skipUnless(NODE, "node yok")
 class NodeAdapters(AdapterCase):
-    def _pi_like(self, rel: str) -> dict:
-        return self.node(f"""
-            const mod = await import({json.dumps(str(self.root / rel))})
-            const handlers = {{}}
-            mod.default({{ on: (ev, fn) => {{ handlers[ev] = fn }} }})
-            const ctx = {{ cwd: {json.dumps(str(self.root))}, sessionManager: {{ getSessionId: () => "s1", getEntries: () => [] }} }}
-            await handlers.session_start({{}}, ctx)
-            const r = await handlers.before_agent_start({{ prompt: "nasıl hitap etmeliyim", systemPrompt: "SİSTEM" }}, ctx)
-            const outside = await handlers.before_agent_start({{ prompt: "x" }}, {{ ...ctx, cwd: "/tmp" }})
-            await handlers.session_shutdown({{}}, ctx)
-            console.log(JSON.stringify({{ events: Object.keys(handlers), content: r?.message?.content ?? r?.systemPrompt ?? "", sys: r?.systemPrompt ?? null, outside: outside ?? null }}))
-        """)
-
-    def test_pi_extension(self):
-        out = self._pi_like(".pi/extensions/bellek.ts")
-        self.assertIn("üstadım", out["content"])
-        self.assertTrue(out["sys"] and out["sys"].startswith("SİSTEM"), "Pi'de bağlam sistem istemine zincirlenir")
-        self.assertIsNone(out["outside"], "vault dışında bağlam enjekte edilmez")
-        for ev in ("session_start", "before_agent_start", "tool_result", "session_before_compact", "session_shutdown"):
-            self.assertIn(ev, out["events"])
-
-    def test_omp_hook(self):
-        out = self._pi_like(".omp/hooks/pre/bellek.ts")
-        self.assertIn("üstadım", out["content"])
-
     def test_opencode_stop_note_next_turn_and_idle_episode(self):
         out = self.node(f"""
             process.env.BELLEK_IDLE_MS = "1200"
@@ -221,7 +200,7 @@ class NodeAdapters(AdapterCase):
         self.assertEqual(out["e_same"], 0, "aynı bağlam tekrar yazılmamalı")
         self.assertIn("üstadım", out["fb"])
 
-    def test_bellek_kanca_zero_silences_opencode_pi_and_omp(self):
+    def test_bellek_kanca_zero_silences_opencode(self):
         out = self.node(f"""
             process.env.BELLEK_KANCA = "0"
             const oc = await import({json.dumps(str(self.root / ".opencode/plugins/bellek.js"))})
@@ -233,18 +212,10 @@ class NodeAdapters(AdapterCase):
               tool: {{ hook: (n, f) => {{ reg["tool." + n] = f }} }},
               event: {{ subscribe: () => {{ throw new Error("subscribe olmamali") }} }} }}
             await oc.default.setup(ctx)
-            const piMod = await import({json.dumps(str(self.root / ".pi/extensions/bellek.ts"))})
-            const piEvents = []
-            piMod.default({{ on: (ev) => {{ piEvents.push(ev) }} }})
-            const ompMod = await import({json.dumps(str(self.root / ".omp/hooks/pre/bellek.ts"))})
-            const ompEvents = []
-            ompMod.default({{ on: (ev) => {{ ompEvents.push(ev) }} }})
             console.log(JSON.stringify({{
               v1Keys: Object.keys(v1),
               v2Keys: Object.keys(reg),
               puts: puts.length,
-              piEvents,
-              ompEvents,
             }}))
             process.exit(0)
         """)
@@ -252,8 +223,6 @@ class NodeAdapters(AdapterCase):
         self.assertEqual(out["v1Keys"], ["tool.execute.before"])
         self.assertEqual(out["v2Keys"], ["tool.execute.before"])
         self.assertEqual(out["puts"], 0)
-        self.assertEqual(out["piEvents"], [])
-        self.assertEqual(out["ompEvents"], [])
 
 
 class HookSilence(AdapterCase):
@@ -283,7 +252,6 @@ class HookSilence(AdapterCase):
             ("claude", "SessionEnd", {"hook_event_name": "SessionEnd", "session_id": "kanca-0-sess", "cwd": str(self.root)}),
             ("agy", "PreInvocation", {"hookEventName": "PreInvocation", "conversationId": "kanca-0-sess", "invocationNum": 0, "lastUserInput": "hitap", "cwd": str(self.root)}),
             ("agy", "PreToolUse", {"hookEventName": "PreToolUse", "conversationId": "kanca-0-sess", "toolCall": {"name": "write_file", "args": {"Path": str(self.root / "notes" / "x.md")}}, "cwd": str(self.root)}),
-            ("kiro", "SessionStart", {"session_id": "kanca-0-sess", "cwd": str(self.root)}),
         ]
         with mock.patch.dict(os.environ, {"BELLEK_KANCA": "0"}):
             for host, ev, payload in events:
@@ -353,7 +321,7 @@ class HookSilence(AdapterCase):
             hooks = mod.make_hooks()
             self.assertIsNone(hooks["pre_llm_call"](session_id="h0", is_first_turn=True, user_message="hitap"))
             self.assertIsNone(hooks["on_session_finalize"](session_id="h0"))
-        # Taşınabilir önyükleyici (codex/kiro/agy)
+        # Taşınabilir önyükleyici (codex/agy)
         codex_cmd = json.loads((self.root / ".codex/hooks.json").read_text(encoding="utf-8"))["hooks"]["SessionStart"][0]["hooks"][0]["command"]
         r = subprocess.run(codex_cmd, shell=True, input='{"hook_event_name":"SessionStart","session_id":"x"}',
                            capture_output=True, text=True, timeout=30, cwd=self.root,
@@ -423,18 +391,13 @@ class CommandAdapters(AdapterCase):
 
     def test_hosts_without_verified_agents_md_always_get_rules(self):
         """S-65: yalnız claude/opencode AGENTS.md'yi yüklediği DOĞRULANMIŞ hostlardır; ötekiler (codex,
-        kiro, antigravity, hermes, pi, omp…) vault kökünde bile kuralları kuyrukta alır."""
+        antigravity, hermes…) vault kökünde bile kuralları kuyrukta alır."""
         from bellek import vault
         codex = json.loads((self.root / ".codex/hooks.json").read_text(encoding="utf-8"))["hooks"]["SessionStart"][0]["hooks"][0]["command"]
         ctx = json.loads(self.shell(codex, {"hook_event_name": "SessionStart", "session_id": "x",
                                             "cwd": str(self.root)}))["hookSpecificOutput"]["additionalContext"]
         self.assertIn(vault.PROJE_GIT, ctx)
         self.assertIn(vault.KULLANICI_KOMUT, ctx)
-        kiro = json.loads((self.root / ".kiro/hooks/bellek.json").read_text(encoding="utf-8"))
-        kcmd = next(h["action"]["command"] for h in kiro["hooks"] if h["trigger"] == "SessionStart")
-        kout = self.shell(kcmd, {"session_id": "k", "cwd": str(self.root)})
-        self.assertIn(vault.PROJE_GIT, kout)
-        self.assertIn(vault.KULLANICI_KOMUT, kout)
 
     def test_codex_hooks_json(self):
         hooks = json.loads((self.root / ".codex/hooks.json").read_text(encoding="utf-8"))["hooks"]
@@ -446,13 +409,6 @@ class CommandAdapters(AdapterCase):
                                      {"hook_event_name": "PreToolUse", "session_id": "x", "cwd": str(self.root),
                                       "tool_name": "apply_patch", "tool_input": {"path": "notes/a.md"}}))
         self.assertEqual(deny["hookSpecificOutput"]["permissionDecision"], "deny")
-
-    def test_kiro_plain_text(self):
-        spec = json.loads((self.root / ".kiro/hooks/bellek.json").read_text(encoding="utf-8"))
-        cmd = next(h["action"]["command"] for h in spec["hooks"] if h["trigger"] == "SessionStart")
-        out = self.shell(cmd, {"session_id": "k"})
-        self.assertIn("üstadım", out)
-        self.assertFalse(out.lstrip().startswith("{"), "Kiro düz metin bekler")
 
     def test_agy_inject_steps(self):
         spec = json.loads((self.root / ".agents/hooks.json").read_text(encoding="utf-8"))["bellek"]
@@ -482,14 +438,12 @@ class Portability(AdapterCase):
 
     def _cmds(self, root) -> dict:
         codex = json.loads((root / ".codex/hooks.json").read_text(encoding="utf-8"))["hooks"]
-        kiro = json.loads((root / ".kiro/hooks/bellek.json").read_text(encoding="utf-8"))["hooks"]
         ag = json.loads((root / ".agents/hooks.json").read_text(encoding="utf-8"))["bellek"]
         return {"codex": codex["UserPromptSubmit"][0]["hooks"][0]["command"],
-                "kiro": next(h["action"]["command"] for h in kiro if h["trigger"] == "SessionStart"),
                 "agy": ag["PreInvocation"][0]["command"]}
 
     def test_no_absolute_paths_in_host_configs(self):
-        for f in (".claude/settings.json", ".codex/hooks.json", ".kiro/hooks/bellek.json",
+        for f in (".claude/settings.json", ".codex/hooks.json",
                   ".agents/hooks.json", ".opencode/plugins/bellek.js"):
             self.assertNotIn(str(self.root), (self.root / f).read_text(encoding="utf-8"), f)
 
@@ -501,7 +455,6 @@ class Portability(AdapterCase):
         sub.mkdir(parents=True, exist_ok=True)
         cmds = self._cmds(moved)
         payloads = {"codex": {"hook_event_name": "UserPromptSubmit", "session_id": "x", "prompt": "üstadım hitap"},
-                    "kiro": {"session_id": "k"},
                     "agy": {"invocationNum": 0, "conversationId": "g", "lastUserInput": "merhaba"}}
         for host, cmd in cmds.items():
             out = self.shell(cmd, payloads[host], cwd=sub)
@@ -621,12 +574,12 @@ class UpdateRollback(AdapterCase):
         plugin.write_text("// eski eklenti, .bellek/motor\n", encoding="utf-8", newline="")
         skill = self.root / ".opencode/skills/bellek/SKILL.md"
         skill.write_text("eski\n", encoding="utf-8", newline="")
-        (self.root / ".kiro/hooks/bellek.json").unlink()  # kullanıcı kiro'yu kaldırmış
+        _rmtree(self.root / ".hermes")  # kullanıcı hermes'i kaldırmış
         res = install.update(self.root)
         self.assertEqual(res["status"], "updated")
         self.assertEqual(plugin.read_text(encoding="utf-8"), fresh, "eklenti yeni motorla yeniden yazılmalı")
         self.assertNotEqual(skill.read_text(encoding="utf-8"), "eski\n")
-        self.assertFalse((self.root / ".kiro/hooks/bellek.json").exists(), "kurulmamış host kurulmamalı")
+        self.assertFalse((self.root / ".hermes").exists(), "kurulmamış host kurulmamalı")
         self.assertIn(str(plugin), res["refreshed"])
 
     def test_absolute_install_is_not_converted(self):

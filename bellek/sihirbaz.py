@@ -19,7 +19,7 @@ from pathlib import Path
 from .textnorm import one_line
 
 DILLER = (("tr", "Türkçe"), ("en", "English"))
-AJAN_CLI = ("claude", "opencode", "codex", "agy", "kiro", "pi", "omp", "hermes")
+AJAN_CLI = ("claude", "opencode", "codex", "agy", "hermes")
 DIL_ADI_EN_FAZLA = 40
 
 METIN = {

@@ -1,7 +1,7 @@
 # bellek
 
-**Markdown-kanonik, deterministik, yerel ajan hafızası.** Claude Code, OpenCode, Codex, Kiro,
-Antigravity CLI (`agy`), Pi, OMP ve Hermes oturumlarına kullanıcıyı, kararları, açık işleri ve dersleri kaynaklı olarak hatırlatır.
+**Markdown-kanonik, deterministik, yerel ajan hafızası.** Claude Code, OpenCode, Codex,
+Antigravity CLI (`agy`) ve Hermes oturumlarına kullanıcıyı, kararları, açık işleri ve dersleri kaynaklı olarak hatırlatır.
 Yazma yolu ağ ve model çağırmaz; doğruluk kaynağı insan-okur Markdown dosyalarıdır, SQLite
 indeksi silinip yeniden kurulabilen bir türevdir. Sıfır bağımlılık: Python ≥ 3.10.12 stdlib.
 
@@ -45,13 +45,13 @@ taraması vault'u kapsar).
 
 `setup` motoru `<vault>/.bellek/motor/` içine kopyalar. Claude Code kancası `$CLAUDE_PROJECT_DIR`
 ile, OpenCode eklentisi kendi konumundan vault'u bulur: klasör taşınsa/klonlansa da çalışır.
-Yerleşik `bellek` ve `bellek-doktor` skill'leri `.claude/`, `.agents/`, `.opencode/`, `.kiro/`
+Yerleşik `bellek` ve `bellek-doktor` skill'leri `.claude/`, `.agents/`, `.opencode/`
 skill klasörlerine yazılır. Obsidian notlarınızı vault'a koyabilirsiniz (aranır); `pinned/`
 altındaki dosyalar her oturumun kartına girer.
 
 `bin/bellek` kurulumsuz çalışır; isterseniz `pip install .` (ya da `-e .`) ile `bellek` komutu olur.
 Diğer hostlar: `--host codex` (`.codex/hooks.json`; Codex'te `/hooks` ile güven onayı),
-`--host opencode` (`.opencode/plugins/bellek.js`, 1.x ve 2.x API), `--host kiro`.
+`--host opencode` (`.opencode/plugins/bellek.js`, 1.x ve 2.x API), `--host hermes`.
 
 Antigravity CLI, OpenChamber ve diğer host ayrıntıları: [Hosta özel kurulum](#hosta-özel-kurulum).
 
@@ -259,9 +259,9 @@ python3 scripts/kurulum_sinama.py                  # temiz HOME uçtan uca kurul
   önleyemez (`doctor` yetim/geçersiz not olarak görür). Gerçek sınır işletim sistemi izinleridir.
 - `authored_by=user` doğrulaması kancanın yakaladığı mesajlara dayanır; kanca yoksa yalnız
   etkileşimli terminal geçer.
-- Kiro ve Hermes adaptörleri host API sözleşmesiyle test edildi; canlı kanarya
-  koşulmadı. Claude Code, OpenCode, Codex, Pi, OMP ve agy (Antigravity CLI 1.5.14) gerçek host + gerçek modelle
-  canlı doğrulandı (Codex/Pi/OMP ayrıca yerel sahte modelle istek gövdesi düzeyinde).
+- Hermes adaptörü host API sözleşmesiyle test edildi; canlı kanarya
+  koşulmadı. Claude Code, OpenCode, Codex ve agy (Antigravity CLI 1.5.14) gerçek host + gerçek modelle
+  canlı doğrulandı (Codex ayrıca yerel sahte modelle istek gövdesi düzeyinde).
 - Geliştirme modu (S-96) Claude Code 2.1.330 ve OpenCode 2.3.2'de canlı doğrulandı; Codex ve agy'de yalnız
   sözleşme testiyle.
 - Windows 11: tüm test takımı geçer, gece Görev Zamanlayıcısı görevi uçtan uca doğrulandı. Claude Code kancaları

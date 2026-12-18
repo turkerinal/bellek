@@ -193,12 +193,39 @@ class EngineSkills(VcsCase):
         self.assertIn(".agents/skills/kendi/SKILL.md", git(self.root, "ls-files"))
         # Motor yeniden üretir: tazeleme beklenen içeriği yazar ve kendi commit'ini atar.
         git(self.root, "checkout", "--", ".claude/skills/bellek/SKILL.md")
-        (self.root / ".kiro/skills/bellek/SKILL.md").write_text("eski\n", encoding="utf-8", newline="")
+        (self.root / ".opencode/skills/bellek/SKILL.md").write_text("eski\n", encoding="utf-8", newline="")
         subprocess.run(["git", "-C", str(self.root), "-c", "user.name=u", "-c", "user.email=u@x", "commit", "-qam", "eski"],
                        check=True, capture_output=True)
         self.assertEqual(run_cli("install", "--refresh", "--vault", str(self.root)), 0)
         self.assertEqual(vcs.guarded(self.root), [])
-        self.assertEqual(head(self.root, ".kiro/skills/bellek/SKILL.md").decode("utf-8"), skills_builtin.SKILLS["bellek"])
+        self.assertEqual(head(self.root, ".opencode/skills/bellek/SKILL.md").decode("utf-8"), skills_builtin.SKILLS["bellek"])
+
+    def test_kaldirilan_hostlarin_dosyalari_guncellemede_silinir(self):
+        """S-163: Kiro, Pi ve OMP desteği kalktı; bellek'in yazdığı eski kopyalar silinir, silme motorun commit'ine girer.
+        bellek işareti taşımayan dosyaya dokunulmaz."""
+        install.setup(self.root)
+        vcs.init(self.root, NOW)
+        bizim = {".kiro/hooks/bellek.json": '{"hooks": [{"name": "bellek SessionStart"}]}\n',
+                 ".pi/extensions/bellek.ts": "// bellek eklentisi — Pi\n",
+                 ".omp/hooks/pre/bellek.ts": "// bellek eklentisi — OMP\n",
+                 ".kiro/skills/bellek/SKILL.md": skills_builtin.MARKER + "\neski\n"}
+        baska = self.root / ".kiro/skills/bellek-doktor/SKILL.md"
+        for rel, t in bizim.items():
+            (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / rel).write_text(t, encoding="utf-8", newline="")
+        baska.parent.mkdir(parents=True, exist_ok=True)
+        baska.write_text("kullanıcının dosyası\n", encoding="utf-8", newline="")
+        git(self.root, "add", "-A")
+        subprocess.run(["git", "-C", str(self.root), "-c", "user.name=u", "-c", "user.email=u@x", "commit", "-qm", "eski"],
+                       check=True, capture_output=True)
+        self.assertEqual(run_cli("install", "--refresh", "--vault", str(self.root)), 0)
+        izlenen = git(self.root, "ls-files")
+        for rel in bizim:
+            self.assertFalse((self.root / rel).exists(), rel)
+            self.assertNotIn(rel, izlenen)
+        self.assertFalse((self.root / ".pi").exists(), "boşalan klasör kalmaz")
+        self.assertTrue(baska.exists(), "yerleşik işareti taşımayan dosyaya dokunulmaz")
+        self.assertEqual(vcs.guarded(self.root), [])
 
     def test_procedure_skill_cannot_take_engine_name(self):
         body = "## Adımlar\n1. x\n"

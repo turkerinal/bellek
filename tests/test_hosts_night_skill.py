@@ -296,11 +296,6 @@ class PortableSetup(VaultCase):
         r = subprocess.run([sys.executable, str(launcher), "--help"], capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
 
-    def test_ts_adapters_have_string_host(self):
-        # omp kopyasında HOST literal tipi "omp" olursa `HOST === "pi"` tip denetiminde hata verir.
-        for h in ("pi", "omp"):
-            self.assertIn(f'const HOST: string = "{h}"', install._ts_adapter(h, "../..", None))
-
     def test_setup_is_self_contained(self):
         done = install.setup(self.root)
         motor = self.root / ".bellek" / "motor"
@@ -313,7 +308,7 @@ class PortableSetup(VaultCase):
         js = (self.root / ".opencode" / "plugins" / "bellek.js").read_text(encoding="utf-8")
         self.assertIn("import.meta.url", js)
         self.assertNotIn("__LAUNCHER__", js)
-        for d in (".claude/skills", ".agents/skills", ".opencode/skills", ".kiro/skills"):
+        for d in (".claude/skills", ".agents/skills", ".opencode/skills"):
             self.assertTrue((self.root / d / "bellek" / "SKILL.md").exists(), d)
         # gömülü motor kendi başına çalışır (depo yolu olmadan)
         import subprocess, sys as _s

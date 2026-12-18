@@ -1,7 +1,7 @@
 # bellek
 
-**Markdown-canonical, deterministic, local agent memory.** It reminds Claude Code, OpenCode, Codex, Kiro,
-Antigravity CLI (`agy`), Pi, OMP and Hermes sessions of the user, decisions, open tasks and lessons, with sources.
+**Markdown-canonical, deterministic, local agent memory.** It reminds Claude Code, OpenCode, Codex,
+Antigravity CLI (`agy`) and Hermes sessions of the user, decisions, open tasks and lessons, with sources.
 The write path makes no network or model calls; the source of truth is human-readable Markdown files, and the SQLite
 index is a derivative that can be deleted and rebuilt. Zero dependencies: Python ≥ 3.10.12 stdlib.
 
@@ -45,13 +45,13 @@ scanning cover the vault).
 
 `setup` copies the engine into `<vault>/.bellek/motor/`. The Claude Code hook finds the vault via `$CLAUDE_PROJECT_DIR`,
 and the OpenCode plugin from its own location: it keeps working even if the folder is moved/cloned.
-The built-in `bellek` and `bellek-doktor` skills are written to the `.claude/`, `.agents/`, `.opencode/`, `.kiro/`
+The built-in `bellek` and `bellek-doktor` skills are written to the `.claude/`, `.agents/`, `.opencode/`
 skill folders. You can put your Obsidian notes in the vault (they are searched); files under `pinned/`
 go into every session's card.
 
 `bin/bellek` runs without installation; if you like, `pip install .` (or `-e .`) gives you a `bellek` command.
 Other hosts: `--host codex` (`.codex/hooks.json`; trust approval via `/hooks` in Codex),
-`--host opencode` (`.opencode/plugins/bellek.js`, 1.x and 2.x API), `--host kiro`.
+`--host opencode` (`.opencode/plugins/bellek.js`, 1.x and 2.x API), `--host hermes`.
 
 Antigravity CLI, OpenChamber and other host details: [Host-specific setup](#host-specific-setup).
 
@@ -260,9 +260,9 @@ python3 scripts/kurulum_sinama.py                  # fresh-machine clean-HOME in
   prevent that (`doctor` sees it as an orphan/invalid note). The real boundary is operating system permissions.
 - `authored_by=user` verification relies on the messages captured by the hook; without a hook only an
   interactive terminal passes.
-- The Kiro and Hermes adapters were tested against the host API contract; no live canary
-  was run. Claude Code, OpenCode, Codex, Pi, OMP and agy (Antigravity CLI 1.5.14) were verified live with a real host + real model
-  (Codex/Pi/OMP additionally at the request-body level with a local fake model).
+- The Hermes adapter was tested against the host API contract; no live canary
+  was run. Claude Code, OpenCode, Codex and agy (Antigravity CLI 1.5.14) were verified live with a real host + real model
+  (Codex additionally at the request-body level with a local fake model).
 - Development mode (S-96) was verified live on Claude Code 2.1.330 and OpenCode 2.3.2; on Codex and agy only with
   contract tests.
 - Windows 11: the full test suite passes and the nightly Task Scheduler task was verified end to end. Claude Code
