@@ -241,7 +241,9 @@ class EngineSkills(VcsCase):
         for rel in bizim:
             self.assertFalse((self.root / rel).exists(), rel)
             self.assertNotIn(rel, izlenen)
-        self.assertFalse((self.root / ".pi").exists(), "boşalan klasör kalmaz")
+        for kok in (".pi", ".omp"):
+            self.assertFalse((self.root / kok).exists(), f"boşalan klasör kalmaz: {kok}")
+        self.assertTrue(self.root.is_dir())
         self.assertTrue(baska.exists(), "yerleşik işareti taşımayan dosyaya dokunulmaz")
         self.assertEqual(vcs.guarded(self.root), [])
 

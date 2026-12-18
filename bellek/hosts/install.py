@@ -748,11 +748,15 @@ def _bizimse_sil(p: Path, isaret: str) -> list[str]:
         p.unlink()
     except (OSError, UnicodeDecodeError):  # yok ya da okunamıyor: dokunma
         return []
-    for d in (p.parent, p.parent.parent):
+    for d in (p.parent, p.parent.parent, p.parent.parent.parent):  # `.omp/hooks/pre/bellek.ts` üç kat derin
+        if d.name.startswith(".") and d.parent.name.startswith("."):
+            break  # gizli kök klasörün üstüne çıkma
         try:
             d.rmdir()
         except OSError:  # klasörde başka dosya var
             break
+        if d.name.startswith("."):
+            break  # `.omp`, `.pi`, `.kiro` gibi host kökü silindi; vault köküne dokunma
     return [str(p)]
 
 
