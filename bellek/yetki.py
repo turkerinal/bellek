@@ -1168,6 +1168,74 @@ def _drop_data_heredocs(script: str) -> str:
 _YONLENDIRME = re.compile(r"\d*[<>]+&?\d*|\d+|/dev/null")
 
 
+def _adlar(line: str) -> list[str]:
+    from . import shellgate
+    return [Path(w[0]).name for seg in shellgate._segments(shellgate._tokens(line))
+            if (w := shellgate._unwrap([t for t in seg if t != "<<"]))]
+
+
+def _heredoc_sahipleri(line: str) -> list[list[str]]:
+    """Satırdaki her `<<` için, o heredoc'u alan boru hattındaki programların adları (sırayla). Boru hattı `|` ile
+    bağlı komutlardır; `&&`, `||`, `;`, `&` ayrı komut başlatır."""
+    from . import shellgate
+    hatlar, cur = [], []
+    for t in shellgate._tokens(line):
+        if t and set(t) <= shellgate._OPS and not shellgate._REDIR.match(t) and t not in ("<", "<<", "<<<", "<<-", "<>"):
+            if t in ("|", "|&"):
+                cur.append("|")
+                continue
+            hatlar.append(cur)
+            cur = []
+        else:
+            cur.append(t)
+    hatlar.append(cur)
+    out = []
+    for h in hatlar:
+        segs, seg = [], []
+        for t in h + ["|"]:
+            if t == "|":
+                segs.append(seg)
+                seg = []
+            else:
+                seg.append(t)
+        adlar = [Path(w[0]).name for x in segs if (w := shellgate._unwrap([t for t in x if t not in ("<<", "<<-")]))]
+        out += [adlar] * sum(t in ("<<", "<<-") for t in h)
+    return out
+
+
+def _python_c(script: str) -> tuple[set[str], list[str]]:
+    """`python -c KOD` (S-162): kod çözümlenebiliyorsa (`pykod`) içindeki metin çağrı değildir; yalnız kodun GERÇEKTEN
+    başlattığı alt süreçler döner. Dönüş: (güvenli kod metinleri, sudo içeren alt süreç komutları). Opak ya da
+    çözümlenemeyen kod güvenli sayılmaz: eskisi gibi metin olarak taranır."""
+    import shlex
+
+    from . import pykod, shellgate
+    guvenli, alt = set(), []
+    if "-c" not in script or "python" not in script:
+        return guvenli, alt
+    for line in script.splitlines():
+        for seg in shellgate._segments(shellgate._tokens(line)):
+            w = shellgate._unwrap(list(seg))
+            if not w or not Path(w[0]).name.startswith("python") or "-c" not in w[1:-1]:
+                continue
+            kod = w[w.index("-c", 1) + 1]
+            s = pykod.incele(kod)
+            if s is None or s.kodlar or s.opak:
+                continue
+            guvenli.add(kod)
+            alt += [shlex.join(a) for a, _d in s.argvler] + [m for m, _d in s.betikler]
+    return guvenli, [a for a in alt if "sudo" in a.replace("'", "").replace('"', "").replace("\\", "")]
+
+
+def _tirnaksiz(q: str) -> str | None:
+    import shlex
+    try:
+        w = shlex.split(q)
+    except ValueError:
+        return None
+    return w[0] if len(w) == 1 else None
+
+
 def _python_ayikla(script: str) -> tuple[str, list[str]]:
     """Python heredoc gövdelerini betikten çıkarır; yerine kodun GERÇEKTEN başlattığı alt süreç komutlarını döndürür
     (S-144). Koddaki metin (`s.replace('… sudo …')`, dosyaya yazılan belge) çağrı değildir. Çözümlenemeyen ya da opak
@@ -1183,9 +1251,11 @@ def _python_ayikla(script: str) -> tuple[str, list[str]]:
         kalan.append(line)
         if i not in bodies:
             continue
-        adlar = [Path(w[0]).name for seg in shellgate._segments(shellgate._tokens(line))
-                 if (w := shellgate._unwrap([t for t in seg if t != "<<"]))]
-        for b, m in zip(bodies[i], shellgate._HEREDOC.finditer(line)):
+        sahipler = _heredoc_sahipleri(line)
+        for j, (b, m) in enumerate(zip(bodies[i], shellgate._HEREDOC.finditer(line))):
+            # S-162: gövdeyi yalnız onu alan boru hattının programları okur; aynı satırdaki `sed … &&` gibi ayrı
+            # komutlar gövdeyi görmez. `<<` sayısı tutmazsa eskisi gibi satırın bütün programlarına bakılır.
+            adlar = sahipler[j] if len(sahipler) == len(bodies[i]) else [a for x in sahipler for a in x] or _adlar(line)
             s = pykod.incele(b) if len(adlar) and all(a.startswith("python") or a in _HEREDOC_SINKS | {"cd", "set"}
                                                       for a in adlar) and not _PIPE_SHELL.search(line) else None
             if s is None or s.kodlar or s.opak:
@@ -1209,12 +1279,15 @@ def check(script: str | None, allowed: list[str] | None = None,
         return None, []
     from . import shellgate
     script, alt = _python_ayikla(_drop_data_heredocs(script))
+    guvenli, alt_c = _python_c(script)
+    alt += alt_c
     for a in alt:  # python'un çalıştırdığı alt süreçler: kabuk komutu gibi denetlenir
         red, _ = check(a, allowed, direct_ok)
         if red:
             return red, []
     clean = _sanitize_script(script)
-    hidden = [m.group(0) for m in _QUOTED.finditer(clean) if _SUDO.search(m.group(0))]
+    hidden = [m.group(0) for m in _QUOTED.finditer(clean) if _SUDO.search(m.group(0))
+              and not (guvenli and _tirnaksiz(m.group(0)) in guvenli)]
     env, aliases = _collect_bindings(script, shellgate)
     calls: list[list[str]] = []
     unresolvable = False
