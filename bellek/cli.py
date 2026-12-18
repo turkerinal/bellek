@@ -2580,94 +2580,6 @@ def cmd_vektor(args) -> int:
     return 0
 
 
-def cmd_ses(args) -> int:
-    """İsteğe bağlı Türkçe seslendirme: EMA Lightning yerel sunucusu (S-84). Sanal ortam + systemd --user servisi."""
-    import shutil
-    import subprocess
-    from . import ses
-    from .edge import ses_api
-    cfg = ses.load_config()
-    port = args.port or (cfg or {}).get("port") or ses.PORT
-    systemctl = shutil.which("systemctl")
-
-    def ctl(*a) -> int:
-        return subprocess.run([systemctl, "--user", *a], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
-
-    if args.op == "durum":
-        st = ses_api.info(port) if cfg else None
-        up = st is not None
-        loaded = bool((st or {}).get("loaded"))
-        d = {"enabled": cfg is not None, "running": up, "model_loaded": loaded, "port": port,
-             "config": str(ses.config_path()), "openchamber": ses.openchamber_fields(port)}
-        if cfg is None:
-            txt = "seslendirme kurulu değil (kurmak için: bellek ses kur)"
-        else:
-            txt = f"seslendirme kurulu; sunucu {'çalışıyor' if up else 'çalışmıyor'} (http://127.0.0.1:{port}/v1)"
-            if up:
-                if loaded:
-                    left = (st or {}).get("idle_minutes_left")
-                    txt += f"\nmodel RAM'de" + (f" (boşta kalma süresinden {left} dk kaldı)" if isinstance(left, int) else "")
-                else:
-                    txt += "\nmodel RAM'de değil; ilk ses isteğinde yüklenir"
-            txt += "\nOpenChamber → Ayarlar → Ses: " + "; ".join(f"{k}: {v}" for k, v in d["openchamber"].items())
-        _out(args, d, txt)
-        return 0
-    if args.op == "kaldir":
-        removed = []
-        # Servise yalnız bellek'in kendi birim dosyası varsa dokunulur: aynı adlı, elle kurulmuş bir servis ya da
-        # yalıtılmış (XDG) bir deneme gerçek servisi durdurmamalı.
-        managed = bool(systemctl) and ses.unit_path().exists()
-        if managed:
-            ctl("disable", "--now", ses.SERVICE)
-        for pth in (ses.unit_path(), ses.config_path()):
-            if pth.exists():
-                pth.unlink()
-                removed.append(str(pth))
-        if ses.data_dir().exists():
-            _io.rmtree(ses.data_dir())
-            removed.append(str(ses.data_dir()))
-        if managed:
-            ctl("daemon-reload")
-        _out(args, {"removed": removed}, "kaldırıldı:\n" + "\n".join(removed) if removed else "kurulu değil")
-        return 0
-    # kur: sanal ortam + torch (CPU) + ema-lightning + sunucu dosyası + ayar + servis. Sistem Python'una paket kurulmaz.
-    py = args.python or sys.executable
-    venv = ses.data_dir() / "venv"
-    vpy = venv / "bin" / "python"
-    server = ses.data_dir() / "ses_sunucu.py"
-    print("bellek ses: EMA Lightning (Apache-2.0, 8,6M parametre, yalnız Türkçe, tek ses). CPU torch + model ~0,5 GB iner; "
-          "sunucu ~0,5 GB RAM tutar.", file=sys.stderr)
-    steps = []
-    if not vpy.exists():
-        steps.append([py, "-m", "venv", str(venv)])
-    steps += ses.install_steps(str(vpy))
-    for cmd in steps:
-        print("bellek ses: " + " ".join(cmd[:5]) + (" …" if len(cmd) > 5 else ""), file=sys.stderr, flush=True)
-        if subprocess.run(cmd).returncode != 0:
-            print("bellek ses: kurulum adımı başarısız; ayar yazılmadı", file=sys.stderr)
-            return 1
-    ses.data_dir().mkdir(parents=True, exist_ok=True)
-    shutil.copy2(Path(__file__).resolve().parent / "edge" / "ses_sunucu.py", server)
-    new = {"enabled": True, "python": str(vpy), "server": str(server), "port": port, "installed": utcnow()}
-    ses.config_path().parent.mkdir(parents=True, exist_ok=True)
-    ses.config_path().write_text(json.dumps(new, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="")
-    manual = f"{vpy} -I {server} --port {port}"
-    if args.servissiz or not systemctl:
-        txt = f"seslendirme kuruldu; servis kurulmadı. Elle başlatmak için: {manual}"
-    else:
-        ses.unit_path().parent.mkdir(parents=True, exist_ok=True)
-        hata_bildir = (ses.unit_path().parent / "hata-bildir@.service").is_file()
-        ses.unit_path().write_text(ses.unit_text(str(vpy), str(server), port, hata_bildir=hata_bildir),
-                                   encoding="utf-8", newline="")
-        ctl("daemon-reload")
-        ok = ctl("enable", "--now", ses.SERVICE) == 0 and ctl("restart", ses.SERVICE) == 0
-        txt = ("seslendirme kuruldu; servis açıldı (oturum açılışında kendiliğinden başlar)" if ok
-               else f"seslendirme kuruldu ama servis başlatılamadı (systemctl --user status {ses.SERVICE}); elle: {manual}")
-    txt += "\nOpenChamber → Ayarlar → Ses: " + "; ".join(f"{k}: {v}" for k, v in ses.openchamber_fields(port).items())
-    _out(args, new, txt)
-    return 0
-
-
 def cmd_install(args) -> int:
     from .hosts import install
     from . import vcs
@@ -4539,12 +4451,6 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--gpu", action="store_true", help="kur: NVIDIA GPU ile (CUDA 13; açılmazsa CPU). Yalnız `kur`: CPU'ya döner")
     s.add_argument("--vcredist", action="store_true", help="kur (Windows): eksikse Microsoft Visual C++ çalışma kitaplığını sormadan kur (yönetici onayı)")
 
-    s = p("ses", cmd_ses, "isteğe bağlı Türkçe seslendirme (EMA Lightning, yerel OpenAI uyumlu sunucu): kur / durum / kaldir (S-84)")
-    s.add_argument("op", choices=("kur", "durum", "kaldir"))
-    s.add_argument("--python", help="kur: sanal ortamın Python'u (varsayılan: bu Python; 3.11+)")
-    s.add_argument("--port", type=int, help="sunucu portu (varsayılan 8890; yalnız 127.0.0.1)")
-    s.add_argument("--servissiz", action="store_true", help="kur: systemd servisi kurma, yalnız ortamı ve ayarı hazırla")
-
     s = p("show", cmd_show, "kaydı ve türetilmiş durumunu göster; birden çok kimlik (tam ya da @kısa, en çok 10) tek çağrıda")
     s.add_argument("id", nargs="+")
     s = p("card", cmd_card, "oturum kartını üret")
@@ -4796,6 +4702,8 @@ KALDIRILAN_KOMUTLAR = {
     "advise": "ikinci görüş için `./bellek devret --review`",
     "kullanim": ("0.106.0", "kayıtların karta girip girmediğini `./bellek doctor` ve `./bellek status` gösterir"),
     "github-yaz": ("0.106.0", "aynı iş için `./bellek iste --neden \"<neden>\" -- <komut>`"),
+    "ses": ("0.106.0", "seslendirme artık `ses` ek paketidir (`./bellek extra goster ses`); kurulu sunucu çalışmaya "
+                       "devam eder"),
 }
 KALDIRILAN_ALT = {
     ("ders", "sina"): "ders denetimi için `./bellek ders denetle`",

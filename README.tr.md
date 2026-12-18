@@ -104,7 +104,7 @@ olamayacak bir kelime modelin cevabında göründü — enjeksiyon gerçekten si
 Vault klasörünü proje olarak açmak yeter; `.opencode/plugins/bellek.js` eklentisi kendiliğinden yüklenir. OpenChamber ya da OpenCode fark edilince bellek önerilen ayarları kendisi kurar (çakışan araçlar kapalı, sıcak tutma, sıkıştırma; yedekli): kurulumda, güncellemeden sonra ve oturum başında; `--no-openchamber` / `BELLEK_OPENCHAMBER=0` atlar. `./bellek openchamber` durumu, yedeği ve önerileri gösterir; `./bellek openchamber --uygula` her şeyi (sizin değişiklikleriniz dahil) ve yabancı araçlı skill kurallarını uygular. Ayrıntılar: [docs/hosts.tr.md](docs/hosts.tr.md).
 
 - **Önbellek, sıcak tutma ve sıkıştırma (barındırılan sağlayıcılar dahil):** önerilen ayarlar ve ölçümler [docs/cache.tr.md](docs/cache.tr.md)'de.
-- **Sesli okuma (Türkçe, isteğe bağlı):** `./bellek ses kur` yerel EMA Lightning sesini kurar; bkz. [docs/voice.tr.md](docs/voice.tr.md).
+- **Sesli okuma (Türkçe, isteğe bağlı):** [bellek-extra](docs/extra.tr.md)'daki `ses` paketi yerel EMA Lightning sesini kurar (`./bellek extra goster ses`).
 
 ## Ek paketler (isteğe bağlı)
 
