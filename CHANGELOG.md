@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.105.1 — 2026-12-18
+
+- **Sudo gate false alarm fixed (S-162):** text inside Python code (a `print`, a string written to a file) no longer
+  counts as a hidden sudo call. Two cases were wrong: a Python heredoc on the same line as another command
+  (`sed … && python3 - <<'EOF'`) was not analysed, and `python3 -c "…"` code was never analysed. Python code is now
+  parsed and only the subprocesses it really starts (`subprocess`, `os.system`) are checked. Real sudo calls, `bash -c`,
+  a heredoc piped to a shell and opaque code (`exec`) are still blocked.
+
 ## 0.105.0 — 2026-12-18
 
 Simplification, part 2 (S-161): everything except destructive jobs runs without approval.
