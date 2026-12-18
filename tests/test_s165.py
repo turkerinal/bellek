@@ -25,16 +25,16 @@ class OpenCodeKartBirKez(VaultCase):
     def test_ayni_oturum_ayni_karti_alir(self):
         self.w(draft("Kullanıcıya üstadım diye hitap edilir.", kind="preference"))
         ilk = self.kart("oc1")
-        self.w(draft("Sevdiği renk turkuaz.", kind="preference"))
+        self.w(draft("Tercih edilen editör Helix.", kind="preference"))
         self.assertEqual(self.kart("oc1"), ilk, "eklenti yeniden başlayınca kart değişmemeli")
-        self.assertIn("turkuaz", self.kart("oc2"), "yeni oturum güncel kartı alır")
+        self.assertIn("Helix", self.kart("oc2"), "yeni oturum güncel kartı alır")
 
     def test_claude_her_seferinde_kurar(self):
         self.w(draft("Kullanıcıya üstadım diye hitap edilir.", kind="preference"))
         run_hook(self.root, {"hook_event_name": "SessionStart", "session_id": "c1"})
-        self.w(draft("Sevdiği renk turkuaz.", kind="preference"))
+        self.w(draft("Tercih edilen editör Helix.", kind="preference"))
         out = json.loads(run_hook(self.root, {"hook_event_name": "SessionStart", "session_id": "c1", "source": "compact"}))
-        self.assertIn("turkuaz", out["hookSpecificOutput"]["additionalContext"])
+        self.assertIn("Helix", out["hookSpecificOutput"]["additionalContext"])
 
 
 class EsnekYazim(VaultCase):
