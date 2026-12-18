@@ -156,6 +156,19 @@ Ajan bir git deposunda ilk kez kod dosyası düzenleyince kendiliğinden açıl�
 
 Bir değişikliği taze bağlamda incelemek için `./bellek devret --review` yalnız tanımı, diff'i ve test sonuçlarını (oturum geçmişi ve hafıza kartı olmadan) salt okunur bir ajana verir; yanıt BLOCKING / NON-BLOCKING / TESTS MISSING / `VERDICT: PASS|FAIL` biçimindedir. Bkz. [docs/review.tr.md](docs/review.tr.md).
 
+## Zamanlanmış görevler
+
+`bellek zamanla` bir ajan istemini arayüz gerekmeden zamanında çalıştırır: Linux'ta systemd kullanıcı zamanlayıcısı, Windows'ta Görev Zamanlayıcısı, macOS'ta launchd. Çalışma kasada başsız olur (`--yaz` verilmezse salt okunur), sonucu episode olarak kaydedilir.
+
+```bash
+./bellek zamanla ekle sabah-ozet --istem "Dünkü kayıtları ve açık görevleri özetle" --saat 08:30 --ajan claude
+./bellek zamanla liste
+./bellek zamanla calistir sabah-ozet
+./bellek zamanla sil sabah-ozet
+```
+
+İş listesi cihazda durur (`~/.config/bellek/zamanla.json`), kasaya girmez. Ajan oturumundan `--yaz` iş eklemek onayınızı ister.
+
 ## Güncelleme ve hatalar
 
 - **Yeni sürüm:** ajan oturum başında, isteğini yerine getirmeden önce güncellemeyi önerir ve ısrar eder; onay verirsen `./bellek guncelleme uygula` ile günceller (klonda etiketleri çekip en yüksek `vX.Y.Z` etiketine ilerletir, imzalı etiketi doğrular, fark özeti gösterir; vault'ta `./bellek update`, ardından `./bellek doctor`) ve isteğine döner. Onayın olmadan hiçbir şey kurulmaz. Kapatmak: `bellek guncelleme kapat`.

@@ -43,6 +43,7 @@ COUNTERS = {
     "otonom_gecis": "otonom modda tek dokunuşluk komut kapıdan aracısız geçti (S-161)",
     "auto_episode": "oturum sonu otomatik episode",
     "kaynak_esnetildi": "S-165: ajan yazımının dosya kaynağı doğrulanamadı, kayıt araç kaynağıyla yazıldı",
+    "zamanla_calisti": "S-165: zamanlanmış görev çalıştı (etiket: ad, ok)",
     "session_end": "SessionEnd kancası çalıştı",
     "session_idle": "SessionIdle (oturum açık, uzun süre boşta) kancası çalıştı",
     "views_fail": "tur sonu görünüm üretimi başarısız (tur durmadı)",
