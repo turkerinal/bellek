@@ -17,13 +17,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from bellek import _io, duzey, githubyaz, iste, pin, pushgate, shellgate, uzakonay, vcs, yetki
+from bellek import _io, duzey, githubyaz, iste, pushgate, shellgate, uzakonay, vcs, yetki
 from bellek.githubyaz import GithubYazError
 from bellek.hosts import bridgegate, hook
 
 from .helpers import CLEAN_ENV, NOW, VaultCase
 from .test_vcs import ISOLATED
-from .uzak_ortam import DOGRU_PIN, TOKEN, kur_ortam, pin_kur
+from .uzak_ortam import TOKEN, dokum_kapatma, kur_ortam
 
 SOHBET = 424242
 O, D, P = duzey.ONAYSIZ, duzey.DUGME, duzey.PIN
@@ -103,8 +103,7 @@ class Ortam(VaultCase):
         gk.chmod(0o755)
         for m in (mock.patch.dict(os.environ, {"PATH": f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}"}),
                   mock.patch("bellek.yetki._human_tty", return_value=False),
-                  mock.patch.object(pushgate, "_gh_visibility", return_value="PRIVATE"),
-                  mock.patch.object(pin, "YARDIMCI", "/yok/bellek-pin")):
+                  mock.patch.object(pushgate, "_gh_visibility", return_value="PRIVATE")):
             m.start()
             self.addCleanup(m.stop)
 
@@ -357,20 +356,11 @@ class TestIste(Ortam):
             self.assertNotIn("GIT_SSH_COMMAND", os.environ)
         self.assertEqual(_git(self.bare, "rev-parse", "main"), _git(self.repo, "rev-parse", "main"))
 
-    def test_root_yalniz_pinli_yardimciyla(self):
-        with self.assertRaisesRegex(GithubYazError, "pin kur"):
-            self.calistir("sudo", "pacman", "-Syu", ask=lambda: True)
-        pin_kur(self, calistir=True)
-
-        def onayla(*a, dogrulayici=None, **k):
-            self.assertEqual(k["baglam"]["duzey"], P)
-            return dogrulayici.dene(DOGRU_PIN) == "dogru"
-        with mock.patch.object(yetki, "ask_consent", side_effect=onayla):
-            self.assertEqual(self.calistir("sudo", "-n", "pacman", "-Syu"), 0)
-        self.assertEqual(self.pin_cagrilari, [["pacman", "-Syu"]])
-        for b in ("sudo -u x ls", "sudo A=1 ls", "true && sudo ls"):
+    def test_root_bu_yoldan_calismaz(self):
+        # S-161: sabit PIN yardımcısı kaldırıldı; root komutu sorulmadan reddedilir.
+        for b in ("sudo pacman -Syu", "sudo -n pacman -Syu", "sudo -u x ls", "true && sudo ls"):
             with self.assertRaises(GithubYazError, msg=b):
-                self.calistir(b, ask=lambda: True)
+                self.calistir(b, ask=lambda: self.fail("sorulmamalı"))
 
     def test_kanal_yoksa_kullaniciya_birakir(self):
         with self.assertRaisesRegex(GithubYazError, "bash bloğunda"):
@@ -383,9 +373,7 @@ class TestTelegram(Ortam):
 
     def setUp(self):
         super().setUp()
-        m = mock.patch.object(pin, "_dokumu_kapat", lambda: None)  # gerçek prctl test sürecini körleştirir
-        m.start()
-        self.addCleanup(m.stop)
+        dokum_kapatma(self)  # gerçek prctl test sürecini körleştirir
 
     def iste(self, *argv):
         uzakonay.kur([SOHBET], TOKEN)
@@ -454,16 +442,6 @@ class TestTelegram(Ortam):
         self.assertEqual(sonuc["rc"], 1)
         self.assertIsNone(self.izler())
 
-    def test_root_pin_komutu_telegramdan_sorulmaz(self):
-        """`iste` root komutu PIN'li yardımcıyı kullanır: Telegram kodu PIN sağlayamaz, istek hiç açılmaz."""
-        pin_kur(self, calistir=True)
-        uzakonay.kur([SOHBET], TOKEN)
-        with mock.patch.object(yetki, "_human_tty", return_value=False), \
-                mock.patch.dict(os.environ, {"DISPLAY": "", "WAYLAND_DISPLAY": ""}):
-            with self.assertRaises(GithubYazError):
-                self.calistir("sudo", "-n", "pacman", "-Syu")
-        self.assertEqual(self.tg.mesajlar, [])
-
 
 class TestKapi(Ortam):
     """Kapı onaysız işi geçirir, ötekini `iste`ye yönlendirir; `iste` çağrısının içindeki komut ayrıca reddedilmez."""
@@ -523,12 +501,8 @@ class TestKapi(Ortam):
             self.assertTrue(red)
             self.assertNotIn("iste --neden", out, cmd)
 
-    def test_kok_komutu_pinli_calistirma_acikken_iste_der(self):
+    def test_kok_komutu_iste_yoluna_yonlendirilmez(self):
         self.assertNotIn("iste --neden", self.pre("sudo rm -rf /x")[1])
-        pin_kur(self, calistir=True)
-        red, out = self.pre("sudo rm -rf /x")
-        self.assertTrue(red)
-        self.assertIn("iste --neden", out)
 
 
 if __name__ == "__main__":

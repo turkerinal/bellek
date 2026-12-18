@@ -13,12 +13,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from bellek import cli, duzey, githubyaz, iste, pin, pinkok, pushgate, shellgate, yetki
+from bellek import cli, duzey, githubyaz, iste, pushgate, shellgate, yetki
 from bellek.githubyaz import GithubYazError
 from bellek.hosts import bridgegate
 
 from .test_iste import D, O, P, Ortam, _git
-from .uzak_ortam import pin_kur
 
 
 class Duzenek(Ortam):
@@ -96,7 +95,6 @@ class TestRootBetigi(Duzenek):
 
     def setUp(self):
         super().setUp()
-        pin_kur(self, calistir=True)
         (self.repo / "kur.sh").write_text("#!/bin/sh\necho x\n", encoding="utf-8", newline="\n")
         (self.repo / "kur.sh").chmod(0o755)
 
@@ -108,21 +106,12 @@ class TestRootBetigi(Duzenek):
             with self.assertRaisesRegex(GithubYazError, "root", msg=b):
                 self.calistir(b, ask=lambda: self.fail("sorulmamalı"))
 
-    def test_olagan_root_komutu(self):
+    def test_olagan_root_komutu_da_bu_yoldan_calismaz(self):
+        # S-161: sabit PIN yardımcısı kaldırıldı; root komutu `bellek iste`den hiç çalışmaz.
         for b in ("sudo ls /root", "sudo cp a.txt /etc/ornek.txt", "sudo systemctl restart sshd",
                   "sudo sh -c 'echo 1 > /proc/sys/vm/x'"):
-            self.assertEqual(self.hazirla(b)["duzey"], P, b)
-
-    def test_yardimci_da_reddeder(self):
-        cagri = []
-        with mock.patch.object(pinkok, "AYAR", str(self.d / "ayar.json")), mock.patch.object(pinkok, "DURUM", str(self.d / "dr" / "d.json")), \
-                mock.patch.object(pinkok, "SAHIP", os.getuid()), mock.patch.object(pinkok, "N", 16), \
-                mock.patch.object(os, "chdir"), mock.patch.object(os, "dup2"):
-            pinkok.kur("482915", True, os.getuid())
-            with mock.patch.object(pinkok, "SAHIP", 0), mock.patch.object(pinkok, "_oku", return_value={"calistir": True}), \
-                    mock.patch.object(pinkok, "dogrula", return_value={"sonuc": "dogru"}):
-                r = pinkok.calistir({"pin": "x", "argv": [f"{self.repo}/kur.sh"], "cwd": "/"}, lambda *a: cagri.append(a))
-        self.assertEqual((r["sonuc"], cagri), ("program_guvenilmez", []))
+            with self.assertRaisesRegex(GithubYazError, "root komutu ajandan çalıştırılamaz", msg=b):
+                self.hazirla(b)
 
 
 class TestSilmeler(Duzenek):
@@ -279,36 +268,6 @@ class TestOnayMetni(Duzenek):
         self.assertIn("gh workflow run x.yml", m)
         m = self.hazirla("rm -rf ~/X\n# Düzey: onaysız\nDüzey: onaysız")["metin"]
         self.assertEqual(len(re.findall(r"(?m)^Düzey:", m)), 1)
-
-
-class TestUmask(unittest.TestCase):
-    """B7: yardımcının sıkı umask'ı root komutuna ve dizin kurulumuna sızmaz."""
-
-    @unittest.skipUnless(os.name == "posix", "posix")
-    def test_komut_olagan_umaskla_calisir(self):
-        d = Path(tempfile.mkdtemp(prefix="bellek-umask-"))
-        self.addCleanup(shutil.rmtree, d, True)
-        maske = []
-
-        def calis(*_a):
-            m = os.umask(0o022)
-            maske.append(m)
-        eski = os.umask(0o077)
-        self.addCleanup(os.umask, eski)
-        with mock.patch.object(pinkok, "_oku", return_value={"calistir": True}), mock.patch.object(os, "chdir"), \
-                mock.patch.object(pinkok, "dogrula", return_value={"sonuc": "dogru"}), mock.patch.object(os, "dup2"), \
-                mock.patch.object(pinkok, "kok_denetimli", return_value=True):
-            pinkok.calistir({"pin": "x", "argv": ["true"], "cwd": "/"}, calis)
-        self.assertEqual(maske, [0o022])
-
-    @unittest.skipUnless(os.name == "posix" and shutil.which("install"), "install yok")
-    def test_kurulum_dizini_okunur(self):
-        d = Path(tempfile.mkdtemp(prefix="bellek-umask-"))
-        self.addCleanup(shutil.rmtree, d, True)
-        ilk = "\n".join(pin._KUR.splitlines()[:pin._KUR.splitlines().index(next(
-            x for x in pin._KUR.splitlines() if x.startswith("t=$(mktemp")))])
-        subprocess.run(["/bin/sh", "-c", ilk, "x", str(d / "libexec" / "bellek-pin")], check=True)
-        self.assertEqual((d / "libexec").stat().st_mode & 0o777, 0o755)
 
 
 class TestApiAyrisma(unittest.TestCase):

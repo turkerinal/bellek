@@ -14,7 +14,7 @@ from unittest import mock
 
 from bellek import uzak_telegram, uzakonay, yetki
 
-from .uzak_ortam import DOGRU_PIN, TOKEN, kur_ortam, pin_kur
+from .uzak_ortam import TOKEN, kur_ortam
 
 SOHBET = 424242
 
@@ -295,7 +295,7 @@ class TestSeviye(Ortam):
             self.assertEqual(uzakonay.seviye_bul(b), "dugme", b)
 
     def test_onaylar_callback_sinirinda(self):
-        with mock.patch("bellek.pin._dokumu_kapat", lambda: None), uzakonay.Istek("b", "m", self.ROOT) as i:
+        with mock.patch("bellek.uzakonay._dokumu_kapat", lambda: None), uzakonay.Istek("b", "m", self.ROOT) as i:
             ist = self.istek_dosyasi()
             t, _ = self.arka_planda(lambda: self.yanit(ist))
             self.assertIsNone(i.isle(3))
@@ -404,25 +404,15 @@ class TestAskConsent(Ortam):
             self.addCleanup(m.stop)
         return cmds
 
-    def test_masaustunde_pin_kutusu(self):
-        uzakonay.kapat()
-        pin_kur(self)
-        cmds = self._pencere_taklidi([(0, "111222\n"), (0, DOGRU_PIN + "\n")])
-        self.assertTrue(yetki.ask_consent("b", "rm -rf /x", timeout=5, baglam={"tur": "yetki"}))
-        self.assertTrue(all("--password" in c for c in cmds))
-        self.assertIn("Yanlış PIN (2 deneme kaldı)", cmds[1][-1])
-        self.assertNotIn(DOGRU_PIN, json.dumps(cmds))
-
     def test_masaustunde_vazgecmek_ret(self):
         uzakonay.kapat()
-        pin_kur(self)
         self._pencere_taklidi([(1, "")])
         self.assertFalse(yetki.ask_consent("b", "m", timeout=5, baglam={"tur": "yetki"}))
 
-    def test_pin_kurulu_degilken_pencere_uyarir_telegram_kodla_acik(self):
+    def test_masaustunde_tek_onay_uyarili_telegram_kodla_acik(self):
+        # S-161: PIN düzeyi masaüstünde tek onaydır (uyarıyla); Telegram'da 4 haneli kod.
         cmds = self._pencere_taklidi([(0, "")])
-        with mock.patch("bellek.pin.kurulu", return_value=False):
-            self.assertTrue(yetki.ask_consent("b", "m", timeout=5, baglam={"tur": "yetki"}))
+        self.assertTrue(yetki.ask_consent("b", "m", timeout=5, baglam={"tur": "yetki"}))
         self.assertIn("--warningyesno", cmds[0])
         self.assertIn("kod", " ".join(cmds[0]))
         self.assertNotIn("pin kur", " ".join(cmds[0]))

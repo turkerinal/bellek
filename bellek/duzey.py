@@ -10,7 +10,7 @@ Aynı tablo her yerde geçerlidir: OpenCode, Claude Code ve agy kancası, `belle
             sır ya da vault içeriğinin dışarı çıkması, ödeme, onay/izin sisteminin kendisini gevşetme.
 
 Kararsız iş tek dokunuşa, geri alınamıyorsa PIN'e düşer. `yasak`: hiçbir onayla bu yoldan yapılmaz (nedeni ve doğru yolu
-yazılır). Kabuk çözümlemesi en iyi çabadır (`shellgate`, RESIDUAL-RISK); asıl root sınırı sudoers ve PIN yardımcısıdır.
+yazılır). Kabuk çözümlemesi en iyi çabadır (`shellgate`, RESIDUAL-RISK); asıl root sınırı sudoers'tır (S-161: PIN yardımcısı kaldırıldı).
 """
 
 from __future__ import annotations

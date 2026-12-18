@@ -48,10 +48,8 @@ class TestOnayBogazi(_Kanalsiz):
         self.assertTrue(self.sor(duzey.DUGME))
         self.assertTrue(self.sor(duzey.PIN))
 
-    def test_pinli_root_yolu_ve_kasasiz_cagri_kapsam_disi(self):
+    def test_kasasiz_cagri_kapsam_disi(self):
         otonom.yaz(self.root, "pin")
-        with self.assertRaises(yetki.YetkiError):
-            self.sor(duzey.PIN, root_pin=True)
         with self.assertRaises(yetki.YetkiError):
             yetki.ask_consent("b", "m", timeout=1, root=None, baglam={"tur": "iste", "duzey": duzey.DUGME})
 

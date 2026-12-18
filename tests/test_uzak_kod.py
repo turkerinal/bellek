@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from bellek import pin, uzakonay, yetki
+from bellek import uzakonay, yetki
 
 from .test_uzak_onay import Ortam, SOHBET
 
@@ -38,12 +38,8 @@ class KodOrtam(Ortam):
     def setUp(self):
         super().setUp()
         self.kur()
-        # PIN yardımcısı yok: akış PIN'e hiç dayanmamalı.
-        m = mock.patch.object(pin, "yardimci_guvenilir", lambda: False)
-        m.start()
-        self.addCleanup(m.stop)
         self.dokum = []
-        m = mock.patch.object(pin, "_dokumu_kapat", lambda: self.dokum.append(1))  # gerçek prctl test sürecini körleştirir
+        m = mock.patch.object(uzakonay, "_dokumu_kapat", lambda: self.dokum.append(1))  # gerçek prctl test sürecini körleştirir
         m.start()
         self.addCleanup(m.stop)
 
@@ -391,29 +387,6 @@ class TestAskConsentKod(KodOrtam):
             self.assertEqual(self.tus(ist, self.kod(ist["id"]))[-1]["sonuc"], "onaylandi")
             t.join(8)
         self.assertIs(s["v"], True)
-
-    def test_pin_kuruluyken_de_telegram_kodla_calisir(self):
-        from .uzak_ortam import pin_kur
-        pin_kur(self)
-        m = mock.patch.object(pin, "yardimci_guvenilir", lambda: True)
-        m.start()
-        self.addCleanup(m.stop)
-        with mock.patch.object(yetki, "_human_tty", return_value=False):
-            t, s = self.arka_planda(lambda: yetki.ask_consent("b", "metin", timeout=5, baglam=ROOT))
-            ist = self.istek_dosyasi()
-            self.assertEqual(ist["seviye"], "kod")
-            self.yanit(ist)
-            self.assertEqual(self.tus(ist, self.kod(ist["id"]))[-1]["sonuc"], "onaylandi")
-            t.join(8)
-        self.assertIs(s["v"], True)
-
-    def test_pin_yardimcisi_isteyen_root_komutu_telegramdan_sorulmaz(self):
-        """`bellek iste` root komutu doğrulanmış PIN'i root yardımcısına verir: Telegram kodu bunu sağlayamaz."""
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err), mock.patch.object(yetki, "_human_tty", return_value=False):
-            with self.assertRaises(yetki.YetkiError):
-                yetki.ask_consent("b", "m", timeout=2, baglam={**ROOT, "root_pin": True})
-        self.assertEqual(self.tg.mesajlar, [])
 
     def test_pencere_uyarisi_pin_zorunlu_demez(self):
         self.assertNotIn("./bellek pin kur", yetki._PIN_YOK)

@@ -1888,46 +1888,6 @@ def cmd_iste(args) -> int:
         return 2
 
 
-def cmd_pin(args) -> int:
-    """S-144 PIN: geri alınamaz işlerin onayı. Kurmak, değiştirmek ve kaldırmak YALNIZ kullanıcının kendi terminalinden."""
-    import getpass
-    from . import pin, pinkok
-    if args.op == "durum":
-        d = pin.durum()
-        _out(args, d, f"PIN: {'kurulu' if d['kurulu'] else 'kurulu değil (isteğe bağlı: kendi terminalinde ./bellek pin kur)'}"
-             + (f" · PIN'le root komutu: {'açık' if d['calistir'] else 'kapalı'}" if d["kurulu"] else "")
-             + (f" · KİLİTLİ ({d['bekle_sn']} sn)" if d["bekle_sn"] else ""))
-        return 0
-    if not _interactive_human():
-        print(f"bellek pin {args.op}: yalnız kullanıcının kendi terminalinden çalışır; ajan oturumundan reddedildi. "
-              f"Kendi terminalinde: ./bellek pin {args.op}", file=sys.stderr)
-        return 1
-    try:
-        if args.op == "kaldir":
-            pin.kaldir()
-            print("PIN kaldırıldı; PIN düzeyindeki işler masaüstünde evet/hayır, Telegram'da rastgele kodla onaylanır")
-            return 0
-        print("PIN: 6-12 rakam. Root komutları, geri alınamaz silme, geçmişi yeniden yazan gönderim ve izin sistemini\n"
-              "gevşeten işler bu PIN'i ister (ekranda ve terminalde). Telegram PIN istemez: o kanalda her istek için "
-              "rastgele 4 haneli kod gelir; PIN kurmak isteğe bağlıdır.")
-        a = getpass.getpass("Yeni PIN: ").strip()
-        if pinkok.zayif(a):
-            print("bellek pin: 6-12 rakam olmalı; ardışık ya da tekrar eden rakamlar kabul edilmez", file=sys.stderr)
-            return 1
-        if getpass.getpass("Yeniden: ").strip() != a:
-            print("bellek pin: iki giriş aynı değil", file=sys.stderr)
-            return 1
-        print("Ajanın istediği root komutları PIN'inizle çalıştırılabilsin mi? Evet derseniz PIN'i bilen, bu bilgisayarda "
-              "sudo şifresi olmadan root komutu çalıştırabilir.")
-        ac = input("[e/H]: ").strip().lower() in ("e", "evet", "y", "yes")
-        pin.kur(a, ac)
-    except (pin.PinError, EOFError, KeyboardInterrupt) as e:
-        print(f"bellek pin: {e or 'vazgeçildi'}", file=sys.stderr)
-        return 1
-    print(f"PIN kuruldu · PIN'le root komutu: {'açık' if ac else 'kapalı'}")
-    return 0
-
-
 def cmd_otonom(args) -> int:
     """S-150 otonom mod: onay soran işleri sormadan yapmak (uzak sunucu, SSH, Telegram, kendi ajanın). `ac` varsayılanı
     tek dokunuşluk işler; `--pin` PIN düzeyindekileri de kapsar. Kullanıcının kendi terminalinden (SSH dahil) hemen açılır;
@@ -4670,9 +4630,6 @@ def build_parser() -> argparse.ArgumentParser:
         s.add_argument("--neden", help="onay sorusunda gösterilecek somut gerekçe (zorunlu)")
         s.add_argument("komut", nargs=argparse.REMAINDER,
                        help="`--` sonrası komut; bileşik kabuk komutu tek (tırnaklı) argüman olarak verilir")
-    s = p("pin", cmd_pin, "geri alınamaz işlerin PIN'i: durum | kur (ilk kurulum ve değiştirme) | kaldir; kur/kaldir yalnız "
-                          "kullanıcının kendi terminalinden")
-    s.add_argument("op", choices=("durum", "kur", "kaldir"))
     s = p("yetki", cmd_yetki, "dar sudo yetkisi: durum | kur | calistir | kaldir | denetle; onaylı bakım "
                               "komutları şifresiz (şifre saklanmaz)")
     s.add_argument("op", choices=("durum", "kur", "calistir", "kaldir", "denetle"))
@@ -4845,6 +4802,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 # Kaldırılan komutlar (S-160): çağıran betik ya da ajan durmasın; bilgi verilir, hiçbir şey yapılmaz, çıkış 0.
 KALDIRILAN_KOMUTLAR = {
+    "pin": ("0.105.0", "PIN kurmak gerekmez: masaüstünde tek onay, Telegram'da gelen 4 haneli kod. Eski kurulum kaldıysa "
+                       "`./bellek doctor` kaldırma komutunu söyler"),
     "kasa": "kasa olduğu yerde çalışır; taşıma gerekmez",
     "sistem": "vektör durumu için `./bellek vektor durum`",
     "serve": "yerel sunucu yok; vektör sunucusu için `./bellek vektor serve`",
@@ -4870,7 +4829,8 @@ def _kaldirilan(argv: list[str]) -> tuple[list[str], int | None]:
     ad = f"{cmd} {alt}" if yerine else cmd
     yerine = yerine or KALDIRILAN_KOMUTLAR.get(cmd)
     if yerine:
-        print(f"bellek: `{ad}` 0.104.0'da kaldırıldı, hiçbir şey yapılmadı; {yerine}", file=sys.stderr)
+        surum, yerine = yerine if isinstance(yerine, tuple) else ("0.104.0", yerine)
+        print(f"bellek: `{ad}` {surum}'da kaldırıldı, hiçbir şey yapılmadı; {yerine}", file=sys.stderr)
         return argv, 0
     kalan, i = [], 0
     while i < len(argv):

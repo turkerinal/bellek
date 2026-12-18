@@ -13,7 +13,6 @@ from bellek.githubyaz import GithubYazError
 
 from .test_duzey_inceleme import Duzenek
 from .test_iste import D, O, P, _git
-from .uzak_ortam import pin_kur
 
 
 class Taban(Duzenek):
@@ -191,38 +190,12 @@ class TestKasaGit2(Taban):
 
 
 class TestRootKodu(Taban):
-    """9, 16: kullanıcının yazabildiği kod hiçbir programla root olarak çalışmaz; ad çakışması engellemez."""
-
-    def setUp(self):
-        super().setUp()
-        pin_kur(self, calistir=True)
-        for ad in ("kur.sh", "kur.py"):
-            (self.repo / ad).write_text("#!/bin/sh\necho x\n", encoding="utf-8", newline="\n")
-            (self.repo / ad).chmod(0o755)
-        (self.repo / "d").mkdir()
-        (self.repo / "d" / "x").write_text("1", encoding="utf-8", newline="\n")
-        (self.repo / "docker").mkdir()
-        (self.repo / "bellek").mkdir()
+    """S-161: root komutu `bellek iste`den çalışmaz (sabit PIN yardımcısı kaldırıldı)."""
 
     def test_ret(self):
-        for b in ("sudo python3.14 kur.py", f"sudo systemd-run {self.repo}/kur.sh", "sudo strace ./kur.sh", "sudo unshare ./kur.sh",
-                  "sudo watch ./kur.sh", "sudo script -c ./kur.sh", "sudo script -c './kur.sh a'", "sudo runuser -u root ./kur.sh",
-                  "sudo dkms install .", "sudo awk -f kur.py", "sudo systemd-run --unit=x ./kur.sh"):
+        for b in ("sudo python3.14 kur.py", "sudo systemctl restart bellek", "sudo cp -r d /opt/d", "sudo strace ./kur.sh"):
             with self.assertRaisesRegex(GithubYazError, "root", msg=b):
                 self.hazirla(b)
-
-    def test_ad_cakismasi_ve_kopyalama(self):
-        for b in ("sudo systemctl restart bellek", "sudo pacman -S docker", "sudo cp kur.sh /usr/local/bin/kur",
-                  "sudo install -m755 kur.sh /usr/local/bin/kur"):
-            self.assertEqual(self.hazirla(b)["duzey"], P, b)
-
-    def test_dizin_icerigi_sabitlenir(self):
-        h = self.hazirla("sudo cp -r d /opt/d")
-        (self.repo / "d" / "x").write_text("2", encoding="utf-8", newline="\n")
-        self.assertNotEqual(h["dosyalar"], self.hazirla("sudo cp -r d /opt/d")["dosyalar"])
-        with mock.patch.object(iste, "_DIZIN_SINIRI", 0), self.assertRaisesRegex(GithubYazError, "root"):
-            self.hazirla("sudo cp -r d /opt/d")
-
 
 
 class TestSonTur(Taban):
@@ -278,7 +251,6 @@ class TestSonTur(Taban):
                 self.assertNotEqual(shellgate.tempfile_dir(), "/mnt/veri")
 
     def test_root_artiklari(self):
-        pin_kur(self, calistir=True)
         (self.repo / "pacman.conf").write_text("x", encoding="utf-8", newline="\n")
         for b in ("sudo pip3.14 install .", "sudo pacman -Sy --config pacman.conf", "sudo pacman -Sy --config=pacman.conf",
                   "sudo pacman -Sy --hookdir ."):
