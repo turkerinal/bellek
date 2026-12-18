@@ -11,8 +11,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from bellek import cli, gece, vault, zamanla
-from bellek.hosts import devir
+from bellek import cli, vault
+from bellek.hosts import devir, zamanla
 
 NOW = "2026-12-19T09:00:00Z"
 

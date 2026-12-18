@@ -932,7 +932,7 @@ def _agy(root: Path, report: dict) -> None:
     """agy vault kanca dosyasının sağlığı (`.agents/hooks.json`; yalnız okur, UYARI üretir): çözülüyor mu, beş olay
     da var mı (PreToolUse yoksa agy yazma kapısı YOK). S-165: genel köprü yok; eski köprü girdisi kaldıysa uyarır."""
     import json as _json
-    from .hosts import install as _ins
+    from . import eskikopru
     p = Path(root) / ".agents" / "hooks.json"
     mine = None
     if p.is_file():
@@ -946,15 +946,7 @@ def _agy(root: Path, report: dict) -> None:
         if missing:
             gate = " (PreToolUse yok: agy'de yazma kapısı KAPALI)" if "PreToolUse" in missing else ""
             report["warnings"].append(f"agy: kancalarda eksik olay: {', '.join(missing)}{gate} (`bellek install --refresh`)")
-    kalan = []
-    for host, kp in _ins.kopru_dosyalari().items():
-        try:
-            txt = kp.read_text(encoding="utf-8", errors="replace") if kp.is_file() else ""
-        except OSError:
-            continue
-        if (txt.startswith("// bellek OpenCode eklentisi") if host == "opencode" else
-                ('"bellek"' in txt) if host == "agy" else (_ins.MARK in txt)):
-            kalan.append(host)
+    kalan = eskikopru.kalanlar()
     if kalan:
         report["warnings"].append(f"eski genel köprü girdisi duruyor ({', '.join(kalan)}); bellek yalnız kasa klasöründe "
                                   "çalışır: `bellek install --refresh` temizler")

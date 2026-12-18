@@ -32,7 +32,7 @@ class ZamanlaError(ValueError):
 
 
 def config_path() -> Path:
-    from . import gece
+    from .. import gece
     return gece.config_dir() / "zamanla.json"
 
 
@@ -45,7 +45,7 @@ def yukle() -> dict:
 
 
 def _kaydet(isler: dict) -> None:
-    from . import gece
+    from .. import gece
     gece._write_private(config_path(), json.dumps({"isler": isler}, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
 
 
@@ -77,13 +77,13 @@ def _birim(ad: str) -> str:
 
 
 def calistir_args(vault: Path, ad: str) -> list[str]:
-    from .zamanlayici import motor_path
+    from ..zamanlayici import motor_path
     vault = Path(vault).resolve()
     return [str(motor_path(vault)), "zamanla", "calistir", ad, "--vault", str(vault)]
 
 
 def service_text(vault: Path, ad: str) -> str:
-    from .gece import _systemd_unit_arg
+    from ..gece import _systemd_unit_arg
     cmd = " ".join(_systemd_unit_arg(a) for a in [sys.executable, *calistir_args(vault, ad)])
     return (f"[Unit]\nDescription=bellek zamanlanmis gorev: {ad}\n\n[Service]\nType=oneshot\n"
             f"TimeoutStartSec={ZAMAN_ASIMI + 120}\nWorkingDirectory={_systemd_unit_arg(str(Path(vault).resolve()))}\n"
@@ -98,7 +98,7 @@ def timer_text(ad: str, is_: dict) -> str:
 
 
 def task_xml(vault: Path, ad: str, is_: dict) -> bytes:
-    from .zamanlayici import _win_q, win_python
+    from ..zamanlayici import _win_q, win_python
     vault = Path(vault).resolve()
     args = calistir_args(vault, ad)
     if any('"' in a for a in args):
@@ -160,7 +160,7 @@ def plist_bytes(vault: Path, ad: str, is_: dict) -> bytes:
 
 
 def _kur(vault: Path, ad: str, is_: dict) -> tuple[str, list[str]]:
-    from . import gece, zamanlayici as z
+    from .. import gece, zamanlayici as z
     plat = gece._PLATFORM
     if plat == "win32":
         cfg = gece.config_dir()
@@ -195,7 +195,7 @@ def _kur(vault: Path, ad: str, is_: dict) -> tuple[str, list[str]]:
 
 def _kaldir(ad: str) -> list[str]:
     import shutil
-    from . import gece, zamanlayici as z
+    from .. import gece, zamanlayici as z
     plat = gece._PLATFORM
     removed: list[str] = []
     if plat == "win32":
@@ -249,8 +249,8 @@ def sil(ad: str) -> dict:
 
 def calistir(vault: Path, ad: str, now: str) -> dict:
     """İşi şimdi çalıştırır (zamanlayıcının çağırdığı yol) ve sonucu episode olarak yazar."""
-    from . import audit, vault as V
-    from .hosts import devir
+    from .. import audit, vault as V
+    from . import devir
     is_ = yukle().get(ad)
     if not is_:
         raise ZamanlaError(f"iş yok: {ad} (`bellek zamanla liste`)")

@@ -670,10 +670,8 @@ def install(host: str, vault: Path, *, uninstall: bool = False,
 
 def kopru_dosyalari(home: Path | None = None) -> dict[str, Path]:
     """0.106 ve öncesinin kurduğu genel köprü dosyaları (S-165'te kaldırıldı)."""
-    h = Path(home) if home is not None else Path.home()
-    return {"claude": h / ".claude" / "settings.json", "codex": h / ".codex" / "hooks.json",
-            "opencode": h / ".config" / "opencode" / "plugins" / "bellek.js",
-            "agy": h / ".gemini" / "config" / "hooks.json"}
+    from .. import eskikopru
+    return eskikopru.dosyalar(home)
 
 
 def kopru_temizle(home: Path | None = None) -> list[str]:

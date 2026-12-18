@@ -243,23 +243,24 @@ class DoctorThresholds(VaultCase):
     def test_chain_depth_from_constants(self):
         (a,) = self.w(draft("Sürüm 1."))
         self.w(draft("Sürüm 2.", supersedes=[a.id], source={"type": "tool", "ref": "t:2"}))
-        warn = lambda r: [w for w in r["warnings"] if "zinciri" in w]  # noqa: E731
-        self.assertEqual(warn(doctor.check(self.root, NOW)), [])
+        # S-165: derin zincir uyarı değil bilgidir (gece turu birleştirir).
+        warn = lambda r: r["info"]["supersede_chains"]["deep"]  # noqa: E731
+        self.assertEqual(warn(doctor.check(self.root, NOW)), 0)
         with self._patched(chain_depth_warn=2):
-            self.assertEqual(len(warn(doctor.check(self.root, NOW))), 1)
+            self.assertEqual(warn(doctor.check(self.root, NOW)), 1)
 
     def test_keyed_timeline_is_not_a_deep_chain(self):
         # Aynı entity+attribute'un 6 sürümü bir zaman çizgisidir: uyarı yok. Elle --supersedes zinciri uyarır.
         for i in range(6):
             self.w(draft(f"Sürüm 0.{i}.", entity="motor", attribute="surum", source={"type": "tool", "ref": f"t:{i}"}))
-        warn = lambda r: [w for w in r["warnings"] if "zinciri" in w]  # noqa: E731
-        self.assertEqual(warn(doctor.check(self.root, NOW)), [])
+        warn = lambda r: r["info"]["supersede_chains"]["deep"]  # noqa: E731
+        self.assertEqual(warn(doctor.check(self.root, NOW)), 0)
         prev = None
         for i in range(6):
             (r,) = self.w(draft(f"Elle zincir halkası {i}.", supersedes=[prev] if prev else [],
                                 source={"type": "tool", "ref": f"m:{i}"}))
             prev = r.id
-        self.assertEqual(len(warn(doctor.check(self.root, NOW))), 1)
+        self.assertEqual(warn(doctor.check(self.root, NOW)), 1)
 
     def test_card_plus_tail_cap(self):
         """S-65: etkin kart bütçesi + en uzun kuyruk kanca tavanını aşarsa doctor uyarır (sessiz kırpma yok)."""

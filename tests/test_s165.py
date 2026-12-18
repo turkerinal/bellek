@@ -58,7 +58,7 @@ class EsnekYazim(VaultCase):
         self.assertIn("written", r.stdout)
 
     def test_alinti_dosyada_yoksa_arac_kaynagina_duser(self):
-        (self.root / "belge.md").write_text("başka bir metin\n", encoding="utf-8")
+        (self.root / "belge.md").write_text("başka bir metin\n", encoding="utf-8", newline="")
         r = self.cli("write", "--kind", "fact", "--text", "Port 2222 açık.", "--source-type", "file", "--ref", "belge.md",
                      "--quote", "Port 2222 açık")
         self.assertIn("source.quote_not_found", r.stderr)

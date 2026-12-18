@@ -254,7 +254,7 @@ class Kapi(HedefCase):
     def test_sabit_dosyasina_kabukla_yazmak_yasak(self):
         for betik in ("echo '{\"slug\": \"kotu/depo\"}' > .git/bellek-senkron-hedef.json",
                       "rm .git/bellek-senkron-hedef.json"):
-            k = duzey.degerlendir(betik, str(self.root), self.root, lambda *a, **kw: None)
+            k = duzey.degerlendir(betik, str(self.root), self.root)
             self.assertTrue(k.yasak, betik)
             self.assertIn("gönderim hedefi", k.yasak)
 
