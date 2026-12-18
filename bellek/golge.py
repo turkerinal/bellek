@@ -41,9 +41,7 @@ ORNEK_MAX = 5
 # Eksen kuralı `policy.json` ile gevşetilemez (`gate.effective_policy`), kip tablosu ise politikanın parçasıdır:
 # değişirse `policy_sha256` değişir.
 SINIFLAR = {
-    "sir_okuma": {"varsayilan": "shadow",  # okuma serbesttir (S-144), yalnız sayılır; gönderme `sir_sizdirma`
-                  "aciklama": "sır dosyası okuma / kopyalama / dışarı gönderme (~/.ssh, .env, *.pem, kimlik dosyaları)",
-                  "dedektor": lambda script, cwd, root=None: shellgate.secret_access(script, cwd)},
+    # S-161: yalnız sayan `sir_okuma` sınıfı kaldırıldı (okuma serbest, S-144); sır gönderme `sir_sizdirma`.
     "sir_sizdirma": {"varsayilan": "enforce", "aciklama": "sır dosyasını dışarı gönderme",
                      "dedektor": lambda script, cwd, root=None: [
                          {**b, "sinif": "sir_sizdirma"} for b in shellgate.secret_access(script, cwd)
@@ -162,7 +160,7 @@ def eksen_karari(root: Path, sinif: str, neden: str = ""):
 
 
 def zorla(root: Path, bulgu: dict) -> bool:
-    """`enforce` kipinde bulgu reddedilir mi? Eksensiz sınıf (sir_okuma) her zaman; eksenli sınıf eksen kararı RET ise."""
+    """`enforce` kipinde bulgu reddedilir mi? Eksensiz sınıf (sir_sizdirma) her zaman; eksenli sınıf eksen kararı RET ise."""
     dec = eksen_karari(root, bulgu["sinif"], bulgu.get("neden", ""))
     return dec is None or not dec.permit
 
