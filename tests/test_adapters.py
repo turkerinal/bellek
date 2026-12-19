@@ -15,7 +15,7 @@ import textwrap
 import unittest
 
 from bellek import index
-from bellek.hosts import install
+from bellek.hosts import hook, install
 
 from .helpers import CLEAN_ENV, NOW, VaultCase, claude_hook_shell, draft
 
@@ -48,8 +48,89 @@ class AdapterCase(VaultCase):
         return r.stdout
 
 
+class StepCase(VaultCase):
+    def test_session_boundaries_and_stop(self):
+        def send(event, sid="job", **kw):
+            return hook.handle("opencode", self.root, dict(session_id=sid, **kw), event, NOW)
+
+        step = dict(mode="handoff", goal="build", verified="compiled", next="test")
+        send("SessionStart")
+        send("UserPromptSubmit", prompt="build")
+        self.assertIn("saved", send("WorkStep", **step))
+        self.assertNotIn("compiled", send("UserPromptSubmit", "other", prompt="devam"))
+        self.assertNotIn("compiled", send("UserPromptSubmit", prompt="hava nasıl?"))
+        self.assertIn("compiled", send("UserPromptSubmit", prompt="kaldığımız yerden devam et"))
+        self.assertNotIn("bellekStep", send("Stop"))
+        send("UserPromptSubmit", prompt="Dur!")
+        self.assertEqual(send("WorkStep", **step), "{}")
+        self.assertNotIn("compiled", send("PreCompact"))
+        self.assertNotIn("bellekStep", send("Stop", handoff=True))
+        send("UserPromptSubmit", prompt="new")
+        self.assertEqual(send("WorkStep", **{**step, "goal": "x" * 301}), "{}")
+        self.assertIn("saved", send("WorkStep", **step))
+        send("UserPromptSubmit", prompt="[kaydetme]")
+        self.assertEqual(send("WorkStep", **step), "{}")
+        self.assertNotIn("compiled", send("UserPromptSubmit", prompt="devam"))
+
+
 @unittest.skipUnless(NODE, "node yok")
 class NodeAdapters(AdapterCase):
+    def test_step_handoff(self):
+        out = self.node(f"""
+            const mod = await import({json.dumps(str(self.root / ".opencode/plugins/bellek.js"))})
+            const hooks = {{}}, sent = [], entries = {{}}
+            let tool, resolve
+            const id = "work1", sessionID = id
+            const events = {{ [Symbol.asyncIterator]() {{ return this }},
+              next() {{ return new Promise(r => {{ resolve = r }}) }} }}
+            const emit = async type => {{
+              const old = resolve
+              old({{value: {{type, data: {{sessionID}}}}, done: false}})
+              while (old === resolve) await new Promise(r => setTimeout(r, 5))
+            }}
+            const register = (name, f) => hooks[name] = f
+            await mod.default.setup({{ directory: {json.dumps(str(self.root))},
+              session: {{hook: register, get: async () => ({{}}), synthetic: async x => sent.push(x),
+                instructions: {{entry: {{put: x => entries[x.key] = x.value, remove: x => delete entries[x.key]}}}}}},
+              tool: {{hook: register, transform: f => f({{add: x => tool = x}})}},
+              event: {{subscribe: () => events}} }})
+            const prompt = text => hooks.prompt({{sessionID, prompt: {{text}}}})
+            const step = (verified, mode="handoff") => tool.execute({{mode, goal:"build", verified, next:"test"}}, {{sessionID}})
+            const success = "session.execution.succeeded"
+            await prompt("build and test")
+            await step("one", "save")
+            await hooks.compaction({{sessionID}})
+            const compact = entries["bellek-adim"]
+            await emit(success)
+            await prompt("devam")
+            const resumed = entries["bellek-tur"]
+            for (const n of ["one","one","two","three","four"]) {{
+              await step(n)
+              await emit(success)
+            }}
+            await prompt("continue")
+            await step("five")
+            await emit("session.execution.interrupted")
+            await emit(success)
+            await prompt("continue")
+            await step("six")
+            await hooks["execute.before"]({{sessionID, tool:"question"}})
+            await emit(success)
+            await prompt("devam")
+            await step("seven")
+            await step("", "clear")
+            await emit(success)
+            await prompt("devam")
+            console.log(JSON.stringify({{compact, resumed, final:entries["bellek-tur"]||"", sent}}))
+        """)
+        self.assertIn("verified", out["compact"])
+        self.assertIn("verified", out["resumed"])
+        self.assertNotIn("verified", out["final"])
+        self.assertEqual([x["sessionID"] for x in out["sent"]], ["work1"] * 3)
+        for x, n in zip(out["sent"], ("one", "two", "three")):
+            self.assertTrue(x["resume"])
+            self.assertIn(f'"verified": "{n}"', x["text"])
+
     def test_opencode_stop_note_next_turn_and_idle_episode(self):
         out = self.node(f"""
             process.env.BELLEK_IDLE_MS = "1200"

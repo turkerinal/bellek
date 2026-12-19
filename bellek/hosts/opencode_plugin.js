@@ -124,6 +124,8 @@ function tracker(parentOf, cwd, onEvict = () => {}) {
       const s = sessions.get(id)
       sessions.delete(id); sessions.set(id, s) // en son kullanılan sona: düşürme en eskiden başlar
       if (s.child) return
+      s.run = { seen: new Set() }
+      s.step = ""
       if (s.idle) { clearTimeout(s.idle); s.idle = null }
       if (s.card === null) await start(s, id, "startup")
       const turn = await send("UserPromptSubmit", id, { prompt: text })
@@ -136,7 +138,7 @@ function tracker(parentOf, cwd, onEvict = () => {}) {
     },
     // dev: geliştirme protokolü (S-96) ilk kod düzenlemesinden sonra oturum boyunca kalır (tur bağlamı her tur değişir).
     // Sıra önbellek içindir: oturumdan bağımsız kart önce, oturum kimliği hemen ardından, değişkenler en sonda.
-    context(id) { const s = get(id); return s ? [s.card, s.session, s.dev, s.turn].filter(Boolean) : [] },
+    context(id) { const s = get(id); return s ? [s.card, s.session, s.dev, s.turn, s.step].filter(Boolean) : [] },
     async tool(id, tool, args) {
       const s = get(id)
       const name = String(tool || "").toLowerCase()
@@ -150,14 +152,20 @@ function tracker(parentOf, cwd, onEvict = () => {}) {
     },
     // S-165: OpenCode girdileri (kart dahil) sıkıştırmada korunur (ölçüm 2026-12-19); kart yeniden istenmez,
     // yalnız oturumun ilgili-kayıt tekrar süzgeci sıfırlanır (PreCompact).
-    async compact(id) { const s = get(id); if (s) await send("PreCompact", id) },
-    async stop(id) {
+    async compact(id) { const s = get(id); if (s) s.step = await send("PreCompact", id) },
+    async stop(id, succeeded = false) {
       const s = get(id)
       if (!s || !s.awaitingStop) return
       s.awaitingStop = false
-      const note = await send("Stop", id)
+      const run = s.run
+      const handoff = succeeded && run.ready === true
+      run.ready = false
+      const out = await hookOut({ hook_event_name: "Stop", session_id: id, cwd, handoff })
+      if (run !== s.run || s.ended) return
+      const note = str(out.additionalContext)
       if (note) s.pending = note
       if (s.idle) clearTimeout(s.idle)
+      if (handoff && !note && str(out.bellekStep)) return out.bellekStep
       s.idle = setTimeout(() => { s.idle = null; if (!s.ended) send("SessionIdle", id) }, IDLE_MS)
       s.idle.unref?.()
     },
@@ -226,6 +234,7 @@ function entries(ctx) {
         await set(id, ENTRY_SESSION, s.session)
         await set(id, ENTRY_TURN, s.turn)
         await set(id, ENTRY_DEV, s.dev)
+        await set(id, "bellek-adim", s.step)
       } catch { fallback.add(id) }
     },
     forget(id) { sent.delete(id); fallback.delete(id) },
@@ -243,6 +252,38 @@ async function setup(ctx) {
                     (id) => ent?.forget(id))
   ent = entries(ctx)
   const reg = async (f) => { try { await f() } catch {} }
+  // Yalnız başarılı tur sonu devralabilir. İzin tek kullanımlık ve bellektedir;
+  // yeniden başlatma, başka araç ya da yeni kullanıcı mesajı izni taşımamalı.
+  const stepTool = "bellek_step"
+  if (typeof ctx.session?.synthetic === "function" && !process.env.BELLEK_DEVIR_DERINLIK && process.env.BELLEK_STEP !== "0") {
+    await reg(() => ctx.tool.transform(editor => editor.add({
+      name: stepTool,
+      description: "For long tasks, save goal, verified progress and next action at milestones. Keep working until verified. Clear on completion, cancellation or change of task. Only if a turn must end with actionable work left, use handoff as the last tool to resume automatically. Never hand off when blocked, waiting, asked to stop, or needing approval. No secrets.",
+      input: { type: "object", additionalProperties: false, required: ["mode"], properties: {
+        mode: { type: "string", enum: ["save", "handoff", "clear"] },
+        ...Object.fromEntries(["goal", "verified", "next"].map(k => [k, { type: "string", maxLength: 300 }])),
+      } },
+      execute: async ({ mode, goal, verified, next }, { sessionID: id, signal }) => {
+        const s = t.get(id), run = s?.run
+        if (!run || signal?.aborted) return { content: "Checkpoint unavailable." }
+        run.ready = false
+        const ticket = run.ticket = {}
+        const result = await hook({ hook_event_name: "WorkStep", session_id: id, cwd: ctx.directory, mode, goal, verified, next })
+        if (result !== "saved" || s.run !== run || ticket !== run.ticket || signal?.aborted)
+          return { content: "No handoff. Check session settings and fields (required except for clear)." }
+        s.step = ""
+        await ent.sync(id, s)
+        if (mode !== "handoff") return { content: mode === "clear" ? "Cleared." : "Saved. Continue working." }
+        const progress = str(verified).trim().toLowerCase().replace(/\s+/g, " ")
+        if (run.seen.size >= 3 || run.seen.has(progress) || signal?.aborted || ticket !== run.ticket || run !== s.run)
+          return { content: "Saved without automatic continuation. Report the limit or lack of progress." }
+        run.seen.add(progress)
+        run.ready = true
+        s.awaitingStop = true
+        return { content: "Saved. End this turn with a brief progress update; continuation follows successful completion." }
+      },
+    })))
+  }
   await reg(() => ctx.session.hook("prompt", async (e) => {
     const s = await t.prompt(e?.sessionID, typeof e?.prompt?.text === "string" ? e.prompt.text : "")
     await ent.sync(e?.sessionID, s)
@@ -252,7 +293,11 @@ async function setup(ctx) {
     for (const text of t.context(e?.sessionID)) e.system.push({ type: "text", text })
   }))
   // Kapı: hata fırlatma yutulmaz (reg sarmalayıcısı yalnız kaydı korur); 2.x `execute.before` hatayı araç hatasına çevirir.
-  await reg(() => ctx.tool.hook("execute.before", async (e) => { await preTool(e?.sessionID, e?.tool, e?.input ?? e?.args, ctx?.directory) }))
+  await reg(() => ctx.tool.hook("execute.before", async (e) => {
+    const run = t.get(e?.sessionID)?.run
+    if (run) { run.ready = false; run.ticket = null }
+    await preTool(e?.sessionID, e?.tool, e?.input ?? e?.args, ctx?.directory)
+  }))
   // 2.x olayı argümanları `input` alanında taşır (`args` 1.x/eski taslak); yazma aracı yolu `path` ile verir.
   await reg(() => ctx.tool.hook("execute.after", async (e) => {
     if (e?.status === "error") return
@@ -268,7 +313,17 @@ async function setup(ctx) {
     try {
       for await (const ev of ctx.event.subscribe({ signal: ac.signal })) {
         const id = ev?.data?.sessionID
-        if (TURN_END.has(ev?.type)) await t.stop(id)
+        if (TURN_END.has(ev?.type)) {
+          const step = await t.stop(id, ev.type === "session.execution.succeeded")
+          if (step && !ac.signal.aborted) {
+            const s = t.get(id)
+            if (!s) continue
+            s.awaitingStop = true
+            const run = s.run
+            try { await ctx.session.synthetic({ sessionID: id, text: step, resume: true, description: "bellek: devam" }) }
+            catch { if (s.run === run) s.awaitingStop = false }
+          }
+        }
         else if (ev?.type === "session.deleted") { await t.end(id); ent.forget(id) }
       }
     } catch {}
