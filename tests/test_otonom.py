@@ -43,13 +43,20 @@ class TestOnayBogazi(_Kanalsiz):
         with self.assertRaises(yetki.YetkiError):
             self.sor(duzey.PIN)
 
-    def test_pin_modu_hepsini_onaylar(self):
-        otonom.yaz(self.root, "pin")
+    def test_eski_pin_degeri_dugme_sayilir_pin_yine_sorulur(self):
+        # S-166: `pin` düzeyi kaldırıldı; eski ayar tek dokunuşu açar, PIN düzeyi her zaman sorulur.
+        pol = gate.load_policy_file(self.root)
+        pol["otonom"] = "pin"
+        (self.root / "policy.json").write_text(json.dumps(pol), encoding="utf-8", newline="\n")
+        self.assertEqual(otonom.ayar(self.root), "dugme")
         self.assertTrue(self.sor(duzey.DUGME))
-        self.assertTrue(self.sor(duzey.PIN))
+        with self.assertRaises(yetki.YetkiError):
+            self.sor(duzey.PIN)
+        with self.assertRaises(otonom.OtonomError):
+            otonom.yaz(self.root, "pin")
 
     def test_kasasiz_cagri_kapsam_disi(self):
-        otonom.yaz(self.root, "pin")
+        otonom.yaz(self.root, "dugme")
         with self.assertRaises(yetki.YetkiError):
             yetki.ask_consent("b", "m", timeout=1, root=None, baglam={"tur": "iste", "duzey": duzey.DUGME})
 
@@ -78,25 +85,8 @@ class TestOnayBogazi(_Kanalsiz):
         with self.assertRaises(otonom.OtonomError):
             otonom.yaz(self.root, "hepsi")
 
-    def test_telegram_bilgisi_yalniz_pin_duzeyinde_ve_beklemeden(self):
-        otonom.yaz(self.root, "pin")
-        cfg = {"sohbetler": [5], "token": "1:x"}
-        with mock.patch("bellek.uzakonay.ayar", return_value=cfg), \
-                mock.patch("bellek.uzak_telegram.gonder", return_value=1) as gonder:
-            self.assertTrue(self.sor(duzey.DUGME))
-            gonder.assert_not_called()
-            self.assertTrue(self.sor(duzey.PIN))
-        self.assertEqual(gonder.call_count, 1)
-        self.assertIn("otonom", gonder.call_args[0][2])
-
-    def test_telegram_hatasi_isi_durdurmaz(self):
-        otonom.yaz(self.root, "pin")
-        with mock.patch("bellek.uzakonay.ayar", return_value={"sohbetler": [5], "token": "1:x"}), \
-                mock.patch("bellek.uzak_telegram.gonder", side_effect=OSError("ağ yok")):
-            self.assertTrue(self.sor(duzey.PIN))
-
     def test_root_katalogu_kasayi_gecirir(self):
-        otonom.yaz(self.root, "pin")
+        otonom.yaz(self.root, "dugme")  # resmi depodan paket tek dokunuştur
         with mock.patch.object(yetki, "enabled", return_value=["resmi-paket-kur"]), \
                 mock.patch.object(yetki, "available", return_value=True), \
                 mock.patch.object(yetki, "onay_required", return_value=True), \
@@ -114,8 +104,8 @@ class TestKomut(_Kanalsiz):
     def test_kullanici_terminalinden_ac_kapat(self):
         self.assertEqual(self.cli("otonom", "ac"), 0)
         self.assertEqual(otonom.ayar(self.root), "dugme")
-        self.assertEqual(self.cli("otonom", "ac", "--pin"), 0)
-        self.assertEqual(otonom.ayar(self.root), "pin")
+        self.assertEqual(self.cli("otonom", "ac", "--pin"), 0)  # eski bayrak yok sayılır
+        self.assertEqual(otonom.ayar(self.root), "dugme")
         self.assertEqual(self.cli("otonom", "durum"), 0)
         self.assertEqual(self.cli("otonom", "kapat", insan=False), 0)  # kapatmak onaysız
         self.assertIsNone(otonom.ayar(self.root))
@@ -124,11 +114,6 @@ class TestKomut(_Kanalsiz):
     def test_ajan_kendi_acamaz_kanal_yoksa(self):
         self.assertEqual(self.cli("otonom", "ac", insan=False), 1)
         self.assertIsNone(otonom.ayar(self.root))
-
-    def test_dugme_modunda_ajan_pine_yukseltemez(self):
-        otonom.yaz(self.root, "dugme")
-        self.assertEqual(self.cli("otonom", "ac", "--pin", insan=False), 1)
-        self.assertEqual(otonom.ayar(self.root), "dugme")
 
     def test_ajan_istegi_insan_onaylarsa_acilir(self):
         with mock.patch("bellek.yetki.ask_consent", return_value=True) as sor:
@@ -147,7 +132,7 @@ class TestKomut(_Kanalsiz):
             cli._setup_otonom(self.root, "pin", True)
             self.assertIsNone(otonom.ayar(self.root))
             cli._setup_otonom(self.root, "pin", False)
-        self.assertEqual(otonom.ayar(self.root), "pin")
+        self.assertEqual(otonom.ayar(self.root), "dugme")
 
 
 class TestIste(Ortam):
@@ -163,16 +148,14 @@ class TestIste(Ortam):
         from bellek import iste
         b = 'rm -rf "$COZULMEZ/yok-boyle-bir-sey"'
         self.assertEqual(self.hazirla(b)["duzey"], duzey.PIN)  # S-157
-        for mod in (None, "dugme"):
+        for mod in (None, "dugme"):  # S-166: PIN düzeyi otonom modda da sorulur
             otonom.yaz(self.root, mod)
             with self.assertRaises(iste.IsteError):
                 self.calistir(b)
-        otonom.yaz(self.root, "pin")
-        self.assertEqual(self.calistir(b), 0)
 
     def test_yasak_otonomda_da_yasak(self):
         from bellek import iste
-        otonom.yaz(self.root, "pin")
+        otonom.yaz(self.root, "dugme")
         with self.assertRaises(iste.IsteError):  # kasa deposu yalnız `bellek senkron` yolundan gönderilir
             iste.calistir(["git", "push", "origin", "main"], str(self.root), self.root, "gerekli", NOW)
 

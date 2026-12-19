@@ -42,21 +42,19 @@ sorulmaz; hemen yapılır.
 
 ```
 ./bellek otonom ac          # tek dokunuşluk işler sormadan
-./bellek otonom ac --pin    # PIN düzeyindekiler de sormadan
 ./bellek otonom durum       # mod ve son 10 sormadan onay
 ./bellek otonom kapat       # eski hâline döner (onaysız)
 ```
 
 Yeni kasalar tek dokunuşluk işler sorulmadan başlar (S-158); var olan kasanın ayarı değişmez. Kurulumda:
-`bin/bellek setup ... --otonom kapali` (her onay sorulur) ya da `--otonom pin` (yalnız yeni kasada ya da kendi
-terminalinizde). Ayar `policy.json`dadır (`"otonom": "dugme"` ya da `"pin"`) ve kasayla birlikte gider: senkronla
-bağlı her cihazda geçerli olur.
+`bin/bellek setup ... --otonom kapali` (her onay sorulur). Ayar `policy.json`dadır (`"otonom": "dugme"`) ve kasayla
+birlikte gider: senkronla bağlı her cihazda geçerli olur. PIN düzeyindeki (çok tehlikeli ya da geri alınamaz) işler her
+zaman sorulur: eski `pin` düzeyi 0.108.0'da kaldırıldı (S-166); eski `"pin"` değeri `dugme` sayılır.
 
 - Kendi terminalinizden (SSH dahil) `otonom ac` hemen açar. Ajan açmak isterse bir kez sorulur; kanal yoksa açılmaz.
 - Tek dokunuşluk işler kapıdan doğrudan geçer, `bellek iste` adımı yoktur (S-161, `otonom_gecis` sayacı). PIN
   düzeyindeki işler yine `bellek iste`ye yönlendirilir ve sorulur: masaüstünde tek onay, Telegram'da 4 haneli kod.
-- Her sormadan onay `log/counters.jsonl`a (`otonom_onay`) yazılır; PIN düzeyindekiler Telegram kuruluysa bilgi olarak
-  bildirilir (yanıt beklenmez).
+- Her sormadan onay `log/counters.jsonl`a (`otonom_onay`) yazılır.
 - Değişmeyenler: hiçbir onayla yapılmayan işler (örneğin vault'u `git push` ile göndermek), root komutları (root
   olarak yalnız `bellek yetki` kataloğu çalışır), `uzak-onay` kurulumunun kullanıcı terminali istemesi.
 - `--pin` ile ajan `policy.json`, ajan kancaları ve vault'un git ayarı dahil her şeyi sormadan değiştirebilir.

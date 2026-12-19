@@ -1811,8 +1811,8 @@ def cmd_iste(args) -> int:
 
 def cmd_otonom(args) -> int:
     """S-150 otonom mod: onay soran işleri sormadan yapmak (uzak sunucu, SSH, Telegram, kendi ajanın). `ac` varsayılanı
-    tek dokunuşluk işler; `--pin` PIN düzeyindekileri de kapsar. Kullanıcının kendi terminalinden (SSH dahil) hemen açılır;
-    ajan oturumundan açmak bir kez sorulur (PIN düzeyi: onay sistemini gevşetir). Kapatmak onaysızdır."""
+    tek dokunuşluk işler; PIN düzeyi her zaman sorulur (S-166). Kullanıcının kendi terminalinden (SSH dahil) hemen
+    açılır; ajan oturumundan açmak bir kez sorulur (onay sistemini gevşetir). Kapatmak onaysızdır."""
     from . import otonom
     root = find_vault(args.vault)
     now = utcnow()
@@ -1831,7 +1831,7 @@ def cmd_otonom(args) -> int:
         res = otonom.kaydet(root, now, None, "kullanıcı kapattı")
         _out(args, res, "otonom mod KAPATILDI: onay gereken işler yine sorulur")
         return 0
-    hedef = otonom.PIN if args.pin else otonom.DUGME
+    hedef = otonom.DUGME
     if simdiki == hedef:
         print(f"bellek otonom: zaten açık ({otonom.ADLAR[hedef]})")
         return 0
@@ -1839,7 +1839,7 @@ def cmd_otonom(args) -> int:
         metin = (f"Ajan otonom modu açmak istiyor: {otonom.ADLAR[hedef]} bundan sonra SORULMADAN yapılacak "
                  f"(policy.json, kasayla birlikte gider). Kapatmak: ./bellek otonom kapat\n\nOnaylıyor musunuz?")
         if not _insan_onayi(root, now, "bellek — otonom mod", metin, {"tur": "otonom", "duzey": "pin"},
-                            "otonom modu kendi terminalinde aç: ./bellek otonom ac" + (" --pin" if args.pin else ""),
+                            "otonom modu kendi terminalinde aç: ./bellek otonom ac",
                             "otonom"):
             return 1
     try:
@@ -1848,7 +1848,7 @@ def cmd_otonom(args) -> int:
         print(f"bellek otonom: {e}", file=sys.stderr)
         return 1
     _out(args, res, f"otonom mod AÇIK: {otonom.ADLAR[hedef]} artık sorulmadan yapılır (pencere, terminal ve Telegram "
-                    "beklenmez). Yasak işler ve PIN'siz root yine yapılmaz. İz: ./bellek otonom durum · Kapatmak: "
+                    "beklenmez). PIN düzeyindeki işler yine sorulur, yasak işler yapılmaz. İz: ./bellek otonom durum · Kapatmak: "
                     "./bellek otonom kapat")
     return 0
 
@@ -2225,8 +2225,9 @@ def _setup_otonom(root: Path, deger: str, was_existing_vault: bool) -> None:
     """S-150 `setup --otonom`: yeni kasada (ilk kurulum, kullanıcı isteğiyle) ya da kullanıcının kendi terminalinde modu
     açar. Var olan kasada ajan oturumundan açılmaz: korumalı ayarı kurulum yeniden çalıştırılarak gevşetmek olurdu."""
     from . import otonom
+    deger = otonom.DUGME  # S-166: eski `pin` seçimi tek dokunuş sayılır; PIN düzeyi her zaman sorulur
     if was_existing_vault and not _interactive_human():
-        print("  otonom mod: var olan kasada kurulumdan açılmaz; ./bellek otonom ac" + (" --pin" if deger == "pin" else ""))
+        print("  otonom mod: var olan kasada kurulumdan açılmaz; ./bellek otonom ac")
         return
     try:
         otonom.kaydet(root, utcnow(), deger, "kurulumda açıldı")
@@ -4394,9 +4395,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--path", action="append")
     s.add_argument("--title")
     s = p("otonom", cmd_otonom, "onay soran işleri sormadan yap (uzak sunucu, SSH, Telegram, kendi ajanın): "
-                                 "durum | ac [--pin] | kapat; varsayılan kapalı")
+                                 "durum | ac | kapat")
     s.add_argument("op", choices=("durum", "ac", "kapat"))
-    s.add_argument("--pin", action="store_true", help="ac: PIN düzeyindeki işleri de sormadan yap")
     s = p("uzak-onay", cmd_uzak_onay, "ekrandaki onayları Telegram'dan vermek (tek dokunuş; geri alınamaz işlerde PIN): "
                                        "durum | kur | kapat | bekleyenler; varsayılan kapalı, yalnız kullanıcı "
                                        "terminalinden açılır")
@@ -4437,7 +4437,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--sihirbaz", action="store_true", help="etkileşimli kurulum sihirbazını zorla aç (dil → işletim sistemi → varsayılanlar)")
     s.add_argument("--sorusuz", action="store_true", help="terminalde bile sihirbazı açma; bayraklarla/varsayılanlarla kur")
     s.add_argument("--otonom", choices=("dugme", "pin", "kapali"), help="onay soran işleri sormadan yap; dugme: tek dokunuşluk "
-                   "işler (yeni kasada varsayılan), pin: hepsi (yasaklar hariç), kapali: her onay sorulur")
+                   "işler (yeni kasada varsayılan; eski `pin` de bunu açar, PIN düzeyi her zaman sorulur), kapali: her onay sorulur")
     s = p("update", cmd_update, "gömülü motoru kaynaktan yenile (duman testi başarısızsa geri alır)")
     s.add_argument("--from", dest="source")
     s.add_argument("--check", action="store_true")
@@ -4601,7 +4601,8 @@ KALDIRILAN_ALT = {
     ("karar", "sina"): "ikinci görüş için `./bellek devret --review`; bayat kararlar için `./bellek karar denetle`",
 }
 KALDIRILAN_SECENEKLER = {"--sistem-kontrol": (1, "0.104.0"), "--global": (0, "0.107.0"), "--no-global": (0, "0.107.0"),
-                         "--bekle": (0, "0.107.0"), "--golge": (0, "0.108.0"), "--gun": (1, "0.108.0")}
+                         "--bekle": (0, "0.107.0"), "--golge": (0, "0.108.0"), "--gun": (1, "0.108.0"),
+                         "--pin": (0, "0.108.0")}
 # seçenek: (ardından gelen değer sayısı, kaldırıldığı sürüm)
 
 

@@ -43,21 +43,20 @@ run at once.
 
 ```
 ./bellek otonom ac          # one-tap jobs run without asking
-./bellek otonom ac --pin    # PIN-level jobs too
 ./bellek otonom durum       # mode and the last 10 auto-approvals
 ./bellek otonom kapat       # back to asking (no approval needed)
 ```
 
 New vaults start with one-tap jobs running without asking (S-158). Existing vaults keep their setting. At install:
-`bin/bellek setup ... --otonom kapali` (ask for everything) or `--otonom pin` (new vault, or your own terminal). The setting lives
-in `policy.json` (`"otonom": "dugme"` or `"pin"`) and travels with the vault, so every synced device gets it.
+`bin/bellek setup ... --otonom kapali` (ask for everything). The setting lives in `policy.json` (`"otonom": "dugme"`) and
+travels with the vault, so every synced device gets it. PIN-level jobs (very dangerous or irreversible) are always asked:
+the old `pin` level was removed in 0.108.0 (S-166); an old `"pin"` value counts as `dugme`.
 
 - From your own terminal (SSH included) `otonom ac` turns it on at once. If the agent asks for it, you are asked once;
   with no channel it stays off.
 - One-tap jobs pass the gate directly, with no `bellek iste` step (S-161, counted as `otonom_gecis`). PIN-level jobs are
   still routed to `bellek iste` and asked: one approval at the desktop, the 4-digit code on Telegram.
-- Every auto-approval is counted in `log/counters.jsonl` (`otonom_onay`); PIN-level ones are sent to Telegram as a
-  notice when Telegram is set up (no answer expected).
+- Every auto-approval is counted in `log/counters.jsonl` (`otonom_onay`).
 - Unchanged: jobs no approval allows (e.g. `git push` of the vault), root commands (only the
   `bellek yetki` catalog runs as root), and `uzak-onay` setup needing your own terminal.
 - With `--pin` the agent can change anything without asking, including `policy.json`, agent hooks and the vault's git
