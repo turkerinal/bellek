@@ -461,6 +461,14 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
             if secretscan.scan(*fields.values()):
                 return "{}"
             st["work_step"] = fields
+            if mode == "handoff":
+                progress = " ".join(fields["verified"].casefold().split())
+                digest = hashlib.sha256(progress.encode()).hexdigest()
+                seen = st.setdefault("work_attempts", [])
+                if len(seen) >= 3 or digest in seen:
+                    session.save(root, st)
+                    return _emit(host, event, "limit")
+                seen.append(digest)
         else:
             return "{}"
         session.save(root, st)
@@ -545,6 +553,7 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
         session.add_prompt(st, prompt)
         if host == "opencode":
             st.pop("work_stopped", None)
+            st.pop("work_attempts", None)
             if re.fullmatch(r"(?i)(dur|iptal(?: et)?|vazgeç|stop|cancel)[.! ]*", prompt.strip()):
                 st.pop("work_step", None)
                 st["work_stopped"] = True

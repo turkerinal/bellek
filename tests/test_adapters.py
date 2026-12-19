@@ -75,6 +75,19 @@ class StepCase(VaultCase):
 
 @unittest.skipUnless(NODE, "node yok")
 class NodeAdapters(AdapterCase):
+    def test_step_after_reload(self):
+        hook.handle("opencode", self.root, {"session_id": "active"}, "SessionStart", NOW)
+        out = self.node(f"""
+            const mod = await import({json.dumps(str(self.root / ".opencode/plugins/bellek.js"))})
+            let tool
+            await mod.default.setup({{ directory: {json.dumps(str(self.root))},
+              session: {{get: async () => ({{}}), synthetic: async () => {{}}}},
+              tool: {{transform: f => f({{add: x => tool = x}})}} }})
+            console.log(JSON.stringify(await tool.execute({{mode:"save", goal:"build", verified:"one", next:"test"}},
+                                                         {{sessionID:"active"}})))
+        """)
+        self.assertIn("Saved", out["content"])
+
     def test_step_handoff(self):
         out = self.node(f"""
             const mod = await import({json.dumps(str(self.root / ".opencode/plugins/bellek.js"))})

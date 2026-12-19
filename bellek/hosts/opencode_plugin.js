@@ -124,7 +124,7 @@ function tracker(parentOf, cwd, onEvict = () => {}) {
       const s = sessions.get(id)
       sessions.delete(id); sessions.set(id, s) // en son kullanılan sona: düşürme en eskiden başlar
       if (s.child) return
-      s.run = { seen: new Set() }
+      s.run = {}
       s.step = ""
       if (s.idle) { clearTimeout(s.idle); s.idle = null }
       if (s.card === null) await start(s, id, "startup")
@@ -264,20 +264,24 @@ async function setup(ctx) {
         ...Object.fromEntries(["goal", "verified", "next"].map(k => [k, { type: "string", maxLength: 300 }])),
       } },
       execute: async ({ mode, goal, verified, next }, { sessionID: id, signal }) => {
+        // Canlı eklenti yenilemesi prompt kancasından sonra olabilir. Boş metin
+        // kullanıcı mesajı olarak işlenmez; Python'daki devam bütçesi korunur.
+        if (id && !t.sessions.has(id) && !signal?.aborted) {
+          const info = await ctx.session.get({ sessionID: id })
+          if (info && !info.parentID && !t.sessions.has(id)) await t.prompt(id, "")
+        }
         const s = t.get(id), run = s?.run
         if (!run || signal?.aborted) return { content: "Checkpoint unavailable." }
         run.ready = false
         const ticket = run.ticket = {}
         const result = await hook({ hook_event_name: "WorkStep", session_id: id, cwd: ctx.directory, mode, goal, verified, next })
+        if (result === "limit") return { content: "Saved without automatic continuation. Report the limit or lack of progress." }
         if (result !== "saved" || s.run !== run || ticket !== run.ticket || signal?.aborted)
           return { content: "No handoff. Check session settings and fields (required except for clear)." }
         s.step = ""
         await ent.sync(id, s)
         if (mode !== "handoff") return { content: mode === "clear" ? "Cleared." : "Saved. Continue working." }
-        const progress = str(verified).trim().toLowerCase().replace(/\s+/g, " ")
-        if (run.seen.size >= 3 || run.seen.has(progress) || signal?.aborted || ticket !== run.ticket || run !== s.run)
-          return { content: "Saved without automatic continuation. Report the limit or lack of progress." }
-        run.seen.add(progress)
+        if (signal?.aborted || ticket !== run.ticket || run !== s.run) return { content: "Handoff cancelled." }
         run.ready = true
         s.awaitingStop = true
         return { content: "Saved. End this turn with a brief progress update; continuation follows successful completion." }
