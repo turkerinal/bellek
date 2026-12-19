@@ -103,7 +103,7 @@ def shlex_sozcukler(betik: str) -> list[str]:
 
 
 def calistir(argv: list[str], cwd: str, vault: Path | None, neden: str | None, now: str, ask=None,
-             kod: str | None = None) -> int:
+             kod: str | None = None, bekle: bool = False, bekle_sn: float | None = None) -> int:
     """Sorar; onaylanırsa çalıştırır. Dönüş: komutun çıkış kodu, ret 1. Doğrulama/kanal hatası `IsteError`.
     `kod`: kapının ekranda gösterdiği 4 haneli onay kodu (S-167)."""
     from . import audit, ekrankod, otonom, uzakonay, yetki
@@ -119,6 +119,17 @@ def calistir(argv: list[str], cwd: str, vault: Path | None, neden: str | None, n
     ekran = None
     if h["duzey"] != duzey.ONAYSIZ and vault is not None and not (otonom.kapsar(h["duzey"], vault) and kod is None):
         ekran = ekrankod.dogrula(vault, cwd, h["betik"], kod)
+        if ekran == "bekliyor" and bekle and kod is None:
+            # S-167: ajan bunu arka planda başlatır; Telegram onayı gelince komut çalışır ve ajan kendiliğinden
+            # uyanır. Kullanıcı kodu sohbete yazarsa ajan `--kod` ile çalıştırır, istek tükenir, bu bekleyiş biter.
+            import time
+            son = time.monotonic() + (ekrankod.OMUR if bekle_sn is None else bekle_sn)
+            while ekran == "bekliyor" and time.monotonic() < son:
+                time.sleep(1.0)
+                ekran = ekrankod.dogrula(vault, cwd, h["betik"], None)
+            if ekran != "tamam":
+                raise IsteError("Telegram onayı gelmedi (istek kodla tamamlandı, süresi doldu ya da beklenen süre "
+                                "geçti); bu bekleyiş kapandı, başka bir şey yapma")
         if ekran in ("yanlis", "iptal"):
             say("kod_" + ekran)
             raise IsteError("onay kodu yanlış; " + ("3 yanlış deneme: istek iptal edildi. Komutu yeniden çalıştır, kapı yeni "

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.109.1 — 2026-12-19
+
+Fixes from the first live test of the on-screen code (S-167).
+
+- **Telegram approval continues on its own:** the gate now tells the agent to start
+  `bellek iste --onay-bekle -- <command>` in the background. It runs the command as soon as you approve on Telegram, and
+  the agent wakes up by itself; before, you had to tell the agent you had approved.
+- **Exact command in the gate message:** the command is given as one quoted argument to copy as is. Split into words,
+  it did not match the pending request (live failure).
+- Removed options (`--gun`, `--bekle`, …) are no longer stripped from the command after `--` (`bellek iste -- grep --gun`).
+
 ## 0.109.0 — 2026-12-19
 
 Simplification, part 6 (S-167): approval without a desktop window.

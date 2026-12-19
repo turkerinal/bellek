@@ -1808,7 +1808,7 @@ def cmd_iste(args) -> int:
     if args.telegram_bekle:  # kapının başlattığı ayrık Telegram bekleyicisi (S-167)
         return iste.telegram_bekle(root, args.telegram_bekle)
     try:
-        return iste.calistir(komut, os.getcwd(), root, args.neden, utcnow(), kod=args.kod)
+        return iste.calistir(komut, os.getcwd(), root, args.neden, utcnow(), kod=args.kod, bekle=args.onay_bekle)
     except iste.IsteError as e:
         print(f"bellek iste: {e}", file=sys.stderr)
         return 2
@@ -4414,6 +4414,8 @@ def build_parser() -> argparse.ArgumentParser:
         s.add_argument("--neden", help="onay sorusunda gösterilecek somut gerekçe (zorunlu)")
         s.add_argument("--kod", help="kullanıcının ekranda gördüğü 4 haneli onay kodu (kullanıcı yazar; tahmin edilmez)")
         s.add_argument("--telegram-bekle", dest="telegram_bekle", help=argparse.SUPPRESS)
+        s.add_argument("--onay-bekle", dest="onay_bekle", action="store_true",
+                       help="ekran kodu bekleyen komutu Telegram onayı gelince çalıştırır (ajan bunu arka planda başlatır)")
         s.add_argument("komut", nargs=argparse.REMAINDER,
                        help="`--` sonrası komut; bileşik kabuk komutu tek (tırnaklı) argüman olarak verilir")
     s = p("yetki", cmd_yetki, "dar sudo yetkisi: durum | kur | calistir | kaldir | denetle; onaylı bakım "
@@ -4629,6 +4631,9 @@ def _kaldirilan(argv: list[str]) -> tuple[list[str], int | None]:
     kalan, i = [], 0
     while i < len(argv):
         a = argv[i]
+        if a == "--":  # sonrası çalıştırılacak komuttur (`bellek iste -- …`): ona dokunulmaz
+            kalan.extend(argv[i:])
+            break
         ad = a.split("=", 1)[0]
         if ad in KALDIRILAN_SECENEKLER:
             n, surum = KALDIRILAN_SECENEKLER[ad]

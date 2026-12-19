@@ -86,6 +86,38 @@ class EkranKodu(Ortam):
         argv = popen.call_args.args[0]
         self.assertIn("--telegram-bekle", argv)
 
+    def test_yonergedeki_komut_birebir_eslesir(self):
+        # Canlı hata (2026-12-19): yönerge komutu vermiyordu, ajan sözcüklere bölünce anahtar tutmadı.
+        import shlex
+        neden = self.pre(KOMUT)["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("-- " + shlex.quote(KOMUT), neden)
+        argv = shlex.split(re.search(r"iste --kod <CODE> --neden \"[^\"]*\" -- (.+?)`", neden).group(1))
+        self.assertEqual(ekrankod.dogrula(self.root, str(self.repo), iste._coz(argv)[1], None), "bekliyor")
+
+    def test_onay_bekle_telegram_gelince_calistirir(self):
+        import threading
+        self.pre(KOMUT)
+        a = ekrankod.anahtar(str(self.repo), iste._coz([KOMUT])[1])
+        threading.Timer(1.5, ekrankod.telegram_onayla, (self.root, a)).start()
+        self.assertEqual(iste.calistir([KOMUT], str(self.repo), self.root, "gerekli", NOW, bekle=True, bekle_sn=10), 0)
+
+    def test_onay_bekle_sure_dolunca_calistirmaz(self):
+        self.pre(KOMUT)
+        with mock.patch("subprocess.run") as run, self.assertRaises(iste.IsteError):
+            iste.calistir([KOMUT], str(self.repo), self.root, "gerekli", NOW, bekle=True, bekle_sn=1.5)
+        run.assert_not_called()
+
+    def test_telegram_varsa_yonerge_arka_plan_bekleyisini_soyler(self):
+        with mock.patch("bellek.uzakonay.etkin", return_value=True), mock.patch("subprocess.Popen"):
+            neden = self.pre(KOMUT)["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("iste --onay-bekle", neden)
+        self.assertIn("background", neden)
+
+    def test_kaldirilan_secenek_komutun_icine_dokunmaz(self):
+        argv, rc = cli._kaldirilan(["iste", "--neden", "x", "--", "grep", "--gun", "1", "dosya"])
+        self.assertIsNone(rc)
+        self.assertEqual(argv, ["iste", "--neden", "x", "--", "grep", "--gun", "1", "dosya"])
+
     def test_gizli_kanali_olmayan_hostta_kod_yok(self):
         for host in ("codex", "opencode"):
             out = self.pre(KOMUT, host=host)
