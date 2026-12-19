@@ -366,7 +366,11 @@ class CommandAdapters(AdapterCase):
         self.assertNotIn(vault.PROJE_GIT, root_ctx)
         self.assertNotIn(vault.KULLANICI_KOMUT, root_ctx)
         # S-68: AGENTS.md ajan üretimi kayıt örneğini ve --help yönlendirmesini içerir
-        self.assertIn("--authored-by agent", (self.root / "AGENTS.md").read_text(encoding="utf-8"))
+        # Kayıt sadeleştirme: kullanıcı sözü --user-quote ile doğrulanır; dosya bilgisi ajan yazımıdır (varsayılan).
+        agents_md = (self.root / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("--user-quote", agents_md)
+        self.assertIn('--ref <file> --quote "<exact phrase from the file>"', agents_md)
+        self.assertNotIn("--authored-by user", agents_md)
         self.assertIn("./bellek write --help", (self.root / "AGENTS.md").read_text(encoding="utf-8"))
         self.assertIn("at most 500 characters", (self.root / "AGENTS.md").read_text(encoding="utf-8"))
         self.assertIn(vault.PROJE_GIT, (self.root / "AGENTS.md").read_text(encoding="utf-8"))
