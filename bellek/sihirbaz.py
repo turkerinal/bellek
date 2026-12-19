@@ -180,7 +180,7 @@ def sistem_tani(which=shutil.which, run=subprocess.run, env: dict | None = None)
         surum = platform.mac_ver()[0] or surum
     try:
         from . import openchamber
-        oc = bool(openchamber.durum()["kurulu"])
+        oc = bool(openchamber.ek_var_mi() and openchamber.durum()["kurulu"])
     except Exception:  # noqa: BLE001 — tanıma kurulumu düşürmez
         oc = False
     try:

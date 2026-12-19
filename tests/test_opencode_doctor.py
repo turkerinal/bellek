@@ -144,7 +144,7 @@ class OpenChamberAyar(VaultCase):
         self.cfg = self.tmp / "cfg"
         (self.cfg / "openchamber").mkdir(parents=True)
         self.path = self.cfg / "openchamber" / "settings.json"
-        p = mock.patch("bellek.openchamber._claude_var", return_value=False)  # makinedeki `claude` sonucu değiştirmesin
+        p = mock.patch("bellek.ekler.openchamber.ayar._claude_var", return_value=False)  # makinedeki `claude` sonucu değiştirmesin
         p.start()
         self.addCleanup(p.stop)
 
@@ -267,7 +267,7 @@ class SetupOpenChamberTest(VaultCase):
     def test_setup_applies_openchamber_via_file_and_leaves_backup(self):
         """S-123: kurulum önerilen BÜTÜN ayarları yazar (araçlar, sıcak tutma, sıkıştırma), yedek bırakır."""
         orig = self._write_settings({"locale": "tr", "agentMemoryToolEnabled": True, "agentNotifyToolEnabled": True})
-        with mock.patch("bellek.openchamber._claude_var", return_value=True):
+        with mock.patch("bellek.ekler.openchamber.ayar._claude_var", return_value=True):
             rc, out, err = self._run_cli("setup", str(self.vault), "--host", "claude", "--no-projects")
         self.assertEqual(rc, 0, f"out={out}\nerr={err}")
         st = json.loads(self.settings.read_text(encoding="utf-8"))
@@ -378,7 +378,7 @@ class OtoKurulum(VaultCase):
         self.st = self.cfg / "openchamber" / "settings.json"
         self.oc = self.cfg / "opencode" / "opencode.json"
         self.st.write_text(json.dumps({"locale": "tr"}), encoding="utf-8", newline="")
-        p = mock.patch("bellek.openchamber._claude_var", return_value=False)
+        p = mock.patch("bellek.ekler.openchamber.ayar._claude_var", return_value=False)
         p.start()
         self.addCleanup(p.stop)
 
@@ -417,7 +417,7 @@ class OtoKurulum(VaultCase):
 
     def test_claude_agent_buyuk_pencere_sayilir(self):
         self.oc_yaz(self.model(262_144))
-        with mock.patch("bellek.openchamber._claude_var", return_value=True):
+        with mock.patch("bellek.ekler.openchamber.ayar._claude_var", return_value=True):
             self.kur()
         self.assertEqual(json.loads(self.oc.read_text(encoding="utf-8"))["compaction"]["buffer"], "60%")
 
