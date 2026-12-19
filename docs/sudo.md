@@ -9,12 +9,12 @@ asking for a password and without storing a password**. The password is not kept
 bellek yetki durum                    # catalog, enabled actions, sudoers permission
 bellek yetki kur [eylem …]            # enables + generates ~/.config/bellek/yetki-kur.sh (does not run it)
 sudo sh ~/.config/bellek/yetki-kur.sh # YOU, once: if the visudo check passes, /etc/sudoers.d/bellek-yetki
-bellek yetki calistir paket-onbellek --neden "…"  # agent: desktop approval, then sudo -n; trace in log/
+bellek yetki calistir paket-onbellek --neden "…"  # agent: on-screen code or Telegram approval, then sudo -n; trace in log/
 bellek yetki calistir resmi-paket-kur clamav --neden "…"  # installs packages only from the official + signed repository (S-50)
 bellek yetki kaldir                   # generates the removal script
 ```
 
 sudoers permits only the **exact** commands in the catalog (no wildcards); the agent cannot extend this. The hook always rejects feeding a
 password to sudo (`-S`, `SUDO_ASKPASS`), and rejects sudo outside the allowlist while the permission is enabled. Every run requires a concrete
-justification and the user is asked through a desktop window (action, command, effect, reversibility, justification);
+justification and the user is asked on a channel the agent cannot answer (on-screen code, own terminal or Telegram: action, command, effect, reversibility, justification);
 this setting is in root-owned `/etc/bellek-yetki.json`, the agent cannot turn it off. Rationale: DECISIONS S-48, S-49.

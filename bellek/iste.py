@@ -1,8 +1,10 @@
 """`bellek iste --neden "…" -- <komut>` (S-144): onay gereken komutu kullanıcıya sorar, onaylanırsa bir kez çalıştırır.
 
-Kapı onaysız düzeyin üstündeki komutu RET eder ve ajanı buraya yönlendirir. Motor komutu `duzey` tablosuyla sınıflandırır,
-kullanıcıya açık olan HER kanaldan sorar (masaüstü penceresi, kendi terminali, Telegram; ilk gelen kazanır): tek dokunuş
-ya da PIN. Onaylanan şey ile çalışan şey aynıdır: gönderimde nesneler sabitlenir, `gh` deposu sabitlenir, argümandaki
+Kapı onaysız düzeyin üstündeki komutu RET eder ve ajanı buraya yönlendirir. Motor komutu `duzey` tablosuyla sınıflandırır.
+S-167 onay yolları: (1) Claude Code oturumunda kapı kullanıcıya ekranda 4 haneli kod gösterir (`ekrankod`); kullanıcı
+kodu sohbete yazar, ajan `bellek iste --kod <kod> -- <komut>` çalıştırır. (2) Telegram kuruluysa aynı istek oradan da
+onaylanabilir (ayrık bekleyici); onaylanınca ajan aynı komutu kodsuz yeniden çalıştırır. (3) Kullanıcının kendi
+terminalinde soru ve kod basılır. Hangisi önce gelirse o geçerlidir. Onaylanan şey ile çalışan şey aynıdır: gönderimde nesneler sabitlenir, `gh` deposu sabitlenir, argümandaki
 dosyaların özeti onaydan sonra yeniden denetlenir (`githubyaz`). Komut kabuksuz çalışır; bileşik komut tek argüman olarak
 verilirse `bash -c` ile çalışır ve metni aynen gösterilir.
 
@@ -44,7 +46,7 @@ def _coz(argv: list[str]) -> tuple[list[str] | None, str]:
 
 
 def _gorunen(betik: str) -> str:
-    """Çok satırlı betiğin her satırı işaretlenir: betik metni onay penceresinin kendi satırlarını taklit edemesin."""
+    """Çok satırlı betiğin her satırı işaretlenir: betik metni onay sorusunun kendi satırlarını taklit edemesin."""
     return betik if "\n" not in betik else "\n".join("│ " + x for x in betik.split("\n"))
 
 
@@ -100,9 +102,11 @@ def shlex_sozcukler(betik: str) -> list[str]:
     return [x for x in shellgate._tokens(betik.replace("\n", " ; ")) if x]
 
 
-def calistir(argv: list[str], cwd: str, vault: Path | None, neden: str | None, now: str, ask=None) -> int:
-    """Sorar; onaylanırsa çalıştırır. Dönüş: komutun çıkış kodu, ret 1. Doğrulama/kanal hatası `IsteError`."""
-    from . import audit, uzakonay, yetki
+def calistir(argv: list[str], cwd: str, vault: Path | None, neden: str | None, now: str, ask=None,
+             kod: str | None = None) -> int:
+    """Sorar; onaylanırsa çalıştırır. Dönüş: komutun çıkış kodu, ret 1. Doğrulama/kanal hatası `IsteError`.
+    `kod`: kapının ekranda gösterdiği 4 haneli onay kodu (S-167)."""
+    from . import audit, ekrankod, otonom, uzakonay, yetki
     githubyaz.ortami_temizle()
     h = hazirla(argv, cwd, vault, neden)
 
@@ -112,13 +116,33 @@ def calistir(argv: list[str], cwd: str, vault: Path | None, neden: str | None, n
                 audit.count(vault, now, "iste", sonuc=sonuc, duzey=h["duzey"])
             except OSError:
                 pass
-    if h["duzey"] != duzey.ONAYSIZ:
+    ekran = None
+    if h["duzey"] != duzey.ONAYSIZ and vault is not None and not (otonom.kapsar(h["duzey"], vault) and kod is None):
+        ekran = ekrankod.dogrula(vault, cwd, h["betik"], kod)
+        if ekran in ("yanlis", "iptal"):
+            say("kod_" + ekran)
+            raise IsteError("onay kodu yanlış; " + ("3 yanlış deneme: istek iptal edildi. Komutu yeniden çalıştır, kapı yeni "
+                                                    "kod gösterir" if ekran == "iptal" else "kullanıcıdan kodu yeniden iste")
+                            + ". Kodu tahmin etme, başka yoldan deneme")
+        if kod is not None and ekran == "yok":
+            raise IsteError("bu komut için bekleyen onay kodu yok ya da süresi doldu: komutu doğrudan çalıştır, kapı "
+                            "kullanıcıya yeni kod gösterir")
+        if ekran == "bekliyor":
+            raise IsteError("onay henüz gelmedi: kullanıcıdan ekrandaki 4 haneli kodu iste, sonra `bellek iste --kod <kod> "
+                            "...` ile çalıştır" + (" (kullanıcı Telegram'dan onayladığını söylerse aynı komutu kodsuz "
+                                                   "yeniden çalıştır)" if uzakonay.etkin() else "") + ". Turu bitir ve bekle")
+    if ekran == "tamam":
+        say("kod")
+        print(f"bellek iste: onaylandı (kod ya da Telegram), çalıştırılıyor: {h['betik'][:300]}", file=sys.stderr)
+    elif h["duzey"] != duzey.ONAYSIZ:
         sor = ask or (lambda: yetki.ask_consent(
             h["baslik"], h["metin"], timeout=max(yetki.ONAY_TIMEOUT, uzakonay.omur()), root=vault,
             baglam={"tur": "iste", "duzey": h["duzey"], "komut": h["betik"][:500], "dizin": cwd}))
         try:
             ok = sor()
         except yetki.YetkiError as e:
+            if os.environ.get("CLAUDECODE"):  # S-167: kod ekranda; mesaj ne yapılacağını söyler
+                raise IsteError(str(e)) from e
             raise IsteError(f"onay sorulamadı: {e}. Komutu yanıtın sonunda tek bir ```bash bloğunda kullanıcıya ver, "
                             "kullanıcı kendisi çalıştırsın") from e
         say("onay" if ok else "ret")
@@ -142,3 +166,31 @@ def calistir(argv: list[str], cwd: str, vault: Path | None, neden: str | None, n
     except OSError as e:
         raise IsteError(f"çalıştırılamadı: {e}") from e
     return rc
+
+
+def telegram_bekle(vault: Path, a: str) -> int:
+    """Ayrık süreç (S-167): bekleyen ekran-kodu isteğini Telegram'a da sorar. Onay gelirse istek onaylı işaretlenir;
+    istek kodla tüketilir ya da süresi dolarsa Telegram isteği kapanır. Komutu ÇALIŞTIRMAZ."""
+    import time
+    from . import ekrankod, uzakonay
+    d = ekrankod.oku(vault, a)
+    if d is None or not uzakonay.etkin():
+        return 1
+    try:
+        istek = uzakonay.Istek(d["baslik"], d["metin"], {"tur": "iste", "duzey": d["duzey"], "komut": d["betik"][:500]},
+                               root=vault)
+    except (uzakonay.UzakOnayError, OSError) as e:
+        print(f"bellek: Telegram'dan sorulamadı: {e}", file=sys.stderr)
+        return 1
+    try:
+        while ekrankod.bekliyor(vault, a) and not istek.kapali and not istek.suresi_doldu():
+            k = istek.isle(1.0)
+            if k is True:
+                ekrankod.telegram_onayla(vault, a)
+                return 0
+            if k is False:
+                return 1
+        return 1
+    finally:
+        if not istek.kapali:
+            istek.kapat("ekrandan_yanitlandi" if istek.karar is None else None)

@@ -401,7 +401,7 @@ def _ayar_yaz(root: Path, **degis) -> dict:
 
 def yonetici_yaz(root: Path, now: str) -> dict:
     """Bu cihazı yönetici yapar. Çağıran insan onayını ALMIŞ olmalı (ajan kendini yönetici yapamaz: CLI
-    etkileşimli terminal ve onay penceresi ister). Misafir ve tanıtılmamış cihaz yönetici olamaz."""
+    etkileşimli terminal ve kullanıcı onayı ister). Misafir ve tanıtılmamış cihaz yönetici olamaz."""
     k = kimlik()
     if k["misafir"]:
         raise CihazError("misafir cihaz (BELLEK_CIHAZ) yönetici olamaz: her oturum yeni makinede açılır")

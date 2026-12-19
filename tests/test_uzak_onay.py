@@ -372,7 +372,7 @@ class TestTelegramIstemci(unittest.TestCase):
 
 
 class TestAskConsent(Ortam):
-    """yetki.ask_consent: masaüstü/terminal yoksa yalnız uzak; varsa ilk gelen kazanır."""
+    """yetki.ask_consent: terminal yoksa yalnız uzak; varsa ilk gelen kazanır (S-167: masaüstü penceresi yok)."""
 
     def setUp(self):
         super().setUp()
@@ -383,90 +383,43 @@ class TestAskConsent(Ortam):
         os.environ.pop("DISPLAY", None)
         os.environ.pop("WAYLAND_DISPLAY", None)
 
-    def _pencere_taklidi(self, yanitlar):
-        """Sahte kdialog: her açılışta sıradaki (çıkış kodu, yazılan). Komutları döndürür."""
+    def terminal(self, girdi=None):
+        """Kullanıcının kendi terminali (S-167: pencere yok). `girdi` None ise terminal yanıt vermez."""
         import io
-        cmds, sira = [], iter(yanitlar)
-
-        class Proc:
-            def __init__(self, cmd, **k):
-                cmds.append(cmd)
-                self.rc, yazi = next(sira)
-                self.stdout = io.BytesIO(yazi.encode())
-
-            def poll(self):
-                return self.rc
-        os.environ["DISPLAY"] = ":0"
-        for m in (mock.patch.object(yetki, "_DIALOGS", ("/usr/bin/kdialog",)),
-                  mock.patch.object(yetki.os, "access", return_value=True),
-                  mock.patch.object(yetki.subprocess, "Popen", Proc)):
+        ms = [mock.patch.object(yetki, "_human_tty", return_value=True), mock.patch("sys.stdout", io.StringIO()),
+              mock.patch("secrets.randbelow", return_value=4821)]
+        if girdi is None:
+            ms.append(mock.patch("select.select", return_value=([], [], [])))
+        else:
+            ms += [mock.patch("select.select", return_value=([1], [], [])), mock.patch("sys.stdin", io.StringIO(girdi))]
+        for m in ms:
             m.start()
             self.addCleanup(m.stop)
-        return cmds
 
-    def test_masaustunde_vazgecmek_ret(self):
+    def test_terminalde_vazgecmek_ret(self):
         uzakonay.kapat()
-        self._pencere_taklidi([(1, "")])
+        self.terminal("hayir\n")
         self.assertFalse(yetki.ask_consent("b", "m", timeout=5, baglam={"tur": "yetki"}))
 
-    def test_masaustunde_tek_onay_uyarili_telegram_kodla_acik(self):
-        # S-161: PIN düzeyi masaüstünde tek onaydır (uyarıyla); Telegram'da 4 haneli kod.
-        cmds = self._pencere_taklidi([(0, "")])
+    def test_terminal_once_gelirse_uzak_istek_kapanir(self):
+        self.terminal("4821\n")
         self.assertTrue(yetki.ask_consent("b", "m", timeout=5, baglam={"tur": "yetki"}))
-        self.assertIn("--warningyesno", cmds[0])
-        self.assertIn("kod", " ".join(cmds[0]))
-        self.assertNotIn("pin kur", " ".join(cmds[0]))
-        self.assertEqual(len(self.tg.mesajlar), 1)  # Telegram'a da (kodlu) soruldu; pencere önce yanıtlandı, istek kapandı
+        self.assertEqual(list(self.q.glob("istek-*.json")), [])
+        self.assertIn("ekrandan_yanitlandi", self.denetim())
+
+    def test_uzak_once_gelirse_terminal_beklemez(self):
+        self.terminal(None)
+        t, s = self.arka_planda(lambda: yetki.ask_consent("b", "m", timeout=5))
+        ist = self.istek_dosyasi()
+        self.yanit(ist, karar="hayir")
+        t.join(8)
+        self.assertIs(s["v"], False)
 
     def test_uzak_kapaliyken_eski_davranis(self):
         uzakonay.kapat()
         with mock.patch.object(yetki, "_human_tty", return_value=False):
             with self.assertRaises(yetki.YetkiError):
                 yetki.ask_consent("b", "m", timeout=1)
-
-    def test_pencere_once_gelirse_uzak_istek_kapanir(self):
-        os.environ["DISPLAY"] = ":0"
-
-        class Proc:
-            def __init__(self, *a, **k):
-                self.n = 0
-
-            def poll(self):
-                self.n += 1
-                return 0 if self.n > 2 else None
-
-            def terminate(self):
-                pass
-        with mock.patch.object(yetki, "_DIALOGS", ("/bin/sh",)), \
-                mock.patch.object(yetki.subprocess, "Popen", Proc):
-            self.assertTrue(yetki.ask_consent("b", "m", timeout=5))
-        self.assertEqual(list(self.q.glob("istek-*.json")), [])
-        self.assertIn("ekrandan_yanitlandi", self.denetim())
-
-    def test_uzak_once_gelirse_pencere_kapatilir(self):
-        os.environ["DISPLAY"] = ":0"
-        kapandi = []
-
-        class Proc:
-            def __init__(self, *a, **k):
-                pass
-
-            def poll(self):
-                return None if not kapandi else -15
-
-            def terminate(self):
-                kapandi.append(1)
-
-            def wait(self, timeout=None):
-                return -15
-        with mock.patch.object(yetki, "_DIALOGS", ("/bin/sh",)), \
-                mock.patch.object(yetki.subprocess, "Popen", Proc):
-            t, s = self.arka_planda(lambda: yetki.ask_consent("b", "m", timeout=5))
-            ist = self.istek_dosyasi()
-            self.yanit(ist, karar="hayir")
-            t.join(8)
-        self.assertIs(s["v"], False)
-        self.assertEqual(kapandi, [1])
 
     def test_sure_dolarsa_ret(self):
         with mock.patch.object(yetki, "_human_tty", return_value=False), \

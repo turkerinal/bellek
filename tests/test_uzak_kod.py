@@ -388,10 +388,6 @@ class TestAskConsentKod(KodOrtam):
             t.join(8)
         self.assertIs(s["v"], True)
 
-    def test_pencere_uyarisi_pin_zorunlu_demez(self):
-        self.assertNotIn("./bellek pin kur", yetki._PIN_YOK)
-        self.assertIn("kod", yetki._PIN_YOK.lower())
-
 
 def setUpModule():  # S-165: tests/__init__ uzak onayı kapatır; bu modül onu sınar
     import os as _o

@@ -23,7 +23,7 @@ GÜVENLİK. Kasaya yazabilen her şey (öbür cihazlar, kasayı okuyan ajanlar, 
 komut işi o cihazda kod çalıştırmaktır. Sınırlar:
 1. Hedef cihazın YEREL izni (`~/.config/bellek/isler.json`; kasaya girmez, cihaz yedeğine de alınmaz). Varsayılan
    `kapali`: komut işi hiç çalışmaz, yalnız listelenir. `onayli`: her komut insan onayıyla (etkileşimli terminal +
-   onay penceresi; ajan onaylayamaz). `bellek`: izinli gönderenden gelen salt `bellek` bakım komutları (BELLEK_GUVENLI)
+   kullanıcı onayı; ajan onaylayamaz). `bellek`: izinli gönderenden gelen salt `bellek` bakım komutları (BELLEK_GUVENLI)
    sorusuz, öbürleri onaylı. `serbest`: izinli gönderenden gelen her komut sorusuz. İzni gevşetmek insan onayıdır.
 2. Gönderen kasada kayıtlı, çıkarılmamış bir cihaz olmalı ve iş dosyasını ekleyen (ve değiştiren) her commit o
    cihazın `Bellek-Cihaz` izini taşımalı. Bu bir KÖKEN denetimidir, imza değildir: depoya yazabilen biri izi

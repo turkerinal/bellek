@@ -27,11 +27,13 @@ _os.environ["BELLEK_BULUT"] = "0"
 # bozmasın (hook.py devir oturumunda commit/otomatik oturum kaydı/güncelleme bildirimini atlar).
 _os.environ.pop("BELLEK_DEVIR_DERINLIK", None)
 _os.environ.pop("BELLEK_DEVIR_KAYNAK", None)
-# Masaüstünde koşan testler geliştiricinin ekranında GERÇEK onay penceresi (kdialog/zenity) açmasın: "ajan reddedilir"
-# testleri pencereye "Onayla" denince kırmızıya dönüyordu (2026-12-17, 11 test). Alt süreçler de bu ortamı miras alır;
-# pencere yolunu sınayan testler DISPLAY'i kendileri taklit eder.
+# S-167: onay penceresi kaldırıldı; masaüstü değişkenleri yine de alt süreçlere taşınmaz.
 _os.environ.pop("DISPLAY", None)
 _os.environ.pop("WAYLAND_DISPLAY", None)
+# Claude Code içinden koşulan testler ekran-kodu yoluna (S-167) düşmesin: sonuç koşulan yere bağlı olmasın. Bu yolu
+# sınayan testler CLAUDECODE'u kendileri verir.
+_os.environ.pop("CLAUDECODE", None)
+_os.environ.pop("BELLEK_ONAY_KODU", None)
 
 # Koşu başına tek geçici kök: tempfile'ın bütün dizinleri (ve TMPDIR'i miras alan alt süreçlerinkiler) bunun altında
 # açılır, koşu bitince toptan silinir. Bir test kendi dizinini silmeyi unutsa ya da hata ile yarıda kalsa da /tmp'ye

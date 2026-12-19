@@ -20,8 +20,9 @@ lives in `policy.json` (the agent can't write that file, it can only turn it off
 that clones the repository syncs automatically.
 
 **One approval path.** From your own terminal the question is asked right there. From an agent session the same
-question opens as a desktop window, or on Telegram if remote approval is set up (`bellek uzak-onay`); without either
-channel the command stops and asks you to run it in your own terminal. Nothing waits in the background.
+question shows you a 4-digit approval code on screen (Claude Code; the agent cannot see it), or asks on Telegram if
+remote approval is set up (`bellek uzak-onay`); without either the command stops and asks you to run it in your own
+terminal. Nothing waits in the background.
 
 Automatic sync: at every session start and turn end (after the commit), a detached, silent
 `bellek sync --otomatik` runs; at most once per `senkron_min_aralik_sn` (300 s = 5 minutes), without overlapping.

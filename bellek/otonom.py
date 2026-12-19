@@ -1,5 +1,5 @@
 """Otonom mod (S-150): onay soran işleri sormadan yapmak. Uzak sunucu (SSH), ajan CLI'nin kendi uzak kipi, Telegram ve
-kullanıcının kendi ajanı masaüstündeki Onayla tuşunu bekleyemez; bu mod o bekleyişi kaldırır.
+kullanıcının kendi ajanı ekrandaki onay kodunu bekleyemez; bu mod o bekleyişi kaldırır.
 
 Tek ayar, vault'un `policy.json`'unda: `"otonom": "dugme"` tek dokunuşluk işleri sormadan onaylar. PIN düzeyindeki
 (çok tehlikeli ya da geri alınamaz) işler her zaman sorulur: S-166'da `"pin"` düzeyi kaldırıldı, eski değer `dugme`
