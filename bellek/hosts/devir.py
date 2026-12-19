@@ -31,7 +31,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .. import _proc
+from .. import _proc, vcs
 from .. import constants as C
 
 TARGETS = ("claude", "opencode", "agy", "codex")
@@ -126,7 +126,8 @@ def _gecer(ad: str, to: str) -> bool:
 
 
 def child_env(source: str, to: str = "", mode: str = "yaz") -> dict:
-    env = {k: v for k, v in os.environ.items()
+    # Git kancasından çağrılsa da alt süreç kendi çalışma ağacının indeksini ve dalını kullanır.
+    env = {k: v for k, v in vcs.clean_environ().items()
            if k not in _STRIP_NAMES and not k.startswith(_STRIP_PREFIXES) and _gecer(k, to)}
     env[DEPTH_ENV] = str(depth() + 1)
     env[FROM_ENV] = source
@@ -570,6 +571,10 @@ def episode_draft(res: Sonuc, task: str, scope: str):
     text = f"Devir {res.source} → {res.to} ({state}): {head} — sonuç: {out}"[:500]
     cont = (f"./bellek devret --mode {res.extra.get('mode') or 'oku'} --to {res.to} --devam {res.session} \"...\""
             if res.session else "(oturum id yok)")
+    if res.extra.get("worktree"):
+        cont = (f"./bellek devret --mode yaz --devam {res.extra['is']} \"...\""
+                if res.session and res.extra.get("is") else "(iş veya oturum id yok)")
+        task = f"Dal: {res.extra['branch']} · taban: {res.extra['base']}\n{task}"
     # Çocuk CLI'nin tam çıktısı nota girmez: hafıza özet taşır, transkript değil. Uzun çıktı sır
     # taşıyabilir ve git ile push edilirse uzak kopyada kalır. Tavan `constants`'ta (VARSAYILAN).
     limit = min(C.get("devir_output_chars"), C.get("body_max_chars") - 2000)
@@ -606,15 +611,21 @@ def suru(targets: list[str], task: str, *, cwd: Path, mode: str = "oku", timeout
          models: dict | None = None, efor: str | None = None, takip: bool = False) -> list[Sonuc]:
     """Aynı görevi birden çok CLI'ye paralel ver; sonuçlar hedef sırasıyla döner. Bir hedefin hatası (bulunamadı,
     kendine devir…) ötekileri durdurmaz: o hedef başarısız `Sonuc` olarak döner."""
-    from concurrent.futures import ThreadPoolExecutor
-    models = models or {}
-
     if mode != "oku":
         # Aynı çalışma dizininde paralel yazan ajanlar birbirinin dosyasını ezer (Codex incelemesi, 2026-12-19).
         raise DevirError("sürü yalnız salt okunurdur (oku); yazacak işi tek hedefe verin")
-    atla = efor and "opencode" in targets and not models.get("opencode")
+    return _paralel({t: (cwd, task) for t in targets}, mode, timeout, models, efor, takip)
+
+
+def _paralel(isler: dict[str, tuple[Path, str]], mode: str, timeout: int | None,
+             models: dict | None, efor: str | None, takip: bool) -> list[Sonuc]:
+    """Oku sürüsü tek klasörü paylaşır. Yazma işlerini devir_worktree ayrı klasörlerde hazırlar."""
+    from concurrent.futures import ThreadPoolExecutor
+    models = models or {}
+    atla = efor and "opencode" in isler and not models.get("opencode")
 
     def bir(t: str) -> Sonuc:
+        cwd, task = isler[t]
         try:
             res = run(t, task, cwd=cwd, model=models.get(t), mode=mode, timeout=timeout,
                       efor=None if (t == "opencode" and atla) else efor, takip=takip)
@@ -624,8 +635,8 @@ def suru(targets: list[str], task: str, *, cwd: Path, mode: str = "oku", timeout
             res.extra["efor"] = "yok (opencode'da efor modelin varyantı: --model opencode=sağlayıcı/model)"
         return res
 
-    with ThreadPoolExecutor(max_workers=len(targets)) as ex:
-        return list(ex.map(bir, targets))
+    with ThreadPoolExecutor(max_workers=len(isler)) as ex:
+        return list(ex.map(bir, isler))
 
 
 def _yanitlar(sonuclar: list[Sonuc], haric: str | None = None, sinir: int = 6000) -> str:
