@@ -322,15 +322,20 @@ def parse(to: str, stdout: str) -> tuple[str, str | None, dict]:
 
 
 def opencode_model(session: str, cwd: Path, env: dict) -> str | None:
-    """OpenCode olayları modeli taşımaz; oturum dışa aktarımı taşır (`info.model`)."""
+    """OpenCode olayları modeli taşımaz; oturum dışa aktarımı taşır: eski sürümler `info.model`, 2.6.x son mesajın
+    `model` alanı (canlı, v2.6.4: `messages[i].model = {id, providerID}`)."""
     exe = shutil.which("opencode")
     if not exe or not session:
         return None
     try:
         p = subprocess.run(_proc.safe_argv(exe, ["session", "export", session]), cwd=str(cwd), env=env, capture_output=True,
                            text=True, encoding="utf-8", errors="replace", timeout=60, stdin=subprocess.DEVNULL)
-        m = (json.loads(p.stdout).get("info") or {}).get("model") or {}
-    except (OSError, ValueError, subprocess.SubprocessError, AttributeError):
+        d = json.loads(p.stdout)
+        m = (d.get("info") or {}).get("model") or {}
+        if not (isinstance(m, dict) and m.get("providerID") and m.get("id")):
+            m = next((x["model"] for x in reversed(d.get("messages") or [])
+                      if isinstance(x, dict) and isinstance(x.get("model"), dict) and x["model"].get("id")), {})
+    except (OSError, ValueError, subprocess.SubprocessError, AttributeError, TypeError):
         return None
     return f"{m['providerID']}/{m['id']}" if m.get("providerID") and m.get("id") else None
 
