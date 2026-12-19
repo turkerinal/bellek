@@ -2920,11 +2920,78 @@ def cmd_devret(args) -> int:
         print("bellek devret: görev metni gerekli", file=sys.stderr)
         return 2
     try:
-        res = devir.run(args.to, task, cwd=Path(args.cwd).expanduser() if args.cwd else Path.cwd(),
-                        model=args.model, mode=args.mode, resume=args.devam, timeout=args.timeout)
+        targets = devir.hedefler(args.to)
     except devir.DevirError as e:
         print(f"bellek devret: {e}", file=sys.stderr)
         return 2
+    cwd = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    if len(targets) > 1 or args.to.strip() == "hepsi":
+        return _devret_suru(args, root, targets, task, cwd)
+    try:
+        res = devir.run(targets[0], task, cwd=cwd, model=args.model, mode=args.mode, resume=args.devam,
+                        timeout=args.timeout, efor=args.efor)
+    except devir.DevirError as e:
+        print(f"bellek devret: {e}", file=sys.stderr)
+        return 2
+    rec = _devir_kaydet(args, root, res, task)
+    cont = f'./bellek devret --to {res.to} --devam {res.session} "..."' if res.session else "-"
+    d = {"to": res.to, "from": res.source, "ok": res.ok, "result": res.text, "session": res.session,
+         "exit_code": res.exit_code, "seconds": round(res.seconds, 1), "record": rec, "continue": cont, **res.extra}
+    model = res.extra.get("model") or "?"
+    warn = ""
+    if res.extra.get("model_ok") is False:
+        warn = f"\nUYARI: istenen model {args.model}, çalışan model {model}"
+        print(f"bellek devret: istenen model {args.model}, çalışan {model}", file=sys.stderr)
+    _out(args, d, f"{res.text}\n\n— devir {res.source} → {res.to} · {'tamam' if res.ok else 'BAŞARISIZ'} · "
+                  f"model {model} · {res.seconds:.0f} sn · kayıt {rec or '-'} · sürdür: {cont}{warn}")
+    return 0 if res.ok else 1
+
+
+def _suru_modelleri(spec: str | None, targets: list[str]) -> dict:
+    """Sürüde `--model`: hedef başına `claude=haiku,codex=gpt-…`; tek değer ancak tek hedefe anlamlıdır."""
+    if not spec:
+        return {}
+    if "=" not in spec:
+        raise ValueError("sürüde --model hedef başına verilir: claude=haiku,codex=gpt-…")
+    out = {}
+    for parca in spec.split(","):
+        t, _, m = parca.partition("=")
+        t, m = t.strip(), m.strip()
+        if t not in targets or not m:
+            raise ValueError(f"--model: '{parca}' sürüdeki bir hedefe ait değil ({', '.join(targets)})")
+        out[t] = m
+    return out
+
+
+def _devret_suru(args, root: Path, targets: list[str], task: str, cwd: Path) -> int:
+    """Sürü: aynı görev paralel; her CLI'nin sonucu ayrı bölüm, ayrı hafıza kaydı. 0 hepsi tamam, 1 en az biri değil."""
+    from .hosts import devir
+    if args.devam:
+        print("bellek devret: sürüde --devam yok (her hedefin oturumunu ayrı sürdürün)", file=sys.stderr)
+        return 2
+    try:
+        models = _suru_modelleri(args.model, targets)
+    except ValueError as e:
+        print(f"bellek devret: {e}", file=sys.stderr)
+        return 2
+    sonuclar = devir.suru(targets, task, cwd=cwd, mode=args.mode, timeout=args.timeout, models=models, efor=args.efor)
+    items, parts = [], []
+    for res in sonuclar:
+        rec = _devir_kaydet(args, root, res, task)
+        cont = f'./bellek devret --to {res.to} --devam {res.session} "..."' if res.session else "-"
+        items.append({"to": res.to, "from": res.source, "ok": res.ok, "result": res.text, "session": res.session,
+                      "exit_code": res.exit_code, "seconds": round(res.seconds, 1), "record": rec, "continue": cont,
+                      **res.extra})
+        parts.append(f"## {res.to} · {'tamam' if res.ok else 'BAŞARISIZ'} · model {res.extra.get('model') or '?'} · "
+                     f"{res.seconds:.0f} sn · kayıt {rec or '-'} · sürdür: {cont}\n{res.text}")
+    tamam = sum(r.ok for r in sonuclar)
+    _out(args, {"suru": items, "ok": tamam == len(sonuclar)},
+         "\n\n".join(parts) + f"\n\n— sürü {sonuclar[0].source} → {', '.join(targets)} · {tamam}/{len(sonuclar)} tamam")
+    return 0 if tamam == len(sonuclar) else 1
+
+
+def _devir_kaydet(args, root: Path, res, task: str) -> str | None:
+    from .hosts import devir
     rec = None
     if not args.no_record:
         now = utcnow()
@@ -2938,17 +3005,7 @@ def cmd_devret(args) -> int:
                 print(f"bellek: devir kaydı yazılmadı ({w.reason})", file=sys.stderr)
         except LockBusy:
             print("bellek: devir kaydı yazılamadı (kilit meşgul)", file=sys.stderr)
-    cont = f'./bellek devret --to {res.to} --devam {res.session} "..."' if res.session else "-"
-    d = {"to": res.to, "from": res.source, "ok": res.ok, "result": res.text, "session": res.session,
-         "exit_code": res.exit_code, "seconds": round(res.seconds, 1), "record": rec, "continue": cont, **res.extra}
-    model = res.extra.get("model") or "?"
-    warn = ""
-    if res.extra.get("model_ok") is False:
-        warn = f"\nUYARI: istenen model {args.model}, çalışan model {model}"
-        print(f"bellek devret: istenen model {args.model}, çalışan {model}", file=sys.stderr)
-    _out(args, d, f"{res.text}\n\n— devir {res.source} → {res.to} · {'tamam' if res.ok else 'BAŞARISIZ'} · "
-                  f"model {model} · {res.seconds:.0f} sn · kayıt {rec or '-'} · sürdür: {cont}{warn}")
-    return 0 if res.ok else 1
+    return rec
 
 
 def _devret_review(args) -> int:
@@ -2964,6 +3021,8 @@ def _devret_review(args) -> int:
 
     if args.mode == "yaz":
         return hata("inceleme yalnız salt okunurdur (--mode yaz verilemez)")
+    if args.to not in devir.TARGETS:
+        return hata(f"inceleme tek hedefe verilir: {', '.join(devir.TARGETS)}")
     if args.devam:
         return hata("taze bağlam: --devam verilemez (inceleme yeni oturumda başlar)")
     if args.test and args.test_output:
@@ -2987,7 +3046,7 @@ def _devret_review(args) -> int:
     except inceleme.IncelemeError as e:
         return hata(str(e))
     try:
-        res = devir.run(args.to, spec, cwd=proj, model=args.model, mode="oku", timeout=args.timeout,
+        res = devir.run(args.to, spec, cwd=proj, model=args.model, mode="oku", timeout=args.timeout, efor=args.efor,
                         allow_self=True, prompt=prompt, fresh=True)
     except devir.DevirError as e:
         return hata(str(e))
@@ -4481,10 +4540,16 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--her", type=int, metavar="DK", help="her DK dakikada bir (15-1440)")
     s.add_argument("--ajan", choices=("claude", "opencode", "agy"), help="varsayılan: kurulu ilk CLI")
     s.add_argument("--yaz", action="store_true", help="dosya değiştirebilsin (varsayılan salt okunur)")
-    s = p("devret", cmd_devret, "işi öteki CLI'ye ver (claude ↔ opencode ↔ agy); sonuç döner, devir hafızaya yazılır")
-    s.add_argument("--to", required=True, choices=("claude", "opencode", "agy"))
+    s = p("devret", cmd_devret, "işi öteki CLI'ye ver (claude ↔ opencode ↔ agy ↔ codex) ya da sürüye (paralel); sonuç "
+          "döner, devir hafızaya yazılır")
+    s.add_argument("--to", required=True, metavar="HEDEF",
+                   help="claude | opencode | agy | codex; virgülle birden çok (sürü, paralel) ya da hepsi "
+                        "(çağıran dışındaki kurulu CLI'ler)")
+    s.add_argument("--efor", choices=("low", "medium", "high", "xhigh", "max"),
+                   help="düşünme düzeyi (claude/agy --effort, codex model_reasoning_effort, opencode model#varyant)")
     s.add_argument("gorev", nargs="*", help="görev metni (gereken bağlamı içersin); --review'da tanım (spec)")
-    s.add_argument("--model", help="claude: sonnet/opus/…; opencode: sağlayıcı/model; agy: model kimliği (`agy models`)")
+    s.add_argument("--model", help="claude: sonnet/opus/…; opencode: sağlayıcı/model; agy: model kimliği (`agy models`); "
+                                   "codex: gpt-…; sürüde hedef başına: claude=haiku,codex=gpt-6.3-astra")
     s.add_argument("--mode", choices=("oku", "yaz"), default="oku",
                    help="oku (varsayılan): salt okunur, yalnız okuma/arama araçları; Bash dahil yazabilen araç ve MCP "
                         "yok (agy: plan modu); yaz: başsız geniş yetkiyle düzenler ve komut çalıştırır (claude acceptEdits, "
