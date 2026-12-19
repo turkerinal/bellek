@@ -77,6 +77,27 @@ class WorktreeDevirCase(DevirCase):
 
 
 class WorktreeSozlesme(WorktreeDevirCase):
+    def test_dal_degistiren_ajan_basarisiz_sayilir(self):
+        fake_cli(self.bin, "agy", "", "import subprocess\n"
+                 "subprocess.run(['git', 'checkout', '-q', '--detach'], check=True)\n" + FAKE)
+        d = json.loads(self.cli(*self._base_args(), code=1).stdout)
+        iyi, hatali = d["suru"]
+        self.assertTrue(iyi["ok"])
+        self.assertFalse(hatali["ok"])
+        self.assertEqual(devir_is.oku(hatali["is"])["durum"], devir_is.HATA)
+        self.assertIn("doğrulanamadı", hatali["result"])
+
+    def test_kayit_dali_ve_is_kimligini_tasir(self):
+        a = self._base_args()
+        a.remove("--no-record")
+        d = json.loads(self.cli(*a).stdout)
+        for res in d["suru"]:
+            self.assertTrue(res["record"])
+            dosya, = (self.root / "notes").rglob(res["record"] + ".md")
+            not_metni = dosya.read_text(encoding="utf-8")
+            self.assertIn(res["branch"], not_metni)
+            self.assertIn("--mode yaz --devam " + res["is"], not_metni)
+
     def test_iki_yazar_ayni_dosyayi_degistirir_ana_agac_korunur(self):
         for ad in ("claude", "agy"):
             fake_cli(self.bin, ad, "", "from pathlib import Path\n"
@@ -183,6 +204,14 @@ class WorktreeSozlesme(WorktreeDevirCase):
 
 
 class WorktreeRedler(WorktreeDevirCase):
+    def test_tek_hedef_hakem_ve_devam_red(self):
+        a = self._base_args()
+        a[a.index("claude,agy")] = "claude"
+        del a[a.index("agy=ikinci") - 1:a.index("agy=ikinci") + 1]
+        self._assert_red(a)
+        self._assert_red(self._base_args("--hakem", "codex"))
+        self._assert_red(self._base_args("--devam", "eski"))
+
     def test_uyumsuz_pay_ve_hedefler(self):
         for pay in ("claude=", "codex=x"):
             a = self._base_args()
