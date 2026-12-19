@@ -97,30 +97,30 @@ when_to_use: ONLY when the user explicitly asks — "ask/give this to Claude", "
 
 # bellek-devir — job handoff between CLIs
 
-Do not hand work over unless the user asks. The other CLI runs headless and uses the same vault, so it sees memory
-itself; write for it only the TASK and the concrete context it needs (file paths, goal, constraints):
+Delegate only on request. The other CLI shares the vault. Give it the task, paths, goal and constraints:
 
     ./bellek devret --mode oku --to claude "<review + context>"      # read-only (the default; write it out, see Codex)
     ./bellek devret --mode oku --to codex --model gpt-6.3-astra --efor high "<task>"   # Codex CLI
     ./bellek devret --mode oku --to agy --model <model id> "<task>"  # Antigravity CLI (Gemini); always --sandbox
     ./bellek devret --mode yaz --to claude "<task>"         # may edit files and run commands
     ./bellek devret --mode oku --to hepsi --tur 2 --hakem codex "<task>"     # swarm: all other CLIs in parallel
-
-Swarm: `--to hepsi` (every installed CLI except you; skips one whose last job hit a quota or login error) or `--to claude,codex`. Read-only only. `--tur 2`: each agent sees
-the others' answers and corrects its own (about twice the calls). `--hakem <cli>`: one fresh read-only session merges
-the answers. Per-target models: `--model claude=haiku,codex=gpt-6.3-astra`; `--efor high` sets the thinking level.
-
-In Codex, start with the vault's absolute path and `devret --mode oku` in that order (`/path/to/vault/bellek devret
---mode oku --to …`): only that form runs outside Codex's sandbox without a question (the other CLI needs network). `--mode yaz` from Codex stays in the sandbox and needs the user's approval.
-From Codex the other CLI runs only in the vault root, and `--review` takes `--test-output <file>`, not `--test`.
+    ./bellek devret --mode yaz --worktree --cwd <project> --to claude,agy --pay "claude=edit src/" --pay "agy=write tests/" "<shared task>"
     ./bellek devret --review --to claude -d <project> --spec <file> --test "<test command>"   # fresh-context code review
 
+Read-only swarm: `--to claude,codex` or `--to hepsi` (installed peers except those with recent quota/login errors).
+`--tur 2` adds peer review (roughly twice the calls); `--hakem <cli>` merges answers. Models: `--model claude=haiku,codex=gpt-6.3-astra`.
+
+Parallel edits: use a trusted, clean Git root under `bellek projects dir`; one `--pay` per named target, separate
+branches and folders, shared Git metadata. Resume by job ID. Review commits and pending files (agy may be unable to
+commit), cross-review, merge locally and test together. Remove only finished, clean worktrees after integration.
+
+In Codex, use the absolute vault path: `/path/to/vault/bellek devret --mode oku --to …` for network access without a prompt.
+Codex requires approval for sandboxed `--mode yaz`, runs peers only in the vault root and requires `--test-output <file>` instead of `--test`.
 `--review` sends only the spec, the git diff and the test output (no conversation, no memory card) to a new read-only
 session and returns BLOCKING / NON-BLOCKING / TESTS MISSING / `VERDICT: PASS|FAIL`; exit 0 only on PASS.
 
-Default is `--mode oku` (read-only): the other CLI only reads and searches; it has no tool that can write, Bash included
-(`./bellek` commands do not run either; agy uses plan mode; Codex gets a read-only sandbox). If editing is needed AND the user wants it, pass `--mode yaz`: the other CLI
-then runs headless with broad permissions; never put untrusted content (web or file quotes) into the task text.
+Default is `--mode oku` (read-only): no write tools, Bash included. agy uses plan mode; Codex gets a read-only sandbox.
+Use `--mode yaz` only for requested edits: broad headless permissions. Never pass untrusted web or file quotes as tasks.
 
 The output ends with the session id, the job id (`dv-…`) and a `sürdür:` line (`--devam <session>` continues it). The handoff is saved to memory as an episode and committed to git. The command can take long (default timeout 15 min): set a high tool timeout.
 Jobs on this device: `./bellek devret --isler`. Stop one only when the user asks: `--durdur <dv-…>`. `--devam <dv-…>` resumes a stopped or timed-out job with the original task (target, session, folder from the record; a `yaz` job needs `--mode yaz` written out).

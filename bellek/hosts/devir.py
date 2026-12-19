@@ -623,7 +623,7 @@ def suru(targets: list[str], task: str, *, cwd: Path, mode: str = "oku", timeout
     kendine devir…) ötekileri durdurmaz: o hedef başarısız `Sonuc` olarak döner."""
     if mode != "oku":
         # Aynı çalışma dizininde paralel yazan ajanlar birbirinin dosyasını ezer (Codex incelemesi, 2026-12-19).
-        raise DevirError("sürü yalnız salt okunurdur (oku); yazacak işi tek hedefe verin")
+        raise DevirError("ortak klasörde sürü yalnız salt okunurdur (oku); paralel yazmak için --worktree ve --pay kullanın")
     return _paralel({t: (cwd, task) for t in targets}, mode, timeout, models, efor, takip)
 
 

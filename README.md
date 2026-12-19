@@ -156,6 +156,8 @@ Turns on by itself when the agent first edits a code file in a git repository: a
 
 To review a change in a fresh context, `./bellek devret --review` hands only the spec, the diff and the test results (no conversation history, no memory card) to a read-only agent, which answers BLOCKING / NON-BLOCKING / TESTS MISSING / `VERDICT: PASS|FAIL`. See [docs/review.md](docs/review.md).
 
+For parallel edits, use `./bellek devret --mode yaz --worktree --cwd PROJECT --to claude,agy --pay "claude=implementation" --pay "agy=tests" "shared task"`. Choose a trusted, clean Git root under `bellek projects dir`. Agents get separate branches and folders and share Git metadata. Resume by job ID (`--mode yaz --devam dv-…`). Review each branch and any uncommitted files before merging. You control integration and cleanup.
+
 ## Scheduled tasks
 
 `bellek zamanla` runs an agent prompt on a schedule without any GUI: systemd user timers on Linux, Task Scheduler on Windows, launchd on macOS. The run happens headless in the vault (read-only unless `--yaz`) and its result is saved as an episode.

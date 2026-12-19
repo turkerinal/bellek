@@ -1625,3 +1625,20 @@ hedef=…` sürüyü düşürmez. İkisi de başka oturumdaki dış incelemenin 
 genel "usage limit reached" kalıbı), agy ve OpenCode'un giriş hatası (yalıtılmış HOME'da agy girişini başka yerden buldu,
 OpenCode girişsiz ücretsiz modelle çalıştı), sıfırlanma saatinin metinden okunması (sabit süre kullanıldı). *Öldürücü:*
 `test_devir.AkilliDagitim`.
+
+**S-175 — Paralel geliştirme: hedef başına ayrı Git çalışma ağacı (0.120.0, 2026-12-19)**
+
+8. madde. `devret --mode yaz --worktree --cwd PROJE --to claude,agy --pay "claude=uygulama" --pay "agy=testler" "ortak görev"`.
+Yönetici, projeler dizinindeki güvenilen temiz Git kökünü seçer, görev ve dosya sorumluluklarını ayırır. En az iki hedef,
+her birine tek pay gerekir. `hepsi`, ikinci tur ve hakem bu adımda kapalı. Ortak klasördeki sürü salt okunur kalır.
+Codex'in çağıran olarak kasa kökü sınırı değişmez. Hedef olarak seçilebilir.
+
+İlk ajan başlamadan aynı commit'ten kardeş klasörler ve her koşuda yeni dallar açılır. Her ajana ortak görevle kendi payı
+verilir. Git çalışma ağaçları dosyaları ayırır; Git verileri ortaktır ve yazma yetkisi geniştir. İş kimliğiyle sürdürmede
+klasör ve dal yeniden doğrulanır. Ajanlar başladıktan sonra hata olsa da klasörler korunur. Yönetici, dal farkını ve
+commit edilmemiş dosyaları denetler, karşılıklı inceletir, yerel olarak birleştirir, bütünleşik test yapar. Ardından
+yalnız işi biten temiz alanları `git worktree remove` ile kaldırır. Otomatik birleştirme ve zorla silme yok.
+
+Canlı deney: Claude ve agy aynı dosyayı kendi dallarında farklı düzenledi, ana klasör temiz kaldı. agy iş kimliğiyle
+aynı oturumda sürdü; ikinci satır yalnız kendi dosyasına geldi. agy korumalı alanı ortak Git dizinini göremediğini
+bildirdi; dışarıdan her iki dalın bekleyen değişikliği doğrulandı. *Öldürücü:* `test_devir_worktree`.
