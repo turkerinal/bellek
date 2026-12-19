@@ -3511,19 +3511,13 @@ def _sync_zamanlayici(args, root, human: bool) -> int:
 
 
 def cmd_status(args) -> int:
+    from . import pano
     root = find_vault(args.vault)
-    totals: dict[str, float] = {}
-    rej_by: dict[str, int] = {}
-    for c in audit.read_counters(root):
-        try:  # bozuk sayaç satırı panoyu düşürmesin
-            name = c["name"]
-            value = float(c.get("value", 1))
-            code = str((c.get("labels") or {}).get("code") or "?")
-        except (KeyError, TypeError, ValueError, AttributeError):
-            continue
-        totals[name] = totals.get(name, 0) + (float(c.get("value", 0)) if name in ("stale_oran", "proposals_open") else value)
-        if name == "write_rejected":
-            rej_by[code] = rej_by.get(code, 0) + int(float(c.get("value", 1)))
+    now = utcnow()
+    rows = audit.read_counters(root)
+    totals, rej_by = pano.sayaclar(rows)
+    sy = senkron_durum(root, now)
+    panel, olaylar = pano.ozet(root, now, rows, totals, sy)
     conn = index.connect(root)
     try:
         rl = conn.execute("SELECT COUNT(*) n, AVG(duration_ms) avg, SUM(returned=0) empty FROM recall_log").fetchone()
@@ -3533,15 +3527,31 @@ def cmd_status(args) -> int:
     finally:
         conn.close()
     d = {"counters": totals, "recall": {**dict(rl), "empty_by_reason": empty_by}, "injections": dict(inj), "policy_sha256": gate.policy_sha256(root),
-         "write_rejected_by_code": rej_by, "senkron": senkron_durum(root, utcnow())}
-    red = [k for k in ("failopen_total", "inject_fail", "index_fail") if totals.get(k)]
-    txt = "\n".join([f"{'KIRMIZI' if red else 'YEŞİL'} pano" + (f" ({', '.join(red)})" if red else ""),
-                     *(f"  {k}: {v:g}" + (f" ({', '.join(f'{c} {n}' for c, n in sorted(rej_by.items(), key=lambda x: (-x[1], x[0])))})"
-                                          if k == "write_rejected" and rej_by else "") for k, v in sorted(totals.items())),
-                     f"  recall: {d['recall']['n']} sorgu, ort {d['recall']['avg'] or 0:.1f} ms, boş {d['recall']['empty'] or 0}"
-                     + (f" ({', '.join(f'{k} {v}' for k, v in empty_by.items())})" if empty_by else ""),
-                     f"  enjeksiyon: {d['injections']['n']} öğe, {d['injections']['chars'] or 0} karakter",
-                     *(f"  {x}" for x in _senkron_lines(d["senkron"]))])
+         "write_rejected_by_code": rej_by, "senkron": sy, "pano": panel}
+    renk = {"yeşil": "YEŞİL", "sarı": "SARI", "kırmızı": "KIRMIZI"}[panel["durum"]]
+    oran = panel["bayat_oran"]
+    bayat = "—" if oran is None else f"%{oran * 100:.1f}"
+    oneriler = panel["oneriler"] if panel["oneriler"] is not None else "—"
+    txt = (f"{renk} pano · açık {panel['acik']} · çözülen {panel['cozulen']} · eski {panel['eski']}\n"
+           f"Öneriler {oneriler} · bayat kaynak {bayat} · senkron {panel['senkron']}")
+    if args.detay:
+        lines = ["Arızalar"]
+        for ad, o in olaylar.items():
+            lines.append(f"  {ad} · açık {o['acik']} · çözülen {o['cozulen']} · eski {o['eski']}")
+        lines.append("Geçmiş istatistikleri")
+        for k, v in sorted(totals.items()):
+            if k in ("stale_oran", "proposals_open"):
+                continue
+            line = f"  {k}: {v:g}"
+            if k == "write_rejected" and rej_by:
+                codes = sorted(rej_by.items(), key=lambda x: (-x[1], x[0]))
+                line += " (" + ", ".join(f"{c} {n}" for c, n in codes) + ")"
+            lines.append(line)
+        lines.append(f"  recall: {rl['n']} sorgu, ort {rl['avg'] or 0:.1f} ms, boş {rl['empty'] or 0}"
+                     + (f" ({', '.join(f'{k} {v}' for k, v in empty_by.items())})" if empty_by else ""))
+        lines.append(f"  enjeksiyon: {inj['n']} öğe, {inj['chars'] or 0} karakter")
+        lines.extend(_senkron_lines(sy))
+        txt += "\n" + "\n".join(lines)
     _out(args, d, txt)
     return 0
 
@@ -4881,7 +4891,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--sahip", help="kur: GitHub kullanıcı/organizasyon (varsayılan: giriş yapan)")
     s.add_argument("--remote", help="kur: uzak ad (varsayılan origin)")
     s.add_argument("--aciklama", help="kur: depo açıklaması")
-    p("status", cmd_status, "pano: sayaçlar, recall, enjeksiyon")
+    s = p("status", cmd_status, "pano: sayaçlar, recall, enjeksiyon")
+    s.add_argument("--detay", action="store_true", help="geçmiş sayaçları, recall, enjeksiyon ve senkron ayrıntılarını göster")
     s = p("backup", cmd_backup, "authored içeriği tar.gz + SHA-256 manifest olarak yedekle")
     s.add_argument("--out")
     s = p("canary", cmd_canary, "yedeği boş dizine aç, doğrula, 8 spot kontrol (yedek çalışıyor mu)")
