@@ -470,7 +470,8 @@ def episode_draft(res: Sonuc, task: str, scope: str):
     out = " ".join(res.text.split())[:220]
     state = "tamam" if res.ok else "BAŞARISIZ"
     text = f"Devir {res.source} → {res.to} ({state}): {head} — sonuç: {out}"[:500]
-    cont = f"./bellek devret --to {res.to} --devam {res.session} \"...\"" if res.session else "(oturum id yok)"
+    cont = (f"./bellek devret --mode {res.extra.get('mode') or 'oku'} --to {res.to} --devam {res.session} \"...\""
+            if res.session else "(oturum id yok)")
     # Çocuk CLI'nin tam çıktısı nota girmez: hafıza özet taşır, transkript değil. Uzun çıktı sır
     # taşıyabilir ve git ile push edilirse uzak kopyada kalır. Tavan `constants`'ta (VARSAYILAN).
     limit = min(C.get("devir_output_chars"), C.get("body_max_chars") - 2000)
@@ -519,7 +520,7 @@ def suru(targets: list[str], task: str, *, cwd: Path, mode: str = "oku", timeout
         try:
             res = run(t, task, cwd=cwd, model=models.get(t), mode=mode, timeout=timeout,
                       efor=None if (t == "opencode" and atla) else efor)
-        except Exception as e:  # bir hedefin hatası (DevirError, OSError…) sürünün öteki sonuçlarını düşürmesin
+        except Exception as e:  # noqa: BLE001 — sessiz değil, sonuçta görünür; bir hedefin hatası (DevirError, OSError…) sürünün öteki sonuçlarını düşürmesin
             return Sonuc(t, caller(), False, f"devir başlamadı: {e}", None, 2, 0.0, {"mode": mode})
         if t == "opencode" and atla:
             res.extra["efor"] = "yok (opencode'da efor modelin varyantı: --model opencode=sağlayıcı/model)"
@@ -556,17 +557,13 @@ def ikinci_tur(ilk: list[Sonuc], task: str, *, cwd: Path, timeout: int | None = 
         try:
             r2 = run(r.to, task, cwd=cwd, model=models.get(r.to), mode="oku", resume=r.session, timeout=timeout,
                      prompt=istem, efor=None if r.to == "opencode" and not models.get("opencode") else efor)
-        except Exception as e:  # 2. tur düşerse 1. turun başarılı yanıtı kaybolmaz
-            r.extra["tur2"] = f"başlamadı: {e}"[:300]
-            return r
+        except Exception as e:  # noqa: BLE001 — sessiz değil: 2. tur başarısız sonucu olarak görünür
+            r2 = Sonuc(r.to, r.source, False, f"2. tur başlamadı: {e}", r.session, 2, 0.0, {})
         if not r2.ok:
-            if any("korumalı alan" in e for e in r2.extra.get("errors", [])):
-                # Güvenlik işareti: 1. tur yanıtı görünür kalır ama sonuç başarısızdır (sürü çıkışı 1).
-                r2.text = f"{r2.text}\n\n1. tur yanıtı:\n{r.text}"
-                r2.extra["tur2"] = "korumalı alan uymadı"
-                return r2
-            r.extra["tur2"] = f"başarısız: {r2.text}"[:300]
-            return r
+            # İstenen 2. tur olmadı: sonuç başarısızdır (sürü çıkışı 1), ama 1. tur yanıtı kaybolmaz.
+            return Sonuc(r.to, r.source, False, f"2. tur başarısız: {r2.text}\n\n1. tur yanıtı:\n{r.text}",
+                         r.session, r2.exit_code or 1, r.seconds + r2.seconds,
+                         {**r.extra, **{k: v for k, v in r2.extra.items() if k == "errors"}, "tur2": "başarısız"})
         if isinstance(r.extra.get("efor"), str) and r.extra["efor"].startswith("yok"):
             r2.extra["efor"] = r.extra["efor"]
         r2.extra["tur2"] = "tamam"

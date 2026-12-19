@@ -2925,6 +2925,10 @@ def cmd_devret(args) -> int:
         print(f"bellek devret: {e}", file=sys.stderr)
         return 2
     cwd = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    err = _codex_kasa_disi(root, cwd)
+    if err:
+        print(f"bellek devret: {err}", file=sys.stderr)
+        return 2
     if len(targets) > 1 or args.to.strip() == "hepsi":
         return _devret_suru(args, root, targets, task, cwd)
     if args.tur != 1 or args.hakem:
@@ -2937,7 +2941,8 @@ def cmd_devret(args) -> int:
         print(f"bellek devret: {e}", file=sys.stderr)
         return 2
     rec = _devir_kaydet(args, root, res, task)
-    cont = f'./bellek devret --to {res.to} --devam {res.session} "..."' if res.session else "-"
+    cont = (f'./bellek devret --mode {res.extra.get("mode") or "oku"} --to {res.to} --devam {res.session} "..."'
+                if res.session else "-")
     d = {"to": res.to, "from": res.source, "ok": res.ok, "result": res.text, "session": res.session,
          "exit_code": res.exit_code, "seconds": round(res.seconds, 1), "record": rec, "continue": cont, **res.extra}
     model = res.extra.get("model") or "?"
@@ -2948,6 +2953,22 @@ def cmd_devret(args) -> int:
     _out(args, d, f"{res.text}\n\n— devir {res.source} → {res.to} · {'tamam' if res.ok else 'BAŞARISIZ'} · "
                   f"model {model} · {res.seconds:.0f} sn · kayıt {rec or '-'} · sürdür: {cont}{warn}")
     return 0 if res.ok else 1
+
+
+def _codex_kasa_disi(root: Path, cwd: Path) -> str | None:
+    """Codex'ten devir korumalı alanın dışında çalışır (`.codex/rules/bellek.rules`); alt CLI çalışma dizinindeki proje
+    ayarlarını ve kancalarını yükler. Codex'in yazabildiği bir klasörde (ör. /tmp) kanca tanımlayıp oradan devretmek
+    korumalı alanı aşmak olurdu: Codex'ten devirde alt CLI yalnız kasa kökünde çalışır (kasanın kanca/ayar dosyaları
+    bellek kapısının korumasında)."""
+    from .hosts import devir
+    if devir.caller() != "codex":
+        return None
+    try:
+        ayni = cwd.resolve() == root.resolve()
+    except OSError:
+        ayni = False
+    return None if ayni else (f"Codex içinden devir yalnız kasa kökünde çalışır ({root}); başka klasör "
+                              "(--cwd, -d ya da başka çalışma dizini) korumalı alanı aşmak olurdu")
 
 
 class _TekSecenek(argparse.Action):
@@ -3000,7 +3021,8 @@ def _devret_suru(args, root: Path, targets: list[str], task: str, cwd: Path) -> 
     items, parts = [], []
     for res in sonuclar:
         rec = _devir_kaydet(args, root, res, task)
-        cont = f'./bellek devret --to {res.to} --devam {res.session} "..."' if res.session else "-"
+        cont = (f'./bellek devret --mode {res.extra.get("mode") or "oku"} --to {res.to} --devam {res.session} "..."'
+                if res.session else "-")
         items.append({"to": res.to, "from": res.source, "ok": res.ok, "result": res.text, "session": res.session,
                       "exit_code": res.exit_code, "seconds": round(res.seconds, 1), "record": rec, "continue": cont,
                       **res.extra})
@@ -3063,7 +3085,15 @@ def _devret_review(args) -> int:
         return hata("taze bağlam: --devam verilemez (inceleme yeni oturumda başlar)")
     if args.test and args.test_output:
         return hata("--test ya da --test-output, ikisi birden değil")
+    if args.test and devir.caller() == "codex":
+        # Codex'in komut kuralı `devret --mode oku` önekini korumalı alan dışında sorusuz çalıştırır; `--test` keyfi
+        # komuttur, bu yoldan korumalı alanı aşmasın (Codex incelemesi, 2026-12-19).
+        return hata("Codex içinden --test verilemez (korumalı alan dışında komut olurdu): testi Codex'te çalıştırıp "
+                    "çıktısını --test-output DOSYA ile verin")
     proj = Path(args.dir or args.cwd or os.getcwd()).expanduser().resolve()
+    err = _codex_kasa_disi(root, proj)
+    if err:
+        return hata(err)
     if not proj.is_dir():
         return hata(f"proje klasörü yok: {proj}")
     task = " ".join(args.gorev).strip()
