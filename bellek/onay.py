@@ -1,6 +1,6 @@
 """Onaylanan GitHub kurulumunu ya da otomatik senkronu yapar (S-61).
 
-S-165: onay tek yoldan alınır (`cli._onay_al`: kendi terminalinde soru, ajan oturumunda ekran kodu ya da
+S-165: onay tek yoldan alınır (`cli._onay_al`: kendi terminalinde soru, ajan oturumunda sohbete yazılan onay kodu ya da
 Telegram). Eskiden ayrık süreçte süresiz bekleyen ayrı bir pencere ve durum dosyası (`.locks/onay.json`) vardı.
 """
 

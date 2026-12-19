@@ -51,7 +51,7 @@ Private information: add `--private` (never enters automatic context). Passwords
 `./bellek yetki durum` lists the actions the user allowed. BEFORE running one, ask yourself: is root really needed,
 was the effect measured (size, list), is there a narrower way? Then:
 `./bellek yetki calistir <action> --neden "<what you observed, what will change, why now>"`.
-The user sees a 4-digit approval code on screen that you cannot see (or approves on Telegram): ask for the code, end your turn, then rerun with `BELLEK_ONAY_KODU=<code> ` in front; never guess it. If they refuse, do not insist: ask why. Never use `sudo` directly (the hook rejects it).
+bellek gives a 4-digit approval code: show it to the user, ask them to type it themselves (or approve on Telegram), end your turn, then rerun with `BELLEK_ONAY_KODU=<code> ` in front. It only counts if the user typed it. If they refuse, do not insist: ask why. Never use `sudo` directly (the hook rejects it).
 If a root action is needed that is not on the list, do NOT try it yourself: give the command as a ```bash block
 (OpenChamber shows a Run button; in the Claude Code terminal the user runs `! sudo <command>`). sudo may ask for a
 password: say in the block that the command waits for input.

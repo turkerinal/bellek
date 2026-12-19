@@ -1,6 +1,6 @@
 """Üç onay düzeyi (S-144): bir işin onaysız mı, tek dokunuşla mı, PIN'le mi yapılacağının TEK tanımı.
 
-Aynı tablo her yerde geçerlidir: OpenCode, Claude Code ve agy kancası, `bellek iste`, Telegram, ekran kodu (S-167).
+Aynı tablo her yerde geçerlidir: OpenCode, Claude Code ve agy kancası, `bellek iste`, Telegram, sohbete yazılan onay kodu (S-167).
 
   onaysiz : okuma, proje içi düzenleme, test, yerel commit, dal işleri, hafıza yazma, senkron, kendi hesabının deposuna
             olağan `git push`, geçici/yeniden üretilebilir dosyaların silinmesi.

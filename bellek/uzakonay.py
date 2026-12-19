@@ -29,7 +29,7 @@ Akış (protokol v2; telegram-yonlendirici 0.10.0+ ile ortak):
 4. İstek tek kullanımlıktır (ilk geçerli karar soketi kapatır, dosyayı siler), kısa ömürlüdür (varsayılan 10 dk).
    Karar verilince motor kendi mesajlarını düzenler (sonuç yazılır, düğmeler kalkar). Onay metni KESİLMEZ: uzunsa
    birden çok mesaja bölünür, sınırı (METIN_AZAMI) aşarsa uzak istek açılmaz (kullanıcı görmediğini onaylamasın).
-5. Terminal ya da ekran kodu varsa onlar da aynı anda geçerlidir: İLK GELEN KAZANIR; öteki kapatılır.
+5. Terminal ya da sohbete yazılan onay kodu varsa onlar da aynı anda geçerlidir: İLK GELEN KAZANIR; öteki kapatılır.
 6. Her açılış, onay, ret, yanlış kod, süre dolumu ve kilit `denetim.jsonl`e (kuyruk dizini) ve vault verilmişse
    denetim sayacına (`uzak_onay`) yazılır.
 

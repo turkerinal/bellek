@@ -542,7 +542,7 @@ class KabukKapisi(Base):
         reason = json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"]
         self.assertIn("gh repo create", reason)
         self.assertIn("tek dokunuş", reason)
-        self.assertIn("bellek iste --kod <CODE> --neden", reason)
+        self.assertRegex(reason, r"bellek iste --kod \d{4} --neden")
         self.assertNotIn("vault yoluna", reason)
 
 
