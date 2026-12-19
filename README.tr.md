@@ -188,6 +188,9 @@ Ayrıntılar: [docs/updates-and-errors.tr.md](docs/updates-and-errors.tr.md).
 
 ## Günlük kullanım
 
+`bellek --help` komutları gruplar hâlinde listeler (günlük olanlar kısa açıklamalı); `bellek --help-all` bütün
+komutları açıklar, `bellek <komut> --help` seçenekleri gösterir. Önceki çağrılar aynen çalışır.
+
 ```bash
 bellek write --kind preference --text "Kullanıcıya dostum diye hitap edilir." \
   --source-type user --ref conv:2026-11-12 --quote "bana dostum de" --authored-by user \

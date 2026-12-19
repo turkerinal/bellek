@@ -259,10 +259,13 @@ class BelgeKomutlari(unittest.TestCase):
         self.assertEqual(sorted(set(_BELGESIZ_IZINLI) - gecerli), [])
 
     def test_yardim_metni_eylemleri_sayar(self):
-        # `bellek --help` her komutun eylemlerini adıyla göstermeli (eylem eklenip yardım unutulmasın).
+        # `bellek --help-all` (ve `<komut> --help`) her komutun eylemlerini adıyla göstermeli (eylem eklenip yardım
+        # unutulmasın). CLI sadeleştirme: kısa ana yardım günlük komutlar dışında yalnız adları sayar.
         ap = cli.build_parser()
         sub = next(a for a in ap._actions if isinstance(a, argparse._SubParsersAction))
-        yardim = {a.dest: a.help or "" for a in sub._choices_actions}
+        yardim = dict(cli._KOMUT_YARDIM)
+        tum = cli._tum_yardim()
+        self.assertTrue(all(y in tum for y in yardim.values()))
         eksik = []
         for ad, alt in sub.choices.items():
             for a in alt._actions:
