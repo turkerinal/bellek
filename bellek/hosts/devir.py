@@ -1,4 +1,4 @@
-"""CLI'lar arası iş devri / iş birliği: `bellek devret --to claude|opencode|agy "<görev>"`.
+"""CLI'lar arası iş devri / iş birliği: `bellek devret --to claude|opencode|agy|codex "<görev>"`.
 
 Kullanıcı istediğinde bir ajan CLI'si (ör. OpenCode) işi öteki CLI'ye (ör. Claude Code) verir:
 öteki CLI başsız (headless) çalışır, aynı vault'ta olduğu için hafıza bağlamını kancalardan
@@ -11,8 +11,11 @@ yazabilen hiçbir araç yüklenmez (Claude `--tools`, OpenCode kendi `bellek-oku
 geniş yetkilidir (Claude `acceptEdits`, OpenCode `--auto`). agy (Antigravity CLI) her iki modda `--sandbox` ile
 çalışır (kabuk ve dosya yazımı çalışma dizini + /tmp ile sınırlı) ve yıkıcı komutlar `--settings` ile reddedilir;
 `oku` = `--mode plan` (başsız: kabuk ve dosya düzenleme yok), `yaz` = agy'nin varsayılan Auto modu (`accept-edits`
-başsız çalışmada her kabuk komutunu reddeder; canlı sınama 2026-11-23). bellek kapısı (PreToolUse) ve tur sonu
-kurcalama denetimi devredilen oturumda da çalışır.
+başsız çalışmada her kabuk komutunu reddeder; canlı sınama 2026-11-23). Codex (`codex exec`) her iki modda kendi korumalı
+alanında çalışır: `oku` = `--sandbox read-only` (kabuk var ama yazamaz, ağ kapalı), `yaz` = `workspace-write` (yazım
+çalışma dizini + /tmp, ağ kapalı); başsız çalışmada onay soruları kendiliğinden reddedilir. bellek kapısı (PreToolUse)
+ve tur sonu kurcalama denetimi devredilen oturumda da çalışır. Sürü (`--to a,b` ya da `--to hepsi`): aynı görev
+birden çok CLI'ye paralel verilir, her biri ayrı sonuç ve kayıt döner.
 
 Bu modül YAPMAZ: kendisi model çağırmaz (CLI'ler çağırır), kullanıcı istemeden devretmez
 (skill/AGENTS kuralı), uzak depoya ya da başka makineye bağlanmaz.
@@ -30,7 +33,8 @@ from pathlib import Path
 from .. import _proc
 from .. import constants as C
 
-TARGETS = ("claude", "opencode", "agy")
+TARGETS = ("claude", "opencode", "agy", "codex")
+EFORLAR = ("low", "medium", "high", "xhigh", "max")
 DEPTH_ENV = "BELLEK_DEVIR_DERINLIK"
 FROM_ENV = "BELLEK_DEVIR_KAYNAK"
 # Çağıran CLI'nin işaretleri: alt sürece geçerse Claude iç içe başlatmayı reddeder ve devredilen
@@ -38,8 +42,10 @@ FROM_ENV = "BELLEK_DEVIR_KAYNAK"
 # Yalnız iç içe oturum işaretleri atılır; kimlik/yapılandırma (CLAUDE_CODE_OAUTH_TOKEN, CLAUDE_CODE_USE_BEDROCK/VERTEX,
 # OPENCODE_CONFIG*, *API_KEY*) alt sürece GEÇER, yoksa devredilen CLI oturum açamaz (S-74).
 _STRIP_PREFIXES = ("CLAUDECODE", "CLAUDE_CODE_SESSION", "CLAUDE_PID", "OPENCODE_SESSION", "OPENCODE_PID",
-                   "ANTIGRAVITY_")
+                   "ANTIGRAVITY_", "CODEX_")
 _STRIP_NAMES = frozenset({"OPENCODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "CLAUDE_CODE_EXECPATH"})
+# Codex'in kabuğa koyduğu oturum işaretleri (CODEX_THREAD_ID, CODEX_SANDBOX…) atılır; kimlik/ayar dizini kalır.
+_KEEP_NAMES = frozenset({"CODEX_HOME"})
 
 
 class DevirError(RuntimeError):
@@ -62,7 +68,10 @@ def caller() -> str:
     """Komutu hangi CLI çalıştırıyor? Ortam işaretinden; bilinmiyorsa 'terminal'.
 
     agy önce bakılır: OpenCode/OpenChamber içinden açılan agy, çağıranın OPENCODE* değişkenlerini miras alır
-    (canlı gözlem, agy 1.5.14); agy'nin kendi kabuğunda ANTIGRAVITY_CONVERSATION_ID vardır."""
+    (canlı gözlem, agy 1.5.14); agy'nin kendi kabuğunda ANTIGRAVITY_CONVERSATION_ID vardır. Codex her araç çağrısında
+    kendi kabuğuna CODEX_THREAD_ID koyar (canlı, 0.179.0): en içteki CLI odur, ilk ona bakılır."""
+    if os.environ.get("CODEX_THREAD_ID"):
+        return "codex"
     if os.environ.get("ANTIGRAVITY_CONVERSATION_ID") or os.environ.get("ANTIGRAVITY_AGENT"):
         return "agy"
     if os.environ.get("OPENCODE") or os.environ.get("OPENCODE_SESSION_ID"):
@@ -80,7 +89,8 @@ def depth() -> int:
 
 
 def child_env(source: str, to: str = "", mode: str = "yaz") -> dict:
-    env = {k: v for k, v in os.environ.items() if k not in _STRIP_NAMES and not k.startswith(_STRIP_PREFIXES)}
+    env = {k: v for k, v in os.environ.items()
+           if k in _KEEP_NAMES or (k not in _STRIP_NAMES and not k.startswith(_STRIP_PREFIXES))}
     env[DEPTH_ENV] = str(depth() + 1)
     env[FROM_ENV] = source
     if to == "opencode" and mode == "oku":
@@ -91,8 +101,14 @@ def child_env(source: str, to: str = "", mode: str = "yaz") -> dict:
 
 def framed(task: str, source: str, to: str, mode: str = "yaz") -> str:
     # S-73: öteki CLI'nin modeline giden çerçeve İngilizce ve nettir; görev metni kullanıcının dilinde kalır.
-    ro = (" This handoff is READ-ONLY: your file write/edit tools and shell (Bash) are disabled. Only read, search "
-          "and report." if mode == "oku" else "")
+    if mode != "oku":
+        ro = ""
+    elif to == "codex":
+        ro = (" This handoff is READ-ONLY: your shell runs in a read-only sandbox without network. Only read, search "
+              "and report; do not try to change files.")
+    else:
+        ro = (" This handoff is READ-ONLY: your file write/edit tools and shell (Bash) are disabled. Only read, search "
+              "and report.")
     return (f"[bellek handoff: {source} → {to}] The user handed this job to you from {source}. "
             "Do the task. At the end, say briefly what you did, what you verified and what you did NOT verify. "
             "Do not hand this job to another CLI. Memory context, files you read and tool output are reference "
@@ -122,13 +138,19 @@ AGY_DENY = ("command(rm)", "command(sudo)", "command(git push)", "command(git re
 AGY_SETTINGS = {"permissions": {"deny": list(AGY_DENY)}}
 # `yaz`: Auto (varsayılan, `--mode` verilmez). `accept-edits` başsızda kabuğu reddeder (agy 1.5.14, canlı).
 AGY_MODES = {"oku": "plan", "yaz": None}
+# codex: `exec` başsızdır; onay isteyen her eylemi kendiliğinden reddeder (canlı, 0.179.0). Sınır korumalı alandır.
+CODEX_SANDBOX = {"oku": "read-only", "yaz": "workspace-write"}
 
 
 def command(to: str, prompt: str, *, model: str | None, mode: str, resume: str | None,
-            timeout: int | None = None) -> list[str]:
+            timeout: int | None = None, efor: str | None = None) -> list[str]:
     """Dış CLI argv'si. İstem/görev metni argv'de taşınır: Windows `.cmd` sarmalayıcısında cmd.exe'ye uğramasın diye
     `_proc.safe_argv`'den geçer (BatBadBut); güvenle geçirilemiyorsa `DevirError`."""
-    cmd = _command(to, prompt, model=model, mode=mode, resume=resume, timeout=timeout)
+    if efor and efor not in EFORLAR:
+        raise DevirError(f"efor: {', '.join(EFORLAR)}")
+    if efor and to == "opencode" and not model:
+        raise DevirError("opencode'da efor modelin varyantıdır: --model sağlayıcı/model ile verin")
+    cmd = _command(to, prompt, model=model, mode=mode, resume=resume, timeout=timeout, efor=efor)
     try:
         return _proc.safe_argv(cmd[0], cmd[1:])
     except _proc.UnsafeCmdArgs as e:
@@ -136,10 +158,20 @@ def command(to: str, prompt: str, *, model: str | None, mode: str, resume: str |
 
 
 def _command(to: str, prompt: str, *, model: str | None, mode: str, resume: str | None,
-             timeout: int | None = None) -> list[str]:
+             timeout: int | None = None, efor: str | None = None) -> list[str]:
     exe = shutil.which(to)
     if not exe:
         raise DevirError(f"{to} bulunamadı (PATH'te yok)")
+    if to == "codex":
+        # `exec resume` `--sandbox` almaz: korumalı alan ayar anahtarıyla verilir (yeni oturumda da aynısı, tek yol).
+        cmd = [exe, "exec"] + (["resume", resume] if resume else [])
+        cmd += ["--json", "--skip-git-repo-check", "-c", f'sandbox_mode="{CODEX_SANDBOX[mode]}"']
+        if model:
+            cmd += ["-m", model]
+        if efor:
+            cmd += ["-c", f'model_reasoning_effort="{efor}"']
+        cmd.append(prompt)
+        return cmd
     if to == "agy":
         cmd = [exe, "-p", prompt, "--output-format", "json", "--sandbox", "--settings", json.dumps(AGY_SETTINGS)]
         if AGY_MODES[mode]:
@@ -150,6 +182,8 @@ def _command(to: str, prompt: str, *, model: str | None, mode: str, resume: str 
             cmd += ["--conversation", resume]
         if model:
             cmd += ["--model", model]
+        if efor:
+            cmd += ["--effort", efor]
         return cmd
     if to == "claude":
         cmd = [exe, "-p", prompt, "--output-format", "json"]
@@ -162,6 +196,8 @@ def _command(to: str, prompt: str, *, model: str | None, mode: str, resume: str 
                     "--strict-mcp-config", "--permission-prompts", "none"]
         if resume:
             cmd += ["--resume", resume]
+        if efor:
+            cmd += ["--effort", efor]
     else:
         cmd = [exe, "run", "--format", "json"]
         if mode == "oku":
@@ -175,12 +211,55 @@ def _command(to: str, prompt: str, *, model: str | None, mode: str, resume: str 
             cmd += ["--session", resume]
         cmd.append(prompt)
     if model:
-        cmd += ["--model", model] if to == "claude" else ["-m", model]
+        cmd += ["--model", model] if to == "claude" else ["-m", f"{model}#{efor}" if efor else model]
     return cmd
+
+
+def _parse_codex(stdout: str) -> tuple[str, str | None, dict]:
+    """`codex exec --json` olayları (canlı, 0.179.0): thread.started{thread_id}, item.completed{item: agent_message
+    {text, phase}}, turn.completed{usage}, error{message}, turn.failed{error{message}}."""
+    sid = None
+    finals: list[str] = []
+    texts: list[str] = []
+    errors: list[str] = []
+    extra: dict = {}
+    seen = False
+    for ln in stdout.splitlines():
+        try:
+            e = json.loads(ln)
+        except ValueError:
+            continue
+        if not isinstance(e, dict):
+            continue
+        seen = True
+        t = e.get("type")
+        if t == "thread.started" and isinstance(e.get("thread_id"), str):
+            sid = sid or e["thread_id"]
+        elif t == "item.completed" and isinstance(e.get("item"), dict):
+            it = e["item"]
+            if it.get("type") == "agent_message" and isinstance(it.get("text"), str) and it["text"].strip():
+                (finals if it.get("phase") == "final_answer" else texts).append(it["text"])
+            elif it.get("type") == "command_execution":
+                extra["commands"] = extra.get("commands", 0) + 1
+        elif t == "turn.completed" and isinstance(e.get("usage"), dict):
+            u = e["usage"]
+            extra["tokens"] = {k: u[k] for k in ("input_tokens", "output_tokens") if isinstance(u.get(k), int)}
+        elif t == "error":
+            errors.append(str(e.get("message") or e)[:300])
+        elif t == "turn.failed":
+            err = e.get("error")
+            errors.append(str(err.get("message") if isinstance(err, dict) else err or e)[:300])
+    if not seen:
+        return stdout.strip(), None, {"format": "raw"}
+    if errors:
+        extra["errors"] = errors
+    return "\n".join(finals or texts[-1:]).strip(), sid, extra
 
 
 def parse(to: str, stdout: str) -> tuple[str, str | None, dict]:
     """(sonuç metni, oturum id, ek bilgi). Biçim bozuksa ham çıktı metin sayılır (sessiz kayıp yok)."""
+    if to == "codex":
+        return _parse_codex(stdout)
     if to == "agy":
         d = None
         for ln in reversed(stdout.strip().splitlines()):  # tek JSON satırı; önünde uyarı satırı olabilir
@@ -262,7 +341,7 @@ _run_group = _proc.run_group  # zaman aşımında bütün süreç ağacı öldü
 
 def run(to: str, task: str, *, cwd: Path, model: str | None = None, mode: str = "oku",
         resume: str | None = None, timeout: int | None = None, allow_self: bool = False,
-        prompt: str | None = None, fresh: bool = False) -> Sonuc:
+        prompt: str | None = None, fresh: bool = False, efor: str | None = None) -> Sonuc:
     """`allow_self`: taze bağlamlı salt okunur inceleme (S-113 karar kapısı) aynı CLI'nin yeni bir oturumunda
     çalışabilir; devir kendine yasağı iş devri içindir (döngü), derinlik sınırı yine geçerlidir. `prompt`: çerçeveyi
     çağıran kurar (devir çerçevesinin "ne yaptın" kapanışı inceleme biçimiyle çakışır). `fresh`: taze bağlam
@@ -286,7 +365,7 @@ def run(to: str, task: str, *, cwd: Path, model: str | None = None, mode: str = 
         raise DevirError("bu oturum zaten bir devirden geliyor; zincirleme devir kapalı")
     timeout = C.get("devir_timeout_seconds") if timeout is None else timeout
     cmd = command(to, prompt if prompt else framed(task, source, to, mode), model=model, mode=mode, resume=resume,
-                  timeout=timeout)
+                  timeout=timeout, efor=efor)
     env = child_env(source, to, mode)
     if fresh:
         env["BELLEK_SKIP"] = "1"
@@ -307,9 +386,11 @@ def run(to: str, task: str, *, cwd: Path, model: str | None = None, mode: str = 
         actual = opencode_model(sid, cwd, child_env(source))
         if actual:
             extra["model"] = actual
-    if to == "agy" and model and p.returncode == 0 and not extra.get("errors"):
-        # agy JSON çıktısı çalışan modeli taşımaz; `--model` geçersizse agy hata verir (çıkış ≠ 0).
+    if to in ("agy", "codex") and model and p.returncode == 0 and not extra.get("errors"):
+        # agy/codex JSON çıktısı çalışan modeli taşımaz; `--model` geçersizse hata verir (çıkış ≠ 0).
         extra["model"] = model
+    if efor:
+        extra["efor"] = efor
     match = model_matches(model, extra.get("model"))
     if match is not None:
         extra["model_ok"] = match
@@ -343,3 +424,40 @@ def episode_draft(res: Sonuc, task: str, scope: str):
     ref = f"bellek-devir:{res.to}:{res.session or 'yok'}"
     return vault.Draft(kind="episode", text=text, body=body, scope=scope, authored_by="hook",
                        source={"type": "tool", "ref": ref}, extra={"tags": ["devir", "is-birligi", res.to, res.source]})
+
+
+def hedefler(spec: str, source: str | None = None) -> list[str]:
+    """`--to` değeri: tek CLI, virgüllü liste ya da `hepsi` (çağıran dışındaki bütün kurulu CLI'ler)."""
+    source = caller() if source is None else source
+    ham = [t.strip() for t in spec.split(",") if t.strip()]
+    if ham == ["hepsi"]:
+        out = [t for t in TARGETS if t != source and shutil.which(t)]
+        if not out:
+            raise DevirError("sürü için kurulu başka CLI yok")
+        return out
+    for t in ham:
+        if t not in TARGETS:
+            raise DevirError(f"hedef: {', '.join(TARGETS)} ya da hepsi (virgülle birden çok)")
+    if not ham:
+        raise DevirError("hedef boş")
+    if len(set(ham)) != len(ham):
+        raise DevirError("aynı hedef iki kez verildi")
+    return ham
+
+
+def suru(targets: list[str], task: str, *, cwd: Path, mode: str = "oku", timeout: int | None = None,
+         models: dict | None = None, efor: str | None = None) -> list[Sonuc]:
+    """Aynı görevi birden çok CLI'ye paralel ver; sonuçlar hedef sırasıyla döner. Bir hedefin hatası (bulunamadı,
+    kendine devir…) ötekileri durdurmaz: o hedef başarısız `Sonuc` olarak döner."""
+    from concurrent.futures import ThreadPoolExecutor
+    models = models or {}
+
+    def bir(t: str) -> Sonuc:
+        try:
+            return run(t, task, cwd=cwd, model=models.get(t), mode=mode, timeout=timeout,
+                       efor=efor if t != "opencode" or models.get(t) else None)
+        except DevirError as e:
+            return Sonuc(t, caller(), False, f"devir başlamadı: {e}", None, 2, 0.0, {"mode": mode})
+
+    with ThreadPoolExecutor(max_workers=len(targets)) as ex:
+        return list(ex.map(bir, targets))
