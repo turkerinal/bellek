@@ -14,9 +14,33 @@ import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import index, textnorm
+from . import index, kisisel, textnorm
 
 MARK = "<!-- bellek:türetilmiş görünüm — elle düzenleme; her tur sonunda yeniden üretilir -->"
+
+
+def show_text(meta: dict, body: str, derived: dict) -> str:
+    """Elle okuma: asıl metin ve gövde tam; kaynağın geçerliliği ve yazarı görünür."""
+    source = meta["source"]
+    header = [meta["kind"], meta.get("authored_by", "?"), str(derived["state"]),
+              f"{source['type']}: {derived['source_status']}", f"{derived['confidence']:.2f}"]
+    for k in ("scope", "topic", "visibility", "state", "due", "owner", "action", "target", "applies_to"):
+        if meta.get(k) and not (k == "scope" and meta[k] == "global"):
+            header.append(f"{k}: {meta[k]}")
+    devices = kisisel.cihazlar(meta.get("tags") or [])
+    if devices:
+        header.append("cihaz: " + ", ".join(devices))
+    lines = [" · ".join(header), meta["text"]]
+    if body.strip() and body.strip() != meta["text"].strip():
+        lines.append(body.rstrip())
+    for k in ("pattern", "why_wrong", "reason_code"):
+        if meta.get(k):
+            lines.append(f"{k}: {meta[k]}")
+    if source["type"] in ("file", "url"):
+        lines.append(f"Kaynak: {source['ref']}")
+    if derived.get("latest"):
+        lines.append("Son kayıt: " + ", ".join(f"{x['id']} ({x['state']})" for x in derived["latest"]))
+    return "\n".join(lines)
 
 
 def _rows(root: Path):

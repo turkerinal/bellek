@@ -351,6 +351,18 @@ def cmd_init(args) -> int:
 
 def cmd_write(args) -> int:
     root = find_vault(args.vault)
+    if args.user_quote is not None:
+        if any(x is not None for x in (args.authored_by, args.source_type, args.ref, args.quote)):
+            print("bellek: --user-quote ile --authored-by, --source-type, --ref veya --quote kullanılmaz; "
+                  "oturum için --session ver", file=sys.stderr)
+            return 2
+        args.authored_by = args.source_type = "user"
+        args.quote = args.user_quote
+        if not args.session:
+            picked, _ = session.pick_session(root)
+            if picked:
+                args.session = picked.stem
+    args.authored_by = args.authored_by or "agent"
     body = args.body or ""
     if args.body_file:
         body = Path(args.body_file).read_text(encoding="utf-8")
@@ -898,7 +910,15 @@ def cmd_recall(args) -> int:
                         mode="strict" if args.strict else "explicit", include_private=args.include_private,
                         vector=False if args.no_vector else None)
     d = res.as_dict()
-    txt = "\n".join(h.render() for h in res.hits) or f"(boş: {res.reason})"
+    labels = {}
+    if res.hits and not (args.explain or args.json) and inject.short_ids_enabled(root):
+        from . import kisaid
+        conn = index.connect(root)
+        try:
+            labels = kisaid.labels([h.id for h in res.hits if h.kind != "doc"], kisaid.universe(conn))
+        finally:
+            conn.close()
+    txt = "\n".join(h.render(labels.get(h.id)) for h in res.hits) or f"(boş: {res.reason})"
     txt += f"\n\naday {res.candidates} · dönen {res.returned} · bütçe dışı {res.omitted_budget} · eşik altı {res.omitted_threshold}"
     if args.explain:
         txt += "\n" + json.dumps([h.explain | {"id": h.id} for h in res.hits], ensure_ascii=False, indent=2)
@@ -906,7 +926,7 @@ def cmd_recall(args) -> int:
     return 0
 
 
-def _show_payload(root: Path, nid: str) -> tuple[dict, str]:
+def _show_payload(root: Path, nid: str, *, detail: bool = False) -> tuple[dict, str]:
     """Tek kaydın `show` çıktısı (json nesnesi, metin). Unutulan kaydın metni/gövdesi/alıntısı GÖSTERİLMEZ.
     Kayıt yoksa KeyError (vault.read_note). Tek ve çoklu `show` bunu kullanır (S-89)."""
     conn = index.connect(root)
@@ -920,9 +940,10 @@ def _show_payload(root: Path, nid: str) -> tuple[dict, str]:
             decisions = [dict(r) for r in conn.execute(
                 "SELECT id, action, reason_code, created FROM notes_meta WHERE target=? ORDER BY created, id", (nid,))]
             derived = {"state": "forgotten", "path": row["path"] if row else None, "decisions": decisions}
-            return ({"id": nid, "forgotten": True, "derived": derived},
-                    f"{nid}: unutulmuş — metin gösterilmez (`bellek unut` ile gizlendi)\n"
-                    f"— türetilmiş —\n{json.dumps(derived, ensure_ascii=False, indent=2)}")
+            text = f"{nid}: unutulmuş — metin gösterilmez (`bellek unut` ile gizlendi)"
+            if detail:
+                text += f"\n— türetilmiş —\n{json.dumps(derived, ensure_ascii=False, indent=2)}"
+            return {"id": nid, "forgotten": True, "derived": derived}, text
         by = [r["src"] for r in conn.execute("SELECT src FROM supersedes WHERE dst=?", (nid,))]
         decisions = [dict(r) for r in conn.execute("SELECT id, action, reason_code, created FROM notes_meta WHERE target=? ORDER BY created, id", (nid,))]
     finally:
@@ -940,8 +961,12 @@ def _show_payload(root: Path, nid: str) -> tuple[dict, str]:
             derived["latest"] = zincir.latest(conn, nid)
         finally:
             conn.close()
-    return ({"meta": meta, "body": body, "derived": derived},
-            f"{rel}\n{json.dumps(meta, ensure_ascii=False, indent=2)}\n\n{body}\n\n— türetilmiş —\n{json.dumps(derived, ensure_ascii=False, indent=2)}")
+    obj = {"meta": meta, "body": body, "derived": derived}
+    if detail:
+        return obj, (f"{rel}\n{json.dumps(meta, ensure_ascii=False, indent=2)}\n\n{body}\n\n"
+                     f"— türetilmiş —\n{json.dumps(derived, ensure_ascii=False, indent=2)}")
+    from .views import show_text
+    return obj, show_text(meta, body, derived)
 
 
 def _resolve_one(root: Path, q: str) -> str:
@@ -962,7 +987,6 @@ def cmd_show(args) -> int:
     root = find_vault(args.vault)
     ids = list(args.id) if isinstance(args.id, list) else [args.id]
     if len(ids) == 1:
-        # Tek kimlik: S-89 öncesiyle BİREBİR aynı çıktı ve çıkış kodu (regresyon testi).
         try:
             nid = _resolve_one(root, ids[0])
         except kisaid.AmbiguousId as e:
@@ -973,7 +997,7 @@ def cmd_show(args) -> int:
                 raise
             print(f"bellek: bilinmeyen kısa kimlik: {e.args[0]}", file=sys.stderr)
             return 1
-        obj, text = _show_payload(root, nid)
+        obj, text = _show_payload(root, nid, detail=args.detay)
         _out(args, obj, text)
         return 0
     limit = C.get("show_max_ids")
@@ -999,7 +1023,7 @@ def cmd_show(args) -> int:
             continue  # yinelenen kimlik (tam ya da kısa biçimiyle) bir kez gösterilir
         seen.add(nid)
         try:
-            obj, text = _show_payload(root, nid)
+            obj, text = _show_payload(root, nid, detail=args.detay)
         except KeyError:
             results.append({"query": q, "error": "not_found", "message": f"bulunamadı: {q}"})
             failed += 1
@@ -1639,7 +1663,16 @@ def cmd_proposals(args) -> int:
         return 1
     meta, p = found[0]
     if args.op == "show":
-        print(p.read_text(encoding="utf-8"))
+        raw = p.read_text(encoding="utf-8")
+        if args.detay or args.json:
+            print(raw)  # önceki ham Markdown sözleşmesi
+        else:
+            from . import frontmatter
+            _, body = frontmatter.parse(raw)
+            # Kanıt kimlikleri kalsın; bütünlük özetleri yalnız ayrıntıda.
+            info = {k: v for k, v in meta.items() if k != "evidence"}
+            info["evidence"] = [ev["id"] for ev in meta.get("evidence") or [] if isinstance(ev, dict) and "id" in ev]
+            print(json.dumps(info, ensure_ascii=False), body.strip(), sep="\n")
         return 0
     if args.op == "revive":
         if p.parent.name != ".expired":
@@ -4523,7 +4556,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--evidence", action="append", help="kanıt yolu/URL")
     s.add_argument("--skill-json")
     s.add_argument("--session")
-    s.add_argument("--authored-by", default="agent", choices=("agent", "user"))
+    s.add_argument("--authored-by", choices=("agent", "user"))
+    s.add_argument("--user-quote", help="kullanıcının kendi sözleri; oturumu ve kaynağı belirleyip alıntıyı doğrular")
 
     for name, action in (("dispute", "dispute"), ("archive", "archive"), ("restore", "restore")):
         s = p(name, lambda a, act=action: _status_decision(a, act), f"kayıt için {action} kararı yaz")
@@ -4595,6 +4629,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = p("show", cmd_show, "kaydı ve türetilmiş durumunu göster; birden çok kimlik (tam ya da @kısa, en çok 10) tek çağrıda")
     s.add_argument("id", nargs="+")
+    s.add_argument("--detay", action="store_true", help="tüm üst bilgileri, alıntı ve karar geçmişini göster")
     s = p("card", cmd_card, "oturum kartını üret")
     s.add_argument("--breakdown", action="store_true", help="kartın karakter dökümü (önek/kimlik/metin payı; metin basılmaz)")
     s.add_argument("--ozet", action="store_true", help="kartta birleşik gösterilen kurallar ve asılları")
@@ -4637,6 +4672,7 @@ def build_parser() -> argparse.ArgumentParser:
                                     "claude:sonnet' (bir halka düşerse sonraki; --cli/--model yerine)")
     s.add_argument("--timeout", type=int, help="kur: tek LLM çağrısı zaman aşımı, saniye (BELLEK_LLM_TIMEOUT)")
     s = p("proposals", cmd_proposals, "öneriler: list | show <id> | approve <id> | reject <id> | revive <id>")
+    s.add_argument("--detay", action="store_true", help="show: kanıt özetleri dahil ham öneri")
     s.add_argument("op", choices=("list", "show", "approve", "reject", "revive"))
     s.add_argument("id", nargs="?")
     s.add_argument("--reason")

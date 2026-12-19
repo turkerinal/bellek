@@ -197,6 +197,9 @@ bellek recall "sunucu portu" --as-of 2026-03-01T00:00:00Z   # o tarihte geçerli
 bellek task add "Holdout v2 üret" --due 2026-11-20
 bellek task done <id>
 bellek show <id> [@kısa ...]                         # en çok 10 kimlik tek çağrıda; verilen sırayla, yinelenen bir kez (S-89)
+bellek show @kısa --detay                            # ham üst bilgi, kaynak özeti, alıntı ve geçmiş; --json değişmedi
+bellek proposals show <id> --detay                  # kanıt özetlerini de göster
+bellek write --kind preference --text "<tercih>" --session <oturum> --user-quote "<kullanıcının kendi sözleri>"
 bellek dispute <id> --reason "yanlış ölçüm"          # dosya değişmez, karar kaydı yazılır
 bellek card                                           # oturum kartını gör
 bellek card --breakdown [--short-ids off]             # kartın karakter dökümü: önek/kimlik/metin payı (S-88/S-107)
