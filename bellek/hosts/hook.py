@@ -34,7 +34,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .. import _io, audit, filescan, gate, gelistirme, index, inject, projects, session, shellgate, vault, vcs, vektor, views
+from .. import _io, audit, filescan, gate, gelistirme, gonderim, index, inject, projects, session, shellgate, vault, vcs, vektor, views
 
 HOSTS = ("claude", "codex", "opencode", "agy", "hermes")
 # `antigravity` (0.36'ya dek tahmine dayalı adaptör) agy'nin eski adıdır: aynı adaptöre çözülür.
@@ -656,6 +656,17 @@ def _pre_tool(host: str, root: Path, payload: dict, now: str) -> str:
                                "(/api/session/<id>/shell, OpenChamber Run düğmesinin yolu) çağrılamaz; kararı ve komutu "
                                "kullanıcıya bırak.")
         return _emit(host, "PreToolUse")
+    # S-178: dışarı gönderen MCP aracı (e-posta, mesaj, paylaşım…) kullanıcıya sorulur. Claude'da hostun kendi izin
+    # penceresi (`ask`), sorma olmayan hostlarda RET. OpenCode bu yoldan gelmez: `opencode.json` `ask` kuralları.
+    if gonderim.mcp_gonderir(tool):
+        audit.count(root, now, "gate_blocked", reason="mcp_gonderim", host=host)
+        neden = (f"bellek: {tool} dışarı gönderim yapan bir araç (e-posta, mesaj, paylaşım ya da yayın); kullanıcının "
+                 "onayı gerekir.")
+        if host == "claude":
+            return json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
+                                                      "permissionDecisionReason": neden}}, ensure_ascii=False)
+        return _deny(host, neden + " Bu hostta onay penceresi yok: ne gönderileceğini kullanıcıya yaz; kullanıcı "
+                                   "kendisi gönderir ya da işi Claude Code veya OpenCode'da onaylar. Başka yoldan deneme.")
     # Kabuk aracı: kabuk kapısı (S-46) komutun yazdığı yolları sezer; içinde yama da taşıyorsa (Codex
     # `apply_patch <<'EOF'`) yama hedefleri ayrıca düzenleme gibi denetlenir. Yama işareti kabuk kapısını ATLATMAZ:
     # `rm notes/a.md # *** Begin Patch` eskiden yalnız (boş) yama hedeflerine bakılıp geçiyordu (2026-12-06,

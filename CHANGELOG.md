@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.123.0 — 2026-12-20
+
+- MCP tools that send something out (email, message, share, comment, publish, upload) now need the user's approval.
+  Claude Code shows its own permission prompt. agy blocks the call and the agent leaves the step to the user. For
+  OpenCode, `bellek ortak --uygula` (also run by setup, update and the nightly run) appends `ask` rules for these tool
+  names to the global `opencode.json` `permissions` list. Your own rules are kept, and the file is not touched when it
+  has no MCP servers. Tools whose names do not show a sending verb are not detected.
+
 ## 0.122.0 — 2026-12-20
 
 - The nightly LLM review now resolves contradictions by itself. When both models say a newer record overrides an older one
