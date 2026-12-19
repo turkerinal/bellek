@@ -190,7 +190,8 @@ class Config:
     decision_model: str = ""
     confirm_model: str = ""
     card_model: str = ""
-    timeout: float = 60.0
+    timeout: float = 60.0  # CLI: ilk yanıt süresi (S-179); HTTP: istek süresi
+    max_timeout: float = 0.0  # S-179: CLI yanıtı başladıktan sonraki güvenlik tavanı (0 = timeout ile aynı)
     fetch: object = None  # test: fetch(path, body) -> dict
     alt_keys: tuple = ()  # S-86: ek hesap anahtarları; 5xx/zaman aşımında sırayla denenir
     cli: str = ""         # S-108: "" (HTTP uç nokta) | "opencode" | "claude"
@@ -602,6 +603,13 @@ def load_config(fetch=None) -> Config:
                 timeout = max(1.0, float(raw_to))
             except ValueError:
                 pass
+        max_timeout = float(C.get("llm_cli_max_seconds"))
+        raw_max = os.environ.get("BELLEK_LLM_MAX_TIMEOUT", "").strip()
+        if raw_max:
+            try:
+                max_timeout = max(1.0, float(raw_max))
+            except ValueError:
+                pass
         budget = None
         if _ACTIVE_BUDGETS:
             budget = _ACTIVE_BUDGETS[-1]
@@ -609,7 +617,8 @@ def load_config(fetch=None) -> Config:
                 budget.limit = max_calls
             chain = demote_links(chain, budget.demote)
         st = budget.chain if budget is not None else None
-        return Config(chain=tuple(chain), timeout=timeout, max_calls=max_calls, _budget=budget, _chain=st)
+        return Config(chain=tuple(chain), timeout=timeout, max_timeout=max_timeout, max_calls=max_calls,
+                      _budget=budget, _chain=st)
     key = os.environ.get("BELLEK_LLM_KEY", "").strip()
     if not key:
         p = _key_file()
@@ -665,6 +674,24 @@ def _post(cfg: Config, path: str, body: dict) -> dict:
 
 
 _run_cli_proc = _proc.run_group  # kendi süreç grubunda, kapalı stdin; zaman aşımında bütün ağaç öldürülür
+_run_cli_stream = _proc.run_group_until_response  # S-179: ilk yanıt süresi + yanıt başladıysa güvenlik tavanı
+
+
+def _json_type(ln: str):
+    try:
+        d = json.loads(ln)
+    except ValueError:
+        return None
+    return d.get("type") if isinstance(d, dict) else None
+
+
+# S-179: yanıtın başladığını gösteren stdout satırı. opencode `step_start`'ı sağlayıcının akışı başlayınca basar
+# (ölçüm 2026-12-20: açılış dahil 4,4 sn, metin 8,2 sn); claude stream-json'da açılış `system` satırları yanıt sayılmaz,
+# `stream_event` (message_start) sağlayıcı yanıtıdır. agy yanıtı tek parça verdiği için bu listede yok: düz süre.
+_YANIT_SINYALI = {
+    "opencode": lambda ln: _json_type(ln) is not None,
+    "claude": lambda ln: _json_type(ln) in ("stream_event", "assistant", "result"),
+}
 
 
 def _cli_command(cli: str, prompt: str, model: str = "", exe: str = "") -> list[str]:
@@ -693,7 +720,9 @@ def _cli_command_raw(cli: str, prompt: str, model: str = "", exe: str = "") -> l
         cmd.append(prompt)
         return cmd
     # claude: --restricted (komut araçları ve kullanıcı/proje ayar kancaları kapalı; --bare KULLANILMAZ, OAuth'u atlar)
-    cmd = [exe, "-p", "--output-format", "json", "--restricted", "--strict-mcp-config"]
+    # S-179: stream-json + kısmi mesajlar: yanıtın başladığı görülsün (ilk yanıt süresi); son satır yine `result`
+    cmd = [exe, "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--restricted",
+           "--strict-mcp-config"]
     if model:
         cmd += ["--model", model]
     cmd.append(prompt)
@@ -826,10 +855,18 @@ def _cli_once(cfg: Config, cli: str, model: str, prompt: str) -> str:
     cmd = _cli_command(cli, prompt, model, cfg.ozet_yolu) if cfg.ozet_yolu else _cli_command(cli, prompt, model)
     if cfg._budget is not None:
         cfg._budget.consume()
+    sinyal = _YANIT_SINYALI.get(cli)
+    tavan = max(cfg.timeout, cfg.max_timeout or 0.0)
     try:
-        proc = _run_cli_proc(cmd, _cli_cwd(), _cli_env(), cfg.timeout)
+        if sinyal is not None:
+            proc = _run_cli_stream(cmd, _cli_cwd(), _cli_env(), cfg.timeout, tavan, sinyal)
+        else:
+            proc = _run_cli_proc(cmd, _cli_cwd(), _cli_env(), cfg.timeout)
+    except _proc.FirstOutputTimeout:
+        raise LLMUnavailable(f"{cli} zaman aşımı (ilk yanıt {cfg.timeout:g} sn içinde başlamadı)") from None
     except subprocess.TimeoutExpired:
-        raise LLMUnavailable(f"{cli} zaman aşımı ({cfg.timeout:g} sn)") from None
+        lim = tavan if sinyal is not None else cfg.timeout
+        raise LLMUnavailable(f"{cli} zaman aşımı ({lim:g} sn)") from None
     except OSError as e:
         raise LLMUnavailable(f"{cli} başlatılamadı: {type(e).__name__}") from None
     if cli == "claude":

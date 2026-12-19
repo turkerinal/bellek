@@ -150,6 +150,9 @@ CONSTANTS: dict[str, dict] = {
     # süresi 60-75 sn, zaman aşımı 240 sn: 200 çağrı (100 + baskı eki) en kötü durumda ~13 saat sürer ve 15:30 bakım
     # turuyla çakışırdı. Tur bu kadar saatten sonra yeni çağrı yapmaz (zarif bitiş; systemd TimeoutStartSec +1 saat).
     "gece_azami_sure_saat": {"value": 10, "class": "VARSAYILAN", "ref": "test:test_s126.Sure"},
+    # S-179: llm_cli_timeout_seconds opencode/claude için İLK YANIT süresidir; yanıt başladıysa çağrı bu tavana kadar
+    # beklenir (proje sahibi: "yanıt gelmeye başlarsa bekle mutlaka"). Tavan yalnız takılan akışa karşı güvenliktir.
+    "llm_cli_max_seconds": {"value": 7200, "class": "VARSAYILAN", "ref": "test:test_llm_night.CLIBackend"},
     "llm_cli_timeout_seconds": {"value": 120, "class": "VARSAYILAN", "ref": "test:test_llm_night.CLIBackend"},  # ölçüm 2026-12-05: deepseek-v4.1-flash uzun istemde 60-75 sn; S-126: proje sahibi 240→120
     "night_min_interval_seconds": {"value": 72000, "class": "VARSAYILAN", "ref": "PROVISIONAL"},
     # --- telemetri (N0) ---
