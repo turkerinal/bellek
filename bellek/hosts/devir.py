@@ -424,10 +424,12 @@ def run(to: str, task: str, *, cwd: Path, model: str | None = None, mode: str = 
         actual = opencode_model(sid, cwd, child_env(source))
         if actual:
             extra["model"] = actual
-    if to == "codex" and sid and p.returncode == 0:
+    if to == "codex" and resume and not sid:
+        sid = resume  # sürdürülen oturumun kimliği bellidir; çıktı taşımasa da ölçüm onunla yapılır
+    if to == "codex" and p.returncode == 0:
         # Ölçüm: çalışan model/efor/korumalı alan oturum dosyasından. Korumalı alan moda uymuyorsa (ör. `yaz` oturumu
         # `oku` ile sürdürüldü ama daralmadı) sonuç başarısız sayılır: salt okunur söz verilip yazabilen ajan olmaz.
-        oz = codex_oturum(sid)
+        oz = codex_oturum(sid) if sid else {}
         if oz.get("model"):
             extra["model"] = oz["model"]
         if oz.get("efor"):
@@ -552,11 +554,18 @@ def ikinci_tur(ilk: list[Sonuc], task: str, *, cwd: Path, timeout: int | None = 
                  "your mistakes, say where you disagree and why. Then give your final answer in full.\n\n"
                  f"Task:\n{task.strip()}\n\nOther answers:\n{_yanitlar(ilk, haric=r.to)}")
         try:
-            return run(r.to, task, cwd=cwd, model=models.get(r.to), mode="oku", resume=r.session, timeout=timeout,
-                       prompt=istem, efor=None if r.to == "opencode" and not models.get("opencode") else efor)
-        except Exception as e:
-            return Sonuc(r.to, r.source, False, f"2. tur başlamadı: {e}\n\n1. tur:\n{r.text}", r.session, 2, 0.0,
-                         dict(r.extra))
+            r2 = run(r.to, task, cwd=cwd, model=models.get(r.to), mode="oku", resume=r.session, timeout=timeout,
+                     prompt=istem, efor=None if r.to == "opencode" and not models.get("opencode") else efor)
+        except Exception as e:  # 2. tur düşerse 1. turun başarılı yanıtı kaybolmaz
+            r.extra["tur2"] = f"başlamadı: {e}"[:300]
+            return r
+        if not r2.ok:
+            r.extra["tur2"] = f"başarısız: {r2.text}"[:300]
+            return r
+        if isinstance(r.extra.get("efor"), str) and r.extra["efor"].startswith("yok"):
+            r2.extra["efor"] = r.extra["efor"]
+        r2.extra["tur2"] = "tamam"
+        return r2
 
     with ThreadPoolExecutor(max_workers=max(1, len(ilk))) as ex:
         return list(ex.map(bir, ilk))

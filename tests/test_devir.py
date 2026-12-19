@@ -706,3 +706,27 @@ class CodexInceleme(DevirCase):
         self.assertEqual(yeni.extra["sandbox"], "ölçülemedi")
         self.assertFalse(devam.ok)
         self.assertIn("ölçülemedi", devam.text)
+
+    def test_resume_without_thread_id_still_measured(self):
+        out = "\n".join(json.dumps(e) for e in (
+            {"type": "item.completed", "item": {"type": "agent_message", "text": "son", "phase": "final_answer"}},
+            {"type": "turn.completed", "usage": {}}))
+        cp = subprocess.CompletedProcess([], 0, out, "")
+        with mock.patch.object(devir, "_run_group", return_value=cp), \
+                mock.patch.object(devir, "codex_oturum", return_value={"sandbox": "workspace-write"}) as oz:
+            r = devir.run("codex", "gorev", cwd=self.root, resume="cx-7")
+        oz.assert_called_with("cx-7")
+        self.assertFalse(r.ok)
+        with mock.patch.object(devir, "_run_group", return_value=cp), \
+                mock.patch.object(devir, "codex_oturum", return_value={}):
+            self.assertEqual(devir.run("codex", "gorev", cwd=self.root).extra["sandbox"], "ölçülemedi")
+
+    def test_round2_failure_keeps_round1(self):
+        with mock.patch.dict(os.environ, {"CLAUDECODE": "1"}):
+            ilk = devir.suru(["agy", "codex"], "gorev", cwd=self.root)
+            with mock.patch.dict(os.environ, {"FAKE_FAIL_ONLY": "codex"}):
+                iki = devir.ikinci_tur(ilk, "gorev", cwd=self.root)
+        self.assertTrue(iki[1].ok)
+        self.assertEqual(iki[1].text, ilk[1].text)
+        self.assertIn("başarısız", iki[1].extra["tur2"])
+        self.assertEqual(iki[0].extra["tur2"], "tamam")
