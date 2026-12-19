@@ -109,3 +109,82 @@ def run_group(cmd, cwd, env, timeout, on_start=None):
             out, err = "", ""
         raise subprocess.TimeoutExpired(cmd, timeout, output=out, stderr=err) from e
     return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+
+
+class FirstOutputTimeout(subprocess.TimeoutExpired):
+    """İlk yanıt süresi içinde yanıtın başladığını gösteren bir stdout satırı gelmedi."""
+
+
+def run_group_until_response(cmd, cwd, env, first_timeout, total_timeout, started=None):
+    """`run_group` gibi, ama iki süreyle: `first_timeout` saniye içinde yanıt başlamazsa (stdout'ta `started(satır)`
+    doğru dönen ilk satır; verilmezse boş olmayan herhangi bir satır) bütün ağaç öldürülür ve `FirstOutputTimeout`
+    yükselir. Yanıt başladıysa süreç bitene kadar beklenir; yalnız `total_timeout` (çağrının başından itibaren güvenlik
+    tavanı) aşılırsa öldürülür ve `subprocess.TimeoutExpired` yükselir. Süreç yanıt sinyali vermeden kendiliğinden
+    biterse sonuç olduğu gibi döner (ayrıştırıcı karar verir)."""
+    import threading
+    import time
+
+    kw = {} if _NT else {"start_new_session": True}
+    proc = subprocess.Popen(cmd, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", **kw)
+    t0 = time.monotonic()
+    out_lines: list[str] = []
+    err_parts: list[str] = []
+    begun = threading.Event()
+
+    def _read_out():
+        try:
+            for ln in proc.stdout:
+                out_lines.append(ln)
+                if not begun.is_set():
+                    try:
+                        ok = started(ln) if started is not None else bool(ln.strip())
+                    except Exception:  # noqa: BLE001 — bozuk satır yanıt sinyali sayılmaz
+                        ok = False
+                    if ok:
+                        begun.set()
+        except (OSError, ValueError):
+            pass
+
+    def _read_err():
+        try:
+            err_parts.append(proc.stderr.read())
+        except (OSError, ValueError):
+            pass
+
+    readers = [threading.Thread(target=_read_out, daemon=True), threading.Thread(target=_read_err, daemon=True)]
+    for t in readers:
+        t.start()
+
+    def _finish(kill: bool):
+        if kill:
+            kill_tree(proc)
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass
+        for t in readers:
+            t.join(timeout=10)
+        for f in (proc.stdout, proc.stderr):
+            try:
+                f.close()
+            except (OSError, ValueError):
+                pass
+        return "".join(out_lines), "".join(err_parts)
+
+    first = max(0.0, float(first_timeout))
+    total = max(first, float(total_timeout))
+    while proc.poll() is None and not begun.is_set():
+        left = first - (time.monotonic() - t0)
+        if left <= 0:
+            out, err = _finish(kill=True)
+            raise FirstOutputTimeout(cmd, first, output=out, stderr=err)
+        begun.wait(timeout=min(left, 0.5))
+    if proc.poll() is None:
+        try:
+            proc.wait(timeout=max(0.0, total - (time.monotonic() - t0)))
+        except subprocess.TimeoutExpired:
+            out, err = _finish(kill=True)
+            raise subprocess.TimeoutExpired(cmd, total, output=out, stderr=err) from None
+    out, err = _finish(kill=False)
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)

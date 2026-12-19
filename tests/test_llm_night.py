@@ -2,6 +2,7 @@
 
 import json
 import os
+import time
 from pathlib import Path
 from unittest import mock
 
@@ -465,6 +466,25 @@ inner = reply if isinstance(reply, str) else json.dumps(reply, ensure_ascii=Fals
 if mode == "fenced":
     inner = "```json\n" + inner + "\n```"
 
+if mode == "init_sleep":  # S-179: yanıt hiç başlamaz (claude yalnız açılış satırını basar; opencode hiçbir şey)
+    if name == "claude":
+        print(json.dumps({"type": "system", "subtype": "init"}), flush=True)
+    time.sleep(15)
+    sys.exit(0)
+if mode == "slow_start":  # S-179: yanıt hemen başlar, sonra uzun sürer
+    if name == "claude":
+        print(json.dumps({"type": "system", "subtype": "init"}), flush=True)
+        print(json.dumps({"type": "stream_event", "event": {"type": "message_start"}}), flush=True)
+    else:
+        print(json.dumps({"type": "step_start", "sessionID": "oc-fake-1"}), flush=True)
+    time.sleep(1.5)
+    if name == "claude":
+        print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": inner}))
+    else:
+        print(json.dumps({"type": "text", "sessionID": "oc-fake-1", "part": {"type": "text", "text": inner}}))
+        print(json.dumps({"type": "step_finish", "sessionID": "oc-fake-1"}))
+    sys.exit(0)
+
 if name == "claude":
     if mode == "cli_error":
         print(json.dumps({"type": "result", "is_error": True, "result": "Not logged in"}))
@@ -661,9 +681,10 @@ class CLIBackend(VaultCase):
         self.assertEqual(len(cs), 2)
         for c in cs:
             self.assertEqual(c["name"], "claude")
-            self.assertEqual(c["argv"][:5], ["-p", "--output-format", "json", "--restricted", "--strict-mcp-config"])
+            self.assertEqual(c["argv"][:7], ["-p", "--output-format", "stream-json", "--verbose",
+                                              "--include-partial-messages", "--restricted", "--strict-mcp-config"])
             self.assertNotIn("--bare", c["argv"])
-            self.assertEqual(c["argv"][5:7], ["--model", "haiku"])
+            self.assertEqual(c["argv"][7:9], ["--model", "haiku"])
             self.assertEqual(c["env"]["BELLEK_KANCA"], "0")
 
     def test_stage1_farkli_and_low_confidence_skip_stage2(self):
@@ -758,22 +779,49 @@ class CLIBackend(VaultCase):
         self.assertLessEqual(len(self.calls()), 2, "run_llm + run_card toplam CLI çağrısı tavanı aşmamalı")
 
     def test_cli_timeout_from_env_used_in_subprocess(self):
-        seen_timeouts: list[float] = []
-        real_run = llm._run_cli_proc
+        # S-179: BELLEK_LLM_TIMEOUT ilk yanıt süresidir; yanıt başladıktan sonraki güvenlik tavanı ayrı.
+        seen: list[tuple[float, float]] = []
+        real_run = llm._run_cli_stream
 
-        def spy(cmd, cwd, env, timeout):
-            seen_timeouts.append(timeout)
-            return real_run(cmd, cwd, env, timeout)
+        def spy(cmd, cwd, env, first, total, started=None):
+            seen.append((first, total))
+            return real_run(cmd, cwd, env, first, total, started)
 
         env = {**self.env, "BELLEK_LLM_ZINCIR": "opencode:turker/m, claude:sonnet",
-               "BELLEK_LLM_TIMEOUT": "300",
+               "BELLEK_LLM_TIMEOUT": "300", "BELLEK_LLM_MAX_TIMEOUT": "",
                "FAKE_CLI_REPLY": json.dumps({"etiket": "farkli", "guven": 0.9})}
         with mock.patch.dict(os.environ, env, clear=False), \
-                mock.patch.object(llm, "_run_cli_proc", side_effect=spy):
+                mock.patch.object(llm, "_run_cli_stream", side_effect=spy):
             cfg = llm.load_config()
             self.assertTrue(cfg.cli)
             self.assertEqual(cfg.timeout, 300.0)
+            self.assertEqual(cfg.max_timeout, float(C.get("llm_cli_max_seconds")))
             llm.judge(cfg, A, B)
-        self.assertEqual(seen_timeouts, [300.0])
+        self.assertEqual(seen, [(300.0, float(C.get("llm_cli_max_seconds")))])
+
+    def test_s179_yanit_basladiysa_ilk_sureden_uzun_beklenir(self):
+        for cli_name in ("opencode", "claude"):
+            env = {**self.env, "FAKE_CLI_MODE": "slow_start",
+                   "FAKE_CLI_REPLY": json.dumps({"etiket": "farkli", "guven": 0.9})}
+            with mock.patch.dict(os.environ, env, clear=False):
+                cfg = llm.Config(cli=cli_name, timeout=0.5, max_timeout=30)
+                v = llm.judge(cfg, A, B)
+            self.assertEqual(v.outcome, "keep", (cli_name, v))
+
+    def test_s179_yanit_baslamazsa_ilk_surede_kesilir(self):
+        for cli_name in ("opencode", "claude"):
+            env = {**self.env, "FAKE_CLI_MODE": "init_sleep"}
+            with mock.patch.dict(os.environ, env, clear=False):
+                cfg = llm.Config(cli=cli_name, timeout=0.5, max_timeout=30)
+                t0 = time.monotonic()
+                with self.assertRaises(llm.LLMUnavailable) as cm:
+                    llm.decide(cfg, A, B)
+            self.assertLess(time.monotonic() - t0, 10, cli_name)
+            self.assertIn("ilk yanıt", str(cm.exception), cli_name)
+
+    def test_s179_max_timeout_env(self):
+        env = {**self.env, "BELLEK_LLM_CLI": "opencode", "BELLEK_LLM_MAX_TIMEOUT": "900"}
+        with mock.patch.dict(os.environ, env, clear=False):
+            self.assertEqual(llm.load_config().max_timeout, 900.0)
 
 
