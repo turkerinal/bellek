@@ -2945,6 +2945,11 @@ def cmd_devret(args) -> int:
     except devir.DevirError as e:
         print(f"bellek devret: {e}", file=sys.stderr)
         return 2
+    atlanan = _engelli_hedefler(args, targets)
+    if atlanan is None:
+        return 2
+    targets = [t for t in targets if t not in {a["to"] for a in atlanan}]
+    args._atlanan = atlanan
     cwd = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
     err = _codex_kasa_disi(root, cwd)
     if err:
@@ -2975,6 +2980,37 @@ def cmd_devret(args) -> int:
                   f"model {model} · {res.seconds:.0f} sn · kayıt {rec or '-'} · iş {res.extra.get('is') or '-'} · "
                   f"sürdür: {cont}{warn}")
     return 0 if res.ok else 1
+
+
+def _engelli_hedefler(args, targets: list[str]) -> list[dict] | None:
+    """S-174: kotası dolan/girişi düşen hedef `hepsi`de atlanır (liste döner); açıkça seçilen hedef çalışır, yalnız
+    uyarılır. Bütün hedefler engelliyse None (çağıran 2 ile çıkar)."""
+    from .hosts import devir_is
+    try:
+        eng = devir_is.engeller()
+    except OSError:
+        return []
+    if not eng:
+        return []
+    hepsi = [t.strip() for t in args.to.split(",") if t.strip()] == ["hepsi"]
+    out = []
+    for t in targets:
+        rec = eng.get(t)
+        if not rec:
+            continue
+        ozet = (rec.get("ozet") or "")[:120]
+        if hepsi:
+            out.append({"to": t, "engel": rec["engel"], "is": rec["id"], "bitis": rec.get("bitis"), "ozet": ozet})
+            print(f"bellek devret: {t} atlandı ({rec['engel']}, {rec.get('bitis')}: {ozet}); yine de denemek için "
+                  f"--to {t}", file=sys.stderr)
+        else:
+            print(f"bellek devret: uyarı: {t} son devirde {rec['engel']} engeline takıldı ({rec.get('bitis')}: "
+                  f"{ozet})", file=sys.stderr)
+    if hepsi and len(out) == len(targets):
+        print("bellek devret: bütün hedefler atlandı (kota/giriş); listeyi açıkça verin ya da sonra deneyin",
+              file=sys.stderr)
+        return None
+    return out
 
 
 def _devam_isi_denetle(args, rec: dict | None) -> str | None:
@@ -3063,7 +3099,9 @@ def _devret_suru(args, root: Path, targets: list[str], task: str, cwd: Path) -> 
         print("bellek devret: sürüde --devam yok (her hedefin oturumunu ayrı sürdürün)", file=sys.stderr)
         return 2
     try:
-        models = _suru_modelleri(args.model, targets + ([args.hakem] if args.hakem else []))
+        # Atlanan hedefin (S-174) modeli de geçerli sayılır: kullanıcı onu `hepsi` için vermişti.
+        atlanan = [a["to"] for a in getattr(args, "_atlanan", [])]
+        models = _suru_modelleri(args.model, targets + atlanan + ([args.hakem] if args.hakem else []))
     except ValueError as e:
         print(f"bellek devret: {e}", file=sys.stderr)
         return 2
@@ -3088,7 +3126,7 @@ def _devret_suru(args, root: Path, targets: list[str], task: str, cwd: Path) -> 
                      f"efor {res.extra.get('efor') or '-'} · "
                      f"{res.seconds:.0f} sn · kayıt {rec or '-'} · sürdür: {cont}\n{res.text}")
     tamam = sum(r.ok for r in sonuclar)
-    d = {"suru": items, "ok": tamam == len(sonuclar), "tur": args.tur}
+    d = {"suru": items, "ok": tamam == len(sonuclar), "tur": args.tur, "atlanan": getattr(args, "_atlanan", [])}
     alt = f"\n\n— sürü {sonuclar[0].source} → {', '.join(targets)} · {args.tur} tur · {tamam}/{len(sonuclar)} tamam"
     if args.hakem:
         try:
