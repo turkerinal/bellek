@@ -259,7 +259,8 @@ def dogrula_anahtar(root: Path, a: str, kod: str | None, simdi: float | None = N
     girilen = str(kod).strip()
     sonuc = "yanlis"
     if len(girilen) == 4 and girilen.isdigit() and hmac.compare_digest(_ozet(d["tuz"], girilen), d["ozet"]):
-        if kullanici_yazdi(str(d.get("host") or ""), str(d.get("oturum") or ""), girilen, float(d.get("verildi", 0))):
+        if d.get("kullanici_teyit") is True or kullanici_yazdi(
+                str(d.get("host") or ""), str(d.get("oturum") or ""), girilen, float(d.get("verildi", 0))):
             p.unlink(missing_ok=True)
             return "tamam"
         sonuc = "yazilmadi"
@@ -269,6 +270,33 @@ def dogrula_anahtar(root: Path, a: str, kod: str | None, simdi: float | None = N
         return "iptal"
     _yaz(p, d)
     return sonuc
+
+
+def teyit_et(root: Path, kod: str, simdi: float | None = None) -> int:
+    """Kanca yolu (S-167 ek 4): kanca, `bellek iste --kod NNNN` ya da `BELLEK_ONAY_KODU=NNNN` içeren komutu çalışmadan
+    önce görür ve CLI'ın korumalı alanının (agy sandbox) DIŞINDA çalışır. Kodu tutan ve kullanıcının kendi mesajında
+    yazdığı bekleyen isteklere `kullanici_teyit` işareti koyar; korumalı alandaki motor kullanıcı kaydını okuyamasa da
+    onay geçer. Deneme saymaz, isteği tüketmez. Dönüş: işaretlenen istek sayısı."""
+    simdi = time.time() if simdi is None else simdi
+    girilen = str(kod).strip()
+    if len(girilen) != 4 or not girilen.isdigit():
+        return 0
+    n = 0
+    try:
+        yollar = sorted(dizin(root).glob("*.json"))
+    except OSError:
+        return 0
+    for p in yollar:
+        d = _oku(p)
+        if d is None or d.get("bitis", 0) < simdi or d.get("kullanici_teyit") is True:
+            continue
+        if not hmac.compare_digest(_ozet(str(d.get("tuz", "")), girilen), str(d.get("ozet", ""))):
+            continue
+        if kullanici_yazdi(str(d.get("host") or ""), str(d.get("oturum") or ""), girilen, float(d.get("verildi", 0))):
+            d["kullanici_teyit"] = True
+            _yaz(p, d)
+            n += 1
+    return n
 
 
 def telegram_onayla(root: Path, a: str) -> bool:

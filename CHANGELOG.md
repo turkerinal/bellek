@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.111.1 — 2026-12-19
+
+- **agy: a code you typed is accepted without agy's own "Run this command?" prompt.** agy runs commands in its
+  sandbox, which cannot read agy's history file outside the workspace, so bellek could not see that you typed the
+  code; the agent then asked to bypass the sandbox and agy asked you again (measured live). The hook, which runs
+  outside the sandbox, now checks the code against your own message when it sees `bellek iste --kod NNNN` or
+  `BELLEK_ONAY_KODU=NNNN`, and marks the pending request; the engine accepts that mark. Same for every CLI. A wrong
+  code or one you did not type marks nothing.
+- agy keeps "always allow" grants only in global files (`~/.gemini/...`); no vault-level grant is added.
+
 ## 0.111.0 — 2026-12-19
 
 One approval method for every agent CLI (S-167, addendum 3).

@@ -382,6 +382,7 @@ def handle(host: str, root: Path, payload: dict, event: str | None, now: str) ->
     ev = event or payload.get("hook_event_name")
     if ev == "PreToolUse":
         payload = _clean(payload)
+        _kod_teyit(root, payload)
         return _ekran_kodu(host, root, payload, _pre_tool(host, root, payload, now))
     if _kanca_sessiz() or _tasinmis(root):
         return ""
@@ -800,6 +801,29 @@ def _otonom_gecer(root: Path, script: str, cwd: str, now: str) -> bool:
     except Exception as e:  # noqa: BLE001
         print(f"bellek: otonom geçiş hesaplanamadı: {type(e).__name__}: {e}", file=sys.stderr)
         return False
+
+
+_KOD_RE = re.compile(r"(?:--kod[ =]+|BELLEK_ONAY_KODU=)['\"]?(\d{4})(?!\d)")
+
+
+def _kod_teyit(root: Path, payload: dict) -> None:
+    """S-167 ek 4: onay kodu taşıyan bellek komutunu çalışmadan önce görür; kod kullanıcının kendi mesajındaysa bekleyen
+    isteği işaretler (`ekrankod.teyit_et`). Kanca CLI'ın korumalı alanı dışında çalışır; korumalı alandaki komut
+    kullanıcı kaydını okuyamasa da onay geçer (agy sandbox'ında ölçüldü, 2026-12-19). Arıza onayı vermez, yalnız geçer."""
+    try:
+        from ..shellgate import command_text
+        ti = payload.get("tool_input")
+        cmd = command_text(ti) if isinstance(ti, dict) else None
+        if not cmd or "bellek" not in cmd:
+            return
+        kodlar = set(_KOD_RE.findall(cmd))
+        if not kodlar or len(kodlar) > 2:
+            return
+        from .. import ekrankod
+        for kod in kodlar:
+            ekrankod.teyit_et(root, kod)
+    except Exception:  # noqa: BLE001 — teyit yalnız kolaylıktır; motor yine kendisi doğrular
+        pass
 
 
 def _ekran_kodu(host: str, root: Path, payload: dict, out: str) -> str:
