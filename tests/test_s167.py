@@ -135,8 +135,9 @@ class KapiKodu(Kayitli):
         kod = self.kod(self.pre())
         self.yaz("claude", kod)
         self.assertEqual(self.calistir(kod), 0)
-        with self.assertRaises(iste.IsteError):
-            self.calistir(kod)
+        with mock.patch("subprocess.run") as run, mock.patch("sys.stderr", io.StringIO()):
+            self.assertEqual(self.calistir(kod), 0)  # "zaten yapıldı": tek kullanımlık, komut ikinci kez çalışmaz
+        run.assert_not_called()
 
     def test_kodsuz_cagri_bekler(self):
         self.pre()
@@ -156,6 +157,7 @@ class KapiKodu(Kayitli):
         self.assertIn("--telegram-bekle", popen.call_args.args[0])
         self.assertIn("iste --onay-bekle", neden)
         self.assertIn("in the foreground", neden)
+        self.assertIn("visible reply text", neden)
         self.assertIn("or approve on Telegram", neden)
 
     def test_yonergedeki_komut_birebir_eslesir(self):
@@ -196,10 +198,32 @@ class KapiKodu(Kayitli):
             self.calistir(bekle=True, bekle_sn=2.5)
         run.assert_not_called()
 
-    def test_kapanan_istekte_bekleme_2_ile_biter(self):
+    def test_tamamlanan_istek_ikinci_cagride_zaten_yapildi_der(self):
+        # Canlı gözlem (2026-12-19, Codex ve OpenCode): bekleme kodu yakalayıp komutu çalıştırdı, ajan bir de `--kod`
+        # verdi; "bekleyen istek yok, doğrudan çalıştır" yerine "zaten yapıldı" (0) almalı, komut ikinci kez çalışmaz.
         kod = self.kod(self.pre())
         self.yaz("claude", kod)
         self.assertEqual(self.calistir(kod), 0)
+        err = io.StringIO()
+        with mock.patch("subprocess.run") as run, mock.patch("sys.stderr", err):
+            self.assertEqual(self.calistir(kod), 0)
+            self.assertEqual(self.calistir(bekle=True, bekle_sn=1), 0)
+        run.assert_not_called()
+        self.assertIn("zaten onaylandı", err.getvalue())
+
+    def test_yeni_kod_tamamlandi_izini_siler(self):
+        kod = self.kod(self.pre())
+        self.yaz("claude", kod)
+        self.assertEqual(self.calistir(kod), 0)
+        yeni = self.kod(self.pre())
+        with mock.patch("subprocess.run") as run, self.assertRaises(iste.IsteError):
+            self.calistir(kod if kod != yeni else f"{(int(kod) + 1) % 10000:04d}")
+        run.assert_not_called()
+
+    def test_kapanan_istekte_bekleme_2_ile_biter(self):
+        self.pre()
+        a = ekrankod.anahtar(str(self.repo), iste._coz([KOMUT])[1])
+        ekrankod.dizin(self.root).joinpath(f"{a}.json").unlink()
         with self.assertRaises(iste.IsteError):
             self.calistir(bekle=True, bekle_sn=1)
 
@@ -212,7 +236,7 @@ class KapiKodu(Kayitli):
             a = ekrankod.anahtar(str(self.repo), iste._coz([KOMUT])[1])
             ekrankod.telegram_onayla(self.root, a)
             self.assertEqual(cli.main(argv), 0)
-            self.assertEqual(cli.main(argv), 2)
+            self.assertEqual(cli.main(argv), 0)  # zaten yapıldı: komut ikinci kez çalışmaz
 
     def test_kaydi_bilinmeyen_hostta_kod_yok(self):
         out = hook.handle("hermes", self.root, {"hook_event_name": "PreToolUse", "session_id": "h",

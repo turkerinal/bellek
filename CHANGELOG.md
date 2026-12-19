@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.112.1 — 2026-12-19
+
+Live test of 0.112.0 in all four CLIs (Claude Code, OpenCode, agy, Codex): a Telegram approval and a code typed
+while the agent waited both ran the command, in every CLI. Two fixes from what was seen:
+
+- **A finished request is remembered for 10 minutes.** After the wait caught the typed code and ran the command,
+  Codex and OpenCode also ran `iste --kod` and were told "no pending request, run the command directly", which could
+  lead a model to try again. Now a second `--kod` or `--onay-bekle` call for the same request says it was already
+  approved and run, and exits 0 without running anything. A new gate stop for the same command starts a new request.
+- **The code must be shown as visible reply text before waiting.** Claude Code's model wrote it only in its thinking,
+  and agy started waiting before showing it; the instruction now says so explicitly.
+
 ## 0.112.0 — 2026-12-19
 
 One way to wait for an approval, the same in every agent CLI (S-167, addendum 6).

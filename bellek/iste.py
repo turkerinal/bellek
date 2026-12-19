@@ -123,6 +123,10 @@ def calistir(argv: list[str], cwd: str, vault: Path | None, neden: str | None, n
     ekran = None
     if h["duzey"] != duzey.ONAYSIZ and vault is not None and not (otonom.kapsar(h["duzey"], vault) and kod is None):
         ekran = ekrankod.dogrula(vault, cwd, h["betik"], kod)
+        if ekran == "yok" and (kod is not None or bekle) and ekrankod.tamamlandi(vault, ekrankod.anahtar(cwd, h["betik"])):
+            print("bellek iste: bu istek zaten onaylandı ve komut çalıştırıldı (bekleme turu ya da önceki çağrı); "
+                  "bir şey yapma, komutu yeniden çalıştırma", file=sys.stderr)
+            return 0
         if bekle and kod is None and ekran in ("bekliyor", "yok"):
             # S-167 ek 6, bütün CLI'larda aynı: ajan bunu ÖN PLANDA çalıştırır; tek tur en çok `BEKLE_TUR` sn (her
             # CLI'ın komut süre sınırının altında). Telegram onayı ya da kullanıcının sohbete yazdığı kod gelirse komut
