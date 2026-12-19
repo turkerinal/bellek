@@ -82,6 +82,10 @@ CONSTANTS: dict[str, dict] = {
     # S-73 (0.24.0): İngilizce üstbilgi +253, kural metinleri sıkılaştırıldı, kuyruk (dil kuralı dahil) 1096
     # karakter; kart 8400 kalır: 8400 + 2 + 1096 + 220 = 9718 ≤ 9720 (`hook_output_max_chars`). Vault kökünde kuyruk kısalır.
     "card_budget_chars": {"value": 8400, "class": "BASLANGIC", "ref": "fixture:budget"},
+    # Kart sadeleştirme (2026-12-19): kart HEDEFİ ~4.8k; `card_budget_chars` tavandır. Hedefe sığmayan tercih/kural varsa
+    # kart (yalnız varsayılan bütçede) adım adım tavana kadar büyür: kural kaybı yok, büyüme önce kurallara gider.
+    "card_target_chars": {"value": 4800, "class": "VARSAYILAN", "ref": "test:test_kart_sade.Butce"},
+    "card_grow_step_chars": {"value": 600, "class": "VARSAYILAN", "ref": "test:test_kart_sade.Butce"},
     # S-154: karta sığmayan tercih/ders ilk mesajın kanca çıktısıyla gelir (tavan olay başınadır): bu pay + tur başı
     # arama bütçesi (3500) + bildirimler kanca tavanının altında kalır. Artanı sonraki mesajlara kalır.
     "card_overflow_chars": {"value": 3500, "class": "VARSAYILAN", "ref": "test:test_kartozet.KartDisi"},
@@ -153,11 +157,17 @@ CONSTANTS: dict[str, dict] = {
     # (~90 sorgu/gün ölçüldü, 2026-11-15: ≈3 yıl).
     "recall_log_max_rows": {"value": 100000, "class": "VARSAYILAN", "ref": "test:test_coverage.RecallLogReason"},
     # --- kart ---
-    "card_recent_episodes": {"value": 3, "class": "VARSAYILAN", "ref": "PROVISIONAL"},
+    "card_recent_episodes": {"value": 2, "class": "VARSAYILAN", "ref": "test:test_kart_sade.Gecmis"},
+    # Kart sadeleştirme: bu kadar günden eski karar/oturum kartta yer tutmaz; her bölümün en yenisi yaşından bağımsız
+    # kalır (uzun aradan sonra açılan projede son bağlam görünsün). Hepsi `bellek recall`/`recap` ile erişilir.
+    "card_history_max_days": {"value": 21, "class": "VARSAYILAN", "ref": "test:test_kart_sade.Gecmis"},
+    # Kart sadeleştirme: kapsam dışı, bu cihaza atanmamış açık iş yalnız vadesi geçmişse ya da bu kadar gün içindeyse
+    # kartta; ötekiler tek sayı satırına iner (`bellek task list`).
+    "card_task_soon_days": {"value": 7, "class": "VARSAYILAN", "ref": "test:test_kart_sade.Isler"},
     # İkinci denetim 2026-12-12: vadesiz açık iş bu kadar gün hiç güncellenmediyse kartta yaşıyla işaretlenir; ajan
     # kullanıcıya hâlâ geçerli mi diye sorabilir (canlıda 25 günlük ve aslında yapılmış işler kartı dolduruyordu).
     "card_stale_task_days": {"value": 14, "class": "VARSAYILAN", "ref": "test:test_kart_s2.BayatIs"},
-    "card_recent_decisions": {"value": 5, "class": "VARSAYILAN", "ref": "PROVISIONAL"},
+    "card_recent_decisions": {"value": 3, "class": "VARSAYILAN", "ref": "test:test_kart_sade.Gecmis"},
     # S-65: karar/oturum satırının karttaki tavanı (kimlik korunur, kesme ` […]` ile görünür; tam metin
     # `bellek show <id>`'de). Tercih ve ders satırları tavanlanmaz: ajan kuralı bütün görmeli.
     "card_line_max_chars": {"value": 260, "class": "VARSAYILAN", "ref": "test:test_recall_inject.CardOrderAndCap"},

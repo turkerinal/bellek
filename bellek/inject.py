@@ -13,7 +13,7 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from . import audit
@@ -99,6 +99,7 @@ class Card:
     attention_omitted: bool = False  # S-106: bekleyen dikkat bütçe yüzünden düştü
     rules_omitted: list[str] = field(default_factory=list)  # S-154: sığmayan tercih/ders (ilk mesajla gelir)
     sync_error: str = ""  # Kural 3: tekrarlayan senkron hatası (ERROR; taşma/dikkat=false ile düşmez)
+    urgent_omitted: list[str] = field(default_factory=list)  # sığmayan acil iş (bu cihaza, gecikmiş, vadesi yakın)
 
     @property
     def returned(self) -> int:
@@ -569,12 +570,58 @@ def _reply_language(root: Path, conn, rows: list, labels: dict) -> tuple[str, st
     return REPLY_LANGUAGE_LINE.format(lang=f'"{text}"', ref=ref), rec["id"] if text == full else None
 
 
+# Kart sadeleştirme (2026-12-19): kapsam dışı, bu cihaza atanmamış, vadesi uzak ya da vadesiz işler ve başka cihaza
+# bırakılmış işler kartta tek sayı satırına iner; tam liste `bellek task list`.
+OTHER_TASKS_LINE = "Other open tasks not shown: {n}{baska} — list them with `./bellek task list`."
+
+
 def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int | None = None, conn=None,
                session_key: str | None = None, short_ids: bool | None = None,
                now: str | None = None, record_omitted: bool = True, acik_isler: bool = True) -> Card:
     """`acik_isler=False`: devredilen oturum (S-173); alt ajan yalnız verilen görevi yapar, kullanıcının açık işleri
-    kartta yer tutmaz ve onu başka işe yöneltmez. Görevle ilgili iş tur başı recall'la yine gelir."""
-    budget = C.get("card_budget_chars") if budget is None else budget
+    kartta yer tutmaz ve onu başka işe yöneltmez. Görevle ilgili iş tur başı recall'la yine gelir.
+
+    Kart sadeleştirme: `budget` verilmezse kart `card_target_chars` hedefiyle kurulur; sabit not, tercih ya da kural
+    sığmadıysa bütçe `card_grow_step_chars` adımlarla `card_budget_chars` tavanına kadar büyür (kural kaybı yok).
+    Sabit notların özet payı her zaman tavandan hesaplanır: devir kartı hedef bütçede kısalmaz."""
+    ts = now or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    kw = dict(agent=agent, session_key=session_key, short_ids=short_ids, now=ts, acik_isler=acik_isler)
+    own = conn is None
+    if own:
+        conn = index.connect(root)
+    try:
+        if budget is not None:
+            card = _build_card(root, scope, budget=budget, conn=conn, **kw)
+        else:
+            cap = C.get("card_budget_chars")
+            b = min(C.get("card_target_chars"), cap)
+            while True:
+                card = _build_card(root, scope, budget=b, pin_budget=cap, conn=conn, **kw)
+                if b >= cap or not _should_grow(card):
+                    break
+                b = min(cap, b + max(1, C.get("card_grow_step_chars")))
+    finally:
+        if own:
+            conn.close()
+    if card.attention_omitted and record_omitted:
+        audit.count(root, ts, "omitted_total", where="card:dikkat")
+    return card
+
+
+def _should_grow(card: Card) -> bool:
+    """Hedef bütçe yetmedi mi: sabit not/tercih/kural ya da acil iş sığmadı, veya açık iş/karar/oturum bölümü adayı
+    olduğu hâlde TEK öğesini (tabanını) gösteremedi. Büyüme yalnız bunlar için; geri kalan "+N" satırında kalır."""
+    sec = card.sections
+    if card.urgent_omitted or any(sec.get(n, {}).get("omitted") for n in _PRIORITY_SECTIONS):
+        return True
+    return any(sec.get(n, {}).get("omitted") and not sec[n].get("returned")
+               for n in ("Açık işler", *HISTORY_SECTIONS))
+
+
+def _build_card(root: Path, scope: str, *, budget: int, conn, agent: str | None = None, pin_budget: int | None = None,
+                session_key: str | None = None, short_ids: bool | None = None,
+                now: str | None = None, acik_isler: bool = True) -> Card:
+    pin_budget = budget if pin_budget is None else max(budget, pin_budget)
     ts = now or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if short_ids is None:
         short_ids = short_ids_enabled(root)
@@ -636,8 +683,37 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
         hedefler = {r["id"]: baglam.hedef(r) for r in buckets["Açık işler"]}
         _sira = {"bu": 0, None: 1, "baska": 2}
         buckets["Açık işler"].sort(key=lambda r: (_sira[hedefler[r["id"]]], (r["due"] or "9999")[:10], r["id"]))
+        # Kart sadeleştirme: kartta yalnız bu oturumla ilgili iş kalır — bu cihaza bırakılan, kapsamın kendi işi, vadesi
+        # geçmiş ya da `card_task_soon_days` içinde olan. Başka cihaza bırakılan iş (vadesi geçmiş olsa da) o cihazındır.
+        # Ötekiler tek sayı satırına iner (OTHER_TASKS_LINE); candidates/omitted muhasebesinde sayılır.
+        try:
+            soon = (date.fromisoformat(ts[:10]) + timedelta(days=C.get("card_task_soon_days"))).isoformat()
+        except ValueError:
+            soon = ""
+
+        def _ilgili(r) -> bool:
+            h = hedefler[r["id"]]
+            if h == "baska":
+                return False
+            if h == "bu" or r["scope"] == scope:
+                return True
+            d = (r["due"] or "")[:10]
+            return bool(d and soon and d <= soon)
+
+        def _acil(r) -> bool:
+            d = (r["due"] or "")[:10]
+            return hedefler[r["id"]] == "bu" or bool(d and soon and d <= soon)
+
+        acil = {r["id"] for r in buckets["Açık işler"] if _ilgili(r) and _acil(r)}
+        diger = [r for r in buckets["Açık işler"] if not _ilgili(r)]
+        buckets["Açık işler"] = [r for r in buckets["Açık işler"] if _ilgili(r)]
+        other_line = ""
+        if diger:
+            n_baska = sum(1 for r in diger if hedefler[r["id"]] == "baska")
+            other_line = OTHER_TASKS_LINE.format(
+                n=len(diger), baska=f" ({n_baska} assigned to other devices)" if n_baska else "")
         # S-74: tavan dışı kalan karar/oturumlar kart metnine girmez ama sayılır (candidates = returned + omitted).
-        sliced = 0
+        sliced = len(diger)
         for name in HISTORY_SECTIONS:
             # Geçerlilik zamanına göre yeniden eskiye (normal yazımda created ile aynı); yalnız kanıtı yenilenen eski
             # kayıt (doktor bakımı, valid_from korunur) "son" sayılmaz. Kararlı sıralama: eşitlikte created sırası.
@@ -646,12 +722,19 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
         # ajan kaydının ardına düşer; her biri kendi yenilik sırasında kalır (kararlı sıralama). Yoksa birkaç otomatik
         # kayıt `card_recent_episodes` tavanını doldurup gerçek oturum notunu karttan itiyordu.
         buckets["Son oturumlar"].sort(key=lambda r: r["authored_by"] == "hook")
+        # Kart sadeleştirme: `card_history_max_days`ten eski karar/oturum düşer; bölümün en yenisi yaşından bağımsız kalır.
+        for name in HISTORY_SECTIONS:
+            b = buckets[name]
+            keep = b[:1] + [r for r in b[1:]
+                            if (_gun_farki(r["valid_from"] or r["created"], ts[:10]) or 0) <= C.get("card_history_max_days")]
+            sliced += len(b) - len(keep)
+            buckets[name] = keep
         for name, key in (("Son kararlar", "card_recent_decisions"), ("Son oturumlar", "card_recent_episodes")):
             sliced += max(0, len(buckets[name]) - C.get(key))
             buckets[name] = buckets[name][: C.get(key)]
         buckets["Sabit notlar"].sort(key=lambda r: r["path"])
         n_pin = len(buckets["Sabit notlar"]) or 1
-        pin_limit = pin_limit_chars(budget, n_pin)
+        pin_limit = pin_limit_chars(pin_budget, n_pin)
         candidates = sum(len(v) for v in buckets.values()) + sliced
         head = f"{HEADER}\nscope: {scope}"
         lang_line, lang_id = _reply_language(root, conn, rows, labels)
@@ -700,7 +783,7 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
             head += "\n" + jobs
         if not buckets["Kullanıcı ve tercihler"] and not buckets["Sabit notlar"]:
             head += "\n" + onboarding(session_key)
-        used = len(head) + 1 + (len(tline) + 2 if tline else 0)
+        used = len(head) + 1 + (len(tline) + 2 if tline else 0) + (len(other_line) + 2 if other_line else 0)
         title_paid: set[str] = set()
         chosen: dict[str, list[tuple[str, str]]] = {name: [] for name, _ in SECTIONS}
         pending: dict[str, list] = {name: list(buckets[name]) for name, _ in SECTIONS}
@@ -749,7 +832,8 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
         for name, share in SECTIONS:
             cap = int(avail * share)
             if name == SECTIONS[0][0]:
-                cap = min(cap, PIN_SHARE_MAX)
+                # Sabit not (devir kartı) payı tavan bütçeden: hedef bütçede küçülmez; sığmayan kural kartı büyütür.
+                cap = min(int(max(avail, pin_budget - used) * share), PIN_SHARE_MAX, max(0, budget - used))
             if name in HISTORY_SECTIONS and pending[name]:
                 head_cost = len(_line(pending[name][0], pin_limit, labels.get(pending[name][0]["id"]), ts[:10])) + 1 \
                     + len(SECTION_TITLES[name]) + 5
@@ -791,6 +875,8 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
             for name, _ in SECTIONS:
                 if name == "Açık işler" and tline:
                     parts.append(tline)
+                if name == "Açık işler" and other_line:
+                    parts.append(other_line)
                 n_om = sum(len(uyeler(r["id"])) for r in pending[name])
                 omitted += n_om
                 sections[name] = {"returned": sum(len(uyeler(i)) for i, _ in chosen[name]), "omitted": n_om}
@@ -835,8 +921,6 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
             # S-65: özgün satır geri kuyruğa konur; sahte {"id": nid} 2. turda satırı yeniden kurardı.
             pending[victim].insert(0, row_of[nid])
             text, items, omitted, sections = render()
-        if attention_omitted and record_omitted:
-            audit.count(root, ts, "omitted_total", where="card:dikkat")
         return Card(
             text, items, candidates, omitted + sliced, sections, topics,
             attention=attn_cand if include_attention else "",
@@ -844,6 +928,7 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
             rules_omitted=[u for n in ("Kullanıcı ve tercihler", "Kurallar ve dersler") for r in pending[n]
                            for u in uyeler(r["id"])],
             sync_error=sync_shown,
+            urgent_omitted=[r["id"] for r in pending["Açık işler"] if r["id"] in acil],
         )
     finally:
         if own:

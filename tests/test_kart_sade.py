@@ -1,0 +1,145 @@
+"""Kart sadeleştirme: ilgili iş süzgeci, yaşlı geçmiş, hedef bütçe ve kurallar için büyüme."""
+import unittest
+
+from bellek import constants as C
+from bellek import index, inject
+
+from .helpers import NOW, VaultCase, draft
+from .test_cihaz_kart import is_, sahte_cihaz
+
+BUGUN = NOW[:10]  # 2026-11-12
+
+
+def isler_bolumu(text: str) -> str:
+    if "## " + inject.SECTION_TITLES["Açık işler"] not in text:
+        return ""
+    return text.split("## " + inject.SECTION_TITLES["Açık işler"], 1)[1].split("\n## ", 1)[0]
+
+
+class Isler(VaultCase):
+    def setUp(self):
+        super().setUp()
+        with sahte_cihaz():
+            self.w(is_("Proje vadesiz işi", scope="projx"),
+                   is_("Global vadesiz iş"),
+                   is_("Global gecikmiş iş", due="2026-11-01"),
+                   is_("Global yakın iş", due="2026-11-16"),
+                   is_("Global uzak iş", due="2026-12-30"),
+                   is_("Başka cihazın gecikmiş işi", cihaz="cihaz-ornek-b", due="2026-11-02"),
+                   is_("Bu cihazın vadesiz işi", cihaz="cihaz-ornek-a"))
+
+    def card(self, scope="projx", **kw):
+        with sahte_cihaz():
+            return inject.build_card(self.root, scope, now=NOW, short_ids=False, **kw)
+
+    def test_proje_kartinda_yalniz_ilgili_isler(self):
+        card = self.card()
+        sec = isler_bolumu(card.text)
+        for t in ("Proje vadesiz işi", "Global gecikmiş iş", "Global yakın iş", "Bu cihazın vadesiz işi"):
+            self.assertIn(t, sec)
+        self.assertIn("overdue", sec)
+        for t in ("Global vadesiz iş", "Global uzak iş", "Başka cihazın gecikmiş işi"):
+            self.assertNotIn(t, card.text)
+        self.assertIn(inject.OTHER_TASKS_LINE.format(n=3, baska=" (1 assigned to other devices)"), card.text)
+        self.assertIn("`./bellek task list`", card.text)
+        # Muhasebe: gizlenen işler candidates = returned + omitted dengesinde sayılır.
+        self.assertEqual(card.candidates, card.returned + card.omitted_budget)
+
+    def test_global_kartta_kapsamin_kendi_isi_kalir(self):
+        text = self.card("global").text
+        self.assertIn("Global vadesiz iş", text)
+        self.assertNotIn("Başka cihazın gecikmiş işi", text)
+        self.assertIn(inject.OTHER_TASKS_LINE.format(n=1, baska=" (1 assigned to other devices)"), text)
+
+    def test_devredilen_oturumda_is_satiri_yok(self):
+        text = self.card(acik_isler=False).text
+        self.assertNotIn("Other open tasks", text)
+        self.assertEqual(isler_bolumu(text), "")
+
+    def test_acil_is_baski_altinda_karti_buyutur(self):
+        long_rule = " ".join(["kural"] * 40)
+        self.w(*[draft(f"Tercih {i}: {long_rule}", kind="preference") for i in range(22)], now=NOW)
+        card = self.card()
+        self.assertEqual(card.urgent_omitted, [])
+        self.assertEqual(card.rules_omitted, [])
+        self.assertIn("Global gecikmiş iş", card.text)
+        self.assertLessEqual(len(card.text), C.get("card_budget_chars"))
+
+
+class Gecmis(VaultCase):
+    def test_tavan_ve_yas_suzgeci(self):
+        for i in range(5):
+            self.w(draft(f"Yeni karar {i}", kind="decision"), now=f"2026-11-0{i + 5}T00:00:00Z")
+        for i in range(4):
+            self.w(draft(f"Oturum {i}", kind="episode"), now=f"2026-11-0{i + 5}T00:00:00Z")
+        card = inject.build_card(self.root, "global", now=NOW, short_ids=False)
+        self.assertEqual(card.sections["Son kararlar"]["returned"], C.get("card_recent_decisions"))
+        self.assertEqual(card.sections["Son oturumlar"]["returned"], C.get("card_recent_episodes"))
+        self.assertIn("Yeni karar 4", card.text)
+        self.assertNotIn("Yeni karar 1", card.text)
+
+    def test_eski_gecmisten_yalniz_en_yenisi(self):
+        for i in range(3):
+            self.w(draft(f"Eski karar {i}", kind="decision"), now=f"2026-09-0{i + 1}T00:00:00Z")
+        self.w(draft("Eski oturum", kind="episode"), now="2026-08-01T00:00:00Z")
+        card = inject.build_card(self.root, "global", now=NOW, short_ids=False)
+        self.assertIn("Eski karar 2", card.text, "bölümün en yenisi yaşından bağımsız kalır")
+        self.assertNotIn("Eski karar 1", card.text)
+        self.assertIn("Eski oturum", card.text)
+        self.assertEqual(card.candidates, card.returned + card.omitted_budget)
+
+
+class Butce(VaultCase):
+    DEVIR = ("# Devir kartı\n\n## 2026-11-12 son durum\n\n" + "Yapılan iş ve sıradaki adım ayrıntısı. " * 40
+             + "\n\n## 2026-11-01 eski\n\neski kart\n")
+
+    def pinned(self, name, body):
+        d = self.root / "pinned"
+        d.mkdir(exist_ok=True)
+        (d / name).write_text(body, encoding="utf-8", newline="")
+
+    def test_hedef_butce_ve_sabitler(self):
+        self.assertLessEqual(C.get("card_target_chars"), C.get("card_budget_chars"))
+        self.assertTrue(4000 <= C.get("card_target_chars") <= 5000)
+
+    def test_olagan_kasa_hedefte_kalir(self):
+        self.w(*[draft(f"Tercih {i}: kısa ve net yanıt ver, örnek {i}.", kind="preference") for i in range(8)],
+               *[draft(f"Karar {i}: " + "ayrıntı " * 20, kind="decision") for i in range(6)],
+               *[draft(f"Oturum {i}: " + "olay " * 30, kind="episode") for i in range(6)], now=NOW)
+        card = inject.build_card(self.root, "global", now=NOW)
+        self.assertLessEqual(len(card.text), C.get("card_target_chars"))
+        self.assertEqual(card.rules_omitted, [])
+
+    def test_kural_kaybi_yok_kart_tavana_kadar_buyur(self):
+        long_rule = " ".join(["kural"] * 30)
+        prefs = self.w(*[draft(f"Tercih {i}: {long_rule}", kind="preference") for i in range(25)], now=NOW)
+        self.w(*[draft(f"Karar {i}: " + "ayrıntı " * 20, kind="decision") for i in range(6)], now=NOW)
+        card = inject.build_card(self.root, "global", now=NOW)
+        self.assertEqual(card.rules_omitted, [])
+        self.assertTrue({p.id for p in prefs} <= {i for i, _ in card.items})
+        self.assertGreater(len(card.text), C.get("card_target_chars"))
+        self.assertLessEqual(len(card.text), C.get("card_budget_chars"))
+        self.assertGreaterEqual(card.sections["Son kararlar"]["returned"], 1, "geçmiş tabanı korunur")
+
+    def test_devir_karti_hedef_butcede_kisalmaz(self):
+        self.pinned("devir.md", self.DEVIR)
+        self.w(draft("Kısa yanıt ver.", kind="preference"), now=NOW)
+        index.rebuild(self.root, NOW)
+
+        def doc_line(card):
+            return next(ln for ln in card.text.splitlines() if ln.startswith("- [doc:"))
+
+        hedef = inject.build_card(self.root, "global", now=NOW)
+        tavan = inject.build_card(self.root, "global", now=NOW, budget=C.get("card_budget_chars"))
+        self.assertEqual(doc_line(hedef), doc_line(tavan))
+        self.assertIn("2026-11-12 son durum", doc_line(hedef))
+
+    def test_acik_butce_buyumez(self):
+        self.w(*[draft(f"Tercih {i}: " + "kural " * 30, kind="preference") for i in range(25)], now=NOW)
+        card = inject.build_card(self.root, "global", now=NOW, budget=2000)
+        self.assertLessEqual(len(card.text), 2000)
+        self.assertTrue(card.rules_omitted, "açık bütçe (ekonomik mod) tavanı korur; taşan kural ilk mesajla gelir")
+
+
+if __name__ == "__main__":
+    unittest.main()
