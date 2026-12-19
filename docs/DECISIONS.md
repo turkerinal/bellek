@@ -1638,6 +1638,8 @@ verilir. Git çalışma ağaçları dosyaları ayırır; Git verileri ortaktır 
 klasör ve dal yeniden doğrulanır. Ajanlar başladıktan sonra hata olsa da klasörler korunur. Yönetici, dal farkını ve
 commit edilmemiş dosyaları denetler, karşılıklı inceletir, yerel olarak birleştirir, bütünleşik test yapar. Ardından
 yalnız işi biten temiz alanları `git worktree remove` ile kaldırır. Otomatik birleştirme ve zorla silme yok.
+Dal kontrolü için `--devam dv-…` gerekir; ham oturum kimliği iş kaydına bağlı değildir. Git'in yok saydığı dosyalar
+(ör. yerel test verileri) yeni ağaca taşınmaz. Codex'in `workspace-write` sınırı da commit'i engelleyebilir; canlı ölçülmedi.
 
 Canlı deney: Claude ve agy aynı dosyayı kendi dallarında farklı düzenledi, ana klasör temiz kaldı. agy iş kimliğiyle
 aynı oturumda sürdü; ikinci satır yalnız kendi dosyasına geldi. agy korumalı alanı ortak Git dizinini göremediğini

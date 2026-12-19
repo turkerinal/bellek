@@ -95,8 +95,6 @@ when_to_use: ONLY when the user explicitly asks — "ask/give this to Claude", "
 ---
 <!-- bellek:yerleşik skill -->
 
-# bellek-devir — job handoff between CLIs
-
 Delegate only on request. The other CLI shares the vault. Give it the task, paths, goal and constraints:
 
     ./bellek devret --mode oku --to claude "<review + context>"      # read-only (the default; write it out, see Codex)
@@ -110,11 +108,11 @@ Delegate only on request. The other CLI shares the vault. Give it the task, path
 Read-only swarm: `--to claude,codex` or `--to hepsi` (installed peers except those with recent quota/login errors).
 `--tur 2` adds peer review (roughly twice the calls); `--hakem <cli>` merges answers. Models: `--model claude=haiku,codex=gpt-6.3-astra`.
 
-Parallel edits: use a trusted, clean Git root under `bellek projects dir`; one `--pay` per named target, separate
-branches and folders, shared Git metadata. Resume by job ID. Review commits and pending files (agy may be unable to
-commit), cross-review, merge locally and test together. Remove only finished, clean worktrees after integration.
+Parallel edits: trusted clean Git root under `bellek projects dir`, one `--pay` per target. Separate branches and
+folders share Git metadata; ignored files stay behind. Use `--devam <dv-…>` for branch checks. Cross-review commits
+and pending files (agy or Codex may be unable to commit). Merge locally, test together, then remove finished clean worktrees.
 
-In Codex, use the absolute vault path: `/path/to/vault/bellek devret --mode oku --to …` for network access without a prompt.
+In Codex, use the absolute vault path and this exact order for network access without a prompt: `/path/to/vault/bellek devret --mode oku --to …`.
 Codex requires approval for sandboxed `--mode yaz`, runs peers only in the vault root and requires `--test-output <file>` instead of `--test`.
 `--review` sends only the spec, the git diff and the test output (no conversation, no memory card) to a new read-only
 session and returns BLOCKING / NON-BLOCKING / TESTS MISSING / `VERDICT: PASS|FAIL`; exit 0 only on PASS.
