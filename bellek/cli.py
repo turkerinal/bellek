@@ -2929,7 +2929,7 @@ def cmd_devret(args) -> int:
     if err:
         print(f"bellek devret: {err}", file=sys.stderr)
         return 2
-    if len(targets) > 1 or args.to.strip() == "hepsi":
+    if len(targets) > 1 or "," in args.to or "hepsi" in args.to:  # `hepsi,` tek hedefe düşse de sürüdür (yalnız oku)
         return _devret_suru(args, root, targets, task, cwd)
     if args.tur != 1 or args.hakem:
         print("bellek devret: --tur ve --hakem sürü içindir (--to a,b ya da hepsi)", file=sys.stderr)
@@ -3027,6 +3027,7 @@ def _devret_suru(args, root: Path, targets: list[str], task: str, cwd: Path) -> 
                       "exit_code": res.exit_code, "seconds": round(res.seconds, 1), "record": rec, "continue": cont,
                       **res.extra})
         parts.append(f"## {res.to} · {'tamam' if res.ok else 'BAŞARISIZ'} · model {res.extra.get('model') or '?'} · "
+                     f"efor {res.extra.get('efor') or '-'} · "
                      f"{res.seconds:.0f} sn · kayıt {rec or '-'} · sürdür: {cont}\n{res.text}")
     tamam = sum(r.ok for r in sonuclar)
     d = {"suru": items, "ok": tamam == len(sonuclar), "tur": args.tur}

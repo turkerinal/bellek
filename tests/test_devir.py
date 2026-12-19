@@ -502,9 +502,6 @@ class AyniCli(unittest.TestCase):
                 devir.run("opencode", "x", cwd=Path("."), mode="yaz", allow_self=True)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class Codex(DevirCase):
     """Codex hedefi (`codex exec --json`, canlı biçim 0.179.0) ve Codex'ten devir."""
@@ -584,9 +581,10 @@ class Codex(DevirCase):
     def test_codex_rules_allow_only_read_only_handoff(self):
         from bellek.hosts import install
         kural = install.codex_kurallari(self.root)
-        self.assertIn('["./bellek", "devret", "--mode", "oku"]', kural)
+        self.assertNotIn('"./bellek"', kural)
         kurallar = [ln for ln in kural.splitlines() if ln.startswith("prefix_rule")]
-        self.assertEqual(len(kurallar), 2)
+        self.assertEqual(len(kurallar), 1)
+        self.assertIn(json.dumps(str(self.root / "bellek")), kurallar[0])
         self.assertTrue(all('"--mode", "oku"]' in ln and "yaz" not in ln for ln in kurallar))
         install.install("codex", self.root)
         self.assertEqual((self.root / ".codex" / "rules" / "bellek.rules").read_text(encoding="utf-8"), kural)
@@ -776,3 +774,17 @@ class CodexInceleme(DevirCase):
         self.assertFalse(iki[0].ok)
         self.assertIn("yanit", iki[0].text)
         self.assertEqual(self.calls(), [])
+
+class SuruKacak(DevirCase):
+    def test_trailing_comma_hepsi_stays_swarm(self):
+        # Tek başka CLI kurulu olsa da `hepsi,` sürüdür: --mode yaz reddedilir.
+        with mock.patch("shutil.which", side_effect=lambda t, *a, **k: str(self.bin / t) if t == "claude" else None):
+            self.assertEqual(devir.hedefler("hepsi", "codex"), ["claude"])
+        for spec in ("hepsi,", "claude,"):
+            r = self.cli("devret", "--to", spec, "--mode", "yaz", "x", code=2, env={"CODEX_THREAD_ID": "t1"})
+            self.assertIn("salt okunur", r.stderr)
+        self.assertEqual(self.calls(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
