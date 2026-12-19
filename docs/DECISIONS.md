@@ -1695,3 +1695,20 @@ sonuna `ask` kuralları ekler (`*_send*`, `*-send*`, `*Send*`…). Kullanıcın�
 sorudur (`*_post*` `db_postgres_query`'yi de sorar). RESIDUAL-RISK: adı gönderim fiili taşımayan gönderim aracı ve
 masaüstü denetimi (klavye/tıklamayla gönderim) yakalanmaz. Codex'in kanca eşleyicisi MCP araçlarını kancaya
 yönlendirmez (Codex MCP araç adı doğrulanmadı). *Öldürücü:* `test_mcp_gonderim`.
+
+**S-179 — Gece LLM'inde ilk yanıt süresi; yanıt başladıysa beklenir (0.124.0, 2026-12-20)**
+
+Proje sahibi: "gece llm zaman aşımı süresini 5dk ya çıkar yanıt gelmeye başlarsa bekle mutlaka". Önceki düzen tek bir
+düz süreydi (`BELLEK_LLM_TIMEOUT`): yavaş ama yanıt veren bir hesap (yavaş ücretsiz bir uç nokta) süreyi aşınca yanıtın
+ortasında öldürülüyordu. Karar: opencode ve claude arka uçlarında `BELLEK_LLM_TIMEOUT` artık İLK YANIT süresidir. Bu
+sürede yanıtın başladığını gösteren bir stdout satırı gelmezse ağaç öldürülür ve zincirin sonraki halkasına geçilir.
+Yanıt başladıysa çağrı bitene kadar beklenir; yalnız takılan bir akışa karşı `llm_cli_max_seconds` (7200 sn,
+`BELLEK_LLM_MAX_TIMEOUT`) tavanı vardır (`_proc.run_group_until_response`). Yanıt sinyali: opencode `--format json`
+ilk olayı (`step_start`) sağlayıcı akışı başlayınca basar (ölçüm: açılış dahil 4,4 sn, metin 8,2 sn); claude
+`--output-format stream-json --verbose --include-partial-messages` ile çalışır, açılış `system` satırları sinyal
+sayılmaz, `stream_event`/`assistant`/`result` sayılır (ölçüm: `message_start` 1,0 sn). Son satır yine `result` olduğu
+için ayrıştırıcı değişmedi. agy yanıtı tek parça verdiği için düz süre kalır. `Config.max_timeout` verilmezse eski
+davranış (tek süre) korunur. RESIDUAL-RISK: sağlayıcı akış başlıklarını kuyruk beklerken erken gönderirse `step_start`
+erken gelir ve bekleme tavana kadar uzar; tavanın 2 saat olması gece turunun 10 saatlik sınırına sığar ama birden çok
+takılan çağrı turu kısaltabilir. *Öldürücü:* `test_ilk_yanit`, `test_llm_night.CLIBackend` (`test_s179_*`).
+
