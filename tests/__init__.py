@@ -30,9 +30,10 @@ _os.environ.pop("BELLEK_DEVIR_KAYNAK", None)
 # S-167: onay penceresi kaldırıldı; masaüstü değişkenleri yine de alt süreçlere taşınmaz.
 _os.environ.pop("DISPLAY", None)
 _os.environ.pop("WAYLAND_DISPLAY", None)
-# Claude Code içinden koşulan testler ekran-kodu yoluna (S-167) düşmesin: sonuç koşulan yere bağlı olmasın. Bu yolu
-# sınayan testler CLAUDECODE'u kendileri verir.
-_os.environ.pop("CLAUDECODE", None)
+# S-167: testi başlatan CLI ekran kodu yolunu seçmesin. Ajan testleri kendi ortamını kurar.
+for _key in ("CLAUDECODE", "OPENCODE", "OPENCODE_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SANDBOX",
+             "ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_AGENT"):
+    _os.environ.pop(_key, None)
 _os.environ.pop("BELLEK_ONAY_KODU", None)
 
 # Koşu başına tek geçici kök: tempfile'ın bütün dizinleri (ve TMPDIR'i miras alan alt süreçlerinkiler) bunun altında

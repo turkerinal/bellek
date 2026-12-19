@@ -46,7 +46,7 @@ class WorktreeDevirCase(DevirCase):
         self.proje = projects.projects_dir(self.root) / "ornek-proje"
         self.proje.mkdir(parents=True, exist_ok=True)
         _git(self.proje, "init")
-        (self.proje / "README.md").write_text("baslangic\n", encoding="utf-8")
+        (self.proje / "README.md").write_text("baslangic\n", encoding="utf-8", newline="\n")
         _git(self.proje, "add", "README.md")
         vcs._git(self.proje, "commit", "-m", "ilk", ident=True).check_returncode()
         self.base_sha = _git(self.proje, "rev-parse", "HEAD")
@@ -277,12 +277,12 @@ class WorktreeRedler(WorktreeDevirCase):
 
     def test_kirli_agac_red(self):
         # Takip edilen dosyada commitlenmemiş değişiklik
-        (self.proje / "README.md").write_text("degisti\n", encoding="utf-8")
+        (self.proje / "README.md").write_text("degisti\n", encoding="utf-8", newline="\n")
         self._assert_red(self._base_args())
 
         # Temizle, bu kez takip edilmeyen dosya ekle
         _git(self.proje, "checkout", "--", "README.md")
-        (self.proje / "yeni.txt").write_text("izlenmeyen\n", encoding="utf-8")
+        (self.proje / "yeni.txt").write_text("izlenmeyen\n", encoding="utf-8", newline="\n")
         self._assert_red(self._base_args())
 
 
