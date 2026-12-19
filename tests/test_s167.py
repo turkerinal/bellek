@@ -207,6 +207,66 @@ class KapiKodu(Kayitli):
         self.assertEqual(hook.main(["--host", "claude", "--vault", str(self.root), "--yalniz-kod"]), 0)
 
 
+class KorumaliAlan(Kayitli):
+    """S-167 ek 4: agy komutu sandbox'ta çalıştırır; motor kullanıcı kaydını okuyamaz. Kanca (sandbox dışı) teyit eder."""
+
+    def setUp(self):
+        super().setUp()
+        otonom.yaz(self.root, "dugme")
+
+    def kanca(self, cmd, host="agy"):
+        if host == "agy":
+            veri = {"hookEventName": "PreToolUse", "conversationId": OTURUM["agy"], "cwd": str(self.repo),
+                    "toolCall": {"name": "run_command", "args": {"CommandLine": cmd, "Cwd": str(self.repo)}}}
+            return hook.handle("agy", self.root, veri, "PreToolUse", NOW)
+        return hook.handle(host, self.root, {"hook_event_name": "PreToolUse", "session_id": OTURUM[host],
+                                             "cwd": str(self.repo), "tool_name": "Bash",
+                                             "tool_input": {"command": cmd}}, None, NOW)
+
+    def sandbox(self):
+        return mock.patch.dict(os.environ, {"BELLEK_AGY_HISTORY": str(self.d / "okunamaz.jsonl"),
+                                            "BELLEK_CLAUDE_HISTORY": str(self.d / "okunamaz.jsonl")})
+
+    def test_kanca_teyidiyle_sandboxta_onaylanir(self):
+        import shlex
+        kod = self.kod(self.pre(host="agy"))
+        self.yaz("agy", kod)
+        out = self.kanca(f"/kasa/bellek iste --kod {kod} --neden \"x\" -- {shlex.quote(KOMUT)}")
+        self.assertNotIn('"deny"', out)
+        with self.sandbox():
+            self.assertEqual(self.calistir(kod), 0)
+
+    def test_kullanici_yazmadiysa_kanca_isaretlemez(self):
+        import shlex
+        kod = self.kod(self.pre(host="agy"))
+        self.yaz("agy", "evet")
+        self.kanca(f"./bellek iste --kod {kod} -- {shlex.quote(KOMUT)}")
+        with self.sandbox(), mock.patch("subprocess.run") as run, self.assertRaises(iste.IsteError):
+            self.calistir(kod)
+        run.assert_not_called()
+
+    def test_yanlis_kod_isaretlemez(self):
+        import shlex
+        kod = self.kod(self.pre(host="agy"))
+        yanlis = f"{(int(kod) + 1) % 10000:04d}"
+        self.yaz("agy", yanlis)
+        self.kanca(f"./bellek iste --kod {yanlis} -- {shlex.quote(KOMUT)}")
+        self.assertIsNone(ekrankod.oku(self.root, ekrankod.anahtar(str(self.repo), iste._coz([KOMUT])[1]))
+                          .get("kullanici_teyit"))
+
+    def test_motor_yolu_ortam_degiskeniyle(self):
+        with mock.patch.dict(os.environ, {"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": OTURUM["claude"]}):
+            with self.assertRaises(yetki.EkranKoduGerekli) as e:
+                yetki.ask_consent("bellek — otonom mod", "otonom modu aç", timeout=1, root=self.root,
+                                  baglam={"tur": "otonom", "duzey": "pin"})
+            kod = re.search(r"Onay kodu: (\d{4})", str(e.exception)).group(1)
+            self.yaz("claude", kod)
+            self.kanca(f"BELLEK_ONAY_KODU={kod} ./bellek otonom ac", host="claude")
+            with self.sandbox(), mock.patch.dict(os.environ, {"BELLEK_ONAY_KODU": kod}):
+                self.assertTrue(yetki.ask_consent("bellek — otonom mod", "otonom modu aç", timeout=1, root=self.root,
+                                                  baglam={"tur": "otonom", "duzey": "pin"}))
+
+
 class Terminal(Ortam):
     def soru(self, girdi):
         with mock.patch("bellek.yetki._human_tty", return_value=True), \
