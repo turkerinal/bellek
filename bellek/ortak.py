@@ -1,32 +1,8 @@
-"""CLI'lar arası ortak MCP sunucuları ve skill'ler: OpenCode (OpenChamber), Claude Code ve agy aynı kullanıcı
-eklentilerini görsün.
+"""OpenCode, Claude Code, agy, Codex ve yapılandırılmış Hermes arasında ortak MCP ve skill.
 
-Her CLI MCP ve skill'i kendi ayar dosyasından okur; kullanıcı birine eklediğini ötekilerde bulamaz. Bu modül üç
-tarafın birleşimini çıkarır ve EKSİK olanı ekler. Asla var olan bir girdinin üzerine yazmaz, silmez (yalnız kendi
-kurduğu ve hedefi kaybolmuş skill bağlantılarını temizler); farkı bildirir.
-
-MCP:
-- OpenCode `~/.config/opencode/opencode.json` (`mcp.servers` V2 ya da düz V1), Claude Code `~/.claude.json`
-  `mcpServers` (kullanıcı kapsamı), agy `~/.gemini/config/mcp_config.json` `mcpServers`.
-- Claude'a `claude mcp add-json -s user` ile eklenir (çalışan Claude süreçleri `~/.claude.json`'ı sürekli yeniden
-  yazar; doğrudan yazmak yarışır). OpenCode ve agy dosyası yedek alınıp atomik yazılır.
-- Gizli değer düz metin olarak KOPYALANMAZ. Başlık `{file:~/.secrets/x}` / `{env:X}` başvurusuyla verilmişse
-  (OpenCode biçimi) Claude'a `headersHelper` (`bellek mcp-baslik`), agy'ye stdio köprüsü (`bellek mcp-kopru`) olarak
-  geçer; ikisi de anahtarı her bağlantıda dosyadan okur. Düz metin gizli değer taşıyan sunucu bildirilir, eşitlenmez.
-- OAuth isteyen ve kapalı (disabled) sunucular eşitlenmez: OAuth her CLI'da ayrı giriş ister, kapalı olan
-  kullanıcının bilinçli seçimidir.
-
-Skill:
-- Küresel: Claude Code `~/.claude/skills`, agy `~/.gemini/config/skills` okur; OpenCode `~/.claude/skills` ve
-  `~/.agents/skills`'i de okuduğu için Claude'a eklenen OpenCode'a da gelir. Eksik olana kaynak dizine sembolik
-  bağlantı kurulur (tek kopya; kaynak güncellenince her yerde güncel).
-- Vault (proje kapsamı): Claude `.claude/skills`, agy `.agents/skills` okur; OpenCode üçünü de (`.opencode/skills`).
-- Claude masaüstünün senkronladığı skill'lerden yalnız taşınabilir olanlar (tanımında başka bir host aracına,
-  `mcp__`/bağlayıcıya dayanmayan) alınır; OpenCode'da yasaklanmış skill yayılmaz; `agy` skill'i agy'ye eklenmez.
-- `bellek` önekli skill'leri bellek kurulumu yönetir: dokunulmaz.
-
-Dışlama: `~/.config/bellek/ortak.json` → {"haric_mcp": [...], "haric_skill": [...]}.
-Standart kütüphane dışı bağımlılık yoktur; ağa çıkmaz.
+Eksik kullanıcı tanımları eklenir. Yerel açma/kapama, açık dışlamalar ve farklı tanımlar
+korunur. Claude kapalı sunucuları yalnız kasa kapsamında alır. OAuth hesabı ve düz
+gizli değerler paylaşılmaz. Taşınabilir skill'ler kopyalanmadan bağlanır.
 """
 
 from __future__ import annotations
@@ -41,9 +17,9 @@ import sys
 import time
 from pathlib import Path
 
-from . import _io, skillscan
+from . import ortak_dosya as dosya
 
-HOSTLAR = ("opencode", "claude", "agy")
+HOSTLAR = ("opencode", "claude", "agy", "codex", "hermes")
 KORUNAN_ONEK = "bellek"
 YABANCI_IZLER = ("mcp__", "connector")
 # Başlık/ortam adı bunlardan birini içeriyorsa değeri gizli sayılır.
@@ -67,7 +43,9 @@ def _cfg(cfg: Path | None) -> Path:
 
 def yollar(home: Path | None = None, cfg: Path | None = None) -> dict:
     h, c = _home(home), _cfg(cfg)
-    return {"opencode": c / "opencode" / "opencode.json", "claude": h / ".claude.json",
+    return {"codex": dosya.kok(home, "codex") / "config.toml",
+            "hermes": dosya.kok(home, "hermes") / "config.yaml",
+            "opencode": c / "opencode" / "opencode.json", "claude": h / ".claude.json",
             "agy": h / ".gemini" / "config" / "mcp_config.json", "ayar": c / "bellek" / "ortak.json"}
 
 
@@ -209,11 +187,18 @@ def duz_gizliler(s: dict) -> list[str]:
     for ad, deger in list(s["basliklar"].items()) + list(s["ortam"].items()):
         if GIZLI_AD.search(ad) and deger.strip() and not BASVURU.search(deger):
             out.append(ad)
+    if re.search(r"://[^/]*@|[?&](?:[^=&]*(?:key|token|secret|password|signature))=", s["url"] or "", re.I):
+        out.append("url")
+    if any(re.match(r"^--?(.*(token|password|api[-_]?key|secret|authorization))($|=)", x, re.I)
+           for x in s["argumanlar"]):
+        out.append("args")
     return out
 
 
 def _imza(s: dict) -> tuple:
-    return (s["tur"], s["komut"], tuple(s["argumanlar"])) if s["tur"] == "stdio" else ("http", (s["url"] or "").rstrip("/"))
+    if s["tur"] == "stdio":
+        return s["tur"], s["komut"], tuple(s["argumanlar"]), s["ortam"]
+    return "http", (s["url"] or "").rstrip("/"), s["basliklar"]
 
 
 # ---------------------------------------------------------------- MCP: ortak biçim → host biçimi
@@ -302,6 +287,7 @@ def skill_kokleri(home: Path | None = None, cfg: Path | None = None) -> dict:
     h, c = _home(home), _cfg(cfg)
     return {
         # host → okuduğu küresel kökler (ilki: eklemenin yapıldığı hedef)
+        "codex": [h / ".agents" / "skills", dosya.kok(home, "codex") / "skills"],
         "claude": [h / ".claude" / "skills"],
         "agy": [h / ".gemini" / "config" / "skills", h / ".gemini" / "skills",
                 h / ".gemini" / "antigravity-cli" / "skills"],
@@ -320,14 +306,20 @@ def _senkron_kokleri(home: Path | None = None) -> list[Path]:
 def skill_plani(home: Path | None = None, cfg: Path | None = None, vault: Path | None = None) -> dict:
     """{"ekle": [{ad, kaynak, hedef, host, kapsam}], "atla": [{ad, neden}], "sarkan": [bağlantı yolları]}."""
     a = ayar(home, cfg)
-    yasak = skillscan.yasakli_kimlikler(cfg)
     plan = {"ekle": [], "atla": [], "sarkan": []}
     kapsamlar = [("kuresel", skill_kokleri(home, cfg))]
+    hermes = dosya.kok(home, "hermes")
+    if hermes.is_dir():
+        kapsamlar[0][1]["hermes"] = [hermes / "skills"]
     if vault:
         v = Path(vault)
-        kapsamlar.append(("vault", {"claude": [v / ".claude" / "skills"], "agy": [v / ".agents" / "skills"],
-                                    "opencode": [v / ".claude" / "skills", v / ".agents" / "skills",
-                                                 v / ".opencode" / "skills"]}))
+        ortak = v / ".agents" / "skills"
+        claude = v / ".claude" / "skills"
+        kapsamlar.append(("vault", {
+            "codex": [ortak], "claude": [claude], "agy": [ortak],
+            "hermes": [ortak, v / ".hermes" / "skills"],
+            "opencode": [claude, ortak, v / ".opencode" / "skills"],
+        }))
     for kapsam, kokler in kapsamlar:
         tum_kokler = sorted({k for ks in kokler.values() for k in ks}, key=str)
         kaynaklar: dict[str, Path] = {}
@@ -341,7 +333,7 @@ def skill_plani(home: Path | None = None, cfg: Path | None = None, vault: Path |
                         continue
                     if _skill_tasinabilir(d):
                         kaynaklar[ad] = d.resolve()
-                    elif ad not in yasak:
+                    else:
                         plan["atla"].append({"ad": ad, "neden": "Claude masaüstü skill'i başka hostun aracına dayanıyor"})
         for kok in tum_kokler:  # bizim kurduğumuz, hedefi kaybolmuş bağlantılar
             try:
@@ -356,14 +348,21 @@ def skill_plani(home: Path | None = None, cfg: Path | None = None, vault: Path |
             if ad in a["haric_skill"]:
                 plan["atla"].append({"ad": ad, "neden": "ortak.json dışlama"})
                 continue
-            if ad in yasak:
-                plan["atla"].append({"ad": ad, "neden": "OpenCode'da yasaklı (skill.use deny)"})
-                continue
-            for host in ("claude", "agy"):
+            hedefler = set()
+            for host in kokler:
+                if host == "opencode":  # Claude dizinini zaten okur
+                    continue
                 if ad in HOST_OZEL_SKILL.get(host, set()):
                     continue
                 if any((k / ad / "SKILL.md").is_file() for k in kokler[host]):
                     continue
+                hedef = kokler[host][0] / ad
+                if hedef in hedefler:
+                    continue
+                if hedef.exists():
+                    plan["atla"].append({"ad": ad, "neden": f"{host} hedefi dolu"})
+                    continue
+                hedefler.add(hedef)
                 plan["ekle"].append({"ad": ad, "kaynak": str(kaynak), "hedef": str(kokler[host][0] / ad),
                                      "host": host, "kapsam": kapsam})
     return plan
@@ -371,46 +370,113 @@ def skill_plani(home: Path | None = None, cfg: Path | None = None, vault: Path |
 
 # ---------------------------------------------------------------- plan
 
-def mcp_plani(home: Path | None = None, cfg: Path | None = None) -> dict:
-    """{"ekle": [{ad, host, girdi_ortak, kaynak}], "rapor": [{ad, host?, durum, neden}], "okunamayan": [host]}."""
+def _kap(host: str, veri: dict, vault: Path | None) -> dict:
+    if host == "opencode":
+        return _oc_kap(veri)[0]
+    if host in ("codex", "hermes"):
+        return veri.get("mcp_servers", {})
+    kap = veri.get("mcpServers", {})
+    if host == "claude" and vault:
+        yerel = veri.get("projects", {}).get(str(vault.resolve()), {})
+        kap = {**kap, **yerel.get("mcpServers", {})}
+    return kap
+
+
+def _oku(host: str, veri: dict, vault: Path | None) -> tuple[dict, dict]:
+    kap = _kap(host, veri, vault)
+    if not isinstance(kap, dict) or not all(isinstance(k, str) for k in kap):
+        raise ValueError("MCP listesi geçersiz")
+    if host == "opencode":
+        if "mcp" in veri and not isinstance(veri["mcp"], dict):
+            raise ValueError("MCP listesi geçersiz")
+        out = oku_opencode(veri)
+        for ad, s in out.items():
+            if any(k in kap[ad] for k in ("tools", "includeTools", "excludeTools", "cwd")):
+                s["ozel"] = True
+        return kap, out
+    kapali = set(veri.get("disabledMcpServers") or [])
+    if host == "claude" and vault:
+        yerel = veri.get("projects", {}).get(str(vault.resolve()), {})
+        kapali.update(yerel.get("disabledMcpServers") or [])
+    out = {}
+    for ad, g in kap.items():
+        if not isinstance(g, dict):
+            continue
+        if host == "codex":
+            g = {**g, "headers": g.get("http_headers", {})}
+        oku = oku_claude if host == "claude" else oku_agy
+        s = oku({"mcpServers": {ad: g}}).get(ad)
+        if not s:
+            continue
+        s["kapali"] = (ad in kapali or g.get("disabled") is True or
+                       str(g.get("enabled", True)).lower() in ("false", "no", "off", "0"))
+        # Host'a özgü kimlik, izin veya çalışma dizinini düşürerek yetkiyi genişletme.
+        ozel = ("env_vars", "bearer_token_env_var", "env_http_headers", "cwd",
+                "enabled_tools", "disabled_tools", "includeTools", "excludeTools", "tools", "auth")
+        if (any(k in g for k in ozel) or
+                (g.get("headersHelper") and BASLIK_ALT not in str(g["headersHelper"]))):
+            s["ozel"] = True
+        out[ad] = s
+    return kap, out
+
+
+def mcp_plani(home: Path | None = None, cfg: Path | None = None, vault: Path | None = None) -> dict:
     y, a = yollar(home, cfg), ayar(home, cfg)
-    ham = {h: _load(y[h]) for h in HOSTLAR}
-    okunamayan = [h for h, d in ham.items() if d is None]
-    okuyucu = {"opencode": oku_opencode, "claude": oku_claude, "agy": oku_agy}
-    var = {h: (okuyucu[h](d) if d is not None else {}) for h, d in ham.items()}
-    plan = {"ekle": [], "rapor": [], "okunamayan": okunamayan}
-    adlar = sorted({ad for d in var.values() for ad in d})
-    for ad in adlar:
+    hosts = [h for h in HOSTLAR if h != "hermes" or y[h].parent.is_dir()]
+    var, ham = {}, {}
+    plan = {"ekle": [], "rapor": [], "okunamayan": [], "hostlar": hosts}
+    for h in hosts:
+        try:
+            veri = dosya.oku(h, y[h])
+            if veri is None:
+                raise ValueError
+            ham[h], var[h] = _oku(h, veri, vault)
+        except (ValueError, TypeError, AttributeError):
+            plan["okunamayan"].append(h)
+    for ad in sorted({str(ad) for d in ham.values() for ad in d}):
+        def bildir(durum, neden, host=None):
+            plan["rapor"].append({"ad": ad, "durum": durum, "neden": neden, "host": host})
+
         if ad in a["haric_mcp"]:
-            plan["rapor"].append({"ad": ad, "durum": "haric", "neden": "ortak.json dışlama"})
+            bildir("haric", "ortak.json dışlama")
             continue
-        kaynak_host = next(h for h in HOSTLAR if ad in var[h])
-        s = var[kaynak_host][ad]
-        if s["kapali"]:
-            plan["rapor"].append({"ad": ad, "durum": "kapali", "neden": f"{kaynak_host}'ta kapalı; eşitlenmedi"})
+        if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", ad):
+            bildir("elle", "taşınamayan sunucu adı")
             continue
-        if s["oauth"]:
-            plan["rapor"].append({"ad": ad, "durum": "elle", "neden": "OAuth girişi her CLI'da ayrı yapılır"})
+        kaynak = next((h for h in var if ad in var[h]), None)
+        if not kaynak:
+            bildir("elle", "tanım okunamadı")
             continue
+        s = var[kaynak][ad]
         gizli = duz_gizliler(s)
-        for h in HOSTLAR:
-            if h in okunamayan:
-                continue
-            if ad in var[h]:
-                if _imza(var[h][ad]) != _imza(s):
-                    plan["rapor"].append({"ad": ad, "host": h, "durum": "farkli",
-                                          "neden": f"{h}'taki tanım {kaynak_host}'takinden farklı; dokunulmadı"})
+        if s["oauth"]:
+            bildir("elle", "yalnız uç adresi paylaşılır, OAuth girişi her CLI'da ayrı")
+        for h in var:
+            if ad in ham[h]:
+                if ad not in var[h] or _imza(var[h][ad]) != _imza(s):
+                    bildir("farkli", f"{h} tanımı {kaynak} ile farklı, korundu", h)
+                elif var[h][ad]["kapali"] != s["kapali"]:
+                    bildir("durum", "yerel açma/kapama tercihi korundu", h)
                 continue
             if gizli:
-                plan["rapor"].append({"ad": ad, "host": h, "durum": "gizli-duz",
-                                      "neden": f"{', '.join(gizli)} düz metin; önce {{file:~/.secrets/…}} başvurusuna taşıyın"})
+                bildir("gizli-duz", "düz metin gizli değer paylaşılmadı", h)
                 continue
-            plan["ekle"].append({"ad": ad, "host": h, "ortak": s, "kaynak": kaynak_host})
+            if s.get("ozel") or (s["oauth"] and s["tur"] != "http"):
+                bildir("elle", "hosta özgü ayar, elle ekleyin", h)
+                continue
+            # OAuth hesabı taşınamaz. Bağlantı kurulmadan önce hedefte giriş yapılmalı.
+            girdi = dict(s, kapali=s["kapali"] or s["oauth"])
+            if s["oauth"]:
+                girdi["basliklar"] = {}
+            if h == "claude" and girdi["kapali"] and not vault:
+                bildir("elle", "kapalı Claude tanımı için kasa gerekli", h)
+                continue
+            plan["ekle"].append({"ad": ad, "host": h, "ortak": girdi, "kaynak": kaynak})
     return plan
 
 
 def durum(home: Path | None = None, cfg: Path | None = None, vault: Path | None = None) -> dict:
-    return {"mcp": mcp_plani(home, cfg), "skill": skill_plani(home, cfg, vault)}
+    return {"mcp": mcp_plani(home, cfg, vault), "skill": skill_plani(home, cfg, vault)}
 
 
 # ---------------------------------------------------------------- uygulama
@@ -425,20 +491,58 @@ def _yedekle(path: Path) -> str | None:
     return str(bak)
 
 
-def _json_yaz(path: Path, data: dict, mod: int = 0o600) -> None:
-    target = path.resolve() if path.is_symlink() else path
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_name(f"{target.name}.{os.getpid()}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | _io.O_BINARY, mod)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
-            f.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
-        if target.is_file():
-            os.chmod(tmp, target.stat().st_mode & 0o777)
-        os.replace(tmp, target)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
+def _girdi(host, s, lanc, bicim):
+    if host == "opencode":
+        g = opencode_girdi(s)
+        if s["kapali"]:
+            if bicim == "servers":
+                g["disabled"] = True
+            else:
+                g["enabled"] = False
+        return g
+    if host == "claude":
+        return claude_girdi(s, lanc)
+    g = agy_girdi(s, lanc)
+    if host == "codex" and "headers" in g:
+        g["http_headers"] = g.pop("headers")
+    if s["kapali"]:
+        if host == "agy":
+            g["disabled"] = True
+        else:
+            g["enabled"] = False
+    return g
+
+
+def _dosyaya_ekle(host, yol, ekler, vault, lanc, res):
+    once = yol.read_bytes() if yol.exists() else None
+    metin = (once or b"").decode("utf-8")
+    veri = dosya.coz(host, metin)
+    kap = _kap(host, veri, vault)
+    bicim = _oc_kap(veri)[1]
+    yeni = {e["ad"]: _girdi(host, e["ortak"], lanc, bicim) for e in ekler}
+    if yeni.keys() & kap.keys():
+        raise ValueError("ayar değişti")
+    if host in ("codex", "hermes"):
+        sonuc = dosya.genislet(host, metin, yeni)
+    else:
+        if host == "claude":
+            # Claude yalnız proje düzeyinde kapatır. Tanım ile engeli aynı anda yaz.
+            yerel = veri.setdefault("projects", {}).setdefault(str(vault.resolve()), {})
+            liste = yerel.setdefault("disabledMcpServers", [])
+            liste.extend(ad for ad in yeni if ad not in liste)
+            yerel.setdefault("mcpServers", {}).update(yeni)
+        elif host == "opencode":
+            m = veri.setdefault("mcp", {})
+            (m["servers"] if bicim == "servers" else m).update(yeni)
+        else:
+            veri.setdefault("mcpServers", {}).update(yeni)
+        sonuc = json.dumps(veri, ensure_ascii=False, indent=2) + "\n"
+    if (b := _yedekle(yol)):
+        res["yedekler"].append(b)
+    dosya.kaydet(yol, once, sonuc)
+    for e in ekler:
+        ek = " (kapalı)" if e["ortak"]["kapali"] else ""
+        res["eklenen"].append(f"mcp {e['ad']} → {host}{ek}")
 
 
 def _claude_ekle(ad: str, girdi: dict, run) -> str | None:
@@ -463,35 +567,22 @@ def uygula(home: Path | None = None, cfg: Path | None = None, vault: Path | None
     by_host: dict[str, list] = {h: [] for h in HOSTLAR}
     for e in d["mcp"]["ekle"]:
         by_host[e["host"]].append(e)
-    for host, yol in (("opencode", y["opencode"]), ("agy", y["agy"])):
-        if not by_host[host]:
-            continue
-        data = _load(yol)
-        if data is None:
-            res["hatalar"].append(f"{host}: {yol.name} okunamadı; dokunulmadı")
-            continue
-        if (b := _yedekle(yol)):
-            res["yedekler"].append(b)
-        if host == "opencode":
-            if not isinstance(data.get("mcp"), dict):
-                data["mcp"] = {}
-            m = data["mcp"]
-            kap_d = m["servers"] if isinstance(m.get("servers"), dict) else m  # var olan biçim korunur
-            for e in by_host[host]:
-                kap_d[e["ad"]] = opencode_girdi(e["ortak"])
-                res["eklenen"].append(f"mcp {e['ad']} → opencode")
-        else:
-            sunucular = data.setdefault("mcpServers", {})
-            for e in by_host[host]:
-                sunucular[e["ad"]] = agy_girdi(e["ortak"], lanc)
-                res["eklenen"].append(f"mcp {e['ad']} → agy")
-        _json_yaz(yol, data)
-    for e in by_host["claude"]:
-        hata = _claude_ekle(e["ad"], claude_girdi(e["ortak"], lanc), run)
-        if hata:
-            res["hatalar"].append(f"claude: {e['ad']}: {hata}")
-        else:
-            res["eklenen"].append(f"mcp {e['ad']} → claude")
+    for host, ekler in by_host.items():
+        if host == "claude":
+            for e in ekler:
+                if e["ortak"]["kapali"]:
+                    continue
+                hata = _claude_ekle(e["ad"], claude_girdi(e["ortak"], lanc), run)
+                if hata:
+                    res["hatalar"].append(f"claude: {e['ad']}: {hata}")
+                else:
+                    res["eklenen"].append(f"mcp {e['ad']} → claude")
+            ekler = [e for e in ekler if e["ortak"]["kapali"]]
+        if ekler:
+            try:
+                _dosyaya_ekle(host, y[host], ekler, vault, lanc, res)
+            except (OSError, ValueError, AttributeError, TypeError) as exc:
+                res["hatalar"].append(f"{host}: ayarlar yazılamadı ({type(exc).__name__})")
     for s in d["skill"]["sarkan"]:
         try:
             os.unlink(s)
@@ -508,7 +599,7 @@ def uygula(home: Path | None = None, cfg: Path | None = None, vault: Path | None
             res["eklenen"].append(f"skill {e['ad']} → {e['host']} ({e['kapsam']})")
         except OSError as ex:
             res["hatalar"].append(f"skill {e['ad']} → {e['host']}: {type(ex).__name__}: {ex}")
-    res["ok"] = not res["hatalar"]
+    res["ok"] = not res["hatalar"] and not d["mcp"]["okunamayan"]
     return res
 
 
@@ -527,6 +618,8 @@ def ozet(d: dict) -> list[str]:
             out.append(f"  sarkan bağlantı: {s}")
     for r in plan["mcp"]["rapor"]:
         out.append(f"  ! mcp {r['ad']}{' → ' + r['host'] if r.get('host') else ''}: {r['neden']}")
+    for r in plan["skill"]["atla"]:
+        out.append(f"  ! skill {r['ad']}: {r['neden']}")
     for h in plan["mcp"]["okunamayan"]:
         out.append(f"  ! {h} ayar dosyası okunamadı; dokunulmadı")
     for s in d.get("temizlenen", []):

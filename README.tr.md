@@ -296,3 +296,14 @@ bellek, **GNU Affero Genel Kamu Lisansı v3.0 ya da sonraki sürümleri** ([LICE
 ## English
 
 Bu README'nin İngilizce sürümü: [README.md](README.md).
+
+## Ortak MCP ve skill'ler
+
+Kasa kökünde "bellek ortak" eksikleri gösterir. "bellek ortak --uygula" eksik tanımları ekler.
+OpenCode, Claude Code, agy, Codex ve yapılandırılmış Hermes profili kapsanır. Kaynakta kapalı
+MCP kapalı eklenir. Claude'da bu tanım yalnız o kasaya aittir. Mevcut ayarlar korunur. OAuth
+sunucuları hesap bilgisi olmadan kapalı eklenir. Kullanmak için ilgili CLI'da giriş yapın.
+Taşınabilir kullanıcı skill'leri yerel izinler değişmeden bağlanır. Bir araçtaki yasak diğer
+araçlara taşınmaz. Tümü için dışlama ayarı ~/.config/bellek/ortak.json içindeki haric_mcp
+ve haric_skill listeleridir. Codex TOML için Python 3.11+ veya tomli, mevcut Hermes YAML
+ayarları için PyYAML gerekir. Okunamayan dosyalara dokunulmaz.
