@@ -203,10 +203,13 @@ class Devir(unittest.TestCase):
                "OPENCODE_CONFIG": "/c", "OPENCODE_CONFIG_CONTENT": "{}", "PATH": "/usr/bin"}
         with mock.patch.dict(os.environ, env, clear=True):
             e = devir.child_env("claude", "opencode", "oku")
-        for k in ("CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "OPENCODE_CONFIG"):
+        for k in ("CLAUDE_CODE_USE_BEDROCK", "OPENCODE_CONFIG"):
             self.assertIn(k, e)
-        for k in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "OPENCODE", "OPENCODE_SESSION_ID"):
+        # S-171: Claude'un OAuth belirteci OpenCode'a geçmez (her CLI kendi girişi); Claude hedefine geçer.
+        for k in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "OPENCODE", "OPENCODE_SESSION_ID", "CLAUDE_CODE_OAUTH_TOKEN"):
             self.assertNotIn(k, e)
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(devir.child_env("opencode", "claude", "yaz")["CLAUDE_CODE_OAUTH_TOKEN"], "t")
         self.assertEqual(json.loads(e["OPENCODE_CONFIG_CONTENT"]), devir.OPENCODE_READ_CONFIG)
 
     def test_zaman_asiminda_grup_oldurulur(self):

@@ -451,10 +451,10 @@ class KurulumUctanUca(unittest.TestCase):
         self.assertIn("warming.mode=session", oc_lines[0])
         self.assertIn(oc_baks[0].name, oc_lines[0])
         self.assertIn("./bellek openchamber", oc_lines[0])
-        # S-123: sıcak tutma ve sıkıştırma da kendiliğinden kurulur (sahte `claude` → Claude Agent 1M penceresi → %75).
+        # S-123: sıcak tutma ve sıkıştırma da kendiliğinden kurulur (sahte `claude` → Claude Agent 1M penceresi → %60, S-170).
         self.assertTrue(json.loads((self.home / ".config" / "openchamber" / "session-warming.json").read_text(encoding="utf-8"))["enabled"])
         self.assertEqual(json.loads((self.home / ".config" / "opencode" / "opencode.json").read_text(encoding="utf-8"))["compaction"],
-                         {"buffer": "75%", "keep": {"tokens": 30000}})
+                         {"buffer": "60%", "keep": {"tokens": 30000}})
 
         want_outside = sorted([
             ".config/bellek/config.json",

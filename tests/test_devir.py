@@ -164,6 +164,75 @@ class Guards(DevirCase):
         self.assertEqual((res.ok, res.exit_code), (False, 124))
 
 
+
+class KimlikIzolasyonu(DevirCase):
+    """S-171: her CLI kendi girişini kullanır; bir aracın belirteci ya da parolası öteki araca geçmez."""
+
+    ORTAM = {"CLAUDE_CODE_OAUTH_TOKEN": "c", "ANTHROPIC_API_KEY": "a", "OPENAI_API_KEY": "o", "GEMINI_API_KEY": "g",
+             "OPENCODE_SERVER_PASSWORD": "p", "OPENCHAMBER_UI_PASSWORD": "u", "OPENCHAMBER_AGENT_TOOL_TOKEN": "t",
+             "GH_TOKEN": "gh", "AWS_SECRET_ACCESS_KEY": "aws", "GOOGLE_APPLICATION_CREDENTIALS": "/g.json",
+             "XAUTHORITY": "/x", "SSH_AUTH_SOCK": "/s", "CLAUDE_CODE_USE_BEDROCK": "1", "HOME": "/h"}
+    GECER = {
+        "claude": {"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "AWS_SECRET_ACCESS_KEY",
+                   "GOOGLE_APPLICATION_CREDENTIALS"},
+        "codex": {"OPENAI_API_KEY"},
+        "agy": {"GEMINI_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS"},
+        "opencode": {"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "OPENCODE_SERVER_PASSWORD",
+                     "OPENCHAMBER_UI_PASSWORD", "OPENCHAMBER_AGENT_TOOL_TOKEN", "AWS_SECRET_ACCESS_KEY",
+                     "GOOGLE_APPLICATION_CREDENTIALS"},
+    }
+    GIZLI = {"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY",
+             "OPENCODE_SERVER_PASSWORD", "OPENCHAMBER_UI_PASSWORD", "OPENCHAMBER_AGENT_TOOL_TOKEN", "GH_TOKEN",
+             "AWS_SECRET_ACCESS_KEY", "GOOGLE_APPLICATION_CREDENTIALS"}
+
+    def test_belirtec_yalniz_sahibi_olan_hedefe_gecer(self):
+        with mock.patch.dict(os.environ, {**self.ORTAM, "PATH": os.environ["PATH"]}, clear=True):
+            for to in devir.TARGETS:
+                for mode in ("oku", "yaz"):
+                    env = devir.child_env("terminal", to, mode)
+                    self.assertEqual({k for k in self.GIZLI if k in env}, self.GECER[to], (to, mode))
+                    for k in ("XAUTHORITY", "SSH_AUTH_SOCK", "HOME", "PATH", "CLAUDE_CODE_USE_BEDROCK"):
+                        self.assertIn(k, env, (to, k))  # gizli olmayan ortam aynen geçer
+
+    def test_opencode_model_sorgusu_opencode_kimligiyle(self):
+        with mock.patch.dict(os.environ, {"OPENCODE_SERVER_PASSWORD": "p", "CLAUDE_CODE_OAUTH_TOKEN": "c"}):
+            res = devir.run("opencode", "x", cwd=self.root, mode="yaz")
+        self.assertTrue(res.ok, res.text)
+        for c in self.calls():
+            self.assertEqual(c["env"].get("OPENCODE_SERVER_PASSWORD"), "p", c["argv"])
+            self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", c["env"], c["argv"])
+
+
+class Kesinti(DevirCase):
+    """S-171: zaman aşımında mod, oturum kimliği ve yarım kalan görev kaybolmaz."""
+
+    def test_zaman_asiminda_mod_korunur(self):
+        for to in ("claude", "codex", "opencode"):
+            with mock.patch.dict(os.environ, {"FAKE_MODE": "sleep"}):
+                res = devir.run(to, "x", cwd=self.root, mode="yaz", timeout=1)
+            self.assertEqual((res.ok, res.exit_code), (False, 124))
+            self.assertEqual(res.extra.get("mode"), "yaz", to)
+            self.assertTrue(res.extra.get("zaman_asimi"), to)
+            self.assertIn("yeniden", res.text, to)  # görev tamamlanmadı: sürdürürken görev yeniden verilmeli
+
+    def test_claude_yeni_oturum_kimligi_onceden_verilir(self):
+        with mock.patch.dict(os.environ, {"FAKE_MODE": "sleep"}):
+            res = devir.run("claude", "x", cwd=self.root, mode="oku", timeout=1)
+        (c,) = self.calls()
+        sid = c["argv"][c["argv"].index("--session-id") + 1]
+        import uuid
+        self.assertEqual(str(uuid.UUID(sid)), sid)
+        self.assertEqual(res.session, sid)  # erken kesintide de sürdürülebilir
+        self.assertNotIn("--session-id", devir.command("claude", "p", model=None, mode="oku", resume="cl-1"))
+
+    def test_zaman_asimi_surdurme_komutu_modu_tasir(self):
+        r = self.cli("devret", "--to", "claude", "--mode", "yaz", "--timeout", "1", "--json", "x", code=1,
+                     env={"FAKE_MODE": "sleep"})
+        d = json.loads(r.stdout)
+        self.assertIn("--mode yaz", d["continue"])
+        self.assertIn(d["session"], d["continue"])
+
+
 class Commands(DevirCase):
     def test_claude_flags(self):
         self.assertIn("acceptEdits", devir.command("claude", "p", model=None, mode="yaz", resume=None))

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.116.0 — 2026-12-19
+
+- `devret`: a CLI's tokens, passwords and keys no longer reach another CLI. Each CLI keeps its own login.
+  Secret-looking variables reach only their owner: Claude gets `CLAUDE_*`/`ANTHROPIC_*`, Codex `OPENAI_*`,
+  agy `GEMINI_*`, OpenCode its own and provider API keys. GitHub tokens reach none.
+  Before this, OpenCode/OpenChamber server passwords and the Claude OAuth token reached every delegated CLI.
+- Timeout keeps the mode. The resume command no longer drops a `yaz` job to `oku`.
+- New Claude sessions get their session ID up front (`--session-id`), so an early interrupt can still be resumed.
+- The timeout message says the task was not finished and must be given again when resuming.
+
 ## 0.115.0 — 2026-12-19
 
 - Compaction headroom is now 60% instead of 75% when large and small model windows are both configured.

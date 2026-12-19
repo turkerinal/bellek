@@ -6,7 +6,8 @@ kendisi alır (ortak hafıza = ortak dil), sonucu çağırana döner. Devir haf�
 yazılır; dönen oturum id'siyle `--devam` aynı konuşmayı sürdürür (iş birliği, tek atım değil).
 
 Korumalar: devredilen taraf yeniden devredemez (derinlik sınırı), kendine devir yok, zaman aşımı,
-çağıranın oturum işaretleri (CLAUDECODE, OPENCODE…, ANTIGRAVITY_*) alt sürece taşınmaz. Varsayılan mod `oku`: Bash dahil
+çağıranın oturum işaretleri (CLAUDECODE, OPENCODE…, ANTIGRAVITY_*) alt sürece taşınmaz, bir aracın belirteci ya da
+parolası öteki araca geçmez (S-171, her CLI kendi girişi). Varsayılan mod `oku`: Bash dahil
 yazabilen hiçbir araç yüklenmez (Claude `--tools`, OpenCode kendi `bellek-oku` ajanı). `yaz` bilinçli olarak
 geniş yetkilidir (Claude `acceptEdits`, OpenCode `--auto`). agy (Antigravity CLI) her iki modda `--sandbox` ile
 çalışır (kabuk ve dosya yazımı çalışma dizini + /tmp ile sınırlı) ve yıkıcı komutlar `--settings` ile reddedilir;
@@ -89,8 +90,44 @@ def depth() -> int:
         return 0
 
 
+# S-171 kimlik izolasyonu: her CLI kendi girişini kullanır; bir aracın belirteci, parolası ya da anahtarı öteki araca
+# geçmez ("OAuth belirteçlerini araçlar arasında aktarma"). Adı gizli değer ima eden değişken yalnız sahibi olan
+# hedefe geçer; gizli olmayan ortam (PATH, HOME, XAUTHORITY, SSH_AUTH_SOCK, vekil sunucu…) aynen geçer.
+_GIZLI_IPUCU = ("TOKEN", "SECRET", "PASSWORD", "PASSWD", "API_KEY", "APIKEY", "ACCESS_KEY", "PRIVATE_KEY",
+                "CREDENTIAL", "COOKIE", "AUTH_KEY")
+# Hedefin kendi gizli değişkenleri (önek). OpenCode çok sağlayıcılıdır: sağlayıcı API anahtarları onun yerel giriş
+# yoludur (`*_API_KEY`, Bedrock/Vertex/Azure); öteki CLI'lerin OAuth/oturum belirteçleri (CLAUDE_*, CODEX_*) değil.
+_SAHIP_ONEK = {
+    "claude": ("CLAUDE_", "ANTHROPIC_", "AWS_", "GOOGLE_", "CLOUD_ML_", "VERTEX_"),
+    "codex": ("CODEX_", "OPENAI_", "AZURE_OPENAI_"),
+    "agy": ("GEMINI_", "GOOGLE_", "ANTIGRAVITY_"),
+    "opencode": ("OPENCODE_", "OPENCHAMBER_", "AWS_", "GOOGLE_", "AZURE_", "VERTEX_"),
+}
+# GitHub belirteçleri hiçbir hedefe geçmez: gh kendi anahtarlık girişine düşer, GitHub yazımı bellek kapısından geçer.
+_SAHIPSIZ_ONEK = ("GH_", "GITHUB_")
+
+
+def _gizli(ad: str) -> bool:
+    u = ad.upper()
+    return any(i in u for i in _GIZLI_IPUCU)
+
+
+def _gecer(ad: str, to: str) -> bool:
+    """Değişken `to` hedefinin alt sürecine geçer mi? Gizli olmayan her zaman; gizli olan yalnız sahibine."""
+    if not _gizli(ad):
+        return True
+    u = ad.upper()
+    if u.startswith(_SAHIPSIZ_ONEK):
+        return False
+    if u.startswith(_SAHIP_ONEK.get(to, ())):
+        return True
+    return (to == "opencode" and u.endswith(("_API_KEY", "_APIKEY"))
+            and not u.startswith(("CLAUDE_", "CODEX_", "ANTIGRAVITY_")))
+
+
 def child_env(source: str, to: str = "", mode: str = "yaz") -> dict:
-    env = {k: v for k, v in os.environ.items() if k not in _STRIP_NAMES and not k.startswith(_STRIP_PREFIXES)}
+    env = {k: v for k, v in os.environ.items()
+           if k not in _STRIP_NAMES and not k.startswith(_STRIP_PREFIXES) and _gecer(k, to)}
     env[DEPTH_ENV] = str(depth() + 1)
     env[FROM_ENV] = source
     if to == "opencode" and mode == "oku":
@@ -143,14 +180,17 @@ CODEX_SANDBOX = {"oku": "read-only", "yaz": "workspace-write"}
 
 
 def command(to: str, prompt: str, *, model: str | None, mode: str, resume: str | None,
-            timeout: int | None = None, efor: str | None = None) -> list[str]:
+            timeout: int | None = None, efor: str | None = None, session_id: str | None = None) -> list[str]:
     """Dış CLI argv'si. İstem/görev metni argv'de taşınır: Windows `.cmd` sarmalayıcısında cmd.exe'ye uğramasın diye
-    `_proc.safe_argv`'den geçer (BatBadBut); güvenle geçirilemiyorsa `DevirError`."""
+    `_proc.safe_argv`'den geçer (BatBadBut); güvenle geçirilemiyorsa `DevirError`. `session_id`: yalnız Claude'un yeni
+    oturumunda (`--session-id`): kimlik sonuçta değil baştan bellidir, erken kesintide de sürdürülebilir (S-171)."""
     if efor and efor not in EFORLAR:
         raise DevirError(f"efor: {', '.join(EFORLAR)}")
     if efor and to == "opencode" and not model:
         raise DevirError("opencode'da efor modelin varyantıdır: --model sağlayıcı/model ile verin")
     cmd = _command(to, prompt, model=model, mode=mode, resume=resume, timeout=timeout, efor=efor)
+    if to == "claude" and session_id and not resume:
+        cmd += ["--session-id", session_id]
     try:
         return _proc.safe_argv(cmd[0], cmd[1:])
     except _proc.UnsafeCmdArgs as e:
@@ -407,8 +447,10 @@ def run(to: str, task: str, *, cwd: Path, model: str | None = None, mode: str = 
     if depth() >= C.get("devir_max_depth"):
         raise DevirError("bu oturum zaten bir devirden geliyor; zincirleme devir kapalı")
     timeout = C.get("devir_timeout_seconds") if timeout is None else timeout
+    import uuid
+    on_sid = str(uuid.uuid4()) if to == "claude" and not resume and not fresh else None
     cmd = command(to, prompt if prompt else framed(task, source, to, mode), model=model, mode=mode, resume=resume,
-                  timeout=timeout, efor=efor)
+                  timeout=timeout, efor=efor, session_id=on_sid)
     env = child_env(source, to, mode)
     if fresh:
         env["BELLEK_SKIP"] = "1"
@@ -417,16 +459,23 @@ def run(to: str, task: str, *, cwd: Path, model: str | None = None, mode: str = 
         # agy kendi --print-timeout'unda durup oturum kimliğini döndürsün diye süreç sınırı biraz geniş.
         p = _run_group(cmd, cwd, env, timeout + 30 if to == "agy" else timeout)
     except subprocess.TimeoutExpired as e:
-        # Kısmi çıktıdan oturum kimliği kurtarılır: `--devam` ile sürdürülebilsin.
+        # Kısmi çıktıdan oturum kimliği kurtarılır: `--devam` ile sürdürülebilsin. Mod korunur (S-171): sürdürme
+        # komutu `yaz` işini `oku`ya düşürmesin. Yarım tur görevi oturuma kaydetmemiş olabilir (canlı: Codex kimliği
+        # tuttu ama yönergeyi yitirdi): sürdürürken görev yeniden verilir.
         partial = e.stdout.decode("utf-8", "replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
         _, sid, _ = parse(to, partial) if partial.strip() else ("", None, {})
-        return Sonuc(to, source, False, f"zaman aşımı ({timeout} sn)", sid, 124, time.monotonic() - t0)
+        sid = sid or on_sid or resume
+        return Sonuc(to, source, False,
+                     f"zaman aşımı ({timeout} sn): görev tamamlanmadı. Sürdürürken görevi yeniden yazın; yarım tur "
+                     "yönergeyi oturuma kaydetmemiş olabilir.", sid, 124, time.monotonic() - t0,
+                     {"mode": mode, "zaman_asimi": timeout})
     text, sid, extra = parse(to, p.stdout)
+    sid = sid or on_sid
     extra["mode"] = mode
     # Model yalnız başarılı çalışmada raporlanır: başarısız oturumun export'u istenen modeli taşır,
     # "çalışan model" diye gösterilirse yanıltır (canlı: <sağlayıcı>/olmayan-model).
     if to == "opencode" and sid and p.returncode == 0 and not extra.get("errors"):
-        actual = opencode_model(sid, cwd, child_env(source))
+        actual = opencode_model(sid, cwd, child_env(source, "opencode", mode))
         if actual:
             extra["model"] = actual
     if to == "codex" and resume and not sid:
