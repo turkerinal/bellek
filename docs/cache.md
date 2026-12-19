@@ -13,9 +13,9 @@ the cache warm; asking for short answers saves very little. The settings are bas
 | Keep-warm duration | **1 hour** | A single ping (minute 54) keeps the cache open for ~1 h 54 min. 2–3 hours sends one more ping per extra hour. For a break that long, closing the session and opening a new one with the bellek card is cheaper: ~20K of new context, not a rewrite of 100K+ of history |
 | Which session to keep warm | Only **Claude Agent** and work you will return to | The ping refreshes a session's cached prefix. The cost per ping is reading the prefix (~0.05–0.1×); on a cold return the prefix is rewritten (1-hour write 2×). If the work is done, don't keep it warm, close the session |
 | Auto compact | on | When off, a session that hits the limit stops with an error |
-| Headroom before the limit (`compaction.buffer`) | **75%** | 50% in a 1M window leaves compaction at 524K. With 75%, 1M compacts at ~262K, 512K at ~131K, 256K at ~65K |
-| Preserved recent context (`keep.tokens`) | **30,000** | With 75%, 256K models compact at 65K. 50K preserved + system + summary immediately hits the threshold again (compaction loop) |
-| Compact in background (experimental) | off | An unused summary also spends tokens. The only gain is waiting time |
+| Headroom before the limit (`compaction.buffer`) | **60%** | opencode has no per-model headroom, so one value balances large and small windows. With 60%, 1M compacts at ~400K and 256K at ~105K. At 75%, 256K models compacted at ~65K; context after compaction is ~31K, so subagents compacted every 5–14 requests (measured 2026-12-19). 50% leaves 1M at 524K |
+| Preserved recent context (`keep.tokens`) | **30,000** | Preserved + system + summary must stay below the threshold, otherwise it hits the threshold again at once (compaction loop). bellek lowers it for small windows |
+| Compact in background (`compaction.background`) | **on** (V2 default) | The summary is written before the threshold and everything after it is kept verbatim (measured: Claude Agent ~61K after compaction), so less is lost and the session doesn't wait. An unused summary still spends tokens. The old `experimental.background_compaction` has no effect in V2; bellek removes it |
 | Automatic model routing | off | When the model changes mid-session, the new model reads the entire history at full price (each model's cache is separate) |
 
 Measured facts:
@@ -50,7 +50,7 @@ settings files exist), the recommended values are written, nothing to enter by h
 picked up too). Details:
 
 - `keep.tokens` is computed from your models' windows: at most 30,000, lower when a small window would otherwise loop.
-  `compaction.buffer` is set to 75% only when a large (≥500K) window is present; otherwise opencode's default stays.
+  `compaction.buffer` is set to 60% only when a large (≥500K) window is present; otherwise opencode's default stays.
 - Compaction keys go to `~/.config/opencode/opencode.json` (backup `opencode.json.bellek-yedek-*`, other keys untouched;
   a commented/unreadable file is left alone). Keep-warm and the tool switches go through OpenChamber's local endpoint
   when it runs, otherwise into its files with a backup. When OpenChamber runs behind a UI password, its endpoint answers

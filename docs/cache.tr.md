@@ -13,9 +13,9 @@ Token'ın çoğu modelin cevabına gitmez. Her istekte bütün konuşma yeniden 
 | Sıcak tutma süresi | **1 saat** | Tek ping (54. dk) önbelleği ~1 sa 54 dk açık tutar. 2–3 saat her ek saatte bir ping daha atar. Bu kadar uzun molada oturumu kapatıp bellek kartıyla yeni oturum açmak daha ucuz: ~20K yeni bağlam, 100K+ geçmişin yeniden yazımı değil |
 | Hangi oturum sıcak tutulur | Yalnız **Claude Agent** ve dönülecek iş | Ping, bir oturumun önbelleğe alınmış öneki tazeler. Ping başına maliyet önekin okunmasıdır (~0,05–0,1×); soğuk dönüşte önek yeniden yazılır (1 saatlik yazım 2×). İş bittiyse sıcak tutma, oturumu kapat |
 | Otomatik sıkıştır | açık | Kapalıyken sınıra gelen oturum hatayla durur |
-| Sınıra kalan pay (`compaction.buffer`) | **%75** | 1M pencerede %50, sıkıştırmayı 524K'ya bırakır. %75 ile 1M ~262K'da, 512K ~131K'da, 256K ~65K'da sıkışır |
-| Korunan son bağlam (`keep.tokens`) | **30.000** | %75 ile 256K'lık modeller 65K'da sıkışır. 50K korunan + sistem + özet eşiğe hemen yeniden dayanır (sıkıştırma döngüsü) |
-| Arka planda sıkıştır (deneysel) | kapalı | Kullanılmayan özet de token harcar. Kazancı yalnız bekleme süresi |
+| Sınıra kalan pay (`compaction.buffer`) | **%60** | opencode'da model başına pay yok; tek değer büyük ve küçük pencereyi dengeler. %60 ile 1M ~400K'da, 256K ~105K'da sıkışır. %75'te 256K modeller ~65K'da sıkışıyordu: sıkıştırma sonrası bağlam ~31K olduğundan alt ajanlar 5–14 istekte bir sıkışıyordu (ölçüm 2026-12-19). %50, 1M'yi 524K'ya bırakır |
+| Korunan son bağlam (`keep.tokens`) | **30.000** | Korunan + sistem + özet eşiğin altında kalmalı; yoksa eşiğe hemen yeniden dayanır (sıkıştırma döngüsü). Küçük pencerede bellek bunu kendisi düşürür |
+| Arka planda sıkıştır (`compaction.background`) | **açık** (V2 varsayılanı) | Özet eşikten önce yazılır, ondan sonraki konuşma olduğu gibi kalır (ölçüm: Claude Agent sıkıştırma sonrası ~61K): kayıp azalır, oturum beklemez. Kullanılmayan özet token harcar. Eski `experimental.background_compaction` V2'de etkisizdir, bellek onu kaldırır |
 | Otomatik model yönlendirme | kapalı | Oturum ortasında model değişince yeni model bütün geçmişi tam fiyatla okur (her modelin önbelleği ayrıdır) |
 
 Ölçülen gerçekler:
@@ -49,7 +49,7 @@ varsa) önerilen değerler yazılır, elle girilecek bir şey yok. Bu `bellek se
 başında olur (arka planda, en sık 6 saatte bir; sonradan kurulan OpenChamber da böylece yakalanır). Ayrıntılar:
 
 - `keep.tokens` modellerinizin pencerelerinden hesaplanır: en çok 30.000, küçük bir pencere döngüye girecekse daha az.
-  `compaction.buffer` yalnız büyük (≥500K) pencere varsa %75 yapılır; yoksa opencode varsayılanı kalır.
+  `compaction.buffer` yalnız büyük (≥500K) pencere varsa %60 yapılır; yoksa opencode varsayılanı kalır.
 - Sıkıştırma anahtarları `~/.config/opencode/opencode.json`'a yazılır (yedek `opencode.json.bellek-yedek-*`, öteki
   anahtarlara dokunulmaz; yorumlu/okunamayan dosya bırakılır). Sıcak tutma ve araç anahtarları OpenChamber açıksa kendi
   yerel ucundan, kapalıysa yedekli olarak dosyasına yazılır. OpenChamber arayüz parolasıyla çalışıyorsa ucu 401 döner:
