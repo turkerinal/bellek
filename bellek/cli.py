@@ -3656,13 +3656,8 @@ def cmd_gizlilik(args) -> int:
 
 def cmd_gate(args) -> int:
     root = find_vault(args.vault)
-    if args.golge:
-        from . import golge
-        rep = golge.ozet(root, args.gun)
-        _out(args, rep, golge.ozet_metni(rep))
-        return 0
     if not args.target:
-        print("bellek gate: hedef yol ya da --golge gerekli", file=sys.stderr)
+        print("bellek gate: hedef yol gerekli", file=sys.stderr)
         return 2
     dec = gate.decide(root, args.axis, {"target": args.target})
     _out(args, dec.__dict__, f"{'İZİN' if dec.permit else 'RET'} · {dec.reason} · policy {dec.policy_sha256[:12]}")
@@ -4561,10 +4556,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="mevcut kanıtsız+kanıt_kayıp sayısını temel çizgi (.index/ders-baseline.json) olarak kaydet")
     s = p("karar", cmd_karar, "karar denetle: bayat karar referansları (salt okunur)")
     s.add_argument("op", choices=("denetle",))
-    s = p("gate", cmd_gate, "kapı kararı (ya da --golge: gölge kip özeti)")
+    s = p("gate", cmd_gate, "kapı kararı")
     s.add_argument("target", nargs="?")
-    s.add_argument("--golge", action="store_true", help="gölge kipteki sınıfların would_block sayıları ve örnekleri")
-    s.add_argument("--gun", type=int, default=7, help="--golge: son kaç gün (varsayılan 7)")
     s.add_argument("--axis", default="policy", choices=gate.AXES)
     s = p("is", cmd_is, "cihazdan cihaza iş: ver | liste | goster | calistir | bitir | reddet | izin")
     s.add_argument("op", nargs="?", default="liste",
@@ -4608,7 +4601,7 @@ KALDIRILAN_ALT = {
     ("karar", "sina"): "ikinci görüş için `./bellek devret --review`; bayat kararlar için `./bellek karar denetle`",
 }
 KALDIRILAN_SECENEKLER = {"--sistem-kontrol": (1, "0.104.0"), "--global": (0, "0.107.0"), "--no-global": (0, "0.107.0"),
-                         "--bekle": (0, "0.107.0")}
+                         "--bekle": (0, "0.107.0"), "--golge": (0, "0.108.0"), "--gun": (1, "0.108.0")}
 # seçenek: (ardından gelen değer sayısı, kaldırıldığı sürüm)
 
 

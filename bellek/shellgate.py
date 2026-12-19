@@ -1287,12 +1287,12 @@ def proposal_decision(script: str | None) -> bool:
     return False
 
 
-# ---------------------------------------------------------------- sır okuma / sızdırma (gölge sınıf `sir_okuma`)
+# ---------------------------------------------------------------- sır okuma / sızdırma (sınıf `sir_sizdirma`)
 #
 # Yazma kapısından ayrı, KARAR VERMEYEN bir sezgi: komut bir sır dosyasını (özel anahtar, `.env`, kimlik dosyası)
 # içeriğini dökerek okuyor (`okuma`), kopyalıyor/arşivliyor (`kopyalama`) ya da ağa gönderiyor mu (`sizdirma`;
-# okuma + ağ komutu aynı boru hattında ya da `$(…)` içinde de sızdırmadır). Sonucu `golge` kip tablosuna göre
-# gölgede sayılır ya da zorlanır. Bilinçli sınırlar: listeleme/varlık denetimi (`ls`, `stat`, `test -f`), açık
+# okuma + ağ komutu aynı boru hattında ya da `$(…)` içinde de sızdırmadır). `kabuksinif` yalnız sızdırmayı reddeder;
+# okuma serbesttir (S-161). Bilinçli sınırlar: listeleme/varlık denetimi (`ls`, `stat`, `test -f`), açık
 # anahtar (`*.pub`), anahtarı KULLANMA (`ssh -i`, `ssh-add`, `curl --key`), `source .env` serbesttir; değişkende
 # kurulan yol, betik dosyası, `xargs` girdisi, `env`/`printenv` ve Read aracı görülmez (en iyi çaba, sandbox değil).
 # Bulgu yalnız sınıf, neden ve YOL adını taşır; sır değeri hiçbir zaman.
@@ -1422,7 +1422,7 @@ def _sir_label(word: str, cwd: str | None, dizin_olur: bool = False) -> str | No
 
 def secret_access(script: str, cwd: str) -> list[dict]:
     """Betiğin sır dosyalarına erişimi: `[{"sinif": "sir_okuma", "neden": okuma|kopyalama|sizdirma, "yol": etiket}]`.
-    Sıra korunur, tekrar yok. Ayrıştırılamayan parça sessizce atlanır (gölge sezgi; asla istisna yükseltmez)."""
+    Sıra korunur, tekrar yok. Ayrıştırılamayan parça sessizce atlanır (sezgi; asla istisna yükseltmez)."""
     out: list[tuple[str, str]] = []
     try:
         _sir_script(script or "", cwd, out, 0)
@@ -1692,7 +1692,7 @@ def _sir_net(name: str, args: list[str], cwd: str | None, out: list) -> None:
 # ---------------------------------------------------------------- etkiler: yıkıcı silme / dışa gönderim / ödeme
 #
 # G-02 (`GUVENLIK-DENETIM-2026-12-09` (v0.104.1 git geçmişinde)): politikanın `destructive`, `external_comm`, `payment` eksenleri kabuk
-# kapısının canlı yolunda hiç sorulmuyordu. Bu bölüm KARAR VERMEYEN üç sezgi sağlar; gölge sınıfları (`golge`:
+# kapısının canlı yolunda hiç sorulmuyordu. Bu bölüm KARAR VERMEYEN üç sezgi sağlar; kabuk sınıfları (`kabuksinif`:
 # `yikici_silme`, `disari_gonderim`, `odeme`) onları çağırır ve eksen kararını (`gate.decide`) orada sorar.
 #   yikici_silme    : vault DIŞINDA geri dönüşsüz silme (`rm -r`, `shred`, `find -delete`, aygıt yazma). Vault içi silme
 #                     yazma kapısının işidir; geçici dizinler ve çalışma dizininin altındaki hedefler (`rm -rf build`)
@@ -1745,7 +1745,7 @@ def uretilen_alti(p: str, kok: str) -> bool:
 
 def effects(script: str, cwd: str, vault: Path | None = None) -> list[dict]:
     """Betiğin etkileri: `[{"sinif": yikici_silme|disari_gonderim|odeme, "neden": …, "yol": etiket}]`. Sıra korunur,
-    tekrar yok. Ayrıştırılamayan parça sessizce atlanır (gölge sezgi; asla istisna yükseltmez)."""
+    tekrar yok. Ayrıştırılamayan parça sessizce atlanır (sezgi; asla istisna yükseltmez)."""
     out: list[tuple[str, ...]] = []
     try:
         for s in _degisken_ac(_PWD_IKAME.sub("$PWD", script or ""), cwd):
@@ -1778,7 +1778,7 @@ def _mktemp_yolu(args: str) -> str:
 
 
 def _degisken_ac(script: str, cwd: str | None = None) -> list[str]:
-    """Betikte atanan değişkenlerle kurulan yolları açar (`P=/tmp/x; rm -rf "$P/a"`): 14 gölge eşleşmesinin çoğu buydu.
+    """Betikte atanan değişkenlerle kurulan yolları açar (`P=/tmp/x; rm -rf "$P/a"`): 14 ölçülen eşleşmenin çoğu buydu.
     Aynı ada birden çok değer (atama, `for x in a b`) verildiyse her değer için ayrı betik döner (hepsi denetlenir);
     değeri çözülemeyen ad açılmaz ve hedef çözülemeyen kalır."""
     if "$" not in script:

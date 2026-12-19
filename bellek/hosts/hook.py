@@ -670,8 +670,8 @@ def _pre_tool(host: str, root: Path, payload: dict, now: str) -> str:
             if not patch:
                 return _emit(host, "PreToolUse")
             script, targets = None, []
-        # Gölge kip (would_block): yeni kabuk sınıfları her komutta değerlendirilir; `shadow` yalnız sayar, `enforce`
-        # RET'i mevcut kapılar izin verdikten SONRA uygulanır (mevcut kapıların kararı ve metni değişmez).
+        # Kabuk sınıfları (sızdırma, yıkıcı silme, dışarı gönderim, ödeme): RET'i mevcut kapılar izin verdikten SONRA
+        # uygulanır (mevcut kapıların kararı ve metni değişmez).
         if script and not patch and not shellgate.proposal_decision(script):
             from .. import duzey
             if duzey.iste_cagrisi(script, cwd, root):  # komutu motor sınıflandırır, sorar ve çalıştırır (S-144)
@@ -684,7 +684,7 @@ def _pre_tool(host: str, root: Path, payload: dict, now: str) -> str:
                         targets = [t for t in targets if "/.git/(gh " not in t]
                 except Exception as e:  # noqa: BLE001 — sınıflanamayan gh yazması kapıda kalır (kapalı hata)
                     print(f"bellek: gh düzeyi çözümlenemedi: {type(e).__name__}: {e}", file=sys.stderr)
-        golge_red = _golge(root, payload, script, cwd, now) if script and not patch else None
+        sinif_red = _kabuk_sinif(root, payload, script, cwd, now) if script and not patch else None
         if script and shellgate.proposal_decision(script):
             audit.count(root, now, "gate_blocked", reason="proposal_agent")
             return _deny(host, "bellek: `--kanal telegram` yönlendiricinin insan kanalıdır; ajan kabuğundan kullanılamaz. "
@@ -708,8 +708,8 @@ def _pre_tool(host: str, root: Path, payload: dict, now: str) -> str:
                 return out
         if not patch:
             out = _sudo_gate(host, root, payload, script, now, cwd)
-            if golge_red and not _is_deny(out):
-                return _deny(host, _iste_yolu(root, script, cwd) or golge_red)
+            if sinif_red and not _is_deny(out):
+                return _deny(host, _iste_yolu(root, script, cwd) or sinif_red)
             return out
     if not is_write_tool(tool, ti):
         return _emit(host, "PreToolUse")
@@ -738,30 +738,27 @@ def _automation_shell(payload: dict) -> dict:
     return {**payload, "tool_name": "bash", "tool_input": {"command": cmd if isinstance(cmd, str) else str(cmd)}}
 
 
-def _golge(root: Path, payload: dict, script: str, cwd: str, now: str) -> str | None:
-    """Gölge kip sınıfları (`golge`): `shadow` eşleşmesi `would_block` olarak sayılır ve günlüğe yazılır, ASLA reddetmez;
-    `enforce` eşleşmesi RET metni döndürür. Sezgi arızası çağrıyı durdurmaz (fail-open, sayılır)."""
-    from .. import golge
+def _kabuk_sinif(root: Path, payload: dict, script: str, cwd: str, now: str) -> str | None:
+    """Kabuk sınıfları (`kabuksinif`): eşleşme RET metni döndürür ve iz bırakır. Sezgi arızası çağrıyı durdurmaz
+    (fail-open, sayılır)."""
+    from .. import kabuksinif
     try:
-        kip = golge.modes(root)
-        bulgular = golge.evaluate(script, cwd, kip, root)
+        bulgular = kabuksinif.evaluate(script, cwd, root)
     except Exception as e:  # noqa: BLE001
-        print(f"bellek: gölge kapı çözümleyemedi: {type(e).__name__}: {e}", file=sys.stderr)
-        audit.count(root, now, "failopen_total", where="golge", error=type(e).__name__)
-        return None
-    if not bulgular:
+        print(f"bellek: kabuk sınıfları çözümlenemedi: {type(e).__name__}: {e}", file=sys.stderr)
+        audit.count(root, now, "failopen_total", where="kabuk_sinif", error=type(e).__name__)
         return None
     key = session.session_key(str(payload.get("session_id") or payload.get("conversationId") or "anon"))
-    red = None
     for b in bulgular:
-        k = kip.get(b["sinif"], "shadow")
+        dec = kabuksinif.eksen_karari(root, b["sinif"], b.get("neden", ""))
+        if dec is not None and dec.permit:
+            continue
         try:
-            golge.kaydet(root, now, b, script, key, k)
+            kabuksinif.kaydet_red(root, now, b, script, key, dec)
         except Exception as e:  # noqa: BLE001 — iz yazılamadı diye karar değişmez
-            print(f"bellek: gölge kaydı yazılamadı: {type(e).__name__}: {e}", file=sys.stderr)
-        if k == "enforce" and red is None and golge.zorla(root, b):
-            red = golge.deny_text(b)
-    return red
+            print(f"bellek: kapı kaydı yazılamadı: {type(e).__name__}: {e}", file=sys.stderr)
+        return kabuksinif.deny_text(b)
+    return None
 
 
 def _push_gate(host: str, root: Path, payload: dict, script: str, cwd: str, now: str) -> str | None:
