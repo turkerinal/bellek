@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.111.2 — 2026-12-19
+
+- One approval standard for every CLI, checked side by side: agy now binds the code to its conversation
+  (`conversationId`) like Claude Code, OpenCode and Codex bind theirs; a code typed in another agy conversation does
+  not count.
+- The engine's own approvals (`otonom ac`, `yetki`, commit…) now recognise agy by `ANTIGRAVITY_CONVERSATION_ID`, the
+  variable agy really sets in its shell; before, agy was looked up by an unmeasured variable and could get no code.
+- `docs/RESIDUAL-RISK.md`: a table of each CLI's record, session binding, detection and what was measured live.
+
 ## 0.111.1 — 2026-12-19
 
 - **agy: a code you typed is accepted without agy's own "Run this command?" prompt.** agy runs commands in its
