@@ -1566,3 +1566,18 @@ ayrı özet modeli `agents.compaction.model` (önbelleği kullanamaz, veriyi ba�
 sıkıştırma başına bilgi kaybı ve 400K bağlamda kalite. *Öldürücü:* `test_opencode_doctor`
 (`test_fazla_bosluk_kucuk_pencerede_erken_sikistirma_uyarilir`, `test_eski_surumun_yazdigi_75_kendiliginden_60a_tasinir`,
 `test_v2_arka_plan_anahtari_okunur_ve_kullanicinin_kapattigina_dokunulmaz`).
+
+**S-171 — Devirde kimlik izolasyonu ve kesinti (0.116.0, 2026-12-19)**
+
+Kullanıcı: "OAuth belirteçlerini araçlar arasında aktarma." Ölçülen: `child_env` yalnız oturum işaretlerini atıyordu;
+OpenCode/OpenChamber sunucu parolaları, OpenChamber araç belirteci ve Claude OAuth belirteci her devredilen CLI'ye
+geçiyordu. Karar: adı gizli değer ima eden değişken (TOKEN, SECRET, PASSWORD, API_KEY, CREDENTIAL…) yalnız sahibi olan
+hedefe geçer; gizli olmayan ortam aynen geçer (izin listesi yerine gizli süzgeci: PATH, vekil, ekran, anahtarlık
+değişkenlerini saymak kırılgandı). OpenCode çok sağlayıcılı olduğundan `*_API_KEY` ona geçer; öteki CLI'lerin
+OAuth/oturum belirteçleri geçmez. GitHub belirteçleri hiçbir hedefe geçmez (gh anahtarlık girişine düşer). Bu, S-74'ün
+"kimlik değişkenleri geçer" kuralını hedef başına daraltır. Kesinti: zaman aşımında mod `extra`'da kalır (sürdürme komutu
+`yaz`ı `oku`ya düşürmüyordu), Claude yeni oturumu `--session-id` ile başlar (erken kesintide kimlik yoktu), mesaj görevin
+yeniden verilmesini söyler (canlı: Codex kimliği tuttu, yönergeyi yitirdi). Telegram işçisi systemd altında zaten yalnız
+yol/yerel ayar değişkenlerini taşır; dokunulmadı. **Ölçülmemiş:** gizli süzgecinin kaçırdığı adlandırma (ör. ipucu
+sözcüğü içermeyen özel değişken). *Öldürücü:* `test_devir.KimlikIzolasyonu`, `test_devir.Kesinti`,
+`test_denetim_s74_d.Devir`.
