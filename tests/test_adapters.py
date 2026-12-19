@@ -13,6 +13,7 @@ import subprocess
 import sys
 import textwrap
 import unittest
+from unittest.mock import patch
 
 from bellek import index
 from bellek.hosts import hook, install
@@ -49,6 +50,30 @@ class AdapterCase(VaultCase):
 
 
 class StepCase(VaultCase):
+    def test_handoff_notes_and_cancelled_attempts(self):
+        def send(event, **kw):
+            return hook.handle("opencode", self.root, dict(session_id="notes", **kw), event, NOW)
+
+        def request():
+            return send("WorkStep", mode="handoff", goal="build", verified="compiled", next="test")
+
+        send("SessionStart")
+        send("UserPromptSubmit", prompt="build")
+        self.assertIn("saved", request())
+        self.assertNotIn("bellekStep", send("Stop", handoff=False))
+        self.assertIn("saved", request())
+        with patch.object(hook, "_stop_scan", return_value=("warning", None)):
+            self.assertNotIn("bellekStep", send("Stop", handoff=True))
+        self.assertIn("saved", request())
+        with patch.object(hook, "_stop_scan", return_value=(None, "pinned reminder")), \
+                patch.object(hook, "_dev_stop", return_value="run tests"):
+            step = json.loads(send("Stop", handoff=True))["hookSpecificOutput"]["bellekStep"]
+        self.assertIn("compiled", step)
+        self.assertIn("pinned reminder", step)
+        self.assertIn("run tests", step)
+        self.assertNotIn("bellekStep", send("Stop", handoff=True))
+        self.assertIn("limit", request())
+
     def test_session_boundaries_and_stop(self):
         def send(event, sid="job", **kw):
             return hook.handle("opencode", self.root, dict(session_id=sid, **kw), event, NOW)
@@ -119,6 +144,7 @@ class NodeAdapters(AdapterCase):
             const resumed = entries["bellek-tur"]
             for (const n of ["one","one","two","three","four"]) {{
               await step(n)
+              await emit("session.idle")
               await emit(success)
             }}
             await prompt("continue")

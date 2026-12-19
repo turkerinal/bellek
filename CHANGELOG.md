@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.125.1 — 2026-12-20
+
+- OpenCode 2: carry informational reminders into the next step, preserve the continuation budget on
+  cancelled handoffs and use execution results to distinguish success from interruption. The tool
+  description favors finishing in the current turn and saving only when context could be lost.
+
 ## 0.125.0 — 2026-12-20
 
 - OpenCode 2: the agent can save a session-local checkpoint and request automatic continuation after a successful
