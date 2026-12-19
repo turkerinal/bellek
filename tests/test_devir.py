@@ -769,3 +769,10 @@ class CodexInceleme(DevirCase):
         self.assertEqual(json.loads(r.stdout)["from"], "codex")
         # Codex dışından başka klasöre devir eskisi gibi serbest.
         self.cli("devret", "--to", "agy", "--cwd", str(disari), "x", env={"CLAUDECODE": "1"})
+
+    def test_round2_without_session_fails(self):
+        ilk = [devir.Sonuc("agy", "claude", True, "yanit", None, 0, 1.0, {"mode": "oku"})]
+        iki = devir.ikinci_tur(ilk, "gorev", cwd=self.root)
+        self.assertFalse(iki[0].ok)
+        self.assertIn("yanit", iki[0].text)
+        self.assertEqual(self.calls(), [])
