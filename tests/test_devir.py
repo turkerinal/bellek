@@ -671,3 +671,38 @@ class Suru(DevirCase):
         self.cli("devret", "--to", "agy,codex", "--model", "claude=haiku", "x", code=2)
         r = self.cli("devret", "--to", "agy,codex", "--model", "codex=gpt-6-luna", "--json", "x")
         self.assertEqual(json.loads(r.stdout)["suru"][1]["model"], "gpt-6-luna")
+
+
+class CodexInceleme(DevirCase):
+    """Codex (GPT-6.3-Astra) incelemesinin bulguları, 2026-12-19."""
+
+    def test_repeated_mode_refused(self):
+        for argv in (("--mode", "oku", "--mode", "yaz"), ("--mode", "oku", "--mode=yaz"), ("--mode", "oku", "--mod", "yaz")):
+            r = self.cli("devret", *argv, "--to", "codex", "x", code=2)
+            self.assertRegex(r.stderr, "bir kez|ambiguous")
+        self.assertEqual(self.calls(), [])
+
+    def test_judge_is_fresh(self):
+        with mock.patch.dict(os.environ, {"CLAUDECODE": "1"}):
+            ilk = devir.suru(["agy", "codex"], "gorev", cwd=self.root)
+            devir.hakem("agy", ilk, "gorev", cwd=self.root)
+        self.assertEqual(self.calls()[-1]["name"], "agy")
+        with mock.patch.object(devir, "_run_group", wraps=devir._run_group) as rg, \
+                mock.patch.dict(os.environ, {"CLAUDECODE": "1"}):
+            devir.hakem("codex", ilk, "gorev", cwd=self.root)
+        self.assertEqual(rg.call_args[0][2].get("BELLEK_SKIP"), "1")
+
+    def test_commentary_only_is_failure(self):
+        with mock.patch.dict(os.environ, {"FAKE_MODE": "codex_no_final"}):
+            r = devir.run("codex", "gorev", cwd=self.root)
+        self.assertFalse(r.ok)
+        self.assertIn("nihai yanıt", r.text)
+
+    def test_missing_session_file(self):
+        with mock.patch.object(devir, "codex_oturum", return_value={}):
+            yeni = devir.run("codex", "gorev", cwd=self.root)
+            devam = devir.run("codex", "gorev", cwd=self.root, resume="cx-1")
+        self.assertTrue(yeni.ok)
+        self.assertEqual(yeni.extra["sandbox"], "ölçülemedi")
+        self.assertFalse(devam.ok)
+        self.assertIn("ölçülemedi", devam.text)
