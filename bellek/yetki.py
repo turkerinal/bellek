@@ -799,9 +799,8 @@ def _ekran_kodu(root, baslik: str, metin: str, seviye: str, host: str, oturum: s
             pass
     ozet = " ".join(metin.split())
     ozet = ozet if len(ozet) <= 600 else ozet[:599] + "…"
-    from .hosts.hook import bekleme_yonergesi
     raise EkranKoduGerekli(
-        f"kullanıcı onayı gerekiyor. Onay kodu: {kod}. " + bekleme_yonergesi(
+        f"kullanıcı onayı gerekiyor. Onay kodu: {kod}. " + ekrankod.bekleme_yonergesi(
             kod, f"what is asked ({baslik} — {ozet})", uzakonay.etkin(),
             "the same command again with `BELLEK_ONAY_BEKLE=1 ` in front",
             "the same command with `BELLEK_ONAY_KODU=<the code the user typed> ` in front",
