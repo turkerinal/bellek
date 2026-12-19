@@ -104,12 +104,15 @@ def _budama() -> None:
 
 
 def basla(to: str, source: str, mode: str, task: str, *, model: str | None = None, efor: str | None = None,
-          cwd: str | None = None, session: str | None = None, devam_eden: str | None = None) -> dict:
+          cwd: str | None = None, session: str | None = None, devam_eden: str | None = None,
+          worktree_base: str | None = None) -> dict:
     is_id = f"dv-{time.strftime('%m%d-%H%M%S')}-{to}-{secrets.token_hex(2)}"
     gorev = task.strip()
     rec = {"id": is_id, "to": to, "from": source, "mode": mode, "model": model, "efor": efor, "cwd": cwd,
            "gorev": gorev if len(gorev) <= GOREV_AZAMI else gorev[:GOREV_AZAMI] + " […kesildi]",
            "session": session, "durum": CALISIYOR, "baslangic": _simdi(), "pid": None, "devam_eden": devam_eden}
+    if worktree_base:
+        rec["worktree_base"] = worktree_base
     _yaz(rec)
     _budama()
     return rec
