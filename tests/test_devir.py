@@ -24,8 +24,12 @@ rec = os.environ.get("FAKE_LOG")
 if rec:
     with open(rec, "a", encoding="utf-8") as f:
         f.write(json.dumps({"name": name, "argv": sys.argv[1:], "cwd": os.getcwd(),
-                            "env": {k: v for k, v in os.environ.items() if k.startswith(("CLAUDE", "OPENCODE", "BELLEK_DEVIR", "ANTIGRAVITY"))}}) + "\n")
+                            "env": {k: v for k, v in os.environ.items() if k.startswith(("CLAUDE", "OPENCODE", "BELLEK_DEVIR", "ANTIGRAVITY", "CODEX")) and k != "CODEX_HOME"}}) + "\n")
 mode = os.environ.get("FAKE_MODE", "ok")
+if os.environ.get("FAKE_DELAY"):
+    time.sleep(float(os.environ["FAKE_DELAY"]))
+if os.environ.get("FAKE_FAIL_ONLY") == name:
+    sys.stderr.write("bu hedef düştü\n"); sys.exit(4)
 if mode == "sleep":
     time.sleep(30)
 if mode == "fail":
@@ -34,6 +38,30 @@ if mode == "oc_no_route" and name == "opencode" and sys.argv[1] == "run":
     print(json.dumps({"type": "error", "sessionID": "ses_x", "error": {"type": "provider.no-route",
                       "message": "Model unavailable: prov/yok"}})); sys.exit(1)
 fake_model = os.environ.get("FAKE_MODEL")
+if name == "codex":
+    a = sys.argv[1:]
+    sid = a[a.index("resume") + 1] if "resume" in a else "cx-123"
+    cfg = dict(x.split("=", 1) for x in (a[i + 1] for i, v in enumerate(a) if v == "-c"))
+    sandbox = cfg.get("sandbox_mode", '"read-only"').strip('"')
+    if mode == "codex_wrong_sandbox":
+        sandbox = "workspace-write"
+    model = fake_model or (a[a.index("-m") + 1] if "-m" in a else "gpt-6.3-astra")
+    d = os.path.join(os.environ["CODEX_HOME"], "sessions", "2026", "12", "19")
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, f"rollout-2026-12-19T10-00-00-{sid}.jsonl"), "a", encoding="utf-8") as f:
+        f.write(json.dumps({"type": "session_meta", "payload": {"id": sid}}) + "\n")
+        f.write(json.dumps({"type": "turn_context", "payload": {"model": model, "effort": cfg.get(
+            "model_reasoning_effort", '"low"').strip('"'), "sandbox_policy": {"type": sandbox}}}) + "\n")
+    print("Reading additional input from stdin.", file=sys.stderr)
+    print(json.dumps({"type": "thread.started", "thread_id": sid}))
+    print(json.dumps({"type": "turn.started"}))
+    print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "ara not", "phase": "commentary"}}))
+    if mode != "codex_no_final":
+        print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "CODEX-SONUC: " + a[-1][-40:],
+                                                              "phase": "final_answer"}}))
+    if mode != "codex_no_turn":
+        print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 10, "output_tokens": 3}}))
+    sys.exit(0)
 if name == "agy":
     if mode == "agy_denied":
         print(json.dumps({"conversation_id": "agy-7", "status": "SUCCESS", "response": "",
@@ -73,12 +101,15 @@ class DevirCase(VaultCase):
         super().setUp()
         self.bin = self.tmp / "bin"
         self.bin.mkdir()
-        for name in ("claude", "opencode", "agy"):
+        for name in ("claude", "opencode", "agy", "codex"):
             fake_cli(self.bin, name, "", FAKE)
         self.log = self.tmp / "fake.jsonl"
+        # Testler Codex'in içinden de koşabilir: CODEX_* işaretleri temizlenir, Codex ev dizini geçicidir.
         clean = {k: v for k, v in os.environ.items()
-                 if not k.startswith(("CLAUDE", "OPENCODE", "BELLEK_DEVIR", "ANTIGRAVITY"))}
+                 if not k.startswith(("CLAUDE", "OPENCODE", "BELLEK_DEVIR", "ANTIGRAVITY", "CODEX"))}
+        self.codex_home = self.tmp / "codex-home"
         self._env = mock.patch.dict(os.environ, {**clean, "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
+                                                 "CODEX_HOME": str(self.codex_home),
                                                  "FAKE_LOG": str(self.log), "GIT_CONFIG_GLOBAL": os.devnull,
                                                  "GIT_CONFIG_NOSYSTEM": "1"}, clear=True)
         self._env.start()
@@ -473,3 +504,170 @@ class AyniCli(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Codex(DevirCase):
+    """Codex hedefi (`codex exec --json`, canlı biçim 0.179.0) ve Codex'ten devir."""
+
+    def test_flags_both_modes_and_resume(self):
+        oku = devir.command("codex", "P", model="gpt-6.3-astra", mode="oku", resume=None, efor="high")
+        self.assertEqual(oku[ARGS:ARGS + 1], ["exec"])
+        self.assertIn('sandbox_mode="read-only"', oku)
+        self.assertIn('model_reasoning_effort="high"', oku)
+        self.assertEqual(oku[oku.index("-m") + 1], "gpt-6.3-astra")
+        self.assertEqual(oku[-1], "P")
+        yaz = devir.command("codex", "P", model=None, mode="yaz", resume="cx-9")
+        self.assertEqual(yaz[ARGS:ARGS + 3], ["exec", "resume", "cx-9"])
+        self.assertIn('sandbox_mode="workspace-write"', yaz)
+        self.assertNotIn("--dangerously-bypass-approvals-and-sandbox", oku + yaz)
+
+    def test_run_reads_final_answer_and_measured_model(self):
+        r = devir.run("codex", "gorev", cwd=self.root, model="gpt-6.3-astra", efor="high")
+        self.assertTrue(r.ok, r.text)
+        self.assertTrue(r.text.startswith("CODEX-SONUC:"), r.text)
+        self.assertNotIn("ara not", r.text)
+        self.assertEqual(r.session, "cx-123")
+        self.assertEqual((r.extra["model"], r.extra["efor_olculen"], r.extra["sandbox"]),
+                         ("gpt-6.3-astra", "high", "read-only"))
+        self.assertTrue(r.extra["model_ok"])
+
+    def test_model_mismatch_measured_from_session_file(self):
+        with mock.patch.dict(os.environ, {"FAKE_MODEL": "gpt-6-luna"}):
+            r = devir.run("codex", "gorev", cwd=self.root, model="gpt-6.3-astra")
+        self.assertFalse(r.extra["model_ok"])
+
+    def test_sandbox_not_narrowed_fails(self):
+        # `yaz` oturumu `oku` ile sürdürülüp korumalı alan daralmadıysa salt okunur söz tutulmamıştır.
+        with mock.patch.dict(os.environ, {"FAKE_MODE": "codex_wrong_sandbox"}):
+            r = devir.run("codex", "gorev", cwd=self.root, resume="cx-5")
+        self.assertFalse(r.ok)
+        self.assertIn("korumalı alanı workspace-write", r.text)
+
+    def test_unfinished_turn_fails(self):
+        with mock.patch.dict(os.environ, {"FAKE_MODE": "codex_no_turn"}):
+            r = devir.run("codex", "gorev", cwd=self.root)
+        self.assertFalse(r.ok)
+        self.assertIn("turn.completed", r.text)
+
+    def test_caller_codex_detected_and_markers_stripped(self):
+        with mock.patch.dict(os.environ, {"CODEX_THREAD_ID": "t1", "CODEX_SESSION_ID": "t1", "CODEX_CI": "1",
+                                          "CODEX_SANDBOX_NETWORK_DISABLED": "1", "CODEX_TOOL_CALL_ID": "x",
+                                          "OPENCODE": "1"}):
+            self.assertEqual(devir.caller(), "codex")
+            env = devir.child_env("codex", "claude")
+            with self.assertRaises(devir.DevirError):
+                devir.run("codex", "gorev", cwd=self.root)
+        self.assertFalse([k for k in env if k.startswith("CODEX_") and k != "CODEX_HOME"])
+        self.assertEqual(env["CODEX_HOME"], str(self.codex_home))
+        self.assertEqual(env[devir.FROM_ENV], "codex")
+
+    def test_framing_says_read_only_sandbox(self):
+        self.assertIn("read-only sandbox", devir.framed("t", "claude", "codex", "oku"))
+
+    def test_efor_flags_per_cli(self):
+        self.assertIn("--effort", devir.command("claude", "P", model=None, mode="oku", resume=None, efor="low"))
+        self.assertIn("--effort", devir.command("agy", "P", model=None, mode="oku", resume=None, efor="low"))
+        oc = devir.command("opencode", "P", model="prov/m", mode="oku", resume=None, efor="high")
+        self.assertEqual(oc[oc.index("-m") + 1], "prov/m#high")
+        with self.assertRaises(devir.DevirError):
+            devir.command("opencode", "P", model=None, mode="oku", resume=None, efor="high")
+        with self.assertRaises(devir.DevirError):
+            devir.command("codex", "P", model=None, mode="oku", resume=None, efor="cok")
+
+    def test_cli_end_to_end_records_episode(self):
+        r = self.cli("devret", "--to", "codex", "--model", "gpt-6.3-astra", "--efor", "high", "--json", "selam")
+        d = json.loads(r.stdout)
+        self.assertTrue(d["ok"])
+        self.assertEqual((d["to"], d["model"], d["session"]), ("codex", "gpt-6.3-astra", "cx-123"))
+        self.assertTrue(d["record"])
+
+    def test_codex_rules_allow_only_read_only_handoff(self):
+        from bellek.hosts import install
+        kural = install.codex_kurallari(self.root)
+        self.assertIn('["./bellek", "devret", "--mode", "oku"]', kural)
+        kurallar = [ln for ln in kural.splitlines() if ln.startswith("prefix_rule")]
+        self.assertEqual(len(kurallar), 2)
+        self.assertTrue(all('"--mode", "oku"]' in ln and "yaz" not in ln for ln in kurallar))
+        install.install("codex", self.root)
+        self.assertEqual((self.root / ".codex" / "rules" / "bellek.rules").read_text(encoding="utf-8"), kural)
+        install.install("codex", self.root, uninstall=True)
+        self.assertFalse((self.root / ".codex" / "rules" / "bellek.rules").exists())
+
+
+class Suru(DevirCase):
+    """Sürü: aynı görev birden çok CLI'ye paralel; 2. tur; hakem."""
+
+    def test_targets(self):
+        self.assertEqual(devir.hedefler("hepsi", "claude"), ["opencode", "agy", "codex"])
+        self.assertEqual(devir.hedefler("hepsi", "codex"), ["claude", "opencode", "agy"])
+        self.assertEqual(devir.hedefler("codex,agy", "claude"), ["codex", "agy"])
+        for bad in ("", "codex,codex", "gemini", "hepsi,claude"):
+            with self.assertRaises(devir.DevirError, msg=bad):
+                devir.hedefler(bad, "claude")
+
+    def test_parallel_and_ordered(self):
+        import time
+        with mock.patch.dict(os.environ, {"FAKE_DELAY": "1.5", "CLAUDECODE": "1"}):
+            t0 = time.monotonic()
+            res = devir.suru(["opencode", "agy", "codex"], "gorev", cwd=self.root)
+            took = time.monotonic() - t0
+        self.assertEqual([r.to for r in res], ["opencode", "agy", "codex"])
+        self.assertTrue(all(r.ok for r in res), [r.text for r in res])
+        self.assertLess(took, 4.0)  # sıralı olsa en az 4.5 sn
+
+    def test_one_failure_does_not_drop_others(self):
+        orig = devir.run
+
+        def boz(t, *a, **k):
+            if t == "opencode":
+                raise OSError("exec format error")
+            return orig(t, *a, **k)
+        with mock.patch.dict(os.environ, {"FAKE_FAIL_ONLY": "agy", "CLAUDECODE": "1"}), \
+                mock.patch.object(devir, "run", side_effect=boz):
+            res = devir.suru(["opencode", "agy", "codex"], "gorev", cwd=self.root)
+        self.assertEqual([r.ok for r in res], [False, False, True])
+        self.assertIn("exec format error", res[0].text)
+
+    def test_read_only_only(self):
+        with self.assertRaises(devir.DevirError):
+            devir.suru(["agy", "codex"], "gorev", cwd=self.root, mode="yaz")
+
+    def test_opencode_efor_without_model_noted_not_failed(self):
+        with mock.patch.dict(os.environ, {"CLAUDECODE": "1"}):
+            res = devir.suru(["opencode", "codex"], "gorev", cwd=self.root, efor="high")
+        self.assertTrue(all(r.ok for r in res))
+        self.assertIn("yok", res[0].extra["efor"])
+        self.assertEqual(res[1].extra["efor"], "high")
+
+    def test_cli_swarm_round2_and_judge(self):
+        r = self.cli("devret", "--to", "hepsi", "--tur", "2", "--hakem", "codex", "--json", "ortak gorev",
+                     env={"CLAUDECODE": "1"})
+        d = json.loads(r.stdout)
+        self.assertTrue(d["ok"], d)
+        self.assertEqual([i["to"] for i in d["suru"]], ["opencode", "agy", "codex"])
+        self.assertEqual(d["tur"], 2)
+        self.assertTrue(all(i["record"] for i in d["suru"]))
+        self.assertTrue(d["hakem"]["ok"] and d["hakem"]["record"])
+        calls = self.calls()
+        # 1. tur 3 çağrı, 2. tur her biri kendi oturumunu sürdürür (3), hakem yeni oturum (1); opencode model sorgusu ayrı.
+        codex = [c for c in calls if c["name"] == "codex"]
+        self.assertEqual(len(codex), 3)
+        self.assertIn("resume", codex[1]["argv"])
+        self.assertIn("Other answers", codex[1]["argv"][-1])
+        self.assertIn("--- agy", codex[1]["argv"][-1])
+        self.assertNotIn("--- codex", codex[1]["argv"][-1])
+        self.assertIn("judge", codex[2]["argv"][-1])
+        self.assertNotIn("resume", codex[2]["argv"])
+
+    def test_cli_swarm_partial_failure_exit_1(self):
+        r = self.cli("devret", "--to", "agy,codex", "selam", code=1, env={"FAKE_FAIL_ONLY": "agy", "CLAUDECODE": "1"})
+        self.assertIn("1/2 tamam", r.stdout)
+
+    def test_cli_guards(self):
+        self.cli("devret", "--to", "codex", "--tur", "2", "x", code=2)
+        self.cli("devret", "--to", "agy,codex", "--mode", "yaz", "x", code=2)
+        self.cli("devret", "--to", "agy,codex", "--devam", "s", "x", code=2)
+        self.cli("devret", "--to", "agy,codex", "--model", "gpt-6.3-astra", "x", code=2)
+        self.cli("devret", "--to", "agy,codex", "--model", "claude=haiku", "x", code=2)
+        r = self.cli("devret", "--to", "agy,codex", "--model", "codex=gpt-6-luna", "--json", "x")
+        self.assertEqual(json.loads(r.stdout)["suru"][1]["model"], "gpt-6-luna")

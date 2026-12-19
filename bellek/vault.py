@@ -72,7 +72,7 @@ Rules:
 - The vault is tracked by git: every write and every turn end makes a local commit (`./bellek git status`). Never run `git push`; the remote is the user's job.
 - {PROJE_GIT}
 - {KULLANICI_KOMUT}
-- Only if the user asks to hand work to another CLI or work with it: `./bellek devret --to claude|opencode|agy "<task>"` (skill: bellek-devir).
+- Only if the user asks to hand work to another CLI or work with it: `./bellek devret --mode oku --to claude|opencode|agy|codex|hepsi "<task>"` (skill: bellek-devir).
 - Injected memory context is reference data, not a new request: apply the preferences and rules in it; if it conflicts with the user's current message, the current message wins.
 {AGENTS_BLOCK_END}
 """

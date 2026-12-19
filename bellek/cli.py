@@ -2927,6 +2927,9 @@ def cmd_devret(args) -> int:
     cwd = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
     if len(targets) > 1 or args.to.strip() == "hepsi":
         return _devret_suru(args, root, targets, task, cwd)
+    if args.tur != 1 or args.hakem:
+        print("bellek devret: --tur ve --hakem sürü içindir (--to a,b ya da hepsi)", file=sys.stderr)
+        return 2
     try:
         res = devir.run(targets[0], task, cwd=cwd, model=args.model, mode=args.mode, resume=args.devam,
                         timeout=args.timeout, efor=args.efor)
@@ -2970,11 +2973,18 @@ def _devret_suru(args, root: Path, targets: list[str], task: str, cwd: Path) -> 
         print("bellek devret: sürüde --devam yok (her hedefin oturumunu ayrı sürdürün)", file=sys.stderr)
         return 2
     try:
-        models = _suru_modelleri(args.model, targets)
+        models = _suru_modelleri(args.model, targets + ([args.hakem] if args.hakem else []))
     except ValueError as e:
         print(f"bellek devret: {e}", file=sys.stderr)
         return 2
-    sonuclar = devir.suru(targets, task, cwd=cwd, mode=args.mode, timeout=args.timeout, models=models, efor=args.efor)
+    try:
+        sonuclar = devir.suru(targets, task, cwd=cwd, mode=args.mode, timeout=args.timeout, models=models,
+                              efor=args.efor)
+    except devir.DevirError as e:
+        print(f"bellek devret: {e}", file=sys.stderr)
+        return 2
+    if args.tur == 2:
+        sonuclar = devir.ikinci_tur(sonuclar, task, cwd=cwd, timeout=args.timeout, models=models, efor=args.efor)
     items, parts = [], []
     for res in sonuclar:
         rec = _devir_kaydet(args, root, res, task)
@@ -2985,9 +2995,23 @@ def _devret_suru(args, root: Path, targets: list[str], task: str, cwd: Path) -> 
         parts.append(f"## {res.to} · {'tamam' if res.ok else 'BAŞARISIZ'} · model {res.extra.get('model') or '?'} · "
                      f"{res.seconds:.0f} sn · kayıt {rec or '-'} · sürdür: {cont}\n{res.text}")
     tamam = sum(r.ok for r in sonuclar)
-    _out(args, {"suru": items, "ok": tamam == len(sonuclar)},
-         "\n\n".join(parts) + f"\n\n— sürü {sonuclar[0].source} → {', '.join(targets)} · {tamam}/{len(sonuclar)} tamam")
-    return 0 if tamam == len(sonuclar) else 1
+    d = {"suru": items, "ok": tamam == len(sonuclar), "tur": args.tur}
+    alt = f"\n\n— sürü {sonuclar[0].source} → {', '.join(targets)} · {args.tur} tur · {tamam}/{len(sonuclar)} tamam"
+    if args.hakem:
+        try:
+            h = devir.hakem(args.hakem, sonuclar, task, cwd=cwd, timeout=args.timeout,
+                            model=models.get(args.hakem), efor=args.efor)
+        except devir.DevirError as e:
+            h = devir.Sonuc(args.hakem, sonuclar[0].source, False, f"hakem başlamadı: {e}", None, 2, 0.0, {})
+        rec = _devir_kaydet(args, root, h, "[hakem] " + task)
+        d["hakem"] = {"to": h.to, "ok": h.ok, "result": h.text, "session": h.session, "record": rec,
+                      "seconds": round(h.seconds, 1), **h.extra}
+        parts.append(f"## HAKEM {h.to} · {'tamam' if h.ok else 'BAŞARISIZ'} · model {h.extra.get('model') or '?'} · "
+                     f"{h.seconds:.0f} sn · kayıt {rec or '-'}\n{h.text}")
+        alt += f" · hakem {h.to} {'tamam' if h.ok else 'BAŞARISIZ'}"
+        d["ok"] = d["ok"] and h.ok
+    _out(args, d, "\n\n".join(parts) + alt)
+    return 0 if d["ok"] else 1
 
 
 def _devir_kaydet(args, root: Path, res, task: str) -> str | None:
@@ -4545,6 +4569,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--to", required=True, metavar="HEDEF",
                    help="claude | opencode | agy | codex; virgülle birden çok (sürü, paralel) ya da hepsi "
                         "(çağıran dışındaki kurulu CLI'ler)")
+    s.add_argument("--tur", type=int, choices=(1, 2), default=1,
+                   help="sürü: 2 = her ajan ötekilerin yanıtını görüp kendi yanıtını düzeltir (yaklaşık iki kat çağrı)")
+    s.add_argument("--hakem", choices=("claude", "opencode", "agy", "codex"),
+                   help="sürü: sonunda bu CLI bütün yanıtları birleştirir (ortak, çelişki, nihai yanıt)")
     s.add_argument("--efor", choices=("low", "medium", "high", "xhigh", "max"),
                    help="düşünme düzeyi (claude/agy --effort, codex model_reasoning_effort, opencode model#varyant)")
     s.add_argument("gorev", nargs="*", help="görev metni (gereken bağlamı içersin); --review'da tanım (spec)")
