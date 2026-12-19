@@ -4767,7 +4767,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--saat", default="03:30", help="kur: günlük çalışma saati HH:MM (varsayılan 03:30)")
     s.add_argument("--zincir", help="kur: yedek zinciri, sırayla denenir: 'opencode:hesap/model, opencode:hesap2/model, "
                                     "claude:sonnet' (bir halka düşerse sonraki; --cli/--model yerine)")
-    s.add_argument("--timeout", type=int, help="kur: tek LLM çağrısı zaman aşımı, saniye (BELLEK_LLM_TIMEOUT)")
+    s.add_argument("--timeout", type=int, help="kur: ilk yanıt süresi, saniye (BELLEK_LLM_TIMEOUT); yanıt başladıysa BELLEK_LLM_MAX_TIMEOUT tavanına kadar beklenir")
     s = p("proposals", cmd_proposals, "öneriler: list | show <id> | approve <id> | reject <id> | revive <id>")
     s.add_argument("--detay", action="store_true", help="show: kanıt özetleri dahil ham öneri")
     s.add_argument("op", choices=("list", "show", "approve", "reject", "revive"))

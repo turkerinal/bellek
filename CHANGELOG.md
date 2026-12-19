@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.124.0 — 2026-12-20
+
+- The nightly LLM timeout (`bellek gece kur --timeout`, `BELLEK_LLM_TIMEOUT`) is now the time allowed for the answer to
+  start. With OpenCode and Claude Code, a model that starts answering is waited for until it finishes; only a stuck
+  stream is stopped, after `BELLEK_LLM_MAX_TIMEOUT` (default 2 hours). A model that does not start answering in time is
+  stopped and the next model in the chain is tried. Claude Code is now called with `--output-format stream-json` so the
+  start of the answer is visible. agy keeps a single time limit.
+
 ## 0.123.0 — 2026-12-20
 
 - MCP tools that send something out (email, message, share, comment, publish, upload) now need the user's approval.
