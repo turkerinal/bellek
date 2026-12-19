@@ -77,15 +77,17 @@ message recorded by the CLI after the code was issued: Claude Code and agy `hist
 hash is kept on disk. If the record cannot be read, the code is refused; Telegram and the user's own terminal remain.
 Hermes has no known record, so it gets no code.
 
-One standard for every CLI: the code is in the gate or error text; the hook, outside any CLI sandbox, checks it
-against the user's own message when the agent reruns with it; the engine accepts that check or its own read.
+One standard for every CLI: the code is in the gate or error text; the agent shows it, then waits in the foreground
+in rounds of up to 50 seconds (no CLI's background notification is relied on). A round ends on a Telegram approval
+or when the code appears in the user's own message in that session; the hook, outside any CLI sandbox, does the same
+check when the agent reruns with `--kod`.
 
 | CLI | user-message record | session binding | engine-path detection | measured live |
 |---|---|---|---|---|
 | Claude Code | `~/.claude/history.jsonl` | `sessionId` | `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID` | yes |
 | OpenCode | `opencode.db` `session_message` | session id (gate path) | `OPENCODE` | yes |
 | agy | `~/.gemini/antigravity-cli/history.jsonl` | `conversationId` | `ANTIGRAVITY_CONVERSATION_ID` | yes (gate path) |
-| Codex | `$CODEX_HOME/history.jsonl` | `session_id` | `CODEX_THREAD_ID` | no (not installed) |
+| Codex | `$CODEX_HOME/history.jsonl` | `session_id` | `CODEX_THREAD_ID` | yes (gate path, 0.179.0) |
 
 What it does not stop: a model that deliberately writes a fake line into the CLI's user-message record (same account).
 The code guards against a mistaken approval and against injected instructions, not against a hostile model under the

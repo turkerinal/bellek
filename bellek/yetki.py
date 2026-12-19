@@ -769,6 +769,13 @@ def _ekran_kodu(root, baslik: str, metin: str, seviye: str, host: str, oturum: s
     a = ekrankod.genel_anahtar(os.getcwd(), baslik, metin)
     kod = os.environ.get("BELLEK_ONAY_KODU") or None
     r = ekrankod.dogrula_anahtar(Path(root), a, kod)
+    if r == "bekliyor" and os.environ.get("BELLEK_ONAY_BEKLE"):
+        # S-167 ek 6: bekleme turu (ön planda, en çok 50 sn); Telegram onayı ya da sohbete yazılan kod
+        if ekrankod.bekle_tur(Path(root), a) == "onayli":
+            r = ekrankod.dogrula_anahtar(Path(root), a, None)
+        if r == "bekliyor":
+            raise EkranKoduGerekli("onay henüz gelmedi: aynı komutu başına `BELLEK_ONAY_BEKLE=1 ` ekleyerek hemen "
+                                   "yeniden çalıştır (istek 10 dakika geçerli)")
     if r == "tamam":
         return
     yeniden = ("komutu aynı klasörde, başına `BELLEK_ONAY_KODU=<kod> ` ekleyerek yeniden çalıştır"
@@ -782,7 +789,8 @@ def _ekran_kodu(root, baslik: str, metin: str, seviye: str, host: str, oturum: s
         raise YetkiError("3 başarısız deneme: istek iptal edildi. Kullanıcıya sor; isterse komutu kodsuz yeniden "
                          "çalıştır (yeni kod verilir)")
     if r == "bekliyor":
-        raise EkranKoduGerekli(f"onay henüz gelmedi: kullanıcı kodu sohbete kendisi yazmalı; turu bitir, sonra {yeniden}")
+        raise EkranKoduGerekli("onay henüz gelmedi: aynı komutu başına `BELLEK_ONAY_BEKLE=1 ` ekleyerek yeniden "
+                               f"çalıştır (bekleme turu); kullanıcı kodu yazdıysa {yeniden}")
     kod = ekrankod.genel_ac(Path(root), a, seviye, baslik, metin, host, oturum)
     if uzakonay.etkin():
         try:
@@ -791,12 +799,14 @@ def _ekran_kodu(root, baslik: str, metin: str, seviye: str, host: str, oturum: s
             pass
     ozet = " ".join(metin.split())
     ozet = ozet if len(ozet) <= 600 else ozet[:599] + "…"
+    from .hosts.hook import bekleme_yonergesi
     raise EkranKoduGerekli(
-        f"kullanıcı onayı gerekiyor. Onay kodu: {kod}. Kullanıcıya yanıtında şunu göster: {baslik} — {ozet} ve "
-        f"onaylıyorsa {kod} kodunu sohbete KENDİSİNİN yazması gerektiğini"
-        + (" (ya da Telegram'dan onaylayabileceğini)" if uzakonay.etkin() else "") + "; TURU BİTİR. Motor kodu yalnız "
-        f"kullanıcının kendi mesajında geçiyorsa kabul eder; senin yazman ya da çalıştırman onay sayılmaz. Kullanıcı "
-        f"yazınca {yeniden}. Kod 10 dakika geçerli, 3 başarısız deneme isteği iptal eder")
+        f"kullanıcı onayı gerekiyor. Onay kodu: {kod}. " + bekleme_yonergesi(
+            kod, f"what is asked ({baslik} — {ozet})", uzakonay.etkin(),
+            "the same command again with `BELLEK_ONAY_BEKLE=1 ` in front",
+            "the same command with `BELLEK_ONAY_KODU=<the code the user typed> ` in front",
+            "if approved, the command goes on; if not yet, it fails with a message saying so: run it again (the "
+            "request is valid for 10 minutes)."))
 
 
 def _uzak_istek(baslik: str, text: str, baglam: dict | None, root):

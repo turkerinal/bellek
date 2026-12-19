@@ -803,6 +803,19 @@ def _otonom_gecer(root: Path, script: str, cwd: str, now: str) -> bool:
         return False
 
 
+def bekleme_yonergesi(kod: str, ne: str, telegram: bool, bekle: str, kodla: str, cikis: str = "") -> str:
+    """S-167 ek 6: BÜTÜN CLI'larda aynı onay yönergesi. Arka plan bildirimine dayanmaz (Codex'te yok): ajan bekleme
+    turunu ön planda tekrarlar; Telegram onayı ya da kullanıcının sohbete yazdığı kod gelince komut çalışır."""
+    return (f"FIRST tell the user, in a message: {ne}, and that to approve they must TYPE the code {kod} themselves "
+            "in the chat" + (" or approve on Telegram" if telegram else "") + ". The engine accepts the code only "
+            "if it appears in the user's own message; you typing or running it yourself approves nothing. THEN, in "
+            f"the same turn, wait for the approval: run {bekle} in the foreground. One run waits up to 50 seconds: "
+            + (cikis or "exit 0 = approved and done; exit 3 = no approval yet, run the same command again (the "
+               "request is valid for 10 minutes); exit 2 = the request is closed, stop.")
+            + " If the user stops your turn and types the code, "
+            f"run {kodla}. 3 failed tries cancel the request.")
+
+
 _KOD_RE = re.compile(r"(?:--kod[ =]+|BELLEK_ONAY_KODU=)['\"]?(\d{4})(?!\d)")
 
 
@@ -870,17 +883,11 @@ def _ekran_kodu(host: str, root: Path, payload: dict, out: str) -> str:
     bl = shlex.quote(str(Path(root) / 'bellek'))
     goster = secretscan.redact(h["betik"], level="tam", replacement="[GİZLİ]")
     reason = (f"bellek gate: blocked. This command needs the user's approval (level: {duzey.ADLAR[h['duzey']]}; "
-              f"{gerekce}). Approval code: {kod}. Tell the user, in your reply: the command ({goster[:300]}), what it "
-              f"does, and that to approve they must TYPE the code {kod} themselves in the chat"
-              + (" (or approve on Telegram)" if telegram else "") + ". Then END YOUR TURN. The engine accepts the "
-              "code only if it appears in the user's own message; you typing or running it yourself does not "
-              "approve anything. "
-              + (f"Before ending the turn, start this in the background; it runs the command as soon as the user "
-                 f"approves on Telegram and otherwise closes by itself (do not kill it): `{bl} iste --onay-bekle "
-                 f"--neden \"<why>\" -- {komut}`. " if telegram else "")
-              + f"After the user has typed the code, run from the same folder: `{bl} iste --kod {kod} --neden "
-              f"\"<why, one sentence>\" -- {komut}`. Valid for 10 minutes; 3 failed tries cancel it. Do NOT retry "
-              "the command another way." + (" " + ek if ek else ""))
+              f"{gerekce}). Approval code: {kod}. " + bekleme_yonergesi(
+                  kod, f"the command ({goster[:300]}) and what it does", telegram,
+                  f"`{bl} iste --onay-bekle --neden \"<why, one sentence>\" -- {komut}` from the same folder",
+                  f"`{bl} iste --kod <the code the user typed> --neden \"<why>\" -- {komut}`")
+              + " Do NOT retry the command another way." + (" " + ek if ek else ""))
     return _deny(host, reason)
 
 

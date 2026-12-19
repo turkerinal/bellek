@@ -155,14 +155,15 @@ class KapiKodu(Kayitli):
             neden = self.pre()
         self.assertIn("--telegram-bekle", popen.call_args.args[0])
         self.assertIn("iste --onay-bekle", neden)
-        self.assertIn("do not kill it", neden)
+        self.assertIn("in the foreground", neden)
+        self.assertIn("or approve on Telegram", neden)
 
     def test_yonergedeki_komut_birebir_eslesir(self):
         # Canlı hata (2026-12-19): yönerge komutu vermiyordu, ajan sözcüklere bölünce anahtar tutmadı.
         import shlex
         neden = self.pre()
         self.assertIn("-- " + shlex.quote(KOMUT), neden)
-        argv = shlex.split(re.search(r"iste --kod \d{4} --neden \"[^\"]*\" -- (.+?)`", neden).group(1))
+        argv = shlex.split(re.search(r"iste --onay-bekle --neden \"[^\"]*\" -- (.+?)` from", neden).group(1))
         self.assertEqual(ekrankod.dogrula(self.root, str(self.repo), iste._coz(argv)[1], None), "bekliyor")
 
     def test_onay_bekle_telegram_gelince_calistirir(self):
@@ -174,9 +175,44 @@ class KapiKodu(Kayitli):
 
     def test_onay_bekle_sure_dolunca_calistirmaz(self):
         self.pre()
-        with mock.patch("subprocess.run") as run, self.assertRaises(iste.IsteError):
+        with mock.patch("subprocess.run") as run, self.assertRaises(iste.IsteBekliyor):
             self.calistir(bekle=True, bekle_sn=1.5)
         run.assert_not_called()
+
+    def test_bekleme_turu_sohbete_yazilan_kodu_gorur_her_cli(self):
+        import threading
+        for host in ("claude", "opencode", "agy", "codex"):
+            with self.subTest(host=host):
+                kod = self.kod(self.pre(host=host))
+                threading.Timer(1.0, self.yaz, (host, f"tamam {kod}")).start()
+                self.assertEqual(self.calistir(bekle=True, bekle_sn=8), 0)
+
+    def test_bekleme_turu_modelin_ya_da_yanlis_kodu_saymaz(self):
+        kod = self.kod(self.pre(host="opencode"))
+        self.yaz("opencode", f"Onay kodu {kod}", tur="assistant")
+        self.yaz("opencode", f"{(int(kod) + 1) % 10000:04d}")
+        self.yaz("opencode", kod, oturum="baska")
+        with mock.patch("subprocess.run") as run, self.assertRaises(iste.IsteBekliyor):
+            self.calistir(bekle=True, bekle_sn=2.5)
+        run.assert_not_called()
+
+    def test_kapanan_istekte_bekleme_2_ile_biter(self):
+        kod = self.kod(self.pre())
+        self.yaz("claude", kod)
+        self.assertEqual(self.calistir(kod), 0)
+        with self.assertRaises(iste.IsteError):
+            self.calistir(bekle=True, bekle_sn=1)
+
+    def test_cli_cikis_kodlari(self):
+        self.pre()
+        argv = ["iste", "--vault", str(self.root), "--onay-bekle", "--neden", "x", "--", KOMUT]
+        with mock.patch.object(ekrankod, "BEKLE_TUR", 1.0), mock.patch("os.getcwd", return_value=str(self.repo)), \
+                mock.patch("sys.stderr", io.StringIO()):
+            self.assertEqual(cli.main(argv), 3)
+            a = ekrankod.anahtar(str(self.repo), iste._coz([KOMUT])[1])
+            ekrankod.telegram_onayla(self.root, a)
+            self.assertEqual(cli.main(argv), 0)
+            self.assertEqual(cli.main(argv), 2)
 
     def test_kaydi_bilinmeyen_hostta_kod_yok(self):
         out = hook.handle("hermes", self.root, {"hook_event_name": "PreToolUse", "session_id": "h",
@@ -343,6 +379,20 @@ class MotorKodu(Kayitli):
             self.sor(kod)
         self.assertIn("kendi mesajında", str(e.exception))
 
+    def test_bekleme_turu_motor_yolu(self):
+        import threading
+        kod = self.ilk_kod()
+        threading.Timer(1.0, self.yaz, ("claude", kod)).start()
+        with mock.patch.dict(os.environ, {"BELLEK_ONAY_BEKLE": "1"}), mock.patch.object(ekrankod, "BEKLE_TUR", 8.0):
+            self.assertTrue(self.sor())
+
+    def test_bekleme_turu_motor_yolu_onaysiz(self):
+        self.ilk_kod()
+        with mock.patch.dict(os.environ, {"BELLEK_ONAY_BEKLE": "1"}), mock.patch.object(ekrankod, "BEKLE_TUR", 1.0), \
+                self.assertRaises(yetki.EkranKoduGerekli) as e:
+            self.sor()
+        self.assertIn("BELLEK_ONAY_BEKLE=1", str(e.exception))
+
     def test_telegram_onayi_genel(self):
         self.ilk_kod()
         a = ekrankod.genel_anahtar(os.getcwd(), "bellek — otonom mod", "otonom modu aç")
@@ -353,7 +403,8 @@ class MotorKodu(Kayitli):
         err = io.StringIO()
         with mock.patch("sys.stderr", err):
             self.assertFalse(cli._insan_onayi(self.root, NOW, "b", "m", {"tur": "otonom", "duzey": "pin"}, "yok", "x"))
-        self.assertIn("BELLEK_ONAY_KODU=<kod>", err.getvalue())
+        self.assertIn("BELLEK_ONAY_KODU=<the code", err.getvalue())
+        self.assertIn("BELLEK_ONAY_BEKLE=1", err.getvalue())
         self.assertRegex(err.getvalue(), r"Onay kodu: \d{4}")
 
     def test_ajan_dışı_ortamda_kod_yolu_yok(self):

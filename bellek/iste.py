@@ -28,6 +28,10 @@ from pathlib import Path
 from . import duzey, githubyaz, shellgate
 from .githubyaz import GithubYazError as IsteError
 
+
+class IsteBekliyor(Exception):
+    """`--onay-bekle` turu onaysız bitti (çıkış 3): ajan aynı komutu yeniden çalıştırır."""
+
 _KABUK = re.compile(r"[;|&<>$`(){}*?\[\]~\n#!]")
 
 
@@ -119,17 +123,19 @@ def calistir(argv: list[str], cwd: str, vault: Path | None, neden: str | None, n
     ekran = None
     if h["duzey"] != duzey.ONAYSIZ and vault is not None and not (otonom.kapsar(h["duzey"], vault) and kod is None):
         ekran = ekrankod.dogrula(vault, cwd, h["betik"], kod)
-        if ekran == "bekliyor" and bekle and kod is None:
-            # S-167: ajan bunu arka planda başlatır; Telegram onayı gelince komut çalışır ve ajan kendiliğinden
-            # uyanır. Kullanıcı kodu sohbete yazarsa ajan `--kod` ile çalıştırır, istek tükenir, bu bekleyiş biter.
-            import time
-            son = time.monotonic() + (ekrankod.OMUR if bekle_sn is None else bekle_sn)
-            while ekran == "bekliyor" and time.monotonic() < son:
-                time.sleep(1.0)
-                ekran = ekrankod.dogrula(vault, cwd, h["betik"], None)
+        if bekle and kod is None and ekran in ("bekliyor", "yok"):
+            # S-167 ek 6, bütün CLI'larda aynı: ajan bunu ÖN PLANDA çalıştırır; tek tur en çok `BEKLE_TUR` sn (her
+            # CLI'ın komut süre sınırının altında). Telegram onayı ya da kullanıcının sohbete yazdığı kod gelirse komut
+            # çalışır (çıkış 0); gelmezse çıkış 3, ajan aynı komutu yeniden çalıştırır; istek kapandıysa çıkış 2.
+            durum = "kapali" if ekran == "yok" else ekrankod.bekle_tur(
+                vault, ekrankod.anahtar(cwd, h["betik"]), ekrankod.BEKLE_TUR if bekle_sn is None else bekle_sn)
+            if durum == "bekliyor":
+                raise IsteBekliyor("onay henüz gelmedi: aynı komutu (`iste --onay-bekle ...`) hemen yeniden çalıştır; "
+                                   "istek 10 dakika geçerli. Kullanıcı turu durdurup kodu yazarsa `iste --kod <kod>` kullan")
+            ekran = ekrankod.dogrula(vault, cwd, h["betik"], None) if durum == "onayli" else "yok"
             if ekran != "tamam":
-                raise IsteError("Telegram onayı gelmedi (istek kodla tamamlandı, süresi doldu ya da beklenen süre "
-                                "geçti); bu bekleyiş kapandı, başka bir şey yapma")
+                raise IsteError("istek kapandı (kodla tamamlandı, iptal edildi ya da süresi doldu): bu bekleyişi bırak, "
+                                "komutu bir daha çalıştırma; gerekirse kullanıcıya sor")
         if ekran == "yazilmadi":
             say("kod_yazilmadi")
             raise IsteError("kod doğru, ama kullanıcı onu kendi mesajında yazmadı: onay kullanıcının yazmasına bağlıdır. "

@@ -131,7 +131,7 @@ class AxesAreAsked(VaultCase):
     def test_default_denial_names_the_approval_path(self):
         out = self.pre("rm -rf ~/Documents/important", cwd="/tmp")
         self.assertTrue(denied(out))
-        self.assertRegex(out, r"bellek iste --kod \d{4} --neden")  # S-167: kod metinde, onay kullanıcının yazmasına bağlı
+        self.assertRegex(out, r"Approval code: \d{4}.*bellek iste --onay-bekle --neden")  # S-167: kod metinde, onay kullanıcının yazmasına bağlı
         self.assertIn("level: PIN", out)
 
     def test_enforce_blocks_and_explains_without_leaking_content(self):

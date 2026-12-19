@@ -1809,6 +1809,9 @@ def cmd_iste(args) -> int:
         return iste.telegram_bekle(root, args.telegram_bekle)
     try:
         return iste.calistir(komut, os.getcwd(), root, args.neden, utcnow(), kod=args.kod, bekle=args.onay_bekle)
+    except iste.IsteBekliyor as e:  # S-167 ek 6: bekleme turu onaysız bitti; ajan yeniden çalıştırır
+        print(f"bellek iste: {e}", file=sys.stderr)
+        return 3
     except iste.IsteError as e:
         print(f"bellek iste: {e}", file=sys.stderr)
         return 2
@@ -4415,7 +4418,8 @@ def build_parser() -> argparse.ArgumentParser:
         s.add_argument("--kod", help="kullanıcının ekranda gördüğü 4 haneli onay kodu (kullanıcı yazar; tahmin edilmez)")
         s.add_argument("--telegram-bekle", dest="telegram_bekle", help=argparse.SUPPRESS)
         s.add_argument("--onay-bekle", dest="onay_bekle", action="store_true",
-                       help="sohbete yazılan onay kodu bekleyen komutu Telegram onayı gelince çalıştırır (ajan bunu arka planda başlatır)")
+                       help="onay bekleme turu (en çok 50 sn, ön planda): Telegram onayı ya da kullanıcının sohbete yazdığı kod gelirse "
+                            "komutu çalıştırır (0); gelmezse 3 (yeniden çalıştır); istek kapandıysa 2")
         s.add_argument("komut", nargs=argparse.REMAINDER,
                        help="`--` sonrası komut; bileşik kabuk komutu tek (tırnaklı) argüman olarak verilir")
     s = p("yetki", cmd_yetki, "dar sudo yetkisi: durum | kur | calistir | kaldir | denetle; onaylı bakım "
