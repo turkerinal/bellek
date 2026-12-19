@@ -1644,3 +1644,18 @@ Dal kontrolü için `--devam dv-…` gerekir; ham oturum kimliği iş kaydına b
 Canlı deney: Claude ve agy aynı dosyayı kendi dallarında farklı düzenledi, ana klasör temiz kaldı. agy iş kimliğiyle
 aynı oturumda sürdü; ikinci satır yalnız kendi dosyasına geldi. agy korumalı alanı ortak Git dizinini göremediğini
 bildirdi; dışarıdan her iki dalın bekleyen değişikliği doğrulandı. *Öldürücü:* `test_devir_worktree`.
+
+**S-176 — Sadeleştirme: kısa kart, kısa pano, kısa görünüm, gruplu yardım, ayrılabilir OpenChamber (0.121.0, 2026-12-19)**
+
+Her oturuma giren bağlam ve günlük çıktılar gereksiz yer tutuyordu: canlı kart ~8,2 bin karakterdi (açık işler 3 bin),
+`show` her kayıtta SHA-256 özeti basıyordu, pano tarihsel sayaçları toplayıp çözülmüş olayları açık gösteriyordu,
+ana yardım 50 komutu 6 bin karakterle düz sıralıyordu. Karar: kart ~4,8 bin hedefle kurulur ve yalnız kural/tercih,
+sabit not, acil iş ya da en yeni geçmiş sığmazsa 600'lük adımlarla 8,4 bin tavanına büyür (kural ve acil iş kaybı yok).
+Global kartta "kapsamın kendi işi" ölçüt değildir (kasa kökü globaldir); bu cihazın, gecikmiş, 7 gün içinde vadesi
+gelen ve 7 gün içinde açılan iş listelenir, kalanı tek sayı satırında (bayatlar ayrıca sayılır). Gece LLM bakımı işlere
+dokunmaz: iş kapatma ya da taşıma eylemi ve doğrulaması yok, yanlış kapanan iş tam da kaçınılan kayıptır; kural
+süzgeci kesin ve test edilebilir. Pano `uyari.ozet`'i doctor'la paylaşır; Telegram için yol, hedef ve hata metni
+taşımayan `pano` nesnesi eklenir. Hash'ler diskte kalır, yalnız varsayılan metin çıktılarından düşer (`--detay`,
+`--json` korur). OpenChamber ayar mantığı `bellek/ekler/openchamber/` altına taşındı; klasör yoksa çekirdek tam
+çalışır, ek kod yalnız güvenilir motorla gelir. Yardım: komutlar gruplanır, hiçbiri kaldırılmaz ya da yeniden
+adlandırılmaz. *Öldürücü:* `test_kart_sade`, `test_pano`, `test_show_multi`, `test_openchamber_ek`, `test_cli_yardim`.

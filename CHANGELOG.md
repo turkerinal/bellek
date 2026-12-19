@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.121.0 — 2026-12-19
+
+- `bellek --help` groups the commands and is about 1 KB instead of 6 KB: daily commands have a one-line description,
+  the others are listed by name. `bellek --help-all` describes every command; `bellek <command> --help` is unchanged.
+  No command was removed or renamed.
+- The session card targets about 4,800 characters and grows in 600-character steps (up to 8,400) only for pinned notes,
+  preferences, rules, urgent tasks or the newest decision/session. On the global card only tasks for this device, overdue
+  tasks, tasks due within 7 days and tasks opened in the last 7 days are listed. Other tasks, tasks left for other
+  devices and tasks that did not fit are counted on one line that points to `bellek task list`, with stale ones counted.
+  At most 3 decisions and 2 sessions are shown; history older than 21 days drops except the newest of each section.
+- `bellek status` shows a short board: open, resolved and stale events of the last 7 days from the same source as
+  `doctor`, open proposals, stale-source ratio and sync state. Historical counters moved to `--detay`.
+  `stale_oran` and `proposals_open` are the last valid readings instead of a sum. `--json` keeps its fields and adds
+  `pano` (`durum`, `acik`, `eski`, `cozulen`, `oneriler`, `bayat_oran`, `senkron`) without paths, targets or error text.
+  `doctor` warns about open `inject_fail` and `index_fail` events of the last 7 days.
+- `bellek show` prints a short view by default without digests; `--detay` prints the previous full view.
+  `bellek proposals show` hides evidence digests unless `--detay` is given; `--json` outputs are unchanged.
+  `recall` prints short IDs. Hashes stay on disk for integrity checks.
+- `bellek write --user-quote "<words>"` records the user's words after checking them in the session transcript.
+  If the check fails, the record is written as an agent note, as before. The vault `AGENTS.md` template uses it.
+- OpenChamber/OpenCode settings moved to the optional module `bellek/ekler/openchamber/`; the core runs without it.
+  `setup --no-openchamber` is now a lasting device preference; `bellek openchamber --otomatik ac|kapat` changes it.
+  `--uygula` still applies the settings once.
+
 ## 0.120.0 — 2026-12-19
 
 - `devret --mode yaz --worktree --cwd <project> --to claude,agy --pay "claude=edit src/" --pay "agy=write tests/" "<shared task>"`
