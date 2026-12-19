@@ -265,11 +265,14 @@ def _interactive_human() -> bool:
 
 
 def _insan_onayi(root: Path, now: str, baslik: str, metin: str, baglam: dict, yok: str, sayac: str) -> bool:
-    """Ajanın istediği işi kullanıcıya sorar (S-144: pencere, terminal ya da Telegram; düzeyi `duzey` belirler). Hiçbir
+    """Ajanın istediği işi kullanıcıya sorar (S-167: ekran kodu, terminal ya da Telegram; düzeyi `duzey` belirler). Hiçbir
     kanal yoksa `yok` yazılır ve RET."""
     from . import uzakonay, yetki
     try:
         ok = yetki.ask_consent(baslik, metin, timeout=max(yetki.ONAY_TIMEOUT, uzakonay.omur()), root=root, baglam=baglam)
+    except yetki.EkranKoduGerekli as e:  # S-167: kod kullanıcının ekranında; ajan kodu isteyip yeniden çalıştırır
+        print(f"bellek: {e}", file=sys.stderr)
+        return False
     except yetki.YetkiError as e:
         print(f"bellek: {yok} (ajan oturumundan sorulamadı: {e})", file=sys.stderr)
         audit.count(root, now, "gate_blocked", reason=sayac)
@@ -1792,7 +1795,7 @@ def _iste_kasasi(arg: str | None) -> Path:
 
 def cmd_iste(args) -> int:
     """S-144: onay gereken komut (`bellek iste --neden "…" -- <komut>`). Düzeyi `duzey` belirler,
-    onayı kullanıcı verir (pencere, terminal, Telegram), motor komutu bir kez çalıştırır."""
+    onayı kullanıcı verir (ekran kodu, kendi terminali, Telegram; S-167), motor komutu bir kez çalıştırır."""
     from . import iste
     komut = list(args.komut or [])
     if komut[:1] == ["--"]:
@@ -1802,8 +1805,10 @@ def cmd_iste(args) -> int:
     except (SystemExit, ValueError) as e:
         print(f"bellek iste: {e}", file=sys.stderr)
         return 2
+    if args.telegram_bekle:  # kapının başlattığı ayrık Telegram bekleyicisi (S-167)
+        return iste.telegram_bekle(root, args.telegram_bekle)
     try:
-        return iste.calistir(komut, os.getcwd(), root, args.neden, utcnow())
+        return iste.calistir(komut, os.getcwd(), root, args.neden, utcnow(), kod=args.kod)
     except iste.IsteError as e:
         print(f"bellek iste: {e}", file=sys.stderr)
         return 2
@@ -1932,7 +1937,7 @@ def cmd_yetki(args) -> int:
                      f"{'' if r['sistemde'] else '(bu sistemde yok) '}{r['aciklama']}" for r in rows]
             if not any(r["etkin"] for r in rows):
                 lines.append("Etkin eylem yok. Kullanıcı: `bellek yetki kur [eylem …]`, sonra üretilen betiği `sudo sh` ile çalıştırır.")
-            lines.append(f"onay: {'her seferinde (masaüstü penceresi)' if yetki.onay_required() else 'YOK'}")
+            lines.append(f"onay: {'her seferinde (terminal ya da Telegram)' if yetki.onay_required() else 'YOK'}")
             d = yetki.denetim_kurulu()
             lines.append(f"bağımlılık denetimi: betik {d['betik']} · pacman kancası {d['kanca']}"
                          + ("" if d == {"betik": "güncel", "kanca": "güncel"} else
@@ -3304,7 +3309,7 @@ def _canary_self_test(archive: Path, now: str) -> int:
 
 def _onay_al(root: Path, now: str, istek: dict) -> bool:
     """S-165: GitHub kurulumu ve otomatik senkron onayı tek onay yolundan alınır: kullanıcının kendi terminalinde
-    soru, ajan oturumunda masaüstü penceresi ya da Telegram (`_insan_onayi`). Ayrık bekleyen süreç yok."""
+    soru, ajan oturumunda ekran kodu ya da Telegram (`_insan_onayi`, S-167)."""
     from . import yetki
     if _interactive_human():
         try:
@@ -4404,9 +4409,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--sohbet", action="append", help="kur: izinli Telegram sohbet kimliği (tekrarlanabilir)")
     s.add_argument("--omur", type=int, help="kur: istek ömrü, saniye (60–1800, varsayılan 600)")
     for ad_ in ("iste",):
-        s = p(ad_, cmd_iste, "onay gereken komutu kullanıcıya sorar (pencere, terminal ya da Telegram; düzeyi motor "
-                             "belirler: onaysız / tek dokunuş / PIN), onaylanırsa bir kez çalıştırır")
+        s = p(ad_, cmd_iste, "onay gereken komutu kullanıcıya sorar (ekran kodu, kendi terminali ya da Telegram; düzeyi "
+                             "motor belirler: onaysız / tek dokunuş / PIN), onaylanırsa bir kez çalıştırır")
         s.add_argument("--neden", help="onay sorusunda gösterilecek somut gerekçe (zorunlu)")
+        s.add_argument("--kod", help="kullanıcının ekranda gördüğü 4 haneli onay kodu (kullanıcı yazar; tahmin edilmez)")
+        s.add_argument("--telegram-bekle", dest="telegram_bekle", help=argparse.SUPPRESS)
         s.add_argument("komut", nargs=argparse.REMAINDER,
                        help="`--` sonrası komut; bileşik kabuk komutu tek (tırnaklı) argüman olarak verilir")
     s = p("yetki", cmd_yetki, "dar sudo yetkisi: durum | kur | calistir | kaldir | denetle; onaylı bakım "
@@ -4414,7 +4421,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("op", choices=("durum", "kur", "calistir", "kaldir", "denetle"))
     s.add_argument("eylem", nargs="*")
     s.add_argument("--cikti", help="kurulum/kaldırma betiğinin yazılacağı dosya")
-    s.add_argument("--neden", help="calistir: root işleminin somut gerekçesi (onay penceresinde gösterilir)")
+    s.add_argument("--neden", help="calistir: root işleminin somut gerekçesi (onay sorusunda gösterilir)")
     s.add_argument("--onaysiz", action="store_true", help="kur: her çalıştırmada kullanıcı onayı İSTEME (önerilmez)")
     p("skill", cmd_skill, "skill kayıtlarından SKILL.md üret")
     s = p("setup", cmd_setup, "taşınabilir vault: motoru göm + tüm hostları + skill'leri kur")
@@ -4577,7 +4584,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 # Kaldırılan komutlar (S-160): çağıran betik ya da ajan durmasın; bilgi verilir, hiçbir şey yapılmaz, çıkış 0.
 KALDIRILAN_KOMUTLAR = {
-    "pin": ("0.105.0", "PIN kurmak gerekmez: masaüstünde tek onay, Telegram'da gelen 4 haneli kod. Eski kurulum kaldıysa "
+    "pin": ("0.105.0", "PIN kurmak gerekmez: ekranda ya da Telegram'da gelen rastgele 4 haneli kod. Eski kurulum kaldıysa "
                        "`./bellek doctor` kaldırma komutunu söyler"),
     "kasa": "kasa olduğu yerde çalışır; taşıma gerekmez",
     "sistem": "vektör durumu için `./bellek vektor durum`",

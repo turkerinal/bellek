@@ -398,7 +398,10 @@ def _hooks_block(host: str, vault: Path, portable: bool, python: str | None = No
         "SessionStart": [{"hooks": h()}],
         "UserPromptSubmit": [{"hooks": h()}],
         "PreToolUse": [{"matcher": pre, "hooks": h()}],
-        "PostToolUse": [{"matcher": m, "hooks": h()}],
+        "PostToolUse": [{"matcher": m, "hooks": h()}] + (
+            # S-167: motorun ürettiği onay kodu Bash komutundan hemen sonra yalnız kullanıcıya gösterilir (hafif yol).
+            [{"matcher": "Bash", "hooks": [{"type": "command", "command": c + " --yalniz-kod", "timeout": 5}]}]
+            if host == "claude" else []),
         "PreCompact": [{"hooks": h()}],
         "Stop": [{"hooks": h()}],
         "SessionEnd": [{"hooks": h(3)}],  # Codex SessionEnd'i 3 sn'ye kırpar (canlı gözlem)

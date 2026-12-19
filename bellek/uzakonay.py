@@ -1,6 +1,6 @@
-"""Uzak onay (S-139, S-142): masaüstü onay penceresinin sorduğu her şeyi Telegram'dan vermek.
+"""Uzak onay (S-139, S-142): ekranda ya da terminalde sorulan her onayı Telegram'dan da vermek.
 
-Kullanıcı bilgisayardan uzaktayken (ya da kiralık uzak bir PC'de masaüstü hiç yokken) `yetki.ask_consent`'in
+Kullanıcı bilgisayardan uzaktayken (ya da SSH ile bağlıyken) `yetki.ask_consent`'in
 sorduğu onay (sudo eylemleri, GitHub kurulumu, otomatik senkron, cihaz işleri) ve Telegram kanalından gelen
 `commit --onayla` bu kanaldan da yanıtlanabilir. Özellik VARSAYILAN KAPALIDIR; yalnız kullanıcı kendi
 terminalinde `bellek uzak-onay kur` ile ve sudo şifresiyle açar (ajan ortamında RET).
@@ -25,11 +25,11 @@ Akış (protokol v2; telegram-yonlendirici 0.10.0+ ile ortak):
    ve tuş takımı ortak) isteği iptal eder; karşılaştırma sabit zamanlıdır. Kod ajanın göreceği hiçbir yere (istek
    dosyası, soket yanıtı, denetim, çıktı) yazılmaz; kapanışta kod mesajı düzenlenip kod silinir. Telegram'a iletilemezse
    Onayla düğmesi hiç gitmez ya da kod gitmez: onay çıkmaz (fail closed). PIN kurulması GEREKMEZ; kurulu PIN yalnız
-   masaüstü penceresi ve terminal içindir. Kod, Telegram sohbetine erişimi kanıtlar (bilgi kanıtlamaz): bkz. RESIDUAL-RISK.
+   terminal içindir. Kod, Telegram sohbetine erişimi kanıtlar (bilgi kanıtlamaz): bkz. RESIDUAL-RISK.
 4. İstek tek kullanımlıktır (ilk geçerli karar soketi kapatır, dosyayı siler), kısa ömürlüdür (varsayılan 10 dk).
    Karar verilince motor kendi mesajlarını düzenler (sonuç yazılır, düğmeler kalkar). Onay metni KESİLMEZ: uzunsa
    birden çok mesaja bölünür, sınırı (METIN_AZAMI) aşarsa uzak istek açılmaz (kullanıcı görmediğini onaylamasın).
-5. Masaüstü penceresi ya da terminal varsa onlar da aynı anda sorar: İLK GELEN KAZANIR; öteki kapatılır.
+5. Terminal ya da ekran kodu varsa onlar da aynı anda geçerlidir: İLK GELEN KAZANIR; öteki kapatılır.
 6. Her açılış, onay, ret, yanlış kod, süre dolumu ve kilit `denetim.jsonl`e (kuyruk dizini) ve vault verilmişse
    denetim sayacına (`uzak_onay`) yazılır.
 
@@ -832,7 +832,7 @@ class Istek:
 
 def sor(baslik: str, metin: str, baglam: dict | None = None, timeout: float | None = None,
         root: Path | None = None) -> bool:
-    """Yalnız uzak kanaldan sorar (masaüstü/terminal yokken ya da kabuk kapısı gibi çağıranlar için).
+    """Yalnız uzak kanaldan sorar (terminal yokken ya da kabuk kapısı gibi çağıranlar için).
     Etkin değilse UzakOnayError. Süre dolumu ve her belirsizlik RET'tir."""
     with Istek(baslik, metin, baglam, root=root) as i:
         return i.bekle(timeout) is True

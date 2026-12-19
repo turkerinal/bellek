@@ -131,7 +131,7 @@ class AxesAreAsked(VaultCase):
     def test_default_denial_names_the_approval_path(self):
         out = self.pre("rm -rf ~/Documents/important", cwd="/tmp")
         self.assertTrue(denied(out))
-        self.assertIn("bellek iste --neden", out)
+        self.assertIn("bellek iste --kod <CODE> --neden", out)  # S-167: Claude'da kod ekranda, modelde yok
         self.assertIn("level: PIN", out)
 
     def test_enforce_blocks_and_explains_without_leaking_content(self):

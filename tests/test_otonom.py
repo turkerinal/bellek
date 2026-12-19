@@ -168,4 +168,4 @@ class TestIste(Ortam):
         self.assertIn("Autonomous mode is on", metin)
         self.assertIn(" iste ", metin)
         k.ekle(duzey.PIN, "pin işi")
-        self.assertIn("enter the PIN", duzey.iste_yonergesi(k, "ls", self.root))
+        self.assertIn("enter the code sent to them", duzey.iste_yonergesi(k, "ls", self.root))

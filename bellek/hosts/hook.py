@@ -382,7 +382,7 @@ def handle(host: str, root: Path, payload: dict, event: str | None, now: str) ->
     ev = event or payload.get("hook_event_name")
     if ev == "PreToolUse":
         payload = _clean(payload)
-        return _pre_tool(host, root, payload, now)
+        return _ekran_kodu(host, root, payload, _pre_tool(host, root, payload, now))
     if _kanca_sessiz() or _tasinmis(root):
         return ""
     from .. import constants as C
@@ -685,6 +685,12 @@ def _pre_tool(host: str, root: Path, payload: dict, now: str) -> str:
                 except Exception as e:  # noqa: BLE001 — sınıflanamayan gh yazması kapıda kalır (kapalı hata)
                     print(f"bellek: gh düzeyi çözümlenemedi: {type(e).__name__}: {e}", file=sys.stderr)
         sinif_red = _kabuk_sinif(root, payload, script, cwd, now) if script and not patch else None
+        if script and any(x in script for x in ("onay-kod", "hook_system_message")):
+            # S-167: bekleyen onay kodlarının özeti ve Claude oturum kaydındaki kullanıcıya özel iletiler okunmaz
+            # (en iyi çaba; Read aracı ve dolaylı yol görülmez, RESIDUAL-RISK).
+            audit.count(root, now, "gate_blocked", reason="onay_kodu_okuma", via="shell")
+            return _deny(host, "bellek gate: blocked. Pending approval codes and user-only hook messages are not "
+                               "readable by the agent. Ask the user for the code instead.")
         if script and shellgate.proposal_decision(script):
             audit.count(root, now, "gate_blocked", reason="proposal_agent")
             return _deny(host, "bellek: `--kanal telegram` yönlendiricinin insan kanalıdır; ajan kabuğundan kullanılamaz. "
@@ -800,6 +806,59 @@ def _otonom_gecer(root: Path, script: str, cwd: str, now: str) -> bool:
     except Exception as e:  # noqa: BLE001
         print(f"bellek: otonom geçiş hesaplanamadı: {type(e).__name__}: {e}", file=sys.stderr)
         return False
+
+
+def _ekran_kodu(host: str, root: Path, payload: dict, out: str) -> str:
+    """S-167: onaylanabilir bir kabuk komutu durdurulduysa ve host kodu modelden gizli gösterebiliyorsa
+    (`ekrankod.GIZLI_KANALLI`) rastgele 4 haneli kod üretir; kod `systemMessage` ile YALNIZ kullanıcıya gider, modele
+    giden metin kodu taşımaz. Telegram kuruluysa ayrık bekleyici aynı isteği oradan da sorar. Arıza RET'i değiştirmez."""
+    from .. import ekrankod
+    if host not in ekrankod.GIZLI_KANALLI or not _is_deny(out) or " iste " not in out:
+        return out
+    try:
+        from .. import duzey, iste, otonom, secretscan, uzakonay
+        ti = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+        if str(payload.get("tool_name") or "") not in shellgate.SHELL_TOOLS:
+            return out
+        script = shellgate.command_text(ti)
+        cwd = payload.get("cwd") if isinstance(payload.get("cwd"), str) and payload.get("cwd") else str(root)
+        try:
+            h = iste.hazirla([script], cwd, root, "(kapıda durdu; ajanın gerekçesi `bellek iste` çağrısında)")
+        except iste.IsteError:
+            return out  # onayla da bu biçimde yapılamaz: eski RET metni yolu söyler
+        if h["duzey"] == duzey.ONAYSIZ or otonom.kapsar(h["duzey"], root):
+            return out
+        a, kod = ekrankod.ac(root, cwd, h["betik"], h["duzey"], h["baslik"], h["metin"])
+        telegram = uzakonay.etkin()
+        if telegram:
+            ekrankod.telegram_bekleyici(root, a)
+    except Exception as e:  # noqa: BLE001 — kod üretilemezse eski RET metni kalır
+        print(f"bellek: ekran kodu üretilemedi: {type(e).__name__}: {e}", file=sys.stderr)
+        return out
+    import shlex
+    tek = not re.search(r"[;|&<>$`\n]", h["betik"])
+    komut = (h["betik"] if tek and len(h["betik"]) < 300 and secretscan.redact(h["betik"], level="tam") == h["betik"]
+             else "<the same command; quote a compound one as a single argument>")
+    eski = json.loads(out).get("hookSpecificOutput", {}).get("permissionDecisionReason", "")
+    ek = eski.split("do NOT retry it another way.", 1)[1].strip() if "do NOT retry it another way." in eski else ""
+    gerekce = "; ".join(h["nedenler"])[:300]
+    reason = (f"bellek gate: blocked. This command needs the user's approval (level: {duzey.ADLAR[h['duzey']]}; {gerekce}). "
+              "The user now sees a 4-digit approval code on their screen; you cannot see it"
+              + (" (it is also on Telegram)" if telegram else "") + ". Ask the user for the code and END YOUR TURN. "
+              f"When they give it, run from the same folder: `{shlex.quote(str(Path(root) / 'bellek'))} iste --kod <CODE> "
+              f"--neden \"<why, one sentence>\" -- {komut}`."
+              + (" If the user says they approved on Telegram, run the same command without --kod." if telegram else "")
+              + " The code is valid for 10 minutes; 3 wrong codes cancel it. Never guess the code and do NOT retry the "
+                "command another way." + (" " + ek if ek else ""))
+    goster = secretscan.redact(h["betik"], level="tam", replacement="[GİZLİ]")
+    goster = goster if len(goster) <= 400 else goster[:399] + "…"
+    msg = (f"🔐 bellek onay kodu: {kod}\nKomut: {goster}\nKlasör: {cwd}\nDüzey: {duzey.ADLAR[h['duzey']]}"
+           + (" — geri alınamayabilir" if h["duzey"] == duzey.PIN else "") + f" · Etkisi: {gerekce}\n"
+           "Onaylıyorsanız kodu sohbete yazın" + (" ya da Telegram'dan onaylayın" if telegram else "")
+           + ". Onaylamıyorsanız yazmayın (10 dk sonra geçersiz).")
+    return json.dumps({"systemMessage": msg, "hookSpecificOutput": {
+        "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}},
+        ensure_ascii=False)
 
 
 def _iste_yolu(root: Path, script: str | None, cwd: str) -> str | None:
@@ -1388,6 +1447,8 @@ def build_parser():
     ap.add_argument("--event")
     # S-165: genel köprü kaldırıldı. Güncellemeden kalmış eski agy köprüsü `--bridge` ile çağırır: hiçbir şey yapılmaz.
     ap.add_argument("--bridge", action="store_true", help=argparse.SUPPRESS)
+    # S-167: Claude PostToolUse(Bash): yalnız bekleyen onay kodunu kullanıcıya gösterir (hafif yol, ekrankod).
+    ap.add_argument("--yalniz-kod", dest="yalniz_kod", action="store_true", help=argparse.SUPPRESS)
     return ap
 
 
@@ -1396,6 +1457,9 @@ def main(argv: list[str]) -> int:
     a = build_parser().parse_args(argv)
     if a.bridge:
         return 0
+    if a.yalniz_kod:
+        from .. import ekrankod
+        return ekrankod.kanca_main(argv)
     a.host = HOST_ALIASES.get(a.host, a.host)
     root = Path(a.vault).expanduser()
     now = utcnow()

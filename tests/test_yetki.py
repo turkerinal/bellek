@@ -1,5 +1,6 @@
 """S-48 bellek yetki: dar sudo yetkisi. Şifre saklanmaz; sınır sudoers, kapı erken RET + iz."""
 
+import io
 import json
 import os
 import shutil
@@ -302,32 +303,24 @@ class Onay(Run):
         finally:
             self.onay.start()
 
-    def test_dialog_uses_absolute_tool_and_shows_reason(self):
-        calls = []
-
-        def fake(cmd, **kw):
-            calls.append(cmd)
-            return mock.Mock(poll=lambda: 0, stdout=None)
-        with mock.patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-1"}), \
-                mock.patch.object(yetki.os, "access", return_value=True), \
-                mock.patch.object(yetki.subprocess, "Popen", side_effect=fake):
-            self.assertTrue(yetki.ask_user("paket-onbellek", "önbellek <script> 25 GB & büyüyor"))
-        cmd = calls[0]
-        self.assertTrue(cmd[0].startswith("/usr/bin/"), "PATH'teki sahte araç değil")
-        body = " ".join(cmd)
+    def test_terminal_shows_reason_and_needs_code(self):
+        # S-167: masaüstü penceresi yok; kullanıcının terminalinde metin ve kod basılır, kod yazılınca onaylanır.
+        out = io.StringIO()
+        with mock.patch.object(yetki, "_human_tty", return_value=True), \
+                mock.patch("secrets.randbelow", return_value=4821), mock.patch("sys.stdout", out), \
+                mock.patch("sys.stdin", io.StringIO("4821\n")), mock.patch("select.select", return_value=([1], [], [])):
+            self.assertTrue(yetki.ask_user("paket-onbellek", "önbellek 25 GB büyüyor"))
+        body = out.getvalue()
         self.assertIn("/usr/bin/paccache -rk1", body)
         self.assertIn("Geri alınabilir mi", body)
-        self.assertNotIn("<script>", body, "zengin metin olarak yorumlanmasın")
+        self.assertIn("4821", body)
 
-    def test_dialog_no_or_timeout_is_rejection(self):
-        with mock.patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-1"}), \
-                mock.patch.object(yetki.os, "access", return_value=True):
-            with mock.patch.object(yetki.subprocess, "Popen", return_value=mock.Mock(poll=lambda: 1, stdout=None)):
+    def test_terminal_no_or_timeout_is_rejection(self):
+        with mock.patch.object(yetki, "_human_tty", return_value=True), mock.patch("sys.stdout", io.StringIO()):
+            with mock.patch("sys.stdin", io.StringIO("evet\n")), mock.patch("select.select", return_value=([1], [], [])):
                 self.assertFalse(yetki.ask_user("paket-onbellek", NEDEN))
-            acik = mock.Mock(poll=lambda: None, stdout=None)
-            with mock.patch.object(yetki.subprocess, "Popen", return_value=acik):
+            with mock.patch("select.select", return_value=([], [], [])):
                 self.assertFalse(yetki.ask_user("paket-onbellek", NEDEN, timeout=-5))
-            acik.terminate.assert_called_once()  # süresi dolan pencere ekranda kalmaz
 
     def test_no_channel_refuses(self):
         env = {k: v for k, v in os.environ.items() if k not in ("WAYLAND_DISPLAY", "DISPLAY")}

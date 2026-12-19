@@ -1,6 +1,6 @@
 """GitHub kurulumu (S-61): private depo + ilk gönderim + otomatik senkron onayı.
 
-Akış (tek yerden, hem insan terminalinden hem masaüstü onayından çağrılır):
+Akış (tek yerden, hem insan terminalinden hem ajan oturumundaki onaydan çağrılır):
 1. Kimlik (`github.auth`): `gh` yeğlenir, yoksa `GITHUB_TOKEN`/`GH_TOKEN`.
 2. Depo zaten varsa: private mı (public ise RET), dolu mu, bu cihazla ORTAK GEÇMİŞ var mı? Dolu ve ilgisizse
    RET: ikinci cihaz klonlamalı (`bellek github baglan`), var olan depoya yabancı geçmiş itilmez.
@@ -145,7 +145,7 @@ def _gz_text(gz: dict) -> str:
 
 
 def onay_metni(sahip: str, depo: str, *, otomatik: bool = True) -> str:
-    """Onay penceresinin metni: NE gönderilecek, depo PRIVATE mı, otomatik senkron açılacak mı."""
+    """Onay sorusunun metni: NE gönderilecek, depo PRIVATE mı, otomatik senkron açılacak mı."""
     tail = ("\n\nOtomatik senkron AÇILACAK: bundan sonra her oturum başında/sonunda vault bu depoya\n"
             "kendiliğinden eşitlenir (gönderim dahil). Bu ayar policy.json'dadır ve depoyla birlikte\n"
             "öteki cihazlara gider; kapatmak için `bellek senkron otomatik --kapat`."

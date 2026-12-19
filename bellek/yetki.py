@@ -8,8 +8,8 @@ kurar (`sudo sh <betik>`); ajan sudoers'ı genişletemez, çünkü genişletmek 
 bellek bunun önüne iki katman koyar (sınır değil, erken ve açıklamalı RET + iz):
 - Kabuk kapısı (`check`): sudo'ya şifre besleme (`-S/--stdin`, `-A/--askpass`, `SUDO_ASKPASS`) HER ZAMAN
   RET. Yetki etkinse izinli bir eylemle birebir eşleşmeyen her sudo çağrısı RET (ör. `bash -c "sudo …"`).
-- Onay (S-49): `calistir` somut bir `--neden` ister ve çalıştırmadan önce kullanıcıya MASAÜSTÜ penceresiyle sorar
-  (modelin cevaplayamayacağı kanal); onay ayarı root'a ait `/etc/bellek-yetki.json`'dadır, ajan kapatamaz. Onay
+- Onay (S-49): `calistir` somut bir `--neden` ister ve çalıştırmadan önce kullanıcıya modelin
+  yanıtlayamayacağı kanaldan sorar (S-167: kendi terminali ya da Telegram); onay ayarı root'a ait `/etc/bellek-yetki.json`'dadır, ajan kapatamaz. Onay
   açıkken kabuktan doğrudan sudo (katalog komutu bile) RET: her root işlemi onaydan geçer.
 - Denetim: `bellek yetki calistir` (onay/ret + gerekçe) ve kapıdan geçen her sudo çağrısı `log/` satırı bırakır.
 
@@ -19,9 +19,11 @@ Bu modül YAPMAZ: şifre okumaz/saklamaz, sudoers'ı kendisi yazmaz (root gereki
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -33,7 +35,6 @@ SUDOERS_PATH = "/etc/sudoers.d/bellek-yetki"
 WRAP_DIR = "/usr/local/libexec/bellek-yetki"
 POLICY_PATH = "/etc/bellek-yetki.json"
 ONAY_TIMEOUT = 120
-_DIALOGS = ("/usr/bin/kdialog", "/usr/bin/zenity")  # mutlak yol: PATH'e konan sahte pencere aracı çağrılmaz
 
 # 2026-11-14 dersi: `pacman -Rns` yetim listesinin BAĞIMLILIKLARINI da (-s) kaldırır; squashfuse yetimdi, onunla
 # fuse2 gitti ve AppImage'lar (OpenChamber) açılmaz oldu. Bir paketin "yetim" olması onu kimsenin kullanmadığını
@@ -641,7 +642,7 @@ def paket_plani(pkgs: list[str]) -> list[tuple[str, str, str]]:
 
 def yetim_plani() -> list[str]:
     """Kullanıcı haklarıyla önizleme: yetim temizliğinin -s ile birlikte GERÇEKTEN kaldıracağı paketler.
-    Onay penceresinde tam liste gösterilir (2026-11-14: pencere listeyi göstermediği için fuse2 fark edilmedi)."""
+    Onay sorusunda tam liste gösterilir (2026-11-14: pencere listeyi göstermediği için fuse2 fark edilmedi)."""
     env = {**os.environ, "LC_ALL": "C"}
     r = _run(["/usr/bin/pacman", "-Qdtq"], capture_output=True, text=True, env=env, timeout=60)
     yetim = [l for l in r.stdout.split() if l and l not in YETIM_KORU]
@@ -684,8 +685,8 @@ def denetim_kurulu() -> dict:
 def ask_user(name: str, neden: str, timeout: int = ONAY_TIMEOUT, extra: list[str] | None = None,
              plan: list[tuple[str, str, str]] | None = None, kaldirilacak: list[str] | None = None,
              root: Path | None = None) -> bool:
-    """Kullanıcıya modelin cevaplayamayacağı bir kanaldan sorar: masaüstü penceresi (kdialog/zenity, mutlak yol),
-    yoksa ajan dışı etkileşimli terminal. Zaman aşımı ve her belirsizlik RET'tir."""
+    """Kullanıcıya modelin cevaplayamayacağı bir kanaldan sorar (`ask_consent`: kendi terminali ya da Telegram).
+    Zaman aşımı ve her belirsizlik RET'tir."""
     e = CATALOG[name]
     kurulacak = ""
     if plan is not None:
@@ -701,92 +702,89 @@ def ask_user(name: str, neden: str, timeout: int = ONAY_TIMEOUT, extra: list[str
                   f"{_SORU.format(timeout=timeout)}")
     return ask_consent("bellek yetki — root onayı", text, timeout=timeout,
                        baglam={"tur": "yetki", "eylem": name, "komut": " ".join([*e["argv"], *(extra or [])])}, root=root,
-                       yok_mesaji="onay alınamadı: masaüstü penceresi açılamadı ve etkileşimli terminal yok. "
+                       yok_mesaji="onay alınamadı: kullanıcının terminali yok ve Telegram onayı kurulu değil. "
                                   f"Kullanıcı kendisi çalıştırabilir: ./bellek yetki calistir {name} --neden \"…\"")
 
 
 _SORU = "Onaylıyor musunuz? ({timeout} sn içinde cevap gelmezse reddedilir)"
 
 
-def dialog_var() -> bool:
-    """Masaüstü onay penceresi açılabilir mi (görüntü oturumu + mutlak yollu kdialog/zenity)?"""
-    if not (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
-        return False
-    return any(os.access(t, os.X_OK) for t in _DIALOGS)
-
-
-
-_PIN_YOK = ("\n\nUYARI: bu iş çok tehlikeli ya da geri alınamaz. Telegram'dan onaylarsanız bellek sohbetinize rastgele "
-            "4 haneli bir kod gönderir ve aynısını yazmanızı ister.")
 
 
 def ask_consent(baslik: str, metin: str, timeout: int | None = ONAY_TIMEOUT, *,
                 yok_mesaji: str | None = None, baglam: dict | None = None, root=None) -> bool:
-    """Modelin cevaplayamayacağı kanaldan evet/hayır sorar: masaüstü penceresi (kdialog/zenity, MUTLAK yol;
-    PATH'e konan sahte araç çağrılmaz), yoksa ajan dışı etkileşimli terminal. Zaman aşımı ve her belirsizlik
-    RET'tir. `timeout=None`: pencere KAPANANA kadar bekler (kullanıcı telefonundan dönene kadar onay
-    kaybolmaz; yalnız ayrık süreçte kullanılır). Ne masaüstü penceresi ne terminal varsa `YetkiError`:
-    çağıran komut kullanıcıya terminalde çalıştıracağı komutu söyler (ajan kendine onay veremez).
+    """Modelin cevaplayamayacağı kanaldan onay ister. S-167: masaüstü penceresi kaldırıldı (her dağıtımda çalışmıyor,
+    SSH ve uzak bağlantıyı engelliyordu). Kanallar:
 
-    S-139: kullanıcı `bellek uzak-onay kur` ile uzak onayı açtıysa aynı soru Telegram'dan da yanıtlanabilir;
-    masaüstü/terminal ile aynı anda sorulur, İLK GELEN KAZANIR. İkisi de yoksa yalnız uzak kanal sorar; uzak isteğin
-    ömrü dolunca RET.
+    - Kullanıcının kendi terminali (SSH dahil): soru ve rastgele 4 haneli kod basılır; kod yazılınca onaylanır.
+    - Telegram (`bellek uzak-onay kur` ile açıldıysa): aynı soru oradan da yanıtlanabilir; terminal varsa İLK GELEN
+      KAZANIR. PIN düzeyinde Telegram ayrıca isteğe özel kod gönderir (S-146).
+    - Ajan oturumu: kod sohbet ekranında gösterilir (`ekrankod`, kapı ve `bellek iste --kod`); bu fonksiyon orada
+      yalnız Telegram'dan sorar, o da yoksa `YetkiError` (çağıran doğru yolu söyler).
 
-    S-144/S-161: işin düzeyi bağlamdan gelir (`duzey.baglam_duzeyi`). PIN düzeyinde masaüstü penceresi ve terminal tek
-    onayla (uyarıyla) sorar; Telegram ise (S-146) yetkili sohbete isteğe özel rastgele 4 haneli kod gönderir, aynısı
-    yazılınca ya da tuşlanınca onaylanır. Telegram'a iletilemezse (yalnız uzak kanal varsa) açık hata: sessizce düğmeyle
-    onaylanmaz.
-
-    S-150: `root` vault'unda otonom mod işin düzeyini kapsıyorsa hiçbir kanal sorulmaz: evet sayılır, iz yazılır
-    (`otonom.onayla`)."""
+    Zaman aşımı ve her belirsizlik RET'tir. S-150: `root` vault'unda otonom mod işin düzeyini kapsıyorsa hiçbir kanal
+    sorulmaz: evet sayılır, iz yazılır (`otonom.onayla`)."""
     from . import duzey, otonom
     seviye = duzey.baglam_duzeyi(baglam)
     if root is not None and otonom.kapsar(seviye, root):
         otonom.onayla(root, baslik, metin, seviye, baglam)
         return True
-    text = _plain(metin) + (_PIN_YOK if seviye == duzey.PIN else "")
+    if root is not None and not _human_tty() and os.environ.get("CLAUDECODE"):
+        _ekran_kodu(root, baslik, _plain(metin), seviye)  # her zaman YetkiError ya da True
+        return True
     uzak = _uzak_istek(baslik, _plain(metin), baglam, root)
-    son = None if timeout is None else time.monotonic() + timeout + 5
     try:
-        if os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"):
-            for tool in _DIALOGS:
-                if not os.access(tool, os.X_OK):
-                    continue
-                try:
-                    return _pencere_sor(tool, baslik, text, timeout, son, uzak)
-                except OSError:
-                    continue
         if _human_tty():
-            prompt = text.replace("Onaylıyor musunuz?", "Onaylıyorsanız 'evet' yazın:") + " "
-            if uzak is not None:
-                return _ilk_gelen_terminal(prompt, uzak, timeout)
-            try:
-                if timeout is not None and sys.stdin.isatty():
-                    # Soru "N sn içinde cevap gelmezse reddedilir" der: terminal yolunda da süre uygulanır.
-                    import select
-                    sys.stdout.write(prompt)
-                    sys.stdout.flush()
-                    if not select.select([sys.stdin], [], [], timeout)[0]:
-                        return False
-                    ans = sys.stdin.readline()
-                    if not ans:
-                        return False
-                else:
-                    ans = input(prompt)
-            except EOFError:
-                return False
-            return ans.strip().lower() == "evet"
+            kod = f"{secrets.randbelow(10000):04d}"
+            uyari = " — geri alınamayabilir" if seviye == duzey.PIN else ""
+            prompt = (_plain(metin).replace("Onaylıyor musunuz?", "").rstrip()
+                      + f"\n\nOnay kodu{uyari}: {kod}\nOnaylıyorsanız bu kodu yazın (başka her yanıt reddeder): ")
+            satir, k = _satir_bekle(prompt + ("(Telegram'dan da yanıtlanabilir) " if uzak is not None else ""), uzak,
+                                    None if timeout is None else time.monotonic() + timeout)
+            return k if k is not None else bool(satir) and hmac.compare_digest(satir.strip(), kod)
         if uzak is not None:
-            # Masaüstü de terminal de yok (kiralık uzak PC, ajan oturumu): yalnız Telegram.
             if not uzak.ulasti:  # fail closed: kimsenin göremediği isteği beklemek yerine açık hata
-                raise YetkiError("onay mesajı Telegram'a iletilemedi (ağ ya da bot ayarı) ve masaüstü/terminal yok: "
-                                 "bilgisayarda onaylayın ya da sonra yeniden deneyin")
+                raise YetkiError("onay mesajı Telegram'a iletilemedi (ağ ya da bot ayarı) ve terminal yok: "
+                                 "kendi terminalinizde çalıştırın ya da sonra yeniden deneyin")
             sure = None if timeout is None else max(timeout, ONAY_TIMEOUT)
             return uzak.bekle(sure) is True
-        raise YetkiError(yok_mesaji or "onay alınamadı: masaüstü penceresi açılamadı ve etkileşimli terminal yok")
+        raise YetkiError(yok_mesaji or "onay alınamadı: kullanıcının terminali yok ve Telegram onayı kurulu değil")
     finally:
         if uzak is not None:
             uzak.kapat("ekrandan_yanitlandi" if uzak.karar is None and not uzak.kapali else None)
+
+
+class EkranKoduGerekli(YetkiError):
+    """Onay kodu kullanıcıya gösterildi (ya da bekleniyor); ajan kodu kullanıcıdan isteyip komutu yeniden çalıştırır."""
+
+
+def _ekran_kodu(root, baslik: str, metin: str, seviye: str) -> None:
+    """S-167, Claude Code ajan oturumu: kod ekranda (PostToolUse `systemMessage`), modelde değil. Kod doğruysa ya da
+    istek Telegram'dan onaylandıysa döner; yoksa `EkranKoduGerekli`/`YetkiError`."""
+    from . import ekrankod, uzakonay
+    a = ekrankod.genel_anahtar(os.getcwd(), baslik, metin)
+    kod = os.environ.get("BELLEK_ONAY_KODU") or None
+    r = ekrankod.dogrula_anahtar(Path(root), a, kod)
+    if r == "tamam":
+        return
+    yeniden = ("komutu aynı klasörde, başına `BELLEK_ONAY_KODU=<kod> ` ekleyerek yeniden çalıştır"
+               + (" (kullanıcı Telegram'dan onayladığını söylerse kodsuz yeniden çalıştır)" if uzakonay.etkin() else ""))
+    if r == "yanlis":
+        raise YetkiError(f"onay kodu yanlış: kullanıcıdan kodu yeniden iste, sonra {yeniden}. Kodu tahmin etme")
+    if r == "iptal":
+        raise YetkiError("3 yanlış kod: istek iptal edildi. Kodu tahmin etme; kullanıcıya sor, isterse komutu kodsuz "
+                         "yeniden çalıştır (yeni kod gösterilir)")
+    if r == "bekliyor":
+        raise EkranKoduGerekli(f"onay henüz gelmedi: kullanıcıdan ekrandaki 4 haneli kodu iste ve turu bitir; sonra {yeniden}")
+    ekrankod.genel_ac(Path(root), a, seviye, baslik, metin)
+    if uzakonay.etkin():
+        try:
+            ekrankod.telegram_bekleyici(Path(root), a)
+        except OSError:
+            pass
+    raise EkranKoduGerekli("kullanıcı onayı gerekiyor: kullanıcı ekranda 4 haneli bir onay kodu görüyor, sen göremezsin. "
+                           f"Kullanıcıdan kodu iste ve TURU BİTİR; kodu verince {yeniden}. Kod 10 dakika geçerli, 3 yanlış "
+                           "kod isteği iptal eder; kodu tahmin etme, başka yoldan deneme")
 
 
 def _uzak_istek(baslik: str, text: str, baglam: dict | None, root):
@@ -801,49 +799,6 @@ def _uzak_istek(baslik: str, text: str, baglam: dict | None, root):
     except OSError as e:
         print(f"bellek: uzak onay isteği açılamadı ({type(e).__name__}); yalnız ekrandan sorulacak", file=sys.stderr)
     return None
-
-
-def _pencere_sor(tool: str, baslik: str, text: str, timeout: int | None, son: float | None, uzak) -> bool:
-    """Masaüstü penceresi: Onayla / Reddet (her düzeyde tek onay, S-161)."""
-    if tool.endswith("kdialog"):
-        cmd = [tool, "--title", baslik, "--warningyesno", text, "--yes-label", "Onayla", "--no-label", "Reddet"]
-    else:
-        cmd = [tool, "--question", "--title", baslik, "--text", text, "--ok-label", "Onayla", "--cancel-label",
-               "Reddet", "--width", "560", "--no-markup", *([] if timeout is None else [f"--timeout={timeout}"])]
-    return _pencere(cmd, uzak, son)[0]
-
-
-def _pencere(cmd: list[str], uzak, son: float | None) -> tuple[bool, str]:
-    """Pencere (ve varsa uzak istek) birlikte bekler; ilk gelen karar geçerlidir, öteki kapatılır. (onay, yazılan)."""
-    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    try:
-        while True:
-            rc = proc.poll()
-            if rc is not None:
-                cikti = proc.stdout.read(4096) if getattr(proc, "stdout", None) else b""
-                return rc == 0, (cikti or b"").decode("utf-8", "replace")
-            if uzak is not None and not uzak.kapali:
-                k = uzak.isle(0.2)
-                if k is not None:
-                    return k, ""
-            else:
-                time.sleep(0.2)
-            if son is not None and time.monotonic() >= son:
-                return False, ""
-    finally:
-        if proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-
-
-def _ilk_gelen_terminal(prompt: str, uzak, timeout) -> bool:
-    """Terminal 'evet'i ya da Telegram kararı; ilk gelen."""
-    satir, k = _satir_bekle(prompt + "(Telegram'dan da yanıtlanabilir) ", uzak,
-                            None if timeout is None else time.monotonic() + timeout)
-    return k if k is not None else bool(satir) and satir.strip().lower() == "evet"
 
 
 def _satir_bekle(prompt: str, uzak, son: float | None) -> tuple[str | None, bool | None]:

@@ -1,6 +1,6 @@
 """Üç onay düzeyi (S-144): bir işin onaysız mı, tek dokunuşla mı, PIN'le mi yapılacağının TEK tanımı.
 
-Aynı tablo her yerde geçerlidir: OpenCode, Claude Code ve agy kancası, `bellek iste`, Telegram, masaüstü penceresi.
+Aynı tablo her yerde geçerlidir: OpenCode, Claude Code ve agy kancası, `bellek iste`, Telegram, ekran kodu (S-167).
 
   onaysiz : okuma, proje içi düzenleme, test, yerel commit, dal işleri, hafıza yazma, senkron, kendi hesabının deposuna
             olağan `git push`, geçici/yeniden üretilebilir dosyaların silinmesi.
@@ -665,7 +665,7 @@ def _ham_sozcukler(s: str) -> list[str]:
 
 def iste_yonergesi(k: Karar, script: str, vault: Path) -> str:
     """Kapı RET metnine eklenen tek satırlık doğru yol."""
-    kanal = "tap Approve" if k.duzey == DUGME else "enter the PIN"
+    kanal = "tap Approve" if k.duzey == DUGME else "enter the code sent to them"
     import shlex
     try:
         basit = not re.search(r"[;|&<>$`\n]", script) and shlex.join(shlex.split(script))
@@ -682,6 +682,7 @@ def iste_yonergesi(k: Karar, script: str, vault: Path) -> str:
     return (f"bellek gate: blocked. This command needs the user's approval (level: {ADLAR[k.duzey]}; "
             f"{'; '.join(k.nedenler)[:400]}). Ask for it from the same folder: "
             f"`{shlex.quote(str(Path(vault) / 'bellek'))} iste --neden \"<why, one sentence for the user>\" -- {komut}`. The user will "
-            f"{kanal} on the screen or on Telegram and the engine runs it once; allow up to 10 minutes (set the tool "
-            "timeout to 660000 ms or run it in the background). If it is refused, do NOT retry it another way.")
+            f"{kanal} on Telegram and the engine runs it once; allow up to 10 minutes (set the tool timeout to 660000 ms "
+            "or run it in the background). If Telegram approval is not set up, give the command to the user in one "
+            "```bash block instead. If it is refused, do NOT retry it another way.")
 

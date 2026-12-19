@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.109.0 — 2026-12-19
+
+Simplification, part 6 (S-167): approval without a desktop window.
+
+- **Desktop approval window removed** (kdialog/zenity). It did not work on every distribution and blocked SSH or other
+  remote sessions.
+- **On-screen approval code (Claude Code):** when an approval is needed, bellek shows you a random 4-digit code through
+  a hook `systemMessage`. It reaches your screen, not the model (measured: PreToolUse and PostToolUse, also after
+  resume). Type the code into the chat; the agent reruns the command with `bellek iste --kod <code>` (gate path) or with
+  `BELLEK_ONAY_KODU=<code>` in front (engine approvals: `yetki`, `otonom ac`, commit, proposals, GitHub setup). Bound to
+  the command and folder, single use, 10 minutes, 3 wrong codes cancel it, only a salted hash stays on disk.
+- **Telegram in parallel:** if remote approval is set up, the same request is also asked on Telegram; whichever answer
+  comes first wins.
+- **Your own terminal** (SSH included) prints the question with a random 4-digit code; typing the code approves,
+  anything else refuses.
+- A new light hook (`hook --yalniz-kod`, Claude PostToolUse on Bash, ~30 ms) shows pending codes; run `update` to
+  install it. Other hosts (Codex, OpenCode, agy, Hermes) get no on-screen code (not measured): Telegram or your own
+  terminal.
+
 ## 0.108.0 — 2026-12-19
 
 Simplification, part 5 (S-166): a lighter approval layer.

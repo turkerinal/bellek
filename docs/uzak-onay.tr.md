@@ -24,7 +24,7 @@ Kabuk kapısı onaysız komutu geçirir. Üstündeki her şeyde doğrudan çağr
 ./bellek iste --neden "<neden>" -- <komut>
 ```
 
-bellek komutu kendisi sınıflandırır ve açık olan her kanaldan sorar: masaüstü penceresi, terminaliniz ve Telegram. İlk
+bellek komutu kendisi sınıflandırır ve açık olan her kanaldan sorar: ekranda onay kodu (Claude Code), terminaliniz ve Telegram. İlk
 gelen yanıt kazanır, ötekiler kapanır. Onaydan sonra komut bir kez çalışır. Çalışan şey gördüğünüz şeydir: gönderim
 gösterilen commit'lere, `gh` gösterilen depoya (`GH_REPO` verilmiş olsa da) sabitlenir, komutta adı geçen dosyaların
 özeti alınır ve yanıttan sonra hepsi yeniden hazırlanıp karşılaştırılır. Arada bir şey değiştiyse çalışmaz. `gh auth`,
@@ -53,7 +53,7 @@ zaman sorulur: eski `pin` düzeyi 0.108.0'da kaldırıldı (S-166); eski `"pin"`
 
 - Kendi terminalinizden (SSH dahil) `otonom ac` hemen açar. Ajan açmak isterse bir kez sorulur; kanal yoksa açılmaz.
 - Tek dokunuşluk işler kapıdan doğrudan geçer, `bellek iste` adımı yoktur (S-161, `otonom_gecis` sayacı). PIN
-  düzeyindeki işler yine `bellek iste`ye yönlendirilir ve sorulur: masaüstünde tek onay, Telegram'da 4 haneli kod.
+  düzeyindeki işler yine sorulur: ekranda ya da terminalde rastgele 4 haneli kod, Telegram'da 4 haneli kod.
 - Her sormadan onay `log/counters.jsonl`a (`otonom_onay`) yazılır.
 - Değişmeyenler: hiçbir onayla yapılmayan işler (örneğin vault'u `git push` ile göndermek), root komutları (root
   olarak yalnız `bellek yetki` kataloğu çalışır), `uzak-onay` kurulumunun kullanıcı terminali istemesi.
@@ -71,10 +71,10 @@ basarsınız. Yönlendirici yazdığınız rakamları siler; asistana ve günlü
   yenilemez. 15 dakikada beş yanlış anahtar ya da kod kanalı 15 dakika kilitler. Karşılaştırma sabit zamanlıdır.
 - Kodu bellek kendisi, yalnız izinli sohbete gönderir; isteği açan ajana asla: çıktısına, istek dosyasına, soket yanıtına,
   denetime ve hiçbir bellek kaydına girmez. İstek kapanınca kod mesajı düzenlenir, kod sohbette kalmaz.
-- Telegram'a ulaşılamazsa onay çıkmaz: masaüstü penceresi ya da terminal de yoksa ajan açık hata alır, siz bilgisayardan
+- Telegram'a ulaşılamazsa onay çıkmaz: ekran kodu ya da terminal de yoksa ajan açık hata alır, siz bilgisayardan
   onaylarsınız. Düğme PIN düzeyindeki işi tek başına asla onaylamaz.
 
-Masaüstünde ve terminalde PIN düzeyindeki iş uyarıyla birlikte tek onaydır. Sabit PIN ve root yardımcısı
+Ekranda ve terminalde PIN düzeyindeki iş, uyarıyla birlikte rastgele 4 haneli kod yazılarak onaylanır. Sabit PIN ve root yardımcısı
 0.105.0'da kaldırıldı (S-161); `bellek iste` artık root komutu çalıştırmaz. Eski yardımcı kurulu kaldıysa `./bellek doctor`
 silinecek dosyaları söyler.
 
@@ -94,7 +94,7 @@ kesilmez: uzunsa birden çok mesaja bölünür, 14.000 karakteri aşarsa uzaktan
 ## Neyi korumaz
 
 - Tek dokunuş, onay kanalına erişimi kanıtlar; bildiğiniz bir sırrı değil. Sizin kullanıcınızla keyfi kod çalıştırabilen
-  bir süreç bot belirtecini okuyup düğme basımı için yönlendiriciyle yarışabilir ya da masaüstü yanıtını taklit edebilir.
+  bir süreç bot belirtecini okuyup düğme basımı için yönlendiriciyle yarışabilir ya da diskte bekleyen ekran kodunu okuyabilir.
   Tek dokunuş bu yüzden yalnız geri alınabilir işler içindir.
 - **Kod, bildiğiniz bir sırrı değil, Telegram sohbetine erişimi kanıtlar.** Kod yanıtladığınız sohbete gelir. Sizin
   kullanıcınızla çalışan, bot belirtecini okuyup `getUpdates` için yönlendiriciyle yarışan bir süreç düğme basışını ve

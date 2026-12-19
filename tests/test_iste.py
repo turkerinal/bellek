@@ -469,7 +469,7 @@ class TestKapi(Ortam):
                 r, out = self.pre(cmd, host=host)
                 self.assertEqual(r, red, (host, cmd, out))
                 if red:
-                    self.assertIn("iste --neden", out)
+                    self.assertIn("iste --kod <CODE> --neden" if host == "claude" else "iste --neden", out)
                     self.assertIn(f"level: {ad}", json.loads(out).get("reason") or
                                   json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"])
 
