@@ -631,6 +631,25 @@ class DelegatedHooks(VaultCase):
                     "tool_input": {"file_path": str(self.root / r.path)}}, None, NOW))
             self.assertEqual(out.get("hookSpecificOutput", {}).get("permissionDecision"), "deny", env)
 
+    def test_devredilen_kartta_acik_isler_yok(self):
+        """S-173: alt ajan yalnız verilen görevi yapar; kullanıcının açık işleri (canlı kartın %35'i) ona gitmez."""
+        self.w(draft("Kullanıcı Türkçe yanıt ister.", kind="preference"))
+        (t,) = self.w(draft("Laptopta yarım kalan senkron işini bitir", kind="task", extra={"state": "open"}))
+        self.assertEqual(t.status, "written", t.reason)
+
+        def kart(env):
+            with mock.patch.dict(os.environ, env):
+                out = json.loads(hook.handle("claude", self.root, {"hook_event_name": "SessionStart", "session_id": "k",
+                                                                   "cwd": str(self.root)}, None, NOW))
+            return out["hookSpecificOutput"]["additionalContext"]
+
+        normal = kart({})
+        self.assertIn("Laptopta yarım kalan", normal)
+        devir_karti = kart({devir.DEPTH_ENV: "1"})
+        self.assertNotIn("Laptopta yarım kalan", devir_karti)
+        self.assertNotIn("## Open tasks", devir_karti)
+        self.assertIn("Türkçe yanıt", devir_karti)  # tercih ve kurallar kalır
+
     def test_skill_installed_and_short(self):
         sk = skills_builtin.SKILLS["bellek-devir"]
         self.assertIn("ONLY when the user explicitly asks", sk)

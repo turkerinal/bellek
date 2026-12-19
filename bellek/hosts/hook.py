@@ -483,7 +483,8 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
             card = f"bellek manual mode: automatic context is off. Look up memory yourself: `./bellek recall \"<words>\"`. {rules}"
             return _emit_card(host, event, card, sess)
         text, cstats = inject.session_context(root, scope, now=now, session=key, turn_id=turn_id, compacted=compacted,
-                                              budget=prefs["card_chars"])
+                                              budget=prefs["card_chars"],
+                                              acik_isler=not os.environ.get("BELLEK_DEVIR_DERINLIK"))
         st["kart_disi"] = cstats["rules_omitted"]  # S-154: ilk mesajla gelir
         text += "\n\n" + rules
         _guncelleme_kontrol(root, now)  # S-121: bildirim kartın sonuna DEĞİL, ilk tur bağlamının başına girer
