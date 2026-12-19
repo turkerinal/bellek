@@ -695,10 +695,14 @@ def _build_card(root: Path, scope: str, *, budget: int, conn, agent: str | None 
             h = hedefler[r["id"]]
             if h == "baska":
                 return False
-            if h == "bu" or r["scope"] == scope:
+            # Global kapsamda "kapsamın kendi işi" ölçüt olamaz: kasa kökü globaldir ve işlerin çoğu globaldir.
+            if h == "bu" or (scope != "global" and r["scope"] == scope):
                 return True
             d = (r["due"] or "")[:10]
-            return bool(d and soon and d <= soon)
+            if d and soon and d <= soon:
+                return True
+            yas = _gun_farki(r["created"], ts[:10])  # yeni açılan iş birkaç gün görünür kalır
+            return yas is not None and 0 <= yas <= C.get("card_task_soon_days")
 
         def _acil(r) -> bool:
             d = (r["due"] or "")[:10]
@@ -707,11 +711,19 @@ def _build_card(root: Path, scope: str, *, budget: int, conn, agent: str | None 
         acil = {r["id"] for r in buckets["Açık işler"] if _ilgili(r) and _acil(r)}
         diger = [r for r in buckets["Açık işler"] if not _ilgili(r)]
         buckets["Açık işler"] = [r for r in buckets["Açık işler"] if _ilgili(r)]
-        other_line = ""
-        if diger:
-            n_baska = sum(1 for r in diger if hedefler[r["id"]] == "baska")
-            other_line = OTHER_TASKS_LINE.format(
-                n=len(diger), baska=f" ({n_baska} assigned to other devices)" if n_baska else "")
+        # Süzülen ve bütçeye sığmayan işler bölüm sonunda TEK satırda sayılır (ayrıca "+N" satırı yok).
+        n_baska = sum(1 for r in diger if hedefler[r["id"]] == "baska")
+        # Gizlenen vadesiz işin "still current?" işareti görünmez; temizlik hatırlatması sayı olarak kalır.
+        stale_gun = C.get("card_stale_task_days")
+        n_bayat = sum(1 for r in diger if hedefler[r["id"]] != "baska" and not r["due"]
+                      and (_gun_farki(r["valid_from"] or r["created"], ts[:10]) or 0) >= stale_gun)
+        ekler = ([f"{n_baska} assigned to other devices"] if n_baska else []) + \
+            ([f"{n_bayat} open over {stale_gun}d"] if n_bayat else [])
+        baska_ek = f" ({', '.join(ekler)})" if ekler else ""
+
+        def other_line(n_butce: int) -> str:
+            n = len(diger) + n_butce
+            return OTHER_TASKS_LINE.format(n=n, baska=baska_ek) if n else ""
         # S-74: tavan dışı kalan karar/oturumlar kart metnine girmez ama sayılır (candidates = returned + omitted).
         sliced = len(diger)
         for name in HISTORY_SECTIONS:
@@ -783,7 +795,7 @@ def _build_card(root: Path, scope: str, *, budget: int, conn, agent: str | None 
             head += "\n" + jobs
         if not buckets["Kullanıcı ve tercihler"] and not buckets["Sabit notlar"]:
             head += "\n" + onboarding(session_key)
-        used = len(head) + 1 + (len(tline) + 2 if tline else 0) + (len(other_line) + 2 if other_line else 0)
+        used = len(head) + 1 + (len(tline) + 2 if tline else 0) + (len(other_line(0)) + 2 if diger else 0)
         title_paid: set[str] = set()
         chosen: dict[str, list[tuple[str, str]]] = {name: [] for name, _ in SECTIONS}
         pending: dict[str, list] = {name: list(buckets[name]) for name, _ in SECTIONS}
@@ -872,24 +884,28 @@ def _build_card(root: Path, scope: str, *, budget: int, conn, agent: str | None 
                 hdr_parts.append(attn_cand)
             hdr = "\n".join(hdr_parts)
             parts, items, omitted, sections = [hdr], list(lang_items), 0, {}
+            more_total = 0  # compact "+N": iş satırında sayılanlar hariç
             for name, _ in SECTIONS:
                 if name == "Açık işler" and tline:
                     parts.append(tline)
-                if name == "Açık işler" and other_line:
-                    parts.append(other_line)
                 n_om = sum(len(uyeler(r["id"])) for r in pending[name])
                 omitted += n_om
                 sections[name] = {"returned": sum(len(uyeler(i)) for i, _ in chosen[name]), "omitted": n_om}
-                if not chosen[name] and not n_om:
+                is_satiri = other_line(n_om) if name == "Açık işler" else ""
+                if not is_satiri:
+                    more_total += n_om
+                if not chosen[name] and not n_om and not is_satiri:
                     continue
                 block = [f"## {SECTION_TITLES[name]}"] + [ln for _, ln in chosen[name]]
-                if n_om and not compact:
+                if is_satiri:
+                    block.append(is_satiri)
+                elif n_om and not compact:
                     block.append(MORE_LINE.format(n=n_om))
                 if block != [f"## {SECTION_TITLES[name]}"] or not compact:
                     parts.append("\n".join(block))
                 items += [(u, ln) for i, ln in chosen[name] for u in uyeler(i)]
-            if compact and omitted:
-                parts.append(MORE_LINE.format(n=omitted))
+            if compact and more_total:
+                parts.append(MORE_LINE.format(n=more_total))
             return "\n\n".join(parts), items, omitted, sections
 
         text, items, omitted, sections = render()

@@ -14,22 +14,23 @@ def _gun_once(n: int) -> str:
 
 class BayatIs(VaultCase):
     def satir(self, metin: str) -> str:
-        text = inject.build_card(self.root, "global", now=NOW).text
+        # Proje kartı: global kartta eski vadesiz iş satırı yok, yalnız sayı satırında sayılır (kart sadeleştirme).
+        text = inject.build_card(self.root, "projx", now=NOW).text
         return next(ln for ln in text.splitlines() if metin in ln)
 
     def test_eski_vadesiz_is_yasiyla_isaretlenir(self):
         n = C.get("card_stale_task_days")
-        self.w(draft("Eski iş", kind="task", extra={"state": "open"}), now=_gun_once(n + 3))
+        self.w(draft("Eski iş", kind="task", extra={"state": "open", "scope": "projx"}), now=_gun_once(n + 3))
         self.assertIn(f"· open {n + 3}d, still current?", self.satir("Eski iş"))
 
     def test_yeni_vadesiz_is_isaretlenmez(self):
         n = C.get("card_stale_task_days")
-        self.w(draft("Taze iş", kind="task", extra={"state": "open"}), now=_gun_once(n - 1))
+        self.w(draft("Taze iş", kind="task", extra={"state": "open", "scope": "projx"}), now=_gun_once(n - 1))
         self.assertNotIn("still current", self.satir("Taze iş"))
 
     def test_vadeli_is_yas_isareti_almaz(self):
         n = C.get("card_stale_task_days")
-        self.w(draft("Vadeli eski iş", kind="task", extra={"state": "open", "due": "2099-01-01"}), now=_gun_once(n + 10))
+        self.w(draft("Vadeli eski iş", kind="task", extra={"state": "open", "due": "2099-01-01", "scope": "projx"}), now=_gun_once(n + 10))
         ln = self.satir("Vadeli eski iş")
         self.assertNotIn("still current", ln)
         self.assertIn("due 2099-01-01", ln)
