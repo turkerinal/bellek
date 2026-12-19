@@ -26,7 +26,6 @@ COUNTERS = {
     "index_fail": "yazma sonrası indeks güncellemesi başarısız",
     "proposals_open": "açık öneri sayısı",
     "gate_blocked": "kapı reddi",
-    "would_block": "gölge kipteki kabuk sınıfı eşleşti; reddedilmedi, yalnız sayıldı (etiket: sinif, neden)",
     "recall_p95_ms": "recall süresi",
     "injection_echo": "enjekte metnin geri yazılma denemesi",
     "echo_override": "kullanıcı yazımıyla geçen yankı",
