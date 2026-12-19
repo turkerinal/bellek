@@ -514,7 +514,7 @@ class KurulumUctanUca(unittest.TestCase):
         self.assertEqual(_files_outside(self.home, self.vault, self.projects), outside1)
 
     def test_setup_opt_outs_skip_vektor_gece_and_openchamber(self):
-        """`--no-vektor --no-gece --no-openchamber --no-global` dört varsayılanı da atlar, hiçbir ayar dosyasına dokunmaz."""
+        """`--no-vektor --no-gece --no-openchamber --no-global` dört varsayılanı da atlar; yalnız bellek'in kendi tercih dosyaları yazılır."""
         bindir = _hermetic_bin(
             self.tmp / "fakebin-optout",
             with_opencode=True,
@@ -552,8 +552,11 @@ class KurulumUctanUca(unittest.TestCase):
         self.assertEqual(oc_path.read_text(encoding="utf-8"), orig_oc)
         self.assertEqual(
             _files_outside(self.home, self.vault, self.projects),
-            [".config/bellek/config.json", ".config/openchamber/settings.json"],
+            # --no-openchamber cihaz tercihi kalıcıdır (bellek'in kendi ayarı); OpenChamber dosyası değişmez.
+            [".config/bellek/config.json", ".config/bellek/openchamber.json", ".config/openchamber/settings.json"],
         )
+        self.assertIs(json.loads((self.home / ".config/bellek/openchamber.json").read_text(encoding="utf-8"))
+                      .get("otomatik"), False)
 
 
 if __name__ == "__main__":
