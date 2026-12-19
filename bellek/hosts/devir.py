@@ -426,7 +426,7 @@ _run_group = _proc.run_group  # zaman aşımında bütün süreç ağacı öldü
 def run(to: str, task: str, *, cwd: Path, model: str | None = None, mode: str = "oku",
         resume: str | None = None, timeout: int | None = None, allow_self: bool = False,
         prompt: str | None = None, fresh: bool = False, efor: str | None = None, takip: bool = False,
-        devam_eden: str | None = None) -> Sonuc:
+        devam_eden: str | None = None, worktree_base: str | None = None) -> Sonuc:
     """`takip`: cihaz içi iş kaydı (S-172, `devir_is`): durum, oturum, süreç; `devret --isler/--durdur` buradan
     beslenir. Kayıt yazılamazsa devir yine çalışır. `devam_eden`: sürdürülen yarım işin kimliği."""
     if not takip:
@@ -437,13 +437,16 @@ def run(to: str, task: str, *, cwd: Path, model: str | None = None, mode: str = 
     on_sid = str(uuid.uuid4()) if to == "claude" and not resume and not fresh else None
     try:
         rec = devir_is.basla(to, caller(), mode, task, model=model, efor=efor, cwd=str(cwd), session=resume or on_sid,
-                             devam_eden=devam_eden)
+                             devam_eden=devam_eden, worktree_base=worktree_base)
     except (OSError, devir_is.IsHatasi):
         rec = None
     on_start = (lambda pid: devir_is.guncelle(rec["id"], pid=pid)) if rec else None
     try:
         res = _run(to, task, cwd=cwd, model=model, mode=mode, resume=resume, timeout=timeout, allow_self=allow_self,
                    prompt=prompt, fresh=fresh, efor=efor, on_start=on_start, on_sid=on_sid)
+        if worktree_base:
+            from . import devir_worktree
+            devir_worktree.sonuc(res, cwd, worktree_base)
     except BaseException:
         if rec:
             try:
@@ -562,6 +565,16 @@ def _run(to: str, task: str, *, cwd: Path, model: str | None = None, mode: str =
     return Sonuc(to, source, ok, text, sid, p.returncode, time.monotonic() - t0, extra)
 
 
+def devam_komutu(res: Sonuc, komut: str = "./bellek") -> str:
+    """Çalışma ağacında klasör ve dal ancak iş kimliğiyle korunur."""
+    if not res.session:
+        return "-"
+    onek = f"{komut} devret --mode {res.extra.get('mode') or 'oku'}"
+    if res.extra.get("worktree"):
+        return f'{onek} --devam {res.extra["is"]} "..."' if res.extra.get("is") else "-"
+    return f'{onek} --to {res.to} --devam {res.session} "..."'
+
+
 def episode_draft(res: Sonuc, task: str, scope: str):
     """Devrin hafıza kaydı: kim kime ne verdi, ne döndü, nasıl sürdürülür."""
     from .. import vault
@@ -569,11 +582,8 @@ def episode_draft(res: Sonuc, task: str, scope: str):
     out = " ".join(res.text.split())[:220]
     state = "tamam" if res.ok else "BAŞARISIZ"
     text = f"Devir {res.source} → {res.to} ({state}): {head} — sonuç: {out}"[:500]
-    cont = (f"./bellek devret --mode {res.extra.get('mode') or 'oku'} --to {res.to} --devam {res.session} \"...\""
-            if res.session else "(oturum id yok)")
+    cont = devam_komutu(res)
     if res.extra.get("worktree"):
-        cont = (f"./bellek devret --mode yaz --devam {res.extra['is']} \"...\""
-                if res.session and res.extra.get("is") else "(iş veya oturum id yok)")
         task = f"Dal: {res.extra['branch']} · taban: {res.extra['base']}\n{task}"
     # Çocuk CLI'nin tam çıktısı nota girmez: hafıza özet taşır, transkript değil. Uzun çıktı sır
     # taşıyabilir ve git ile push edilirse uzak kopyada kalır. Tavan `constants`'ta (VARSAYILAN).
@@ -618,7 +628,7 @@ def suru(targets: list[str], task: str, *, cwd: Path, mode: str = "oku", timeout
 
 
 def _paralel(isler: dict[str, tuple[Path, str]], mode: str, timeout: int | None,
-             models: dict | None, efor: str | None, takip: bool) -> list[Sonuc]:
+             models: dict | None, efor: str | None, takip: bool, *, base: str | None = None) -> list[Sonuc]:
     """Oku sürüsü tek klasörü paylaşır. Yazma işlerini devir_worktree ayrı klasörlerde hazırlar."""
     from concurrent.futures import ThreadPoolExecutor
     models = models or {}
@@ -628,9 +638,12 @@ def _paralel(isler: dict[str, tuple[Path, str]], mode: str, timeout: int | None,
         cwd, task = isler[t]
         try:
             res = run(t, task, cwd=cwd, model=models.get(t), mode=mode, timeout=timeout,
-                      efor=None if (t == "opencode" and atla) else efor, takip=takip)
+                      efor=None if (t == "opencode" and atla) else efor, takip=takip, worktree_base=base)
         except Exception as e:  # noqa: BLE001 — sessiz değil, sonuçta görünür; bir hedefin hatası (DevirError, OSError…) sürünün öteki sonuçlarını düşürmesin
-            return Sonuc(t, caller(), False, f"devir başlamadı: {e}", None, 2, 0.0, {"mode": mode})
+            res = Sonuc(t, caller(), False, f"devir başlamadı: {e}", None, 2, 0.0, {"mode": mode})
+            if base:
+                res.extra.update(worktree=str(cwd), branch=cwd.name, base=base)
+            return res
         if t == "opencode" and atla:
             res.extra["efor"] = "yok (opencode'da efor modelin varyantı: --model opencode=sağlayıcı/model)"
         return res

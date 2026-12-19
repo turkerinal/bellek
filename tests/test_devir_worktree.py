@@ -8,10 +8,13 @@ import json
 import os
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from bellek import projects, vcs
+from bellek.hosts import devir, devir_is, devir_worktree
 
-from .test_devir import DevirCase
+from .helpers import fake_cli
+from .test_devir import DevirCase, FAKE
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -74,6 +77,47 @@ class WorktreeDevirCase(DevirCase):
 
 
 class WorktreeSozlesme(WorktreeDevirCase):
+    def test_iki_yazar_ayni_dosyayi_degistirir_ana_agac_korunur(self):
+        for ad in ("claude", "agy"):
+            fake_cli(self.bin, ad, "", "from pathlib import Path\n"
+                     f"Path('README.md').write_text('{ad}', encoding='utf-8')\n" + FAKE)
+        d = json.loads(self.cli(*self._base_args()).stdout)
+        for sonuc in d["suru"]:
+            dosya = Path(sonuc["worktree"]) / "README.md"
+            self.assertEqual(dosya.read_text(encoding="utf-8"), sonuc["to"])
+            self.assertTrue(sonuc["dirty"])
+            self.assertEqual(sonuc["head"], self.base_sha)
+        self.assertEqual(_git(self.proje, "status", "--porcelain"), "")
+
+    def test_yarim_iste_ayni_pay_ve_dal(self):
+        ilk = json.loads(self.cli(*self._base_args()).stdout)["suru"][0]
+        self.assertIn("--devam " + ilk["is"], ilk["continue"])
+        devir_is.guncelle(ilk["is"], durum=devir_is.ZAMAN_ASIMI)
+        self.log.unlink()
+        self.cli("devret", "--mode", "yaz", "--devam", ilk["is"], "--no-record", "bitir")
+        (c,) = self.calls()
+        self.assertEqual(Path(c["cwd"]).resolve(), Path(ilk["worktree"]))
+        self.assertIn("birinci", " ".join(c["argv"]))
+        self.assertNotIn("ikinci", " ".join(c["argv"]))
+
+    def test_kurulum_yarida_kalirsa_yeni_dal_geri_alinir(self):
+        _git(self.proje, "branch", "devret-ortak-agy")
+        dallar = _branches(self.proje)
+        with mock.patch.object(devir_worktree.secrets, "token_hex", return_value="ortak"):
+            with self.assertRaises(devir.DevirError):
+                devir_worktree._hazirla(self.root, self.proje, ["claude", "agy"])
+        self.assertEqual(_branches(self.proje), dallar)
+        self.assertEqual(_worktree_paths(self.proje), {self.proje.resolve()})
+        self.assertEqual(self.calls(), [])
+
+    def test_baska_dalda_surdurmez(self):
+        ilk = json.loads(self.cli(*self._base_args()).stdout)["suru"][0]
+        self.log.unlink()
+        args = ["devret", "--mode", "yaz", "--devam", ilk["is"], "--no-record"]
+        self._assert_red([*args, "--cwd", str(self.proje), "devam"])
+        _git(Path(ilk["worktree"]), "checkout", "-b", "baska")
+        self._assert_red([*args, "devam"])
+
     def test_paralel_yaz_ayri_worktree_dal_ve_pay(self):
         r = self.cli(*self._base_args())
         d = json.loads(r.stdout)
@@ -139,6 +183,29 @@ class WorktreeSozlesme(WorktreeDevirCase):
 
 
 class WorktreeRedler(WorktreeDevirCase):
+    def test_uyumsuz_pay_ve_hedefler(self):
+        for pay in ("claude=", "codex=x"):
+            a = self._base_args()
+            a[a.index("claude=birinci")] = pay
+            self._assert_red(a)
+        a = self._base_args()
+        a.remove("--worktree")
+        self._assert_red(a)
+        for env in ({"CLAUDECODE": "1"}, {"BELLEK_DEVIR_DERINLIK": "1"}, {"CODEX_THREAD_ID": "1"}):
+            self._assert_red(self._base_args(), env=env)
+
+    def test_proje_koku_gerekli(self):
+        alt = self.proje / "alt"
+        alt.mkdir()
+        dis = self.tmp / "dis"
+        dis.mkdir()
+        _git(dis, "init")
+        vcs._git(dis, "commit", "--allow-empty", "-m", "ilk", ident=True).check_returncode()
+        for yer in (alt, dis, self.root):
+            args = self._base_args()
+            args[args.index(str(self.proje))] = str(yer)
+            self._assert_red(args)
+
     def test_mode_oku_red(self):
         self._assert_red([
             "devret", "--mode", "oku", "--to", "claude,agy", "--worktree",

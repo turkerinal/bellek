@@ -7,14 +7,14 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from .. import projects, vcs
+from .. import constants, projects, vcs
 from . import devir
 
 
 def paylastir(targets: list[str], paylar: list[str], ortak: str) -> dict[str, str]:
     if len(targets) < 2:
         raise devir.DevirError("--worktree en az iki ayrı hedef ister")
-    if devir.depth() >= devir.C.get("devir_max_depth"):
+    if devir.depth() >= constants.get("devir_max_depth"):
         raise devir.DevirError("zincirleme devir kapalı")
     if devir.caller() in targets:
         raise devir.DevirError("kendine devir yok")
@@ -78,16 +78,20 @@ def calistir(root: Path, repo: Path, targets: list[str], gorevler: dict[str, str
              timeout: int | None, models: dict, efor: str | None) -> list[devir.Sonuc]:
     base, alanlar = _hazirla(root, repo.resolve(), targets)
     isler = {t: (alanlar[t], gorevler[t]) for t in targets}
-    sonuclar = devir._paralel(isler, "yaz", timeout, models, efor, True)
-    for res in sonuclar:
-        yol = alanlar[res.to]
-        res.extra.update(worktree=str(yol), branch=yol.name, base=base)
-        try:
-            if _git(yol, "symbolic-ref", "--short", "HEAD") != yol.name:
-                raise devir.DevirError("ajan atanan daldan ayrıldı")
-            res.extra["head"] = _git(yol, "rev-parse", "HEAD")
-            res.extra["dirty"] = bool(_git(yol, "status", "--porcelain", "--untracked-files=normal"))
-        except devir.DevirError as e:
-            res.ok = False
-            res.text += f"\nÇalışma ağacı doğrulanamadı: {e}"
-    return sonuclar
+    return devir._paralel(isler, "yaz", timeout, models, efor, True, base=base)
+
+
+def dal_denetle(yol: Path) -> None:
+    if not vcs.is_repo(yol) or _git(yol, "symbolic-ref", "HEAD") != f"refs/heads/{yol.name}":
+        raise devir.DevirError(f"atanan çalışma ağacı ya da dal değişti: {yol}")
+
+
+def sonuc(res: devir.Sonuc, yol: Path, base: str) -> None:
+    res.extra.update(worktree=str(yol), branch=yol.name, base=base)
+    try:
+        dal_denetle(yol)
+        res.extra["head"] = _git(yol, "rev-parse", "HEAD")
+        res.extra["dirty"] = bool(_git(yol, "status", "--porcelain", "--untracked-files=normal"))
+    except devir.DevirError as e:
+        res.ok = False
+        res.text += f"\nÇalışma ağacı doğrulanamadı: {e}"

@@ -2962,14 +2962,21 @@ def cmd_devret(args) -> int:
         print("bellek devret: --tur ve --hakem sürü içindir (--to a,b ya da hepsi)", file=sys.stderr)
         return 2
     try:
+        base = yarim.get("worktree_base") if yarim else None
+        if base:
+            from .hosts import devir_worktree
+            if cwd.resolve() != Path(yarim["cwd"]):
+                raise devir.DevirError("çalışma ağacı işinde --cwd değiştirilemez")
+            cwd = cwd.resolve()
+            devir_worktree.dal_denetle(cwd)
         res = devir.run(targets[0], task, cwd=cwd, model=args.model, mode=args.mode, resume=args.devam,
-                        timeout=args.timeout, efor=args.efor, takip=True, devam_eden=yarim["id"] if yarim else None)
+                        timeout=args.timeout, efor=args.efor, takip=True, devam_eden=yarim["id"] if yarim else None,
+                        worktree_base=base)
     except devir.DevirError as e:
         print(f"bellek devret: {e}", file=sys.stderr)
         return 2
     rec = _devir_kaydet(args, root, res, task)
-    cont = (f'{root / "bellek"} devret --mode {res.extra.get("mode") or "oku"} --to {res.to} --devam {res.session} "..."'
-                if res.session else "-")
+    cont = devir.devam_komutu(res, str(root / "bellek"))
     d = {"to": res.to, "from": res.source, "ok": res.ok, "result": res.text, "session": res.session,
          "exit_code": res.exit_code, "seconds": round(res.seconds, 1), "record": rec, "continue": cont, **res.extra}
     model = res.extra.get("model") or "?"
@@ -3092,13 +3099,10 @@ def _devret_suru(args, root: Path, targets: list[str], task: str, cwd: Path) -> 
     items, parts = [], []
     for res in sonuclar:
         rec = _devir_kaydet(args, root, res, gorevler.get(res.to, task))
-        cont = (f'{root / "bellek"} devret --mode {res.extra.get("mode") or "oku"} --to {res.to} --devam {res.session} "..."'
-                if res.session else "-")
+        cont = devir.devam_komutu(res, str(root / "bellek"))
         alan = ""
         if args.worktree:
             x = res.extra
-            cont = (f'{root / "bellek"} devret --mode yaz --devam {x["is"]} "..."'
-                    if res.session and x.get("is") else "-")
             durum = {True: "bekleyen değişiklik var", False: "temiz"}.get(x.get("dirty"), "durum bilinmiyor")
             alan = (f"\nDal: {x['branch']} · {x['base'][:10]} → {x.get('head', '?')[:10]} · {durum}"
                     f"\nKlasör: {x['worktree']} · iş: {x.get('is') or '-'}")
