@@ -1472,9 +1472,9 @@ def _ortak_oto(root: Path, now: str) -> str:
         return f"ortak MCP/skill: atlandı ({type(e).__name__})"
     if r["hatalar"]:
         audit.count(root, now, "failopen_total", where="ortak", reason=r["hatalar"][0][:120])
-    if not r["eklenen"] and not r["hatalar"]:
+    if not r["eklenen"] and not r["hatalar"] and not r.get("izin"):
         return ""
-    return f"ortak MCP/skill: {len(r['eklenen'])} eklendi" + (f", {len(r['hatalar'])} HATA: {r['hatalar'][0]}" if r["hatalar"] else "")
+    return f"ortak MCP/skill: {len(r['eklenen'])} eklendi" + "".join(f"; izin: {x}" for x in r.get("izin", [])) + (f", {len(r['hatalar'])} HATA: {r['hatalar'][0]}" if r["hatalar"] else "")
 
 
 def doktorbakim_kalan(root: Path, now: str) -> list[str]:

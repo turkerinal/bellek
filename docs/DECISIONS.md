@@ -1679,3 +1679,19 @@ kaydın TAMAMI geçersiz değilse `farkli`. Daraltılmış istemle iki canlı ç
 kısmi, 1 farklı, 1 yinelenen) 6/6 doğru. Örnek küçük; karşı önlem ikinci modelin bağımsız `celiski` onayı ve
 geri alınabilirlik, canlıda yanlış arşiv sayımı gerekir. LLM yoksa hiçbir kayıt değişmez. *Öldürücü:* `test_llm_night` (`Judge`, `NightLLM`),
 `test_similar.NightTiers`.
+
+**S-178 — Dışarı gönderen MCP araçları kullanıcıya sorulur (0.123.0, 2026-12-20)**
+
+Ölçüm: kabuk kapısında dışarı gönderim PIN düzeyindedir, ama MCP aracı kabuktan geçmez. Kapı MCP aracına yalnız
+korumalı vault yoluna yazıp yazmadığına bakıyordu. OpenCode eklentisi kancaya yalnız yazma adlı araçları gönderiyordu.
+`opencode.json`'da izin kuralı yoktu (V2 varsayılanı `allow`). Ortak MCP Gmail ve Drive uçlarını her CLI'ya ekliyor. Ölçüm
+anında V2 bunları yüklemiyordu (`opencode mcp list` boş), açık gizli kalmıştı. Karar: aracın adı (sunucu adı değil)
+parçalanır; parçalardan biri gönderim fiiliyse (`send`, `post`, `publish`, `share`, `reply`, `forward`, `tweet`,
+`invite`, `broadcast`, `comment`, `upload`) araç gönderim sayılır (`gonderim.mcp_gonderir`). Onayı yalnız insan versin
+diye hostun kendi izin penceresi kullanılır. Claude Code'da kanca `ask` döner. agy'de (sorma yok) RET verilir, ajan işi
+kullanıcıya bırakır. OpenCode'da `ortak.uygula` (setup, update, gece) küresel `opencode.json`'un `permissions` listesinin
+sonuna `ask` kuralları ekler (`*_send*`, `*-send*`, `*Send*`…). Kullanıcının kuralları korunur; liste olmayan
+`permissions` ezilmez, hata olarak bildirilir. MCP tanımlı değilse dosyaya dokunulmaz. Yanlış pozitifin bedeli bir
+sorudur (`*_post*` `db_postgres_query`'yi de sorar). RESIDUAL-RISK: adı gönderim fiili taşımayan gönderim aracı ve
+masaüstü denetimi (klavye/tıklamayla gönderim) yakalanmaz. Codex'in kanca eşleyicisi MCP araçlarını kancaya
+yönlendirmez (Codex MCP araç adı doğrulanmadı). *Öldürücü:* `test_mcp_gonderim`.

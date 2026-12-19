@@ -563,7 +563,7 @@ def uygula(home: Path | None = None, cfg: Path | None = None, vault: Path | None
     run = run or _run
     y = yollar(home, cfg)
     d = durum(home, cfg, vault)
-    res = {"ok": True, "eklenen": [], "hatalar": [], "yedekler": [], "temizlenen": [], "plan": d}
+    res = {"ok": True, "eklenen": [], "izin": [], "hatalar": [], "yedekler": [], "temizlenen": [], "plan": d}
     by_host: dict[str, list] = {h: [] for h in HOSTLAR}
     for e in d["mcp"]["ekle"]:
         by_host[e["host"]].append(e)
@@ -599,8 +599,35 @@ def uygula(home: Path | None = None, cfg: Path | None = None, vault: Path | None
             res["eklenen"].append(f"skill {e['ad']} → {e['host']} ({e['kapsam']})")
         except OSError as ex:
             res["hatalar"].append(f"skill {e['ad']} → {e['host']}: {type(ex).__name__}: {ex}")
+    _gonderim_sor(y["opencode"], res)
     res["ok"] = not res["hatalar"] and not d["mcp"]["okunamayan"]
     return res
+
+
+def _gonderim_sor(yol: Path, res: dict) -> None:
+    """S-178: OpenCode'da dışarı gönderen MCP araçları kullanıcıya sorulsun (`gonderim.opencode_ekle`). MCP eklemeden
+    SONRA çalışır: az önce eklenen sunucu da kapsanır. Okunamayan/bozuk dosyaya dokunulmaz."""
+    from . import gonderim
+    if not yol.is_file():
+        return
+    try:
+        once = yol.read_bytes()
+        veri = dosya.coz("opencode", once.decode("utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return  # okunamayan dosya `durum`da zaten rapor edilir
+    degisti, hata = gonderim.opencode_ekle(veri)
+    if hata:
+        res["hatalar"].append(f"opencode: {hata}")
+    if not degisti:
+        return
+    try:
+        if (b := _yedekle(yol)):
+            res["yedekler"].append(b)
+        dosya.kaydet(yol, once, json.dumps(veri, ensure_ascii=False, indent=2) + "\n")
+    except (OSError, ValueError) as exc:
+        res["hatalar"].append(f"opencode: MCP gönderim sorma kuralları yazılamadı ({type(exc).__name__})")
+        return
+    res["izin"] = ["dışarı gönderen MCP araçları sorulur → opencode"]
 
 
 def ozet(d: dict) -> list[str]:
@@ -609,6 +636,8 @@ def ozet(d: dict) -> list[str]:
     out = []
     for e in d.get("eklenen", []):
         out.append(f"  + {e}")
+    for e in d.get("izin", []):
+        out.append(f"  + izin: {e}")
     if "eklenen" not in d:
         for e in plan["mcp"]["ekle"]:
             out.append(f"  eksik: mcp {e['ad']} → {e['host']} (kaynak {e['kaynak']})")
