@@ -2916,6 +2916,12 @@ def cmd_zamanla(args) -> int:
 def cmd_devret(args) -> int:
     """Kullanıcı istediğinde işi öteki CLI'ye ver; sonucu yazdır, devri hafızaya kaydet."""
     from .hosts import devir, devir_is
+    if args.worktree or args.pay:
+        if (not args.worktree or args.mode != "yaz" or not args.to or "hepsi" in args.to
+                or args.tur != 1 or args.hakem or args.devam or args.review or args.isler or args.durdur):
+            print("bellek devret: --worktree --mode yaz --to a,b --pay a=GÖREV --pay b=GÖREV gerekir; "
+                  "hepsi, ikinci tur, hakem, devam, inceleme ve iş yönetimi ayrı çalışır", file=sys.stderr)
+            return 2
     if args.isler or args.durdur:
         return _devret_isler(args)
     if args.review:
@@ -2950,7 +2956,7 @@ def cmd_devret(args) -> int:
     if err:
         print(f"bellek devret: {err}", file=sys.stderr)
         return 2
-    if len(targets) > 1 or "," in args.to or "hepsi" in args.to:  # `hepsi,` tek hedefe düşse de sürüdür (yalnız oku)
+    if args.worktree or len(targets) > 1 or "," in args.to or "hepsi" in args.to:
         return _devret_suru(args, root, targets, task, cwd)
     if args.tur != 1 or args.hakem:
         print("bellek devret: --tur ve --hakem sürü içindir (--to a,b ya da hepsi)", file=sys.stderr)
@@ -3067,9 +3073,16 @@ def _devret_suru(args, root: Path, targets: list[str], task: str, cwd: Path) -> 
     except ValueError as e:
         print(f"bellek devret: {e}", file=sys.stderr)
         return 2
+    gorevler = {}
     try:
-        sonuclar = devir.suru(targets, task, cwd=cwd, mode=args.mode, timeout=args.timeout, models=models,
-                              efor=args.efor, takip=True)
+        if args.worktree:
+            from .hosts import devir_worktree
+            gorevler = devir_worktree.paylastir(targets, args.pay, task)
+            sonuclar = devir_worktree.calistir(root, cwd, targets, gorevler, timeout=args.timeout, models=models,
+                                              efor=args.efor)
+        else:
+            sonuclar = devir.suru(targets, task, cwd=cwd, mode=args.mode, timeout=args.timeout, models=models,
+                                  efor=args.efor, takip=True)
     except devir.DevirError as e:
         print(f"bellek devret: {e}", file=sys.stderr)
         return 2
@@ -3078,15 +3091,23 @@ def _devret_suru(args, root: Path, targets: list[str], task: str, cwd: Path) -> 
                                     takip=True)
     items, parts = [], []
     for res in sonuclar:
-        rec = _devir_kaydet(args, root, res, task)
+        rec = _devir_kaydet(args, root, res, gorevler.get(res.to, task))
         cont = (f'{root / "bellek"} devret --mode {res.extra.get("mode") or "oku"} --to {res.to} --devam {res.session} "..."'
                 if res.session else "-")
+        alan = ""
+        if args.worktree:
+            x = res.extra
+            cont = (f'{root / "bellek"} devret --mode yaz --devam {x["is"]} "..."'
+                    if res.session and x.get("is") else "-")
+            durum = {True: "bekleyen değişiklik var", False: "temiz"}.get(x.get("dirty"), "durum bilinmiyor")
+            alan = (f"\nDal: {x['branch']} · {x['base'][:10]} → {x.get('head', '?')[:10]} · {durum}"
+                    f"\nKlasör: {x['worktree']} · iş: {x.get('is') or '-'}")
         items.append({"to": res.to, "from": res.source, "ok": res.ok, "result": res.text, "session": res.session,
                       "exit_code": res.exit_code, "seconds": round(res.seconds, 1), "record": rec, "continue": cont,
                       **res.extra})
         parts.append(f"## {res.to} · {'tamam' if res.ok else 'BAŞARISIZ'} · model {res.extra.get('model') or '?'} · "
                      f"efor {res.extra.get('efor') or '-'} · "
-                     f"{res.seconds:.0f} sn · kayıt {rec or '-'} · sürdür: {cont}\n{res.text}")
+                     f"{res.seconds:.0f} sn · kayıt {rec or '-'} · sürdür: {cont}{alan}\n{res.text}")
     tamam = sum(r.ok for r in sonuclar)
     d = {"suru": items, "ok": tamam == len(sonuclar), "tur": args.tur}
     alt = f"\n\n— sürü {sonuclar[0].source} → {', '.join(targets)} · {args.tur} tur · {tamam}/{len(sonuclar)} tamam"
@@ -4670,6 +4691,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--to", metavar="HEDEF",
                    help="claude | opencode | agy | codex; virgülle birden çok (sürü, paralel) ya da hepsi "
                         "(çağıran dışındaki kurulu CLI'ler)")
+    s.add_argument("--worktree", action="store_true",
+                   help="--mode yaz --to a,b ile temiz Git projesinde her hedefe ayrı dal ve klasör açar; "
+                        "otomatik birleştirme yok")
+    s.add_argument("--pay", action="append", default=[], metavar="HEDEF=GÖREV",
+                   help="--worktree: ortak göreve ek olarak her hedefin kendi işini bir kez belirtin")
     s.add_argument("--tur", type=int, choices=(1, 2), default=1,
                    help="sürü: 2 = her ajan ötekilerin yanıtını görüp kendi yanıtını düzeltir (yaklaşık iki kat çağrı)")
     s.add_argument("--hakem", choices=("claude", "opencode", "agy", "codex"),
