@@ -1672,7 +1672,10 @@ olarak arşivlenir; kapı (`gate_check`), olasılık eşiği (`llm_min_prob`), g
 (S-66, `dup_review_jaccard`) artık insan onaylı öneri üretmez; bu çiftler zaten LLM adayıdır (`llm_candidate_jaccard`
 daha düşük). Eski açık `dup-review-*` önerileri kayıtlara dokunmadan `.expired/`'a taşınır; elle yazılmış `merge`
 önerisi `proposals approve` ile uygulanabilir. (4) Önbellek kuralı sürümlenir (`LLM_KURAL=2`): eski kuralla bekletilen
-çiftler bir kez yeniden sorulur. Risk (ölçülmedi): S-67 ölçümünde karar modelinin 3 hatası "farklı→çelişki" yönündeydi,
-o zaman güvenli yöndü; şimdi arşivletebilir. Karşı önlem ikinci modelin bağımsız `celiski` onayı ve geri alınabilirlik;
-canlıda yanlış arşiv sayımı gerekir. LLM yoksa hiçbir kayıt değişmez. *Öldürücü:* `test_llm_night` (`Judge`, `NightLLM`),
+çiftler bir kez yeniden sorulur. Risk: S-67 ölçümünde karar modelinin 3 hatası "farklı→çelişki" yönündeydi, o zaman güvenli
+yöndü; şimdi arşivletebilir. Kasa kopyasında deneme (gece zinciri, 2 bekletilmiş canlı çift): ilk istem, eski kaydın
+yalnız bir parçası eskimiş olduğu kısmi çelişkide hâlâ geçerli bilgiyi taşıyan kaydı arşivledi. İstem daraltıldı: eski
+kaydın TAMAMI geçersiz değilse `farkli`. Daraltılmış istemle iki canlı çift korundu; 6 sentetik çift (3 tam eskime, 1
+kısmi, 1 farklı, 1 yinelenen) 6/6 doğru. Örnek küçük; karşı önlem ikinci modelin bağımsız `celiski` onayı ve
+geri alınabilirlik, canlıda yanlış arşiv sayımı gerekir. LLM yoksa hiçbir kayıt değişmez. *Öldürücü:* `test_llm_night` (`Judge`, `NightLLM`),
 `test_similar.NightTiers`.
