@@ -1382,7 +1382,7 @@ def _openchamber_oto(root: Path, now: str) -> None:
     `bellek openchamber --oto`'yu ayrık başlatır. Asla beklemez, turu bozmaz."""
     try:
         from .. import openchamber
-        if not openchamber.oto_gerekli(now):
+        if not openchamber.ek_var_mi() or not openchamber.oto_gerekli(now):
             return
         from ..senkron import _launcher
         subprocess.Popen([*_launcher(), "openchamber", "--oto", "--vault", str(root)], stdin=subprocess.DEVNULL,

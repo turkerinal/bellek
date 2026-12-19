@@ -897,24 +897,31 @@ def _opencode(root: Path, report: dict) -> None:
     if not (root / ".opencode" / "plugins" / "bellek.js").is_file():
         return
     from . import openchamber, skillscan
-    d = openchamber.durum()
-    report["info"]["opencode"] = {k: d[k] for k in ("warming", "warming_interval", "warming_minutes", "compaction_auto",
-                                                    "compaction_buffer", "compaction_keep_tokens")}
-    if d["kurulu"]:
-        report["info"]["opencode"]["araclar"] = d["araclar"]
-    ost = openchamber.oto_durum()
-    if ost:
-        report["info"]["opencode"]["otomatik"] = {k: ost.get(k) for k in ("surum", "son", "bekleyen", "kullanici")}
-    kullanici = set(ost.get("kullanici") or ())
-    for b in openchamber.bulgular(d):
-        if b["anahtar"] in kullanici:
-            ek = " (sizin ayarınız; önerilene çekmek: `bellek openchamber --uygula`)"
-        else:
-            ek = " (otomatik kurulur; hemen: `bellek openchamber --uygula`)"
-        report["warnings"].append(f"opencode: {b['anahtar']} — {b['neden']}{ek}")
-    if ost.get("bekleyen"):
-        report["warnings"].append("opencode: OpenChamber açık ve parola korumalı olduğu için şu ayarlar bekliyor, uygulama "
-                                  "kapalıyken kendiliğinden yazılır: " + ", ".join(ost["bekleyen"]))
+    if openchamber.ek_var_mi():
+        d = openchamber.durum()
+        report["info"]["opencode"] = {k: d[k] for k in ("warming", "warming_interval", "warming_minutes", "compaction_auto",
+                                                        "compaction_buffer", "compaction_keep_tokens")}
+        if d["kurulu"]:
+            report["info"]["opencode"]["araclar"] = d["araclar"]
+        ost = openchamber.oto_durum()
+        if ost:
+            report["info"]["opencode"]["otomatik"] = {k: ost.get(k) for k in ("surum", "son", "bekleyen", "kullanici")}
+            if ost.get("otomatik") is False:
+                report["info"]["opencode"]["otomatik"]["otomatik"] = False
+        kullanici = set(ost.get("kullanici") or ())
+        for b in openchamber.bulgular(d):
+            if b["anahtar"] in kullanici:
+                ek = " (sizin ayarınız; önerilene çekmek: `bellek openchamber --uygula`)"
+            elif ost.get("otomatik") is False:
+                ek = " (otomatik kurulum kapalı; elle: `bellek openchamber --uygula`)"
+            else:
+                ek = " (otomatik kurulur; hemen: `bellek openchamber --uygula`)"
+            report["warnings"].append(f"opencode: {b['anahtar']} — {b['neden']}{ek}")
+        if ost.get("bekleyen"):
+            report["warnings"].append("opencode: OpenChamber açık ve parola korumalı olduğu için şu ayarlar bekliyor, uygulama "
+                                      "kapalıyken kendiliğinden yazılır: " + ", ".join(ost["bekleyen"]))
+    else:
+        report["info"]["opencode"] = {}
     # küresel skill listesi: tanımlar her tura yazılır, gövde yalnız çağrılınca gelir (0.12.0)
     sk = skillscan.durum()
     report["info"]["opencode"]["skills"] = {k: sk[k] for k in ("skill_sayisi", "reklam_yapan", "tanim_karakter")}

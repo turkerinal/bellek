@@ -1178,6 +1178,24 @@ def cmd_openchamber(args) -> int:
         if args.json:
             _out(args, res)
         return 0 if res["ok"] else 1
+    if not openchamber.ek_var_mi():
+        if args.uygula or args.otomatik == "ac":
+            msg = f"UYGULANAMADI: {openchamber.EK_YOK_METNI} Bu komut isteğe bağlı OpenChamber ekini gerektirir."
+            _out(args, {"ok": False, "ek_yok": True, "neden": openchamber.EK_YOK_METNI}, msg)
+            return 1
+        if not args.otomatik:
+            msg = f"{openchamber.EK_YOK_METNI} Ayar denetimi ve otomatik kurulum devre dışı."
+            _out(args, {"ok": True, "ek_yok": True, "neden": openchamber.EK_YOK_METNI}, msg)
+            return 0
+    if args.otomatik:
+        ac = args.otomatik == "ac"
+        try:
+            openchamber.tercih_kaydet(ac)
+        except OSError:
+            _out(args, {"ok": False}, "OpenChamber tercihi kaydedilemedi")
+            return 1
+        _out(args, {"ok": True, "otomatik": ac}, "OpenChamber otomatik ayar tercihi: " + ("açık" if ac else "kapalı"))
+        return 0
     oto = openchamber.oto_kur(now=utcnow(), zorla=True) if args.uygula else None
     sonuc = None
     sk_sonuc = skillscan.uygula() if args.uygula else None
@@ -1197,6 +1215,8 @@ def cmd_openchamber(args) -> int:
             lines.append("yedek: " + ", ".join(oto["yedekler"]))
     else:
         ost = openchamber.oto_durum()
+        if ost.get("otomatik") is False:
+            lines.append("otomatik kurulum: kapalı (--no-openchamber tercihi; elle uygulamak: --uygula)")
         if ost.get("bekleyen"):
             lines.append("BEKLİYOR (OpenChamber açık ve parola korumalı; uygulama kapalıyken yazılır): " + ", ".join(ost["bekleyen"]))
         if ost.get("kullanici"):
@@ -2124,7 +2144,7 @@ def _setup_sihirbaz(args, root: Path) -> Path | None:
         args.projects = str(s["projeler"])
     args.no_vektor = not s["vektor"]
     args.no_gece = not s["gece"]
-    args.no_openchamber = not s["openchamber"]
+    args.no_openchamber = bool(s["tani"].get("openchamber") and not s["openchamber"])
     args.no_git = not s["git"]
     args.vcredist = bool(s.get("vcredist"))
     args.dil = s["dil"]
@@ -2243,20 +2263,29 @@ def cmd_setup(args) -> int:
                     print(f"  gece LLM: kuruldu ({be}, {sch}) — kapatmak: ./bellek gece kaldir")
             else:
                 print("  gece LLM: giriş yapılmış OpenCode veya Claude Code bulunamadı — sonradan: ./bellek gece kur (veya --base URL)")
-    if not getattr(args, "no_openchamber", False):
+    if getattr(args, "no_openchamber", False):
         from . import openchamber
-        onow = utcnow()
         try:
-            ores = openchamber.oto_kur(now=onow)
-        except OSError as e:
-            ores = {"ok": False, "neden": f"yazma hatası ({type(e).__name__}); dosyaya dokunulmadı", "yazilan": {},
-                    "bekleyen": [], "kullanici": [], "yedekler": []}
-        if not ores["ok"]:
-            audit.count(root, onow, "failopen_total", where="setup:openchamber", reason=(ores.get("neden") or "")[:120])
-            if vcs.is_repo(root) and not args.no_git:
-                _autocommit(root, onow, "bellek: setup (openchamber atlandı)")
-        if not ores.get("yok"):  # OpenChamber/OpenCode yoksa sessiz: sonradan kurulursa oturum başı kancası yakalar
-            print("  " + openchamber.oto_metin(ores) + (f" (yedek: {', '.join(ores['yedekler'])})" if ores.get("yedekler") else ""))
+            openchamber.tercih_kaydet(False)
+        except OSError:
+            print("bellek: --no-openchamber tercihi kaydedilemedi; yalnız bu kurulumda atlandı", file=sys.stderr)
+    else:
+        from . import openchamber
+        if openchamber.ek_var_mi():
+            onow = utcnow()
+            try:
+                ores = openchamber.oto_kur(now=onow)
+            except OSError as e:
+                ores = {"ok": False, "neden": f"yazma hatası ({type(e).__name__}); dosyaya dokunulmadı", "yazilan": {},
+                        "bekleyen": [], "kullanici": [], "yedekler": []}
+            if not ores["ok"]:
+                audit.count(root, onow, "failopen_total", where="setup:openchamber", reason=(ores.get("neden") or "")[:120])
+                if vcs.is_repo(root) and not args.no_git:
+                    _autocommit(root, onow, "bellek: setup (openchamber atlandı)")
+            if not ores.get("yok") and not ores.get("ek_yok"):  # OpenChamber/OpenCode yoksa sessiz: sonradan kurulursa oturum başı kancası yakalar
+                metin = openchamber.oto_metin(ores)
+                if metin:
+                    print("  " + metin + (f" (yedek: {', '.join(ores['yedekler'])})" if ores.get("yedekler") else ""))
     # S-158: yeni kasada otonom mod varsayılan açık (tek dokunuşluk işler); var olan kasanın seçimi değişmez.
     oto = getattr(args, "otonom", None) or (None if was_existing_vault else "dugme")
     if oto and oto != "kapali":
@@ -2308,7 +2337,8 @@ def _record_version(root: Path, res: dict) -> str:
 def _update_openchamber(root: Path) -> str:
     """S-123: güncellemeden sonra önerilen OpenChamber ayarlarını YENİ motorla kurar (eski süreç eski modülü
     tutuyor olabilir). Arıza güncellemeyi bozmaz; ayrıca sonraki oturum başı kancası yeniden dener."""
-    if os.environ.get("BELLEK_OPENCHAMBER", "").strip() == "0":
+    from . import openchamber
+    if openchamber.otomatik_kapali():
         return ""
     import subprocess
     from .senkron import _launcher
@@ -2317,8 +2347,10 @@ def _update_openchamber(root: Path) -> str:
     try:
         r = subprocess.run([*launcher, "openchamber", "--oto", "--json", "--vault", str(root)], capture_output=True,
                            text=True, encoding="utf-8", errors="replace", timeout=60, stdin=subprocess.DEVNULL, cwd=str(root))
-        from . import openchamber
-        return openchamber.oto_metin(json.loads(r.stdout))
+        res = json.loads(r.stdout)
+        if res.get("ek_yok") or res.get("kapali"):
+            return ""
+        return openchamber.oto_metin(res)
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         return f"OpenChamber: atlandı ({type(e).__name__}); sonraki oturum başında yeniden denenir"
 
@@ -4644,6 +4676,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--adopt", nargs="+", metavar="ID",
                    help="log karşılığı olmayan (yazım çöküşünden kalan) notu benimse; yalnız etkileşimli terminal")
     s = p("openchamber", cmd_openchamber, "OpenChamber/OpenCode ayarlarının bellek'le uyumu")
+    s = s.add_mutually_exclusive_group()
+    s.add_argument("--otomatik", choices=("ac", "kapat"), help="bu cihazın otomatik ayar tercihini değiştir")
     s.add_argument("--uygula", action="store_true", help="önerilen bütün OpenChamber/OpenCode ayarlarını kur (sizin değiştirdikleriniz dahil), yabancı araçlı küresel skill'leri yasakla")
     s.add_argument("--oto", action="store_true", help="sessiz otomatik kurulum (oturum başı kancası çağırır; sizin değiştirdiğinize dokunmaz)")
     s = p("ortak", cmd_ortak, "CLI'lar arası ortak MCP sunucuları ve skill'ler (OpenCode, Claude Code, agy, Codex, Hermes)")
@@ -4727,7 +4761,7 @@ def build_parser() -> argparse.ArgumentParser:
                    "cihaza kur; yeni klonda kasada tek cihaz varsa kendiliğinden kurulur")
     s.add_argument("--no-cihaz-parcalari", action="store_true", help="kasadaki cihaz parçalarını kurma")
     s.add_argument("--gece", action="store_true", help="uyumluluk bayrağı (gece LLM denetimi artık varsayılan açık)")
-    s.add_argument("--no-openchamber", action="store_true", help="kurulumda OpenChamber çakışan araç ayarlarına dokunma (varsayılan: kuruluysa uygula)")
+    s.add_argument("--no-openchamber", action="store_true", help="bu cihazda otomatik OpenChamber ayarlarını kapat (geri aç: openchamber --otomatik ac)")
     s.add_argument("--vcredist", action="store_true", help="Windows: vektör için eksikse Microsoft Visual C++ çalışma kitaplığını kur (resmi paket, yönetici onayı)")
     s.add_argument("--dil", help="kullanıcının dili: tr, en ya da dilin adı (ör. Deutsch); Core.md ve yapılandırmaya yazılır")
     s.add_argument("--sihirbaz", action="store_true", help="etkileşimli kurulum sihirbazını zorla aç (dil → işletim sistemi → varsayılanlar)")
