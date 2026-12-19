@@ -5,7 +5,7 @@ import io
 import json
 from unittest import mock
 
-from bellek import cli, index, kisaid, recall, vault
+from bellek import cli, index, kisaid, night, recall, session, vault
 from bellek import constants as C
 
 from .helpers import NOW, VaultCase, draft
@@ -34,7 +34,53 @@ class Base(VaultCase):
 
 
 class Single(Base):
-    def test_single_text_output_unchanged(self):
+    def test_short_text_keeps_content_and_provenance(self):
+        _, out, _ = self.cli("show", self.label(self.a.id))
+        self.assertEqual(out.count("Çoklu getirme bir."), 1)
+        self.assertNotIn("sha256:", out)
+        self.assertIn("fresh", out)
+        self.assertIn("active", out)
+        self.assertIn("sha256:", self.cli("show", self.a.id, "--json")[1])
+        (task,) = self.w(draft("Önemli görev.", kind="task", body="ilk adım\nson adım",
+                               extra={"state": "open", "due": "2027-01-01", "visibility": "private",
+                                      "tags": ["cihaz:uydu"]}))
+        out = self.cli("show", self.b.id, task.id)[1]
+        for value in ("ilk adım\nson adım", "2027-01-01", "private", "cihaz: uydu"):
+            self.assertIn(value, out)
+        self.assertNotIn("sha256:", out)
+
+    def test_proposal_hashes_only_in_detail(self):
+        meta = {"id": "dup-1", "action": "merge", "targets": [self.a.id], "keep": self.b.id,
+                "evidence": [{"id": self.a.id, "content_hash": "sha256:" + "b" * 64}]}
+        night._write_proposal(self.root, meta, "Karşılaştırma")
+        args = ("proposals", "show", "dup-1")
+        rc, out, _ = self.cli(*args)
+        self.assertEqual(rc, 0)
+        self.assertNotIn("sha256:", out)
+        self.assertIn("Karşılaştırma", out)
+        self.assertIn(self.a.id, out)
+        self.assertIn("sha256:", self.cli(*args, "--detay")[1])
+
+    def test_recall_labels_resolve_and_json_keeps_ids(self):
+        self.assertIn(self.label(self.b.id), self.cli("recall", "çoklu getirme")[1])
+        self.assertIn(self.b.id, self.cli("recall", "çoklu getirme", "--json")[1])
+        self.assertIn(self.b.id, self.cli("recall", "çoklu getirme", "--explain")[1])
+
+    def test_quote_shortcut_uses_normal_verification(self):
+        from bellek.hosts import hook
+        hook.handle("claude", self.root, {"hook_event_name": "UserPromptSubmit", "session_id": "quote",
+                                           "prompt": "bana üstadım de"}, None, NOW)
+        key = session.session_key("quote")
+        cmd = ("write", "--kind", "preference", "--session", key, "--json", "--text")
+        for name, author in (("üstadım", "user"), ("kaptan", "agent")):
+            rc, out, _ = self.cli(*cmd, f"Hitap: {name}.", "--user-quote", f"bana {name} de")
+            self.assertEqual(rc, 0)
+            meta = vault.read_note(self.root, json.loads(out)[0]["id"])[0]
+            self.assertEqual(meta["authored_by"], author)
+            self.assertEqual(meta["source"]["ref"], f"session:{key}")
+        self.assertEqual(self.cli(*cmd, "Hitap.", "--user-quote", "bana üstadım de", "--ref", "a")[0], 2)
+
+    def test_single_detailed_text_output_unchanged(self):
         # Regresyon: tek kimlikli çıktı S-89 öncesi biçimin aynısı (bağımsız kurulmuş beklenen metin).
         meta, body, p = vault.read_note(self.root, self.a.id)
         derived = {"state": "active", "source_status": "fresh", "confidence": recall.confidence("tool", "fresh"),
@@ -42,7 +88,7 @@ class Single(Base):
         exp = (f"{p.relative_to(self.root).as_posix()}\n{json.dumps(meta, ensure_ascii=False, indent=2)}\n\n{body}\n\n— türetilmiş —\n"
                f"{json.dumps(derived, ensure_ascii=False, indent=2)}\n")
         for q in (self.a.id, self.label(self.a.id)):
-            self.assertEqual(self.cli("show", q), (0, exp, ""))
+            self.assertEqual(self.cli("show", q, "--detay"), (0, exp, ""))
 
     def test_single_json_and_errors_unchanged(self):
         rc, out, _ = self.cli("show", self.a.id, "--json")

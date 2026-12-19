@@ -29,10 +29,10 @@ Write record text (`--text`, `--quote`, `--tag`) in the user's language too: sea
 
 ## When to save (NOT after every answer)
 1. The user states a preference, decision or fact: save it at once, quoting their own words:
-   `./bellek write --kind preference --text "<one sentence>" --source-type user --ref session:<SESSION_ID> --quote "<exact words>" --authored-by user --tag <synonym>`
+   `./bellek write --kind preference --text "<one sentence>" --session <SESSION_ID> --user-quote "<exact words>" --tag <synonym>`
    (SESSION_ID is printed in the memory card as "Session id: ...".)
-2. The user corrects you: `./bellek write --kind lesson --text "<rule>" --pattern "<what was done>" --why-wrong "<why it is wrong>" --source-type user --ref session:<SESSION_ID> --quote "<exact words>" --authored-by user`
-3. Lasting technical information read from a file: `./bellek write --kind fact --text "<fact>" --source-type file --ref <path> --quote "<exact line from the file>" --authored-by agent`
+2. The user corrects you: `./bellek write --kind lesson --text "<rule>" --pattern "<what was done>" --why-wrong "<why it is wrong>" --session <SESSION_ID> --user-quote "<exact words>"`
+3. Lasting technical information read from a file: `./bellek write --kind fact --text "<fact>" --ref <path> --quote "<exact line from the file>"`
 4. A decision: `--kind decision`. A task: `./bellek task add "<task>" [--due YYYY-MM-DD] [--strict] [--body "<steps>"]`; close it with `./bellek task done <id> [--evidence <path>]`.
 5. A meaningful piece of work is finished: `./bellek write --kind episode --text "<result in one sentence>" --session <SESSION_ID>` (a session that writes nothing gets an automatic summary)
 

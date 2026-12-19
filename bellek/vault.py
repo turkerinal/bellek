@@ -55,15 +55,15 @@ The memory context is injected by a hook. If it is missing, run `./bellek recall
 
 Saving: when the user states a preference, rule, fact or task, or you learn something lasting, save it with ONE command
 (one line; no `\\` line breaks; do not start with `cd`). SESSION_ID is printed in the memory card ("Session id: ...").
-- preference or fact: `./bellek write --kind preference --text "<one sentence>" --source-type user --ref session:<SESSION_ID> --quote "<the user's exact words>" --authored-by user --tag <synonym>`
-- rule or correction: `./bellek write --kind lesson --text "<rule>" --pattern "<what went wrong>" --why-wrong "<why>" --source-type user --ref session:<SESSION_ID> --quote "<exact words>" --authored-by user`
-- information you produced or read from a file (NOT the user's words): `./bellek write --kind fact --text "<fact>" --source-type file --ref <file> --quote "<exact phrase from the file>" --authored-by agent --tag <synonym>`
+- preference or fact: `./bellek write --kind preference --text "<one sentence>" --session <SESSION_ID> --user-quote "<exact words>" --tag <synonym>`
+- rule or correction: `./bellek write --kind lesson --text "<rule>" --pattern "<what went wrong>" --why-wrong "<why>" --session <SESSION_ID> --user-quote "<exact words>"`
+- fact from a file: `./bellek write --kind fact --text "<fact>" --ref <file> --quote "<exact phrase from the file>" --tag <synonym>`
 - task: `./bellek task add "<task>" [--due YYYY-MM-DD] [--body "<steps>"]`
 - fix a wrong record: write a new record with the same `--entity/--attribute`, or run `./bellek dispute <id> --reason "..."`
 - a record contradicts something you measured (command output, a file): fix it yourself without asking: write the corrected record with `--supersedes <id>` (source: that tool or file), then tell the user in one line. Ask first only if the fix gives you more authority or loosens a user preference.
 - unsure about a flag: run `./bellek write --help` first.
 Rules:
-- Use `--authored-by user` only with the user's own words as `--quote`.
+- Use `--user-quote` only for the user's own words.
 - `--text` is one sentence, at most 500 characters; put details in `--body`.
 - Search matches words: add 2-5 synonym `--tag` values.
 - A preference or rule about one tool, account or project (not about the user in general): add `--topic <slug>` (e.g. `agy`, `webapp`); it stays off the card and arrives when the topic comes up (a crowded topic: only the matching records). List: `./bellek konu`.

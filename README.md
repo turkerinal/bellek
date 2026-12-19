@@ -197,6 +197,9 @@ bellek recall "server port" --as-of 2026-03-01T00:00:00Z    # what was valid at 
 bellek task add "Build holdout v2" --due 2026-11-20
 bellek task done <id>
 bellek show <id> [@short ...]                        # at most 10 IDs per call; in the given order, duplicates once (S-89)
+bellek show @short --detay                           # full metadata, source digest, quote and history; --json unchanged
+bellek proposals show <id> --detay                   # include evidence digests
+bellek write --kind preference --text "<preference>" --session <session> --user-quote "<user's exact words>"
 bellek dispute <id> --reason "wrong measurement"     # the file doesn't change, a decision record is written
 bellek card                                           # see the session card
 bellek card --breakdown [--short-ids off]             # character breakdown of the card: prefix/ID/text share (S-88/S-107)
