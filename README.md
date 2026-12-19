@@ -188,6 +188,9 @@ Enabled by default by `bellek setup` (opt-out `--no-gece`, or anytime via `./bel
 
 ## Daily use
 
+`bellek --help` lists commands by group (daily ones with a short description); `bellek --help-all` describes
+every command and `bellek <command> --help` shows its options. Earlier invocations are unchanged.
+
 ```bash
 bellek write --kind preference --text "Address the user as buddy." \
   --source-type user --ref conv:2026-11-12 --quote "call me buddy" --authored-by user \

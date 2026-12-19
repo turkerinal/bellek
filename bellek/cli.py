@@ -4555,14 +4555,65 @@ def cmd_cihaz(args) -> int:
     return 2
 
 
+# CLI sadeleştirme (0.121): ana yardım komutları gruplar; günlük komutlar açıklamalı, ötekiler yalnız adıyla.
+# Bütün komutlar ve eski çağrılar aynen çalışır; tam açıklamalı liste `bellek --help-all`, ayrıntı `<komut> --help`.
+# (başlık, açıklamalı mı, komutlar) — yeni komut buraya eklenmeli (tests/test_cli_yardim.py denetler).
+KOMUT_GRUPLARI: tuple[tuple[str, bool, tuple[str, ...]], ...] = (
+    ("Günlük", True, ("recall", "write", "show", "task", "card", "status", "doctor")),
+    ("Kayıt bakımı", False, ("dispute", "archive", "restore", "unut", "konu", "karar", "ders", "hata", "recap",
+                             "prefs", "projects")),
+    ("Kurulum ve güncelleme", False, ("setup", "update", "guncelleme", "rollback", "install", "init")),
+    ("Senkron, yedek ve cihazlar", False, ("sync", "senkron", "github", "git", "backup", "canary", "cihaz", "is")),
+    ("Ajanlar ve otomasyon", False, ("devret", "zamanla", "gece", "otonom", "iste", "uzak-onay", "yetki")),
+    ("Ekler ve entegrasyonlar", False, ("extra", "openchamber", "ortak", "vektor")),
+    ("İç araçlar (kancalar ve gece turu çağırır)", False, ("night", "proposals", "index", "skill", "commit",
+                                                           "gate", "gizlilik")),
+)
+_KOMUT_YARDIM: dict[str, str] = {}  # build_parser doldurur: komut → tek satır açıklama
+
+
+def _ana_yardim() -> str:
+    satirlar = ["kullanım: bellek <komut> [seçenekler]", "", "Markdown-kanonik, deterministik ajan hafızası", ""]
+    for baslik, aciklamali, komutlar in KOMUT_GRUPLARI:
+        if aciklamali:
+            satirlar.append(f"{baslik}:")
+            satirlar += [f"  {k:<8} {_KOMUT_YARDIM.get(k, '').split(';')[0].split(' (')[0]}" for k in komutlar]
+        else:
+            satirlar.append(f"{baslik}: {', '.join(komutlar)}")
+    satirlar += ["", "Ayrıntı: bellek <komut> --help · tüm komutların açıklaması: bellek --help-all · sürüm: --version"]
+    return "\n".join(satirlar) + "\n"
+
+
+def _tum_yardim() -> str:
+    satirlar = [f"bellek {__version__} — bütün komutlar", ""]
+    for baslik, _, komutlar in KOMUT_GRUPLARI:
+        satirlar.append(f"{baslik}:")
+        satirlar += [f"  {k:<12} {_KOMUT_YARDIM.get(k, '')}" for k in komutlar]
+        satirlar.append("")
+    return "\n".join(satirlar)
+
+
+class _TumYardim(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        print(_tum_yardim(), end="")
+        parser.exit()
+
+
+class _AnaYardim(argparse.ArgumentParser):
+    def format_help(self) -> str:
+        return _ana_yardim()
+
+
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="bellek", description="Markdown-kanonik, deterministik ajan hafızası",
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = _AnaYardim(prog="bellek", description="Markdown-kanonik, deterministik ajan hafızası",
+                    formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version=f"bellek {__version__}\n{ATIF}")
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    ap.add_argument("--help-all", action=_TumYardim, nargs=0, help="bütün komutlar ve açıklamaları")
+    sub = ap.add_subparsers(dest="cmd", required=True, metavar="<komut>", parser_class=argparse.ArgumentParser)
 
     def p(name, fn, help_):
-        sp = sub.add_parser(name, help=help_)
+        _KOMUT_YARDIM[name] = help_
+        sp = sub.add_parser(name, description=help_)
         sp.add_argument("--vault")
         sp.add_argument("--json", action="store_true")
         sp.set_defaults(fn=fn)
@@ -4650,7 +4701,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="yanıt dili (ör. Turkish): kartın en üst satırına girer, soru başka dilde olsa da uyulur; "
                         "off kaldırır (yoksa yanıt dilini belirten etiketli kayıttan bulunur)")
 
-    s = p("recall", cmd_recall, "ara")
+    s = p("recall", cmd_recall, "kayıtlarda ara")
     s.add_argument("query")
     s.add_argument("--scope")
     s.add_argument("--agent")
@@ -4891,7 +4942,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--sahip", help="kur: GitHub kullanıcı/organizasyon (varsayılan: giriş yapan)")
     s.add_argument("--remote", help="kur: uzak ad (varsayılan origin)")
     s.add_argument("--aciklama", help="kur: depo açıklaması")
-    s = p("status", cmd_status, "pano: sayaçlar, recall, enjeksiyon")
+    s = p("status", cmd_status, "pano: açık ve çözülen hatalar, öneriler, senkron; geçmiş sayaçlar --detay")
     s.add_argument("--detay", action="store_true", help="geçmiş sayaçları, recall, enjeksiyon ve senkron ayrıntılarını göster")
     s = p("backup", cmd_backup, "authored içeriği tar.gz + SHA-256 manifest olarak yedekle")
     s.add_argument("--out")
