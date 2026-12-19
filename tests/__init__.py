@@ -42,6 +42,11 @@ _os.environ.pop("BELLEK_ONAY_KODU", None)
 _KOSU_KOKU = _tempfile.mkdtemp(prefix="bellek-testkosu-")
 _tempfile.tempdir = _KOSU_KOKU
 _os.environ["TMPDIR"] = _KOSU_KOKU
+# 2026-12-19: süreç içinde `setup --no-openchamber` çalıştıran test gerçek ~/.config/bellek/openchamber.json'a
+# `otomatik: false` yazıp kullanıcının tercihini kapatıyordu. Cihaz ayarları (XDG dizinleri) koşu kökünde açılır;
+# kendi HOME/XDG'sini kuran testler bunu yine geçersiz kılar (tests/test_hermetik.py).
+for _xdg, _ad in (("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache"), ("XDG_STATE_HOME", "state")):
+    _os.environ[_xdg] = _os.path.join(_KOSU_KOKU, "xdg-" + _ad)
 
 
 def _kosu_kokunu_sil(path=_KOSU_KOKU):
