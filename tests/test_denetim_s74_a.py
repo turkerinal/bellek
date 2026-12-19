@@ -17,7 +17,7 @@ from unittest import mock
 
 from bellek import cli, frontmatter, night, schema
 
-from .helpers import NOW, ONAY_ANI, VaultCase, draft
+from .helpers import NOW, ONAY_ANI, VaultCase, draft, merge_proposal
 
 BIN = Path(__file__).resolve().parents[1] / "bin" / "bellek"
 ROOT = Path(__file__).resolve().parents[1]
@@ -191,9 +191,9 @@ class Proposals(VaultCase):
     MID = "Sunucu yedeği her gece restic ile alınır."
 
     def test_a7_expired_yoksa_da_onay_tasir(self):  # A-7
-        self.w(draft(self.BASE))
-        self.w(draft(self.MID, source={"type": "tool", "ref": "baska"}), now="2026-11-12T13:00:00Z")
-        night.run(self.root, "2026-11-12T14:00:00Z")
+        a = self.w(draft(self.BASE))[0].id
+        b = self.w(draft(self.MID, source={"type": "tool", "ref": "baska"}), now="2026-11-12T13:00:00Z")[0].id
+        merge_proposal(self.root, a, b)  # S-177: gece turu artık merge önerisi üretmez
         (meta, p), = night.list_proposals(self.root)
         exp = self.root / "proposals" / ".expired"
         if exp.exists():

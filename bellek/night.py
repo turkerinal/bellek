@@ -19,8 +19,11 @@ from pathlib import Path
 from . import audit, frontmatter, gate, index, similar, vault
 from . import constants as C
 
-AUTO_ACTIONS = ("archive_duplicate",)   # geri alınabilir (restore), kapı otomatik uygular
-HUMAN_ACTIONS = ("merge",)              # içerik birleşir; insan onayı ister
+AUTO_ACTIONS = ("archive_duplicate", "archive_conflict")  # geri alınabilir (restore), kapı otomatik uygular
+# Eski sürümlerin insan onaylı kademesi. Artık üretilmez (S-177: orta bant LLM denetimine devredildi); eski açık
+# öneriler `sweep` ile kendiliğinden kapanır, elle yazılmış bir `merge` önerisi `proposals approve` ile uygulanabilir.
+HUMAN_ACTIONS = ("merge",)
+LLM_KURAL = 2  # S-177: çelişki artık uygulanır; daha eski kuralla 'hold' önbelleğe alınmış çiftler bir kez yeniden sorulur
 ACTIONS = AUTO_ACTIONS + HUMAN_ACTIONS
 DIKKAT_REL = ".index/dikkat.json"       # S-106: oturum kartı için türetilmiş denetim sayımları (git dışı)
 
@@ -92,7 +95,7 @@ def _validity(root: Path) -> dict:
 def _moot(meta: dict, state: dict) -> bool:
     """Kayıt çifti önerisinde (merge / archive_duplicate) kanıt kayıtlarından biri artık aktif değilse (elle
     arşivlendi, düzeltildi, unutuldu) öneri anlamsızdır: hiçbir kaydı değiştirmeden `.expired/`'a taşınır."""
-    if meta.get("action") not in ("merge", "archive_duplicate"):
+    if meta.get("action") not in ("merge", "archive_duplicate", "archive_conflict"):
         return False
     ids = [ev.get("id") for ev in meta.get("evidence") or [] if isinstance(ev, dict) and ev.get("id")]
     return any(i in state and state[i] != "active" for i in ids)
@@ -106,7 +109,11 @@ def sweep(root: Path, now: str) -> int:
     props = list_proposals(root)
     state = _validity(root) if props else {}
     for meta, p in props:
-        if str(meta.get("expires_at") or "") <= now or meta.get("id") in decided or _moot(meta, state):
+        # S-177: Jaccard-kademesi `merge` önerileri insan onayı bekliyordu; bu çiftleri artık LLM denetimi
+        # kendiliğinden çözer, eski açık öneri kayıtlara dokunmadan kapanır.
+        legacy_merge = meta.get("action") == "merge" and str(meta.get("id") or "").startswith("dup-review-")
+        if (str(meta.get("expires_at") or "") <= now or meta.get("id") in decided or _moot(meta, state)
+                or legacy_merge):
             os.replace(p, exp_dir / p.name)
             moved += 1
     return moved
@@ -122,7 +129,8 @@ def find_duplicates(root: Path) -> list[dict]:
 
 
 def find_review(root: Path) -> list[dict]:
-    """İkinci kademe (S-66): dup_review_jaccard ≤ Jaccard < dup_jaccard. Kendiliğinden uygulanmaz."""
+    """İkinci kademe (S-66): dup_review_jaccard ≤ Jaccard < dup_jaccard. Yalnız `--dry-run` raporu için; bu çiftler
+    öneri olarak kullanıcıya gitmez, LLM denetimi (Jaccard ≥ llm_candidate_jaccard) kendiliğinden karar verir (S-177)."""
     conn = index.connect(root)
     try:
         return similar.pairs(conn, C.get("dup_review_jaccard"), C.get("dup_jaccard"))
@@ -159,23 +167,9 @@ def propose(root: Path, now: str) -> list[str]:
         body = f"# Yinelenen kayıt önerisi\n\n- eski: [{o['id']}] {o['text']}\n- yeni: [{n['id']}] {n['text']}\n"
         if _write_proposal(root, meta, body):
             made.append(pid)
-    # İkinci kademe: insan onaylı `merge`. Kimlikte tarih yok: aynı çift her gece yeniden önerilmez; reddedilen
-    # ya da süresi dolan çift `.expired/` içinde kaldığı sürece tekrar açılmaz (`proposals revive` ile açılır).
-    mttl = timedelta(days=C.get("proposal_merge_ttl_days"))
-    for pr in find_review(root):
-        o, n = pr["older"], pr["newer"]
-        pid = f"dup-review-{o['content_hash'][7:15]}-{n['content_hash'][7:15]}"
-        meta = {"id": pid, "action": "merge", "targets": [o["id"]], "keep": n["id"],
-                "created": now, "expires_at": _fmt(_ts(now) + mttl),
-                "evidence": [{"id": o["id"], "content_hash": o["content_hash"]},
-                             {"id": n["id"], "content_hash": n["content_hash"]}],
-                "rationale": f"terim kümesi Jaccard {pr['jaccard']} ({C.get('dup_review_jaccard')}-{C.get('dup_jaccard')} arası); "
-                             "aynı olgu mu, yalnız yakın konu mu? onaylanırsa eski kayıt arşivlenir, yeni kalır",
-                "jaccard": pr["jaccard"]}
-        body = (f"# Benzer kayıt incelemesi\n\nAynı olguysa eskisini arşivle (approve); yakın konu ama farklı olguysa reddet.\n\n"
-                f"- eski: [{o['id']}] {o['text']}\n- yeni: [{n['id']}] {n['text']}\n")
-        if _write_proposal(root, meta, body):
-            made.append(pid)
+    # S-177: orta bant (dup_review_jaccard ≤ Jaccard < dup_jaccard) artık insan onaylı `merge` önerisi üretmez.
+    # Bu çiftler LLM denetiminin aday kümesindedir (llm_candidate_jaccard daha düşük); iki model aynı olgu ya da
+    # çelişki derse eski kayıt kendiliğinden, geri alınabilir biçimde arşivlenir; LLM yoksa iki kayıt da kalır.
     return made
 
 
@@ -212,17 +206,24 @@ def gate_check(root: Path, meta: dict, now: str) -> tuple[bool, str]:
 
 def apply(root: Path, meta: dict, now: str, authored_by: str = "night") -> list[vault.WriteResult]:
     drafts = []
-    merged = meta.get("action") == "merge"  # insan onaylı ikinci kademe: kayıt yinelenen değil, birleştirilmiş sayılır
+    act = meta.get("action")
+    merged = act == "merge"  # insan onaylı ikinci kademe: kayıt yinelenen değil, birleştirilmiş sayılır
+    if act == "archive_conflict":  # S-177: yeni kayıt eskisini geçersiz kılıyor (çelişki ya da eskime)
+        how, code = "çelişiyor ya da eskimiş; geçerli olan", "celiski_yeni"
+    elif merged:
+        how, code = "birleştirildi", "merged_into"
+    else:
+        how, code = "yinelenen", "duplicate_of"
     for tgt in meta["targets"]:
         drafts.append(vault.Draft(
             kind="decision",
-            text=f"{tgt} arşivlendi: {meta.get('keep')} ile " + ("birleştirildi" if merged else "yinelenen") + f" (öneri {meta['id']})",
+            text=f"{tgt} arşivlendi: {meta.get('keep')} ile {how} (öneri {meta['id']})",
             source={"type": "tool", "ref": f"bellek-night:proposal:{meta['id']}"}, scope=_scope_of(root, tgt),
             authored_by=authored_by,
             # authored_by=user yalnız etkileşimli terminaldeki insan onayından gelir (cmd_proposals); kaynak orada
             # doğrulanmıştır. İşaret yoksa vault.write kaydı user_unverified diye reddeder (önceden onay sessizce boşa gidiyordu).
             extra={"action": "archive", "target": tgt,
-                   "reason_code": f"{'merged_into' if merged else 'duplicate_of'}:{meta.get('keep')}",
+                   "reason_code": f"{code}:{meta.get('keep')}",
                    **({"_user_verified": True} if authored_by == "user" else {})}))
     return vault.write_retry(root, drafts, now=now, turn_id=f"night-{now}")
 
@@ -349,16 +350,20 @@ def _close_merge_proposals(root: Path, ids: set[str]) -> list[str]:
 
 
 def run_llm(root: Path, now: str, *, cfg=None, dry_run: bool = False, max_pairs: int | None = None) -> dict:
-    """LLM gece denetimi (S-67). Aday çiftleri deterministik bulur (Jaccard ≥ llm_candidate_jaccard), her birini
-    iki aşamalı karara verir (`llm.judge`); yalnız iki model de 'aynı olgu' derse eski kayıt arşivlenir
-    (`authored_by=night`, geri alınabilir, kapı `gate_check` aynen geçerli). Her öteki sonuç (anlaşmazlık, çelişki,
-    düşük olasılık, hata) arşivlemez. Karar önbelleğe yazılır: içerik özeti değişmedikçe çift yeniden sorulmaz."""
+    """LLM gece denetimi (S-67, S-177). Aday çiftleri deterministik bulur (Jaccard ≥ llm_candidate_jaccard), her birini
+    iki aşamalı karara verir (`llm.judge`). İki model de 'aynı olgu' derse eski kayıt yinelenen, iki model de
+    'çelişki' derse (yeni kayıt eskisini geçersiz kılıyor) eski kayıt eskimiş olarak arşivlenir; ikisi de
+    `authored_by=night`, geri alınabilir, kapı `gate_check` aynen geçerli, kullanıcı onayı beklenmez (S-177).
+    Yetki kuralı: kullanıcının kendi kaydı ajan notuyla geçersiz kılınmaz; o çiftte kullanıcı kaydı kalır, çelişen
+    ajan notu arşivlenir. Anlaşmazlık, düşük olasılık ve hata hiçbir kaydı değiştirmez. Karar önbelleğe yazılır:
+    içerik özeti değişmedikçe çift yeniden sorulmaz (eski kuralla bekletilmiş çiftler bir kez yeniden sorulur)."""
     from . import llm
     index.catch_up(root, now)
     conn = index.connect(root)
     try:
         # `private` kayıtların metni sağlayıcıya gitmez.
         cands = similar.pairs(conn, C.get("llm_candidate_jaccard"), gece_disi=True)
+        yazar = {r["id"]: r["authored_by"] for r in conn.execute("SELECT id, authored_by FROM notes_meta WHERE action IS NULL")}
     finally:
         conn.close()
     cands.sort(key=lambda p: (-p["jaccard"], p["older"]["id"]))
@@ -367,10 +372,17 @@ def run_llm(root: Path, now: str, *, cfg=None, dry_run: bool = False, max_pairs:
     def key(p):
         return f"{p['older']['content_hash']}|{p['newer']['content_hash']}"
 
-    todo = [p for p in cands if key(p) not in cache]
+    def bekliyor(p):
+        e = cache.get(key(p))
+        if not isinstance(e, dict):
+            return True
+        # Eski kuralla 'hold' alan çift (ör. çelişki yalnız bekletiliyordu) yeni kuralla bir kez yeniden sorulur.
+        return e.get("outcome") == "hold" and int(e.get("kural") or 1) < LLM_KURAL
+
+    todo = [p for p in cands if bekliyor(p)]
     cap = C.get("llm_max_pairs") if max_pairs is None else max_pairs
-    summary = {"candidates": len(cands), "cached": len(cands) - len(todo), "asked": 0, "archived": [], "kept": [],
-               "held": [], "errors": [], "skipped": ""}
+    summary = {"candidates": len(cands), "cached": len(cands) - len(todo), "asked": 0, "archived": [], "superseded": [],
+               "kept": [], "held": [], "errors": [], "skipped": ""}
     if dry_run:
         summary["would_ask"] = [{"older": p["older"]["id"], "newer": p["newer"]["id"], "jaccard": p["jaccard"]}
                                 for p in todo[:cap]]
@@ -383,6 +395,10 @@ def run_llm(root: Path, now: str, *, cfg=None, dry_run: bool = False, max_pairs:
         summary["skipped"] = str(e)
         return summary
     ttl = timedelta(days=C.get("proposal_ttl_days"))
+
+    def kaydet(pr, outcome, detail):
+        cache[key(pr)] = {"outcome": outcome, "ts": now, "detail": detail, "kural": LLM_KURAL}
+
     try:
         for pr in todo[:cap]:
             if cfg.budget_exhausted():
@@ -401,43 +417,53 @@ def run_llm(root: Path, now: str, *, cfg=None, dry_run: bool = False, max_pairs:
                 summary["errors"].append({"pair": pair, "reason": v.reason})  # önbelleğe yazılmaz: sonraki gece yeniden denenir
                 continue
             if v.outcome == "keep":
-                cache[key(pr)] = {"outcome": "keep", "ts": now, "detail": v.detail}
+                kaydet(pr, "keep", v.detail)
                 summary["kept"].append(pair)
                 _close_merge_proposals(root, {o["id"], n["id"]})
                 continue
             if v.outcome == "hold":
-                cache[key(pr)] = {"outcome": "hold", "ts": now, "detail": v.detail}
+                kaydet(pr, "hold", v.detail)
                 summary["held"].append({"pair": pair, "reason": v.reason})
                 continue
+            stale, keep = o, n
+            if v.outcome == "supersede":
+                action, etiket = "archive_conflict", "çelişki"
+                # Yetki: kullanıcı kaydı, ajan/kanca/gece notuyla geçersiz kılınmaz; çelişen not arşivlenir.
+                if yazar.get(o["id"]) == "user" and yazar.get(n["id"]) != "user":
+                    stale, keep = n, o
+            else:
+                action, etiket = "archive_duplicate", "yinelenen"
             pid = f"{now[:10]}-llm-{o['content_hash'][7:15]}-{n['content_hash'][7:15]}"
-            meta = {"id": pid, "action": "archive_duplicate", "targets": [o["id"]], "keep": n["id"],
+            meta = {"id": pid, "action": action, "targets": [stale["id"]], "keep": keep["id"],
                     "created": now, "expires_at": _fmt(_ts(now) + ttl),
                     "evidence": [{"id": o["id"], "content_hash": o["content_hash"]},
                                  {"id": n["id"], "content_hash": n["content_hash"]}],
                     "rationale": f"LLM denetimi ({cfg.label()}): {v.reason}; "
-                                 f"p(ayni)={v.detail.get('p_ayni')}, Jaccard {pr['jaccard']}; daha yeni kayıt kalır",
+                                 f"p(ayni)={v.detail.get('p_ayni')}, Jaccard {pr['jaccard']}; "
+                                 + ("kullanıcı kaydı kalır" if keep is o else "daha yeni kayıt kalır"),
                     "jaccard": pr["jaccard"], "llm": v.detail}
             # Kapı/uygulama engeli de önbelleğe yazılır (içerik özeti değişmedikçe her gece iki model çağrısı boşa gitmesin).
             ok, why = gate_check(root, meta, now)
             if not ok:
-                cache[key(pr)] = {"outcome": "hold", "ts": now, "detail": v.detail}
+                kaydet(pr, "hold", v.detail)
                 summary["held"].append({"pair": pair, "reason": f"kapı: {why}"})
                 continue
-            body = f"# LLM yinelenen kayıt kararı\n\n- eski: [{o['id']}] {o['text']}\n- yeni: [{n['id']}] {n['text']}\n"
+            body = (f"# LLM {etiket} kararı\n\n- eski: [{o['id']}] {o['text']}\n- yeni: [{n['id']}] {n['text']}\n"
+                    f"- arşivlenen: [{stale['id']}]\n")
             if not _write_proposal(root, meta, body):
-                cache[key(pr)] = {"outcome": "hold", "ts": now, "detail": v.detail}
+                kaydet(pr, "hold", v.detail)
                 summary["held"].append({"pair": pair, "reason": "öneri kimliği zaten var"})
                 continue
             res = apply(root, meta, now)
             p = Path(root) / "proposals" / f"{pid}.md"
             if all(r.status in ("written", "noop") for r in res):
-                cache[key(pr)] = {"outcome": "archive", "ts": now, "detail": v.detail}
-                summary["archived"].append(pair)
+                kaydet(pr, "archive" if action == "archive_duplicate" else "supersede", v.detail)
+                summary["archived" if action == "archive_duplicate" else "superseded"].append(pair)
                 if p.exists():
                     os.replace(p, Path(root) / "proposals" / ".expired" / p.name)
                 _close_merge_proposals(root, {o["id"], n["id"]})
             else:
-                cache[key(pr)] = {"outcome": "hold", "ts": now, "detail": v.detail}
+                kaydet(pr, "hold", v.detail)
                 summary["held"].append({"pair": pair, "reason": "uygulama reddedildi: " + "; ".join(r.reason for r in res)})
     finally:
         if cfg.cli:

@@ -47,10 +47,10 @@ def _write_proposal(root, pid: str, *, expired: bool = False):
 
 class AttentionNotice(VaultCase):
     def test_line_appears_with_open_proposals_and_ignores_expired(self):
-        _write_proposal(self.root, "dup-review-1")
-        _write_proposal(self.root, "dup-review-2")
-        _write_proposal(self.root, "dup-review-3")
-        _write_proposal(self.root, "dup-review-expired", expired=True)
+        _write_proposal(self.root, "oneri-1")
+        _write_proposal(self.root, "oneri-2")
+        _write_proposal(self.root, "oneri-3")
+        _write_proposal(self.root, "oneri-expired", expired=True)
         card = inject.build_card(self.root, "global", now=NOW)
         self.assertIn("Attention:", card.text)
         self.assertIn("3 open proposals (`./bellek proposals list`)", card.text)
@@ -122,7 +122,7 @@ class AttentionNotice(VaultCase):
         self.assertFalse(card.attention_omitted)
 
     def test_absent_when_prefs_dikkat_false(self):
-        _write_proposal(self.root, "dup-review-1")
+        _write_proposal(self.root, "oneri-1")
         self.w(draft("Kaldırılan `bellek calisma-alani ac` komutu kullanıldı.", kind="decision"))
         night.run(self.root, NOW)
         # Varsayılan açık: satır görünür.
@@ -174,8 +174,8 @@ class AttentionNotice(VaultCase):
         self.assertGreater(base.omitted_budget, 0, "kart gerçekten dolu olmalı")
 
         # Şimdi açık öneri + şüpheli karar ekle.
-        _write_proposal(self.root, "dup-review-1")
-        _write_proposal(self.root, "dup-review-2")
+        _write_proposal(self.root, "oneri-1")
+        _write_proposal(self.root, "oneri-2")
         p = self.root / night.DIKKAT_REL
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(
@@ -227,7 +227,7 @@ class AttentionNotice(VaultCase):
             json.dumps({"ts": NOW, "ders_sorun": 3, "ders_baseline": 1, "karar_suphe": 1}),
             encoding="utf-8", newline=""
         )
-        _write_proposal(self.root, "dup-review-1")
+        _write_proposal(self.root, "oneri-1")
         with mock.patch.object(denetle, "ders_denetle", side_effect=AssertionError("ders_denetle çağrılmamalı")), \
                 mock.patch.object(denetle, "karar_denetle", side_effect=AssertionError("karar_denetle çağrılmamalı")):
             card = inject.build_card(self.root, "global", now=NOW)
@@ -239,7 +239,7 @@ class AttentionNotice(VaultCase):
 
     def test_appears_at_session_start_only_not_on_user_prompt(self):
         self.w(draft("Kuvars gözlemevi portu 4444 olarak seçildi.", kind="fact"))
-        _write_proposal(self.root, "dup-review-1")
+        _write_proposal(self.root, "oneri-1")
         start = json.loads(hook.handle(
             "claude", self.root, {"hook_event_name": "SessionStart", "session_id": "s1", "source": "startup"}, None, NOW
         ))
@@ -275,8 +275,8 @@ class AttentionNotice(VaultCase):
                 draft(f"Açık iş {i}: " + "görev açıklaması " * 10, kind="task", extra={"state": "open"}),
                 now=f"2026-03-{(i % 28) + 1:02d}T{i // 28:02d}:00:00Z",
             )
-        _write_proposal(self.root, "dup-review-1")
-        _write_proposal(self.root, "dup-review-2")
+        _write_proposal(self.root, "oneri-1")
+        _write_proposal(self.root, "oneri-2")
         card = inject.build_card(self.root, "global", now=NOW)
         self.assertLessEqual(len(card.text), C.get("card_budget_chars"))
         self.assertIn("Attention:", card.text)

@@ -402,7 +402,7 @@ class Night(VaultCase):
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(frontmatter.dump(meta, "inceleme"), encoding="utf-8", newline="")
             return f
-        p1 = prop("dup-review-1")
+        p1 = prop("oneri-1")  # dup-review-* eski kademedir, S-177 ile her koşuda kapanır
         night.sweep(self.root, "2026-11-12T14:00:00Z")
         self.assertTrue(p1.exists())
         with redirect_stdout(io.StringIO()):

@@ -7,7 +7,7 @@ from unittest import mock
 from bellek import cli, index, night, similar, textnorm, vault
 from bellek import constants as C
 
-from .helpers import NOW, ONAY_ANI, VaultCase, draft
+from .helpers import NOW, ONAY_ANI, VaultCase, draft, merge_meta
 
 BASE = "Sunucu yedeği her gece saat ikide restic ile alınır ve doğrulanır."
 NEAR = "Sunucu yedeği her gece saat ikide restic ile alınır."          # aynı olgu, biraz kısa
@@ -81,34 +81,38 @@ class NightTiers(VaultCase):
         finally:
             conn.close()
 
-    def test_mid_band_pair_proposes_merge_and_does_not_auto_archive(self):
+    def test_mid_band_pair_makes_no_proposal_and_does_not_auto_archive(self):
+        # S-177: orta bant insan onaylı `merge` önerisi üretmez; bu çifti LLM denetimi kendiliğinden çözer.
         a = self.w(draft(BASE))[0].id
         b = self.w(draft(MID, source={"type": "tool", "ref": "baska"}), now="2026-11-12T13:00:00Z")[0].id
         j = similar.jaccard(textnorm.term_set(BASE), textnorm.term_set(MID))
         self.assertTrue(C.get("dup_review_jaccard") <= j < C.get("dup_jaccard"), j)
+        self.assertGreaterEqual(j, C.get("llm_candidate_jaccard"))  # LLM denetiminin aday kümesinde
         res = night.run(self.root, "2026-11-12T14:00:00Z")
         self.assertEqual(res["applied"], [])
-        self.assertEqual(len(res["proposed"]), 1)
-        (meta, _), = night.list_proposals(self.root)
-        self.assertEqual(meta["action"], "merge")
-        self.assertEqual(meta["targets"], [a])
-        self.assertEqual(meta["keep"], b)
+        self.assertEqual(res["proposed"], [])
+        self.assertEqual(night.list_proposals(self.root), [])
         st = self._states()
         self.assertEqual((st[a], st[b]), ("active", "active"))
 
-    def test_merge_proposal_is_not_repeated_nightly(self):
-        self.w(draft(BASE))
-        self.w(draft(MID, source={"type": "tool", "ref": "baska"}), now="2026-11-12T13:00:00Z")
-        night.run(self.root, "2026-11-12T14:00:00Z")
-        res2 = night.run(self.root, "2026-11-13T14:00:00Z")
-        self.assertEqual(res2["proposed"], [])
+    def _merge_meta(self, a, b, pid="dup-review-elle"):
+        return merge_meta(self.root, a, b, pid)
+
+    def test_legacy_open_merge_proposal_is_closed_without_touching_notes(self):
+        a = self.w(draft(BASE))[0].id
+        b = self.w(draft(MID, source={"type": "tool", "ref": "baska"}), now="2026-11-12T13:00:00Z")[0].id
+        self.assertTrue(night._write_proposal(self.root, self._merge_meta(a, b), "# eski\n"))
         self.assertEqual(len(night.list_proposals(self.root)), 1)
+        night.run(self.root, "2026-11-12T14:00:00Z")
+        self.assertEqual(night.list_proposals(self.root), [])
+        self.assertTrue((self.root / "proposals" / ".expired" / "dup-review-elle.md").exists())
+        st = self._states()
+        self.assertEqual((st[a], st[b]), ("active", "active"))
 
     def test_approved_merge_archives_older_as_merged(self):
         a = self.w(draft(BASE))[0].id
-        self.w(draft(MID, source={"type": "tool", "ref": "baska"}), now="2026-11-12T13:00:00Z")
-        night.run(self.root, "2026-11-12T14:00:00Z")
-        (meta, _), = night.list_proposals(self.root)
+        b = self.w(draft(MID, source={"type": "tool", "ref": "baska"}), now="2026-11-12T13:00:00Z")[0].id
+        meta = self._merge_meta(a, b, pid="elle-birlestir")
         ok, why = night.gate_check(self.root, meta, "2026-11-12T15:00:00Z")
         self.assertTrue(ok, why)
         res = night.apply(self.root, meta, "2026-11-12T15:00:00Z", authored_by="user")
@@ -161,8 +165,8 @@ class ApproveFlow(VaultCase):
     def test_cli_approve_archives_and_closes_proposal(self):
         import argparse
         a = self.w(draft(BASE))[0].id
-        self.w(draft(MID, source={"type": "tool", "ref": "baska"}), now="2026-11-12T13:00:00Z")
-        night.run(self.root, "2026-11-12T14:00:00Z")
+        b = self.w(draft(MID, source={"type": "tool", "ref": "baska"}), now="2026-11-12T13:00:00Z")[0].id
+        self.assertTrue(night._write_proposal(self.root, merge_meta(self.root, a, b, "elle-birlestir"), "# elle\n"))
         (meta, _), = night.list_proposals(self.root)
         args = argparse.Namespace(vault=str(self.root), op="approve", id=meta["id"], reason="aynı olgu", cmd="proposals",
                                   json=False, session="")

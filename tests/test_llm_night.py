@@ -44,9 +44,23 @@ class Judge(VaultCase):
         v = llm.judge(self.cfg(confirm_label="farkli"), A, B)
         self.assertEqual(v.outcome, "hold")
 
-    def test_conflict_and_different_never_archive(self):
-        self.assertEqual(llm.judge(self.cfg(decision="celiski"), A, B).outcome, "hold")
+    def test_different_never_archives(self):
         self.assertEqual(llm.judge(self.cfg(decision="farkli"), A, B).outcome, "keep")
+
+    def test_conflict_supersedes_only_when_both_agree(self):
+        # S-177: çelişki artık yalnız bekletilmez; iki model de 'celiski' derse yeni kayıt eskisini geçersiz kılar.
+        self.assertEqual(llm.judge(self.cfg(decision="celiski", confirm_label="celiski"), A, B).outcome, "supersede")
+        self.assertEqual(llm.judge(self.cfg(decision="celiski", confirm_label="farkli"), A, B).outcome, "hold")
+        self.assertEqual(llm.judge(self.cfg(decision="celiski", confirm_label="ayni"), A, B).outcome, "hold")
+        self.assertEqual(llm.judge(self.cfg(decision="celiski", confirm_label="celiski", fail="onay"), A, B).outcome,
+                         "error")
+
+    def test_low_confidence_conflict_holds_and_confirm_is_not_asked(self):
+        calls = []
+        cfg = llm.Config(fetch=fake(decision="celiski", confirm_label="celiski",
+                                    p_ayni=C.get("llm_min_prob") - 0.1, calls=calls))
+        self.assertEqual(llm.judge(cfg, A, B).outcome, "hold")
+        self.assertEqual([c[0] for c in calls], ["karar"])
 
     def test_low_probability_holds_and_confirm_is_not_asked(self):
         calls = []
@@ -281,6 +295,66 @@ class NightLLM(VaultCase):
         self.assertEqual(res["archived"], [])
         self.assertEqual(self._states()[a], "active")
 
+    def _codes(self):
+        conn = index.connect(self.root)
+        try:
+            return [(r[0], r[1], r[2]) for r in conn.execute(
+                "SELECT target, reason_code, authored_by FROM notes_meta WHERE action='archive'")]
+        finally:
+            conn.close()
+
+    def test_conflict_archives_older_without_approval_and_is_restorable(self):
+        a, b = self._two()
+        res = self.run_llm(decision="celiski", confirm_label="celiski")
+        self.assertEqual(res["superseded"], [f"{a} | {b}"])
+        self.assertEqual(res["archived"], [])
+        self.assertEqual(night.list_proposals(self.root), [])   # kullanıcıya öneri bırakılmaz
+        st = self._states()
+        self.assertEqual((st[a], st[b]), ("archived", "active"))
+        self.assertEqual(self._codes(), [(a, f"celiski_yeni:{b}", "night")])
+        from bellek import vault
+        r = vault.write(self.root, [vault.Draft(kind="decision", text="geri al", source={"type": "tool", "ref": "t"},
+                                                extra={"action": "restore", "target": a, "reason_code": "x"})],
+                        now="2026-11-12T15:00:00Z", turn_id="t")[0]
+        self.assertEqual(r.status, "written")
+        self.assertEqual(self._states()[a], "active")
+
+    def test_conflict_never_overrides_user_record_with_agent_note(self):
+        a = self.w(draft(A, kind="preference"))[0].id                     # helpers: kullanıcının doğrulanmış beyanı
+        b = self.w(draft(B, kind="preference", authored_by="agent", source={"type": "tool", "ref": "baska"}),
+                   now="2026-11-12T13:00:00Z")[0].id
+        res = self.run_llm(decision="celiski", confirm_label="celiski")
+        self.assertEqual(len(res["superseded"]), 1)
+        st = self._states()
+        self.assertEqual((st[a], st[b]), ("active", "archived"))   # kullanıcının sözü kalır, çelişen ajan notu gider
+        self.assertEqual(self._codes(), [(b, f"celiski_yeni:{a}", "night")])
+
+    def test_conflict_held_under_old_rule_is_asked_once_more(self):
+        a, b = self._two()
+        conn = index.connect(self.root)
+        try:
+            h = {r["id"]: r["content_hash"] for r in conn.execute("SELECT id, content_hash FROM notes_meta")}
+        finally:
+            conn.close()
+        cache = self.root / ".index" / "llm_verdicts.json"
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps({f"{h[a]}|{h[b]}": {"outcome": "hold", "ts": "2026-11-01T00:00:00Z",
+                                                         "detail": {"decision": "celiski", "p_ayni": 0.02}}}),
+                         encoding="utf-8", newline="")
+        calls = []
+        res = self.run_llm(decision="celiski", confirm_label="celiski", calls=calls)
+        self.assertEqual([c[0] for c in calls], ["karar", "onay"])
+        self.assertEqual(len(res["superseded"]), 1)
+        self.assertEqual(self._states()[a], "archived")
+
+    def test_new_rule_hold_is_not_asked_again(self):
+        self._two()
+        self.run_llm(decision="celiski", confirm_label="farkli")    # anlaşmazlık: hold, yeni kural
+        calls = []
+        r = self.run_llm(decision="celiski", confirm_label="celiski", calls=calls)
+        self.assertEqual(calls, [])
+        self.assertEqual(r["cached"], 1)
+
     def test_error_is_not_cached_and_retried(self):
         self._two()
         r1 = self.run_llm(fail="karar")
@@ -324,7 +398,10 @@ class NightLLM(VaultCase):
 
     def test_resolved_merge_proposal_is_closed(self):
         a, b = self._two()
-        night.run(self.root, "2026-11-12T13:30:00Z")             # Jaccard kademesi: insan onaylı merge önerisi
+        # Elle yazılmış (dup-review- dışı) bir merge önerisi: LLM kararı çifti çözünce kapanır.
+        night._write_proposal(self.root, {"id": "elle-birlestir", "action": "merge", "targets": [a], "keep": b,
+                                          "created": "2026-11-12T13:30:00Z", "expires_at": "2026-12-12T13:30:00Z",
+                                          "evidence": [{"id": a}, {"id": b}], "rationale": "elle"}, "# elle\n")
         self.assertEqual(len(night.list_proposals(self.root)), 1)
         self.run_llm(decision="farkli")
         self.assertEqual(night.list_proposals(self.root), [])
@@ -589,10 +666,10 @@ class CLIBackend(VaultCase):
             self.assertEqual(c["argv"][5:7], ["--model", "haiku"])
             self.assertEqual(c["env"]["BELLEK_KANCA"], "0")
 
-    def test_stage1_farkli_celiski_and_low_confidence_skip_stage2(self):
+    def test_stage1_farkli_and_low_confidence_skip_stage2(self):
         for reply, want in (
             ({"etiket": "farkli", "guven": 0.95}, "keep"),
-            ({"etiket": "celiski", "guven": 0.95}, "hold"),
+            ({"etiket": "celiski", "guven": 0.50}, "hold"),
             ({"etiket": "ayni", "guven": 0.50}, "hold"),
         ):
             self.log.unlink(missing_ok=True)

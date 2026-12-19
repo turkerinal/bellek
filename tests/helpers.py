@@ -172,6 +172,33 @@ def draft(text, kind="fact", **kw):
     return vault.Draft(kind=kind, text=text, source=kw.pop("source", src()), **kw)
 
 
+def merge_meta(root, older, newer, pid="elle-birlestir"):
+    """Elle (ya da eski sürümde) yazılmış insan onaylı `merge` önerisi; S-177'den beri gece turu bunu üretmez."""
+    from bellek import index
+    conn = index.connect(root)
+    try:
+        h = {r["id"]: r["content_hash"] for r in conn.execute("SELECT id, content_hash FROM notes_meta")}
+    finally:
+        conn.close()
+    return {"id": pid, "action": "merge", "targets": [older], "keep": newer, "created": "2026-11-12T13:30:00Z",
+            "expires_at": "2026-12-12T13:30:00Z", "rationale": "elle birleştirme önerisi",
+            "evidence": [{"id": older, "content_hash": h[older]}, {"id": newer, "content_hash": h[newer]}]}
+
+
+def merge_proposal(root, older, newer, pid="elle-birlestir"):
+    """`merge_meta` önerisini `proposals/` altına yazar ve kimliğini döndürür."""
+    from bellek import index, night
+    conn = index.connect(root)
+    try:
+        t = {r["id"]: r["text"] for r in conn.execute("SELECT id, text FROM notes_meta")}
+    finally:
+        conn.close()
+    body = (f"# Benzer kayıt incelemesi\n\nAynı olguysa eskisini arşivle (approve); farklı olguysa reddet.\n\n"
+            f"- eski: [{older}] {t[older]}\n- yeni: [{newer}] {t[newer]}\n")
+    assert night._write_proposal(root, merge_meta(root, older, newer, pid), body)
+    return pid
+
+
 class VaultCase(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="bellek-test-"))
