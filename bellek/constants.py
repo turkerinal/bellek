@@ -231,6 +231,7 @@ CONSTANTS: dict[str, dict] = {
     "gizlilik_max_objects": {"value": 20000, "class": "VARSAYILAN", "ref": "test:test_gizlilik.Bounds"},
     "gizlilik_max_blobs": {"value": 4000, "class": "VARSAYILAN", "ref": "test:test_gizlilik.Bounds"},
     "gizlilik_max_total_bytes": {"value": 64 << 20, "class": "VARSAYILAN", "ref": "test:test_gizlilik.Bounds"},
+    "gizlilik_max_log_bytes": {"value": 16 << 20, "class": "VARSAYILAN", "ref": "test:test_gizlilik.GunlukSurumleri"},
     "gizlilik_examples": {"value": 8, "class": "VARSAYILAN", "ref": "test:test_gizlilik.Report"},
     # --- otomatik senkron (S-61) ---
     # Kancanın art arda tetiklediği otomatik senkronlar arasındaki en kısa aralık (sn): her Stop/SessionStart

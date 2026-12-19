@@ -228,3 +228,42 @@ class DevirCap(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(vcs.available(), "git kurulu değil")
+class GunlukSurumleri(GitCase):
+    """2026-12-19: `log/counters.jsonl` 1 MiB'yi geçince her sürüm tavanı aştı, tarama kısmi kaldı, senkron durdu.
+    Eklenerek büyüyen günlüğün eski sürümleri en büyük sürümün bayt öneki ise ayrıca taranmaz; önek değilse kapsanmaz."""
+
+    SATIR = '{"labels": {}, "name": "stale_oran", "ts": "2026-12-19T00:00:00Z", "value": 0.0}\n'
+
+    def buyut(self, n, ek=""):
+        metin = ""
+        for i in range(n):
+            metin += self.SATIR * 20
+            self.put("log/counters.jsonl", metin + (ek if i == n - 1 else ""))
+            self.commit_all(f"c{i}")
+
+    def tara(self):
+        with mock.patch.object(gizlilik.filescan, "MAX_BYTES", 4096):
+            return gizlilik.push_check(self.root)
+
+    def test_eklenerek_buyuyen_gunluk_tam_taranir(self):
+        self.buyut(8)
+        rep = self.tara()
+        self.assertFalse(rep["scanned"]["truncated"], rep["scanned"])
+        self.assertTrue(rep["ok"])
+
+    def test_eklenen_kisimdaki_sir_bulunur(self):
+        self.buyut(8, ek='{"labels": {"x": "' + GH + '"}, "name": "stale_oran", "ts": "t", "value": 0}\n')
+        rep = self.tara()
+        self.assertFalse(rep["ok"])
+        self.assertEqual([s["path"] for s in rep["secrets"]], ["log/counters.jsonl"])
+
+    def test_onek_olmayan_eski_surum_kapsanmaz(self):
+        self.put("log/counters.jsonl", self.SATIR * 60 + '{"k": "' + GH + '"}\n')
+        self.commit_all("sirli")
+        self.put("log/counters.jsonl", self.SATIR * 120)  # yeniden yazıldı: eski sürüm önek değil
+        self.commit_all("temiz")
+        rep = self.tara()
+        self.assertFalse(rep["ok"], "sırlı eski sürüm ya taranmalı ya da tarama kısmi sayılmalı")

@@ -280,6 +280,7 @@ def push_check(root: Path, remote: str | None = None, *, kisisel: bool = True) -
     max_blob = filescan.MAX_BYTES
     max_total = C.get("gizlilik_max_total_bytes")
     max_blobs = C.get("gizlilik_max_blobs")
+    kapsanan, buyuk_gunluk = _gunluk_onekleri(root, objects, sizes)
     accepted, total, muaf = [], 0, 0
     for oid, paths in objects.items():
         size = sizes.get(oid)
@@ -288,7 +289,10 @@ def push_check(root: Path, remote: str | None = None, *, kisisel: bool = True) -
         if serbest and _hepsi_serbest(paths, serbest):
             muaf += 1  # S-134: cihaz parçaları kasada bilerek düz durur; ne sır ne boyut sayılır
             continue
-        if size > max_blob or len(accepted) >= max_blobs or total + size > max_total:
+        if oid in kapsanan:
+            continue  # aynı günlüğün daha yeni sürümünün bayt öneki: içeriği o sürümle taranır
+        sinir = C.get("gizlilik_max_log_bytes") if oid in buyuk_gunluk else max_blob
+        if size > sinir or len(accepted) >= max_blobs or total + size > max_total:
             truncated = True
             continue
         accepted.append(oid)
@@ -394,6 +398,40 @@ def _scan_rev_secrets(root: Path, rev_args: list[str]) -> list[dict]:
                 secrets.append({"path": prel, "line": 0, "pattern": DANGEROUS})
     secrets.sort(key=lambda s: (s["path"], s["line"], s["pattern"]))
     return secrets
+
+
+def _gunluk_onekleri(root: Path, objects: dict, sizes: dict) -> tuple[set, set]:
+    """Yalnız eklenerek büyüyen günlükler (`log/*.jsonl`) her commit'te yeni bir sürüm bırakır; `counters.jsonl` 1 MiB
+    blob tavanını geçince tarama "kısmi" kalıp senkronu durduruyordu (2026-12-19). Her günlük yolu için en büyük
+    sürüm (`buyuk`, daha yüksek `gizlilik_max_log_bytes` tavanıyla taranır) ve onun BAYT ÖNEKİ olduğu doğrulanan
+    eski sürümler (`kapsanan`, ayrıca taranmaz: içerikleri en büyük sürümde zaten var). Önek olmayan sürüm normal
+    yoldan taranır ya da tavanı aşarsa tarama kısmi kalır: kapıya güvenilmez, içerik karşılaştırılır."""
+    yollar: dict[str, list[str]] = {}
+    for oid, paths in objects.items():
+        if len(paths) == 1:
+            (rel,) = tuple(paths)
+            if _is_tracked_log_jsonl(rel) and isinstance(sizes.get(oid), int) and sizes[oid] >= 0:
+                yollar.setdefault(rel, []).append(oid)
+    kapsanan: set = set()
+    buyuk: set = set()
+    tavan = C.get("gizlilik_max_log_bytes")
+    for oids in yollar.values():
+        oids.sort(key=lambda o: sizes[o], reverse=True)
+        enbuyuk = oids[0]
+        if sizes[enbuyuk] > tavan:
+            continue
+        buyuk.add(enbuyuk)
+        if len(oids) == 1:
+            continue
+        veri = _blobs(root, oids)
+        ana = veri.get(enbuyuk)
+        if ana is None:
+            continue
+        for o in oids[1:]:
+            b = veri.get(o)
+            if b is not None and ana.startswith(b):
+                kapsanan.add(o)
+    return kapsanan, buyuk
 
 
 def _is_tracked_log_jsonl(rel: str) -> bool:
