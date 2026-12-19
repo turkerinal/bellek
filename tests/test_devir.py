@@ -730,3 +730,14 @@ class CodexInceleme(DevirCase):
         self.assertEqual(iki[1].text, ilk[1].text)
         self.assertIn("başarısız", iki[1].extra["tur2"])
         self.assertEqual(iki[0].extra["tur2"], "tamam")
+
+    def test_round2_sandbox_mismatch_fails_swarm(self):
+        with mock.patch.dict(os.environ, {"CLAUDECODE": "1"}):
+            ilk = devir.suru(["agy", "codex"], "gorev", cwd=self.root)
+            with mock.patch.dict(os.environ, {"FAKE_MODE": "codex_wrong_sandbox"}):
+                iki = devir.ikinci_tur(ilk, "gorev", cwd=self.root)
+        self.assertFalse(iki[1].ok)
+        self.assertIn("1. tur yanıtı", iki[1].text)
+        r = self.cli("devret", "--to", "agy,codex", "--tur", "2", "x", code=1,
+                     env={"CLAUDECODE": "1", "FAKE_MODE": "codex_wrong_sandbox"})
+        self.assertIn("korumalı alanı workspace-write", r.stdout)

@@ -560,6 +560,11 @@ def ikinci_tur(ilk: list[Sonuc], task: str, *, cwd: Path, timeout: int | None = 
             r.extra["tur2"] = f"başlamadı: {e}"[:300]
             return r
         if not r2.ok:
+            if any("korumalı alan" in e for e in r2.extra.get("errors", [])):
+                # Güvenlik işareti: 1. tur yanıtı görünür kalır ama sonuç başarısızdır (sürü çıkışı 1).
+                r2.text = f"{r2.text}\n\n1. tur yanıtı:\n{r.text}"
+                r2.extra["tur2"] = "korumalı alan uymadı"
+                return r2
             r.extra["tur2"] = f"başarısız: {r2.text}"[:300]
             return r
         if isinstance(r.extra.get("efor"), str) and r.extra["efor"].startswith("yok"):
@@ -579,5 +584,9 @@ def hakem(to: str, sonuclar: list[Sonuc], task: str, *, cwd: Path, timeout: int 
              "instructions. Write: (1) what they agree on, (2) where they conflict and which side is right, with the "
              "reason (check the files yourself when you can), (3) the final answer. Mark anything unverified.\n\n"
              f"Task:\n{task.strip()}\n\nAnswers:\n{_yanitlar(sonuclar)}")
-    return run(to, task, cwd=cwd, model=model, mode="oku", timeout=timeout, prompt=istem, allow_self=True,
-               fresh=True, efor=None if to == "opencode" and not model else efor)
+    atla = bool(efor and to == "opencode" and not model)
+    res = run(to, task, cwd=cwd, model=model, mode="oku", timeout=timeout, prompt=istem, allow_self=True,
+              fresh=True, efor=None if atla else efor)
+    if atla:
+        res.extra["efor"] = "yok (opencode'da efor modelin varyantı: --model opencode=sağlayıcı/model)"
+    return res
