@@ -2941,7 +2941,7 @@ def cmd_devret(args) -> int:
         print(f"bellek devret: {e}", file=sys.stderr)
         return 2
     rec = _devir_kaydet(args, root, res, task)
-    cont = (f'./bellek devret --mode {res.extra.get("mode") or "oku"} --to {res.to} --devam {res.session} "..."'
+    cont = (f'{root / "bellek"} devret --mode {res.extra.get("mode") or "oku"} --to {res.to} --devam {res.session} "..."'
                 if res.session else "-")
     d = {"to": res.to, "from": res.source, "ok": res.ok, "result": res.text, "session": res.session,
          "exit_code": res.exit_code, "seconds": round(res.seconds, 1), "record": rec, "continue": cont, **res.extra}
@@ -3021,7 +3021,7 @@ def _devret_suru(args, root: Path, targets: list[str], task: str, cwd: Path) -> 
     items, parts = [], []
     for res in sonuclar:
         rec = _devir_kaydet(args, root, res, task)
-        cont = (f'./bellek devret --mode {res.extra.get("mode") or "oku"} --to {res.to} --devam {res.session} "..."'
+        cont = (f'{root / "bellek"} devret --mode {res.extra.get("mode") or "oku"} --to {res.to} --devam {res.session} "..."'
                 if res.session else "-")
         items.append({"to": res.to, "from": res.source, "ok": res.ok, "result": res.text, "session": res.session,
                       "exit_code": res.exit_code, "seconds": round(res.seconds, 1), "record": rec, "continue": cont,

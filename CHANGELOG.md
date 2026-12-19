@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.113.0 — 2026-12-19
+
+All four CLIs (Claude Code, OpenCode, agy, Codex) can now hand work to each other, one at a time or as a swarm.
+Built together with Codex (GPT-6.3-Astra, high effort), which reviewed the change seven times; every blocking
+finding it made was checked and fixed.
+
+- **Codex as a target:** `bellek devret --to codex` runs `codex exec --json`: `oku` uses a read-only sandbox, `yaz`
+  uses workspace-write. The model, effort and sandbox that actually ran are read from Codex's session file. If the
+  sandbox does not match the mode, or Codex gives no final answer, the handoff counts as failed.
+- **Codex as a caller:** the Codex sandbox blocks network and the home directory, so a handoff from Codex used to
+  time out. The installer now writes `.codex/rules/bellek.rules`. With it, only
+  `<vault>/bellek devret --mode oku …` runs outside the sandbox without a question; `--mode yaz` stays in the
+  sandbox. From Codex, the engine also refuses a repeated `--mode`, `--review --test`, and any working directory
+  other than the vault root.
+- **Swarm:** `--to claude,codex` or `--to hepsi` (every installed CLI except the caller) sends the same task to
+  several CLIs in parallel. A swarm is read-only, and each answer is saved as its own record. `--tur 2`: each agent
+  sees the others' answers and corrects its own in the same session. `--hakem <cli>`: one fresh read-only session
+  merges the answers. Per-target models: `--model claude=haiku,codex=gpt-6.3-astra`.
+- **`--efor`** sets the thinking level for every CLI (`--effort`, `model_reasoning_effort`, or the OpenCode model
+  variant).
+
 ## 0.112.1 — 2026-12-19
 
 Live test of 0.112.0 in all four CLIs (Claude Code, OpenCode, agy, Codex): a Telegram approval and a code typed
