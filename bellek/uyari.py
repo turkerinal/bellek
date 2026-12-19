@@ -16,7 +16,7 @@ from . import audit
 PENCERE_GUN = 7
 EN_AZ_KANIT = 10
 COZULDU = "uyari_cozuldu"
-_AD = {"git_fail": "git_fail", "failopen_total": "failopen"}
+_AD = ("git_fail", "failopen_total", "inject_fail", "index_fail")
 
 
 def _ts(v) -> datetime | None:
@@ -32,11 +32,11 @@ def _etiket(c: dict) -> dict:
 
 
 def anahtar(c) -> str | None:
-    """Sayaç satırının uyarı anahtarı: `git_fail` ya da `failopen:<yer>`; uyarı sayacı değilse None."""
+    """Uyarı anahtarı. Enjeksiyon ve indeks olayları yalnız yaşlanarak kapanır."""
     ad = c.get("name") if isinstance(c, dict) else None
     if not isinstance(ad, str) or ad not in _AD:
         return None
-    return "git_fail" if ad == "git_fail" else f"failopen:{_etiket(c).get('where', '?')}"
+    return ad if ad != "failopen_total" else f"failopen:{_etiket(c).get('where', '?')}"
 
 
 def is_anahtar(s: str) -> bool:
@@ -61,10 +61,11 @@ def _kapanislar(root: Path, rows: list, simdi: datetime | None) -> dict[str, dat
     return out
 
 
-def ozet(root: Path, now: str) -> dict[str, dict]:
-    """{"git_fail"|"failopen_total": {"acik", "eski", "cozulen", "son"}}; `son` açık olan son sayaç satırıdır.
+def ozet(root: Path, now: str, *, rows: list | None = None) -> dict[str, dict]:
+    """{sayaç: {"acik", "eski", "cozulen", "son"}}; `son` açık olan son sayaç satırıdır.
     Tarihi okunamayan olay açık sayılır (gizlenmez)."""
-    rows = audit.read_counters(root)
+    if rows is None:
+        rows = audit.read_counters(root)
     simdi = _ts(now)
     sinir = simdi - timedelta(days=PENCERE_GUN) if simdi else None
     kapali = _kapanislar(root, rows, simdi)
@@ -78,9 +79,11 @@ def ozet(root: Path, now: str) -> dict[str, dict]:
             n = int(float(c.get("value", 1)))
         except (TypeError, ValueError, OverflowError):
             n, t = 1, None
+        if n <= 0:
+            continue
         if t is not None and sinir is not None and t < sinir:
             o["eski"] += n
-        elif t is not None and k in kapali and t < kapali[k]:
+        elif t is not None and is_anahtar(k) and k in kapali and t < kapali[k]:
             o["cozulen"] += n
         else:
             o["acik"] += n

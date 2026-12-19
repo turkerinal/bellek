@@ -172,7 +172,7 @@ class Cli(VaultCase):
         (log / "counters.jsonl").write_text(
             '{"name":"x","value":"abc"}\n{"value":1}\n{"name":"ok","value":2}\n"bozuk"\n[1]\n'
             '{"name":"y","value":1,"labels":"metin"}\n', encoding="utf-8", newline="")
-        r = self.cli("status")
+        r = self.cli("status", "--detay")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("ok: 2", r.stdout)
 

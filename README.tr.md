@@ -215,6 +215,12 @@ bellek karar denetle                                  # aktif kararlarda eksik k
 bellek backup && bellek canary <arşiv>
 ```
 
+`bellek status` son 7 günün açık ve çözülen olaylarını eskilerden ayırır. Açık yerel iç hatalar yaşından bağımsız sayılır.
+Açık arıza veya kritik senkron sorunu kırmızı, senkron uyarısı veya doctor eşiğini aşan bayatlık sarı, diğer durumlar yeşildir.
+`--detay` geçmiş istatistikleri gösterir. `stale_oran` ve `proposals_open` günlükteki son geçerli ölçümlerdir.
+Bildirim için `bellek status --json` çıktısından yalnız `pano` nesnesini alın. Ölçüm yoksa `bayat_oran` ve `oneriler` null olur.
+Üst düzey `senkron` hedef ve hata metni içerebilir.
+
 Kayıt türleri: `fact`, `preference`, `procedure` (+`skill`), `decision`, `episode`,
 `lesson` (`--pattern`, `--why-wrong`: anti-hafıza), `task` (`open|done`, `--due`).
 

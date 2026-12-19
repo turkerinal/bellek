@@ -215,6 +215,12 @@ bellek karar denetle                                  # audit active decisions f
 bellek backup && bellek canary <archive>
 ```
 
+`bellek status` separates open and resolved events from the last seven days from older events. Open local errors count regardless of age.
+Open failures or critical sync issues turn the panel red. Sync warnings or a stale ratio above the doctor threshold turn it yellow. Otherwise it stays green.
+Use `--detay` for historical statistics. `stale_oran` and `proposals_open` show the last valid readings in log order.
+For notifications, use only the `pano` object from `bellek status --json`. Missing readings appear as null in `bayat_oran` and `oneriler`.
+The top-level `senkron` field can contain destinations and error messages.
+
 Record kinds: `fact`, `preference`, `procedure` (+`skill`), `decision`, `episode`,
 `lesson` (`--pattern`, `--why-wrong`: anti-memory), `task` (`open|done`, `--due`).
 
