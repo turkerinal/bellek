@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.112.0 — 2026-12-19
+
+One way to wait for an approval, the same in every agent CLI (S-167, addendum 6).
+
+- **The agent waits in the foreground instead of in the background.** Codex does not wake the agent when a background
+  command ends (measured live), so an approval on Telegram ran the command but the agent only noticed when you wrote
+  again. Now, after showing you the code, the agent runs `bellek iste --onay-bekle …` in the foreground: one run waits
+  up to 50 seconds (under every CLI's command time limit); exit 0 = approved and done, exit 3 = not yet, run it again
+  (up to 10 minutes), exit 2 = the request is closed. Engine approvals (`otonom ac`, `yetki`, commit…) wait the same
+  way with `BELLEK_ONAY_BEKLE=1` in front.
+- **A code you type while the agent waits is accepted too.** The wait reads your own messages in that session (the
+  CLI's record) and compares every 4-digit number with the request's salted hash; a model's message, another session
+  or a wrong number does not count, and it uses no try. Whether a CLI records a message typed during a running turn
+  is not measured yet; if not, stop the turn and type the code (the agent then runs `iste --kod`).
+- Codex measured live (0.179.0): `~/.codex/history.jsonl` matches the expected format; gate, typed code and Telegram
+  approval work.
+
 ## 0.111.3 — 2026-12-19
 
 - **Vault sync no longer stops when `log/counters.jsonl` passes 1 MiB.** Every version of the file went over the

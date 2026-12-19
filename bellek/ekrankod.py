@@ -102,9 +102,10 @@ def _desen(kod: str):
     return re.compile(rf"(?<!\d){re.escape(kod)}(?!\d)")
 
 
-def _jsonl_yazdi(yol: Path, metin_k: str, zaman_k: str, ms_carpan: float, oturum_k: str, oturum: str,
-                 kod: str, verildi: float) -> bool:
-    """Satır başına bir kullanıcı girdisi olan geçmiş dosyası (yalnız son ~2 MB okunur)."""
+def _jsonl_metinler(yol: Path, metin_k: str, zaman_k: str, ms_carpan: float, oturum_k: str, oturum: str,
+                    verildi: float) -> list[str]:
+    """Satır başına bir kullanıcı girdisi olan geçmiş dosyası (yalnız son ~2 MB okunur): kod verildikten sonra, o
+    oturumda (iki tarafta da oturum varsa) yazılan kullanıcı metinleri. Okunamazsa boş liste (onay vermez)."""
     try:
         with open(yol, "rb") as f:
             f.seek(0, os.SEEK_END)
@@ -112,31 +113,29 @@ def _jsonl_yazdi(yol: Path, metin_k: str, zaman_k: str, ms_carpan: float, oturum
             f.seek(max(0, boy - 2_000_000))
             veri = f.read().decode("utf-8", "replace")
     except OSError:
-        return False
+        return []
     esik = verildi * 1000 - 1000
-    desen = _desen(kod)
+    out = []
     for satir in veri.splitlines():
-        if kod not in satir:
-            continue
         try:
             d = json.loads(satir)
             zaman = float(d.get(zaman_k)) * ms_carpan
         except (ValueError, TypeError, AttributeError):
             continue
         metin = d.get(metin_k)
-        if zaman < esik or not isinstance(metin, str) or not desen.search(metin):
+        if zaman < esik or not isinstance(metin, str):
             continue
         if oturum and d.get(oturum_k) and d.get(oturum_k) != oturum:
             continue
-        return True
-    return False
+        out.append(metin)
+    return out
 
 
-def _opencode_yazdi(oturum: str, kod: str, verildi: float) -> bool:
+def _opencode_metinler(oturum: str, verildi: float) -> list[str]:
     import sqlite3
     db = opencode_db()
     if not db.is_file():
-        return False
+        return []
     sorgu = "select data from session_message where type='user' and time_created>=?"
     arg: tuple = (int(verildi * 1000) - 1000,)
     if oturum:
@@ -149,34 +148,40 @@ def _opencode_yazdi(oturum: str, kod: str, verildi: float) -> bool:
         finally:
             con.close()
     except sqlite3.Error:
-        return False
-    desen = _desen(kod)
+        return []
+    out = []
     for (veri,) in satirlar:
         try:
             metin = json.loads(veri).get("text")
         except (ValueError, AttributeError, TypeError):
             continue
-        if isinstance(metin, str) and desen.search(metin):
-            return True
-    return False
+        if isinstance(metin, str):
+            out.append(metin)
+    return out
 
 
-KAYITLAR = {
-    "claude": lambda o, k, v: _jsonl_yazdi(_claude_gecmis(), "display", "timestamp", 1, "sessionId", o, k, v),
-    "agy": lambda o, k, v: _jsonl_yazdi(_agy_gecmis(), "display", "timestamp", 1, "conversationId", o, k, v),
-    "codex": lambda o, k, v: _jsonl_yazdi(_codex_gecmis(), "text", "ts", 1000, "session_id", o, k, v),
-    "opencode": _opencode_yazdi,
+KAYITLAR = {  # host → (oturum, verildi) → kullanıcının kod verildikten sonra yazdığı metinler
+    "claude": lambda o, v: _jsonl_metinler(_claude_gecmis(), "display", "timestamp", 1, "sessionId", o, v),
+    "agy": lambda o, v: _jsonl_metinler(_agy_gecmis(), "display", "timestamp", 1, "conversationId", o, v),
+    "codex": lambda o, v: _jsonl_metinler(_codex_gecmis(), "text", "ts", 1000, "session_id", o, v),
+    "opencode": _opencode_metinler,
 }
 KOD_HOSTLARI = frozenset(KAYITLAR)
 
 
 def kullanici_yazdi(host: str, oturum: str, kod: str, verildi: float) -> bool:
     """Kod, `verildi` anından sonra gelen bir KULLANICI mesajında ayrı sözcük olarak geçiyor mu? Okunamazsa False."""
+    desen = _desen(kod)
+    return any(desen.search(m) for m in kullanici_metinleri(host, oturum, verildi))
+
+
+def kullanici_metinleri(host: str, oturum: str, verildi: float) -> list[str]:
+    """Hostun kaydından, kod verildikten sonra o oturumda kullanıcının yazdığı metinler. Okunamazsa boş (fail-closed)."""
     f = KAYITLAR.get(host)
     try:
-        return bool(f and f(oturum or "", kod, verildi))
-    except Exception:  # noqa: BLE001 — kayıt biçimi değiştiyse onay yok (fail-closed)
-        return False
+        return list(f(oturum or "", verildi)) if f else []
+    except Exception:  # noqa: BLE001 — kayıt biçimi değiştiyse onay yok
+        return []
 
 
 def ortam_hostu() -> tuple[str | None, str]:
@@ -252,8 +257,8 @@ def dogrula_anahtar(root: Path, a: str, kod: str | None, simdi: float | None = N
     if d is None or d.get("bitis", 0) < simdi:
         p.unlink(missing_ok=True)
         return "yok"
-    if d.get("telegram_onay") is True:
-        p.unlink(missing_ok=True)
+    if d.get("telegram_onay") is True or (kod is None and d.get("kullanici_teyit") is True):
+        p.unlink(missing_ok=True)  # Telegram ya da kullanıcının kendi mesajında yazdığı doğru kod (bekleme turu, kanca)
         return "tamam"
     if kod is None:
         return "bekliyor"
@@ -298,6 +303,51 @@ def teyit_et(root: Path, kod: str, simdi: float | None = None) -> int:
             _yaz(p, d)
             n += 1
     return n
+
+
+_DORT_HANE = re.compile(r"(?<!\d)\d{4}(?!\d)")
+BEKLE_TUR = 50.0  # tek bekleme turu (sn): her CLI'ın komut süre sınırının altında
+
+
+def yazilan_kod(root: Path, a: str) -> bool:
+    """Bekleme turu (S-167 ek 6): kullanıcı kodu sohbete yazdıysa (kod verildikten sonra, o oturumda, kendi mesajında)
+    isteği `kullanici_teyit` ile işaretler. Kod bilinmez (tuzlu özet): mesajlardaki 4 haneli sayılar özetle karşılaştırılır.
+    Deneme saymaz. Kayıt okunamazsa (ör. CLI'ın korumalı alanı) False: onay Telegram'dan ya da `--kod` ile gelir."""
+    p = _yol(root, a)
+    d = _oku(p)
+    if d is None or d.get("bitis", 0) < time.time():
+        return False
+    if d.get("kullanici_teyit") is True:
+        return True
+    adaylar = {s for m in kullanici_metinleri(str(d.get("host") or ""), str(d.get("oturum") or ""),
+                                               float(d.get("verildi", 0))) for s in _DORT_HANE.findall(m)}
+    for s in sorted(adaylar)[:50]:
+        if hmac.compare_digest(_ozet(str(d.get("tuz", "")), s), str(d.get("ozet", ""))):
+            d["kullanici_teyit"] = True
+            _yaz(p, d)
+            return True
+    return False
+
+
+def bekle_tur(root: Path, a: str, sure: float | None = None) -> str:
+    """Tek bekleme turu: `onayli` (Telegram ya da kullanıcının yazdığı kod), `kapali` (istek yok: kodla tamamlandı,
+    iptal ya da süresi doldu) ya da `bekliyor` (tur bitti, onay yok; ajan aynı komutu yeniden çalıştırır)."""
+    son = time.monotonic() + max(0.0, BEKLE_TUR if sure is None else sure)
+    sonraki_okuma = 0.0
+    while True:
+        d = oku(root, a)
+        if d is None or d.get("bitis", 0) < time.time():
+            return "kapali"
+        if d.get("telegram_onay") is True or d.get("kullanici_teyit") is True:
+            return "onayli"
+        simdi = time.monotonic()
+        if simdi >= sonraki_okuma:
+            sonraki_okuma = simdi + 2.0
+            if yazilan_kod(root, a):
+                return "onayli"
+        if simdi >= son:
+            return "bekliyor"
+        time.sleep(min(1.0, max(0.05, son - simdi)))
 
 
 def telegram_onayla(root: Path, a: str) -> bool:
