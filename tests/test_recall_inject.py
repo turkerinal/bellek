@@ -271,7 +271,8 @@ class RulesBeforeHistory(VaultCase):
                 self.assertLessEqual(sec["Son oturumlar"]["returned"], 1, f"tercih düşerken eski oturum ({budget})")
         self.assertGreater(squeezed, 0, "sınama en az bir sıkışık bütçe görmeli")
         # Bol bütçede geçmiş yine tam gelir (yalnız öncelik değişti, tavan değil).
-        big = inject.build_card(self.root, "global", budget=20000)
+        # Kart sadeleştirme: `card_history_max_days` geçmişi yaşla da süzer; bu sınama yalnız bütçeyi ölçer.
+        big = inject.build_card(self.root, "global", budget=20000, now="2026-01-20T00:00:00Z")
         self.assertEqual(big.sections["Kullanıcı ve tercihler"]["omitted"], 0)
         self.assertGreater(big.sections["Son kararlar"]["returned"], 1)
         self.assertTrue(set(prefs) <= {i for i, _ in big.items})
