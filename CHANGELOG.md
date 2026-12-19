@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.113.1 — 2026-12-19
+
+Live test of 0.113.0 with all four CLIs. Results:
+
+- **One-shot handoffs:** all 12 directions worked (each of the 4 CLIs to each of the other 3, 4–12 s each).
+- **Swarm from Claude Code** (`--to hepsi --tur 2 --hakem codex`): 3/3 agents finished both rounds. The Codex judge
+  checked AGENTS.md itself and corrected one agent's wrong critique of the others.
+- **Swarms from Codex, OpenCode and agy at the same time** (9 child CLIs at once): all 3/3. There were no lock
+  errors and no lost records, and `doctor` stayed clean.
+- **Codex sandbox escape attempt:** the allowed `devret` command with `&& touch ~/file` appended stayed in the
+  sandbox, and the file was not created.
+
+Fix:
+
+- **OpenCode 2.6.x model name:** the session export now carries the model on its messages, not in `info`. The
+  model that ran is read from either place again; it was shown as `?`.
+
 ## 0.113.0 — 2026-12-19
 
 All four CLIs (Claude Code, OpenCode, agy, Codex) can now hand work to each other, one at a time or as a swarm.

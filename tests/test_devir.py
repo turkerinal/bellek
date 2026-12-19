@@ -81,7 +81,10 @@ elif name == "claude":
 elif sys.argv[1:3] == ["session", "export"]:
     saved = os.environ.get("FAKE_LOG", "") + ".ocmodel"
     m = (fake_model or (open(saved, encoding="utf-8").read() if os.path.exists(saved) else "") or "prov/deepseek-v4.1-flash").split("/")
-    print(json.dumps({"info": {"model": {"providerID": m[0], "id": m[1]}}}))
+    if os.environ.get("FAKE_OC_EXPORT") == "v26":
+        print(json.dumps({"info": {"id": "ses_9"}, "messages": [{"role": "user"}, {"model": {"id": m[1], "providerID": m[0]}}]}))
+    else:
+        print(json.dumps({"info": {"model": {"providerID": m[0], "id": m[1]}}}))
 else:
     if "-m" in sys.argv:
         os.environ["FAKE_OC_MODEL"] = sys.argv[sys.argv.index("-m") + 1]
@@ -782,6 +785,13 @@ class CodexInceleme(DevirCase):
         self.assertFalse(iki[0].ok)
         self.assertIn("yanit", iki[0].text)
         self.assertEqual(self.calls(), [])
+
+class OpenCodeDisaAktarim(DevirCase):
+    def test_model_from_messages_v26(self):
+        with mock.patch.dict(os.environ, {"FAKE_OC_EXPORT": "v26", "CLAUDECODE": "1"}):
+            r = devir.run("opencode", "gorev", cwd=self.root)
+        self.assertEqual(r.extra.get("model"), "prov/deepseek-v4.1-flash")
+
 
 class SuruKacak(DevirCase):
     def test_trailing_comma_hepsi_stays_swarm(self):
