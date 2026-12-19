@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.108.0 — 2026-12-19
+
+Simplification, part 5 (S-166): a lighter approval layer.
+
+- **Shadow mode removed:** the four shell classes (secret exfiltration, irreversible deletion, sending vault content out,
+  payment) are plain rules that always apply. The per-class `shadow | enforce | off` table (`policy.json`
+  `kabuk_siniflari`), the `would_block` counter and `bellek gate --golge` are gone; all four classes had been enforced
+  since 0.95. An old `kabuk_siniflari` entry is ignored and cannot turn a class off. `--golge`/`--gun` are accepted and
+  ignored.
+- **Autonomous mode has one level:** it runs one-tap jobs without asking; PIN-level jobs (very dangerous or
+  irreversible) are always asked. The `pin` level and its Telegram notice were removed; an old `"otonom": "pin"` counts
+  as one-tap, and `otonom ac --pin` is accepted and ignored.
+- **Scratch folders:** a `tmp/` folder inside any project (not only the projects root) is free to delete, as AGENTS.md
+  says. The real path must stay under the projects root.
+
 ## 0.107.0 — 2026-12-19
 
 Simplification, part 4 (S-165): bellek works only where you open a CLI in the vault; fewer stops, fewer commands.
