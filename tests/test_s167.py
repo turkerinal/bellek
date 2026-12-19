@@ -176,7 +176,7 @@ class GenelKod(Ortam):
         self.assertNotIn(kod, str(e.exception))
         self.assertNotIn(kod, json.dumps(out.get("hookSpecificOutput", {})))
         self.assertNotIn("systemMessage", self.post())  # bir kez gösterilir, düz kod dosyadan silinir
-        self.assertNotIn(kod, "".join(p.read_text() for p in ekrankod.dizin(self.root).glob("*.json")))
+        self.assertNotIn(kod, "".join(p.read_text(encoding="utf-8") for p in ekrankod.dizin(self.root).glob("*.json")))
         with mock.patch.dict(os.environ, {"BELLEK_ONAY_KODU": kod}):
             self.assertTrue(self.sor())
         with self.assertRaises(yetki.EkranKoduGerekli):  # tek kullanımlık: yeni kod gerekir
