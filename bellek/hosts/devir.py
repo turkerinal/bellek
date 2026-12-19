@@ -252,7 +252,7 @@ def _parse_codex(stdout: str) -> tuple[str, str | None, dict]:
             err = e.get("error")
             errors.append(str(err.get("message") if isinstance(err, dict) else err or e)[:300])
     if not seen:
-        return stdout.strip(), None, {"format": "raw"}
+        return stdout.strip(), None, {"format": "raw", "errors": ["codex JSON olay üretmedi"]}
     if "tokens" not in extra and not errors:
         errors.append("codex turu tamamlanmadı (turn.completed yok)")
     if evreli and not finals and not errors:
@@ -570,7 +570,7 @@ def ikinci_tur(ilk: list[Sonuc], task: str, *, cwd: Path, timeout: int | None = 
                          {**r.extra, **{k: v for k, v in r2.extra.items() if k == "errors"}, "tur2": "başarısız"})
         if isinstance(r.extra.get("efor"), str) and r.extra["efor"].startswith("yok"):
             r2.extra["efor"] = r.extra["efor"]
-        r2.extra["tur2"] = "tamam"
+        r2.extra["tur2"] = "tamam" if r2.session in (None, r.session) else f"tamam (yeni oturum {r2.session})"
         r2.seconds += r.seconds
         return r2
 

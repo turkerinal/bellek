@@ -32,6 +32,12 @@ Each row below represents a bypass **family** (not individual spellings) and map
 ## Architectural boundaries (not per-command shell patterns)
 
 - **Hosts without blocking PreToolUse hooks:** Hermes does not enforce PreToolUse denials (S-46); vault integrity there relies on S-43 turn-end tamper detection and git history.
+- **Codex → other CLI handoff runs outside Codex's sandbox (0.113.0):** `.codex/rules/bellek.rules` lets only
+  `<vault>/bellek devret --mode oku …` (absolute launcher path, mode first, given once) run without a question, because the
+  other CLI needs network and its own home directory. Closed in the engine: a repeated `--mode`, `--review --test`,
+  and any working directory other than the vault root are refused when the caller is Codex; `--mode yaz` stays in
+  Codex's sandbox. Residual: the child CLI still reads the vault-root host configs (protected by the gate, not by the
+  OS) and runs with its own read-only mode, which is the CLI's guarantee, not bellek's.
 - **Parser crash fail-open:** uncaught exceptions inside `shellgate.write_targets` fail open in `bellek/hosts/hook.py` and increment `failopen_total` (direct Edit/Write tools remain fail-closed per D7).
 - **`.git/` internals:** files under `.git/` (such as `.git/hooks/pre-commit` or `.git/config`) are untracked by `git status`, so S-43 `stop_scan` does not list them; `bellek doctor` reports executable hooks and dangerous local config via `vcs.repo_exec_hazards`, and bellek's own git calls isolate themselves with `vcs.SAFE_CFG`.
 

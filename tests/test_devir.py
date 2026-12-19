@@ -750,7 +750,15 @@ class CodexInceleme(DevirCase):
 
     def test_continue_line_keeps_mode(self):
         r = self.cli("devret", "--to", "codex", "--json", "x")
-        self.assertTrue(json.loads(r.stdout)["continue"].startswith("./bellek devret --mode oku --to codex --devam"))
+        self.assertTrue(json.loads(r.stdout)["continue"].startswith(
+            f"{self.root / 'bellek'} devret --mode oku --to codex --devam"))
+
+    def test_codex_raw_output_is_failure(self):
+        cp = subprocess.CompletedProcess([], 0, "yalnız uyarı\n", "")
+        with mock.patch.object(devir, "_run_group", return_value=cp):
+            r = devir.run("codex", "gorev", cwd=self.root)
+        self.assertFalse(r.ok)
+        self.assertIn("JSON", r.text)
 
     def test_codex_caller_only_from_vault_root(self):
         disari = self.tmp / "baska"
