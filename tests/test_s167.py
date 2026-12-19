@@ -93,7 +93,7 @@ class KapiKodu(Kayitli):
                 self.assertEqual(self.calistir(kod), 0)
 
     def test_model_kodu_bilse_de_kullanici_yazmadan_calismaz(self):
-        for host in ("claude", "opencode"):
+        for host in ("claude", "opencode", "agy", "codex"):
             with self.subTest(host=host):
                 kod = self.kod(self.pre(host=host))
                 if host == "opencode":
@@ -265,6 +265,19 @@ class KorumaliAlan(Kayitli):
             with self.sandbox(), mock.patch.dict(os.environ, {"BELLEK_ONAY_KODU": kod}):
                 self.assertTrue(yetki.ask_consent("bellek — otonom mod", "otonom modu aç", timeout=1, root=self.root,
                                                   baglam={"tur": "otonom", "duzey": "pin"}))
+
+
+class HostTanima(Ortam):
+    def test_ortam_hostu_her_cli(self):
+        temiz = {k: "" for k in ("CLAUDECODE", "OPENCODE", "CODEX_THREAD_ID", "CODEX_SANDBOX",
+                                 "ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_AGENT")}
+        for env, beklenen in (({"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "c1"}, ("claude", "c1")),
+                              ({"OPENCODE": "1"}, ("opencode", "")),
+                              ({"CODEX_THREAD_ID": "t1"}, ("codex", "t1")),
+                              ({"ANTIGRAVITY_CONVERSATION_ID": "a1"}, ("agy", "a1"))):
+            with self.subTest(env=env), mock.patch.dict(os.environ, {**temiz, **env}):
+                self.assertEqual(ekrankod.ortam_hostu(), beklenen)
+        self.assertEqual(ekrankod.KOD_HOSTLARI, frozenset({"claude", "opencode", "agy", "codex"}))
 
 
 class Terminal(Ortam):

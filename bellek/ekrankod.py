@@ -163,7 +163,7 @@ def _opencode_yazdi(oturum: str, kod: str, verildi: float) -> bool:
 
 KAYITLAR = {
     "claude": lambda o, k, v: _jsonl_yazdi(_claude_gecmis(), "display", "timestamp", 1, "sessionId", o, k, v),
-    "agy": lambda o, k, v: _jsonl_yazdi(_agy_gecmis(), "display", "timestamp", 1, "", "", k, v),
+    "agy": lambda o, k, v: _jsonl_yazdi(_agy_gecmis(), "display", "timestamp", 1, "conversationId", o, k, v),
     "codex": lambda o, k, v: _jsonl_yazdi(_codex_gecmis(), "text", "ts", 1000, "session_id", o, k, v),
     "opencode": _opencode_yazdi,
 }
@@ -187,8 +187,9 @@ def ortam_hostu() -> tuple[str | None, str]:
         return "opencode", ""
     if os.environ.get("CODEX_THREAD_ID") or os.environ.get("CODEX_SANDBOX"):
         return "codex", os.environ.get("CODEX_THREAD_ID", "")
-    if os.environ.get("GEMINI_CLI") or os.environ.get("ANTIGRAVITY_AGENT"):
-        return "agy", ""
+    if os.environ.get("ANTIGRAVITY_CONVERSATION_ID") or os.environ.get("ANTIGRAVITY_AGENT"):
+        # agy'nin kabuğunda ANTIGRAVITY_CONVERSATION_ID vardır (canlı gözlem, agy 1.5.14; `devir.py`).
+        return "agy", os.environ.get("ANTIGRAVITY_CONVERSATION_ID", "")
     return None, ""
 
 
