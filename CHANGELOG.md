@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.111.3 — 2026-12-19
+
+- **Vault sync no longer stops when `log/counters.jsonl` passes 1 MiB.** Every version of the file went over the
+  privacy scan's 1 MiB per-blob cap, the scan stayed partial and the automatic sync refused to push (26 failures in a
+  row, measured; no secret was found). For append-only logs (`log/*.jsonl`) the scan now reads the largest outgoing
+  version under its own cap (`gizlilik_max_log_bytes`, 16 MiB) and skips older versions only after checking that each
+  one is a byte prefix of it; a rewritten older version is still scanned, or the scan stays partial.
+
 ## 0.111.2 — 2026-12-19
 
 - One approval standard for every CLI, checked side by side: agy now binds the code to its conversation
