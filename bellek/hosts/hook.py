@@ -836,18 +836,23 @@ def _ekran_kodu(host: str, root: Path, payload: dict, out: str) -> str:
         print(f"bellek: ekran kodu üretilemedi: {type(e).__name__}: {e}", file=sys.stderr)
         return out
     import shlex
-    tek = not re.search(r"[;|&<>$`\n]", h["betik"])
-    komut = (h["betik"] if tek and len(h["betik"]) < 300 and secretscan.redact(h["betik"], level="tam") == h["betik"]
-             else "<the same command; quote a compound one as a single argument>")
+    # Birebir kopyalanacak biçim: betik TEK argüman (anahtar kapının gördüğü metne bağlıdır; sözcüklere bölünürse eşleşmez).
+    komut = (shlex.quote(h["betik"]) if len(h["betik"]) < 1500 and secretscan.redact(h["betik"], level="tam") == h["betik"]
+             else "<the exact same command text, as ONE single-quoted argument>")
     eski = json.loads(out).get("hookSpecificOutput", {}).get("permissionDecisionReason", "")
     ek = eski.split("do NOT retry it another way.", 1)[1].strip() if "do NOT retry it another way." in eski else ""
     gerekce = "; ".join(h["nedenler"])[:300]
+    bl = shlex.quote(str(Path(root) / 'bellek'))
     reason = (f"bellek gate: blocked. This command needs the user's approval (level: {duzey.ADLAR[h['duzey']]}; {gerekce}). "
               "The user now sees a 4-digit approval code on their screen; you cannot see it"
-              + (" (it is also on Telegram)" if telegram else "") + ". Ask the user for the code and END YOUR TURN. "
-              f"When they give it, run from the same folder: `{shlex.quote(str(Path(root) / 'bellek'))} iste --kod <CODE> "
+              + (" (it is also on Telegram)" if telegram else "") + ". "
+              + (f"FIRST start this in the background (it runs the command as soon as the user approves on Telegram "
+                 f"and wakes you): `{bl} iste --onay-bekle --neden \"<why, one sentence>\" -- {komut}`. Then "
+                 if telegram else "")
+              + "Ask the user for the code and END YOUR TURN. "
+              f"When they give it, run from the same folder: `{bl} iste --kod <CODE> "
               f"--neden \"<why, one sentence>\" -- {komut}`."
-              + (" If the user says they approved on Telegram, run the same command without --kod." if telegram else "")
+              + (" If the background run already finished, do not run it again." if telegram else "")
               + " The code is valid for 10 minutes; 3 wrong codes cancel it. Never guess the code and do NOT retry the "
                 "command another way." + (" " + ek if ek else ""))
     goster = secretscan.redact(h["betik"], level="tam", replacement="[GİZLİ]")
