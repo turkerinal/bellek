@@ -2950,6 +2950,18 @@ def cmd_devret(args) -> int:
     return 0 if res.ok else 1
 
 
+class _TekSecenek(argparse.Action):
+    """Seçenek bir kez verilir. `devret --mode`: Codex'in komut kuralı öneki (`devret --mode oku`) sorusuz geçirir;
+    argparse tekrarda sonuncuyu alırdı, `--mode oku --mode yaz` (ya da `--mod=yaz`) yazma yetkisine dönerdi
+    (Codex incelemesi, 2026-12-19)."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, "_tek_" + self.dest, False):
+            parser.error(f"{option_string} bir kez verilir")
+        setattr(namespace, "_tek_" + self.dest, True)
+        setattr(namespace, self.dest, values)
+
+
 def _suru_modelleri(spec: str | None, targets: list[str]) -> dict:
     """Sürüde `--model`: hedef başına `claude=haiku,codex=gpt-…`; tek değer ancak tek hedefe anlamlıdır."""
     if not spec:
@@ -4578,7 +4590,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("gorev", nargs="*", help="görev metni (gereken bağlamı içersin); --review'da tanım (spec)")
     s.add_argument("--model", help="claude: sonnet/opus/…; opencode: sağlayıcı/model; agy: model kimliği (`agy models`); "
                                    "codex: gpt-…; sürüde hedef başına: claude=haiku,codex=gpt-6.3-astra")
-    s.add_argument("--mode", choices=("oku", "yaz"), default="oku",
+    s.add_argument("--mode", choices=("oku", "yaz"), default="oku", action=_TekSecenek,
                    help="oku (varsayılan): salt okunur, yalnız okuma/arama araçları; Bash dahil yazabilen araç ve MCP "
                         "yok (agy: plan modu); yaz: başsız geniş yetkiyle düzenler ve komut çalıştırır (claude acceptEdits, "
                         "opencode --auto, agy Auto; agy her zaman --sandbox)")

@@ -221,6 +221,7 @@ def _parse_codex(stdout: str) -> tuple[str, str | None, dict]:
     sid = None
     finals: list[str] = []
     texts: list[str] = []
+    evreli = False
     errors: list[str] = []
     extra: dict = {}
     seen = False
@@ -238,6 +239,7 @@ def _parse_codex(stdout: str) -> tuple[str, str | None, dict]:
         elif t == "item.completed" and isinstance(e.get("item"), dict):
             it = e["item"]
             if it.get("type") == "agent_message" and isinstance(it.get("text"), str) and it["text"].strip():
+                evreli = evreli or "phase" in it
                 (finals if it.get("phase") == "final_answer" else texts).append(it["text"])
             elif it.get("type") == "command_execution":
                 extra["commands"] = extra.get("commands", 0) + 1
@@ -253,6 +255,9 @@ def _parse_codex(stdout: str) -> tuple[str, str | None, dict]:
         return stdout.strip(), None, {"format": "raw"}
     if "tokens" not in extra and not errors:
         errors.append("codex turu tamamlanmadı (turn.completed yok)")
+    if evreli and not finals and not errors:
+        # Ara not (commentary) nihai yanıt değildir: sessizce başarı sayılmaz.
+        errors.append("codex nihai yanıt vermedi (yalnız ara not)")
     if errors:
         extra["errors"] = errors
     return "\n".join(finals or texts[-1:]).strip(), sid, extra
@@ -419,7 +424,7 @@ def run(to: str, task: str, *, cwd: Path, model: str | None = None, mode: str = 
         actual = opencode_model(sid, cwd, child_env(source))
         if actual:
             extra["model"] = actual
-    if to == "codex" and sid:
+    if to == "codex" and sid and p.returncode == 0:
         # Ölçüm: çalışan model/efor/korumalı alan oturum dosyasından. Korumalı alan moda uymuyorsa (ör. `yaz` oturumu
         # `oku` ile sürdürüldü ama daralmadı) sonuç başarısız sayılır: salt okunur söz verilip yazabilen ajan olmaz.
         oz = codex_oturum(sid)
@@ -432,6 +437,11 @@ def run(to: str, task: str, *, cwd: Path, model: str | None = None, mode: str = 
             if oz["sandbox"] != CODEX_SANDBOX[mode]:
                 extra.setdefault("errors", []).append(
                     f"codex korumalı alanı {oz['sandbox']}, istenen {CODEX_SANDBOX[mode]}")
+        elif resume:
+            # Sürdürülen oturumda korumalı alan ölçülemezse güvenilmez: önceki tur başka modda açılmış olabilir.
+            extra.setdefault("errors", []).append("codex korumalı alanı ölçülemedi (oturum dosyası yok)")
+        else:
+            extra["sandbox"] = "ölçülemedi"
     if to == "agy" and model and p.returncode == 0 and not extra.get("errors"):
         # agy JSON çıktısı çalışan modeli taşımaz; `--model` geçersizse agy hata verir (çıkış ≠ 0).
         extra["model"] = model
@@ -561,4 +571,4 @@ def hakem(to: str, sonuclar: list[Sonuc], task: str, *, cwd: Path, timeout: int 
              "reason (check the files yourself when you can), (3) the final answer. Mark anything unverified.\n\n"
              f"Task:\n{task.strip()}\n\nAnswers:\n{_yanitlar(sonuclar)}")
     return run(to, task, cwd=cwd, model=model, mode="oku", timeout=timeout, prompt=istem, allow_self=True,
-               efor=None if to == "opencode" and not model else efor)
+               fresh=True, efor=None if to == "opencode" and not model else efor)
