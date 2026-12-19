@@ -87,12 +87,18 @@ def kill_tree(proc: subprocess.Popen) -> None:
             pass
 
 
-def run_group(cmd, cwd, env, timeout):
+def run_group(cmd, cwd, env, timeout, on_start=None):
     """subprocess.run gibi, ama çocuk kendi süreç grubunda/ağacında: zaman aşımında bütün ağaç (araç/MCP torunları)
-    öldürülür. Öldürmeden sonraki okuma da sınırlıdır: ağaçtan kaçan bir torun boruyu tutsa da süresiz beklenmez."""
+    öldürülür. Öldürmeden sonraki okuma da sınırlıdır: ağaçtan kaçan bir torun boruyu tutsa da süresiz beklenmez.
+    `on_start(pid)`: süreç başlayınca çağrılır (devir iş kaydı durdurulabilsin diye; POSIX'te pid = süreç grubu)."""
     kw = {} if _NT else {"start_new_session": True}
     proc = subprocess.Popen(cmd, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", **kw)
+    if on_start is not None:
+        try:
+            on_start(proc.pid)
+        except Exception:  # noqa: BLE001 — durum kaydı devri bozmaz; kayıt yazılamazsa devir yine çalışır
+            pass
     try:
         out, err = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired as e:

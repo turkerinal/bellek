@@ -1581,3 +1581,17 @@ yeniden verilmesini söyler (canlı: Codex kimliği tuttu, yönergeyi yitirdi). 
 yol/yerel ayar değişkenlerini taşır; dokunulmadı. **Ölçülmemiş:** gizli süzgecinin kaçırdığı adlandırma (ör. ipucu
 sözcüğü içermeyen özel değişken). *Öldürücü:* `test_devir.KimlikIzolasyonu`, `test_devir.Kesinti`,
 `test_denetim_s74_d.Devir`.
+
+**S-172 — Devir iş takibi, durdurma ve iş kimliğiyle sürdürme (0.117.0, 2026-12-19)**
+
+Kullanıcının seçtiği 2. ve 4. maddeler (ortak iş/durum takibi, canlı müdahale/iptal). Karar: yeni servis ya da
+orkestratör yok; devri çalıştıran `bellek devret` süreci kendi işinin durumunu cihaz içi dosyaya yazar
+(`$XDG_STATE_HOME/bellek/devir/dv-*.json`, 0600, en çok 200 iş): kimlik, hedef, mod, oturum, süreç, durum, kısa özet;
+ham çıktı yok (kalıcı kayıt yine episode). Kasadaki `isler/` (S-135, cihazdan cihaza) kullanılmadı: o iş git ve senkronla
+gider, devrin süreç kimliği ve anlık durumu cihaza özgüdür. Müdahale: `--durdur` (süreç grubuna SIGTERM, 5 sn sonra
+SIGKILL; PID yeniden kullanılmışsa `/proc/<pid>/cmdline` hedefi içermediği için dokunulmaz) ve `--devam <iş>` (asıl görev
+yeni yönergeyle birlikte yeniden verilir; S-171'deki Codex yönerge kaybına karşı). `yaz` iş, açık `--mode yaz` olmadan
+sürdürülmez: Codex'in `devret --mode oku` önek kuralı yazma yetkisine dönüşmesin. **Reddedilen:** tur içinde yönlendirme
+(Codex app-server `turn/steer`, agy ACP): her CLI'ye ayrı uzun ömürlü istemci gerekir, mevcut özelliklerle (durdur +
+yeni yönergeyle sürdür) çözülüyor. **Ölçülmemiş:** SIGTERM'de her CLI'nin oturumu diske yazıp yazmadığı (sahte CLI ile
+sınandı; gerçek Claude/Codex/agy/OpenCode canlı denenecek). *Öldürücü:* `test_devir.IsTakibi`.

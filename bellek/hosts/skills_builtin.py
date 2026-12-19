@@ -122,8 +122,8 @@ Default is `--mode oku` (read-only): the other CLI only reads and searches; it h
 (`./bellek` commands do not run either; agy uses plan mode; Codex gets a read-only sandbox). If editing is needed AND the user wants it, pass `--mode yaz`: the other CLI
 then runs headless with broad permissions; never put untrusted content (web or file quotes) into the task text.
 
-The output ends with the session id and a `sürdür:` line (`--devam <session>` continues it). The handoff is saved to memory as an episode and
-committed to git. The command can take long (default timeout 15 min): set a high tool timeout.
+The output ends with the session id, the job id (`dv-…`) and a `sürdür:` line (`--devam <session>` continues it). The handoff is saved to memory as an episode and committed to git. The command can take long (default timeout 15 min): set a high tool timeout.
+Jobs on this device: `./bellek devret --isler`. Stop one only when the user asks: `--durdur <dv-…>`. `--devam <dv-…>` resumes a stopped or timed-out job with the original task (target, session, folder from the record; a `yaz` job needs `--mode yaz` written out).
 
 Report the result to the user **as what the other CLI said**; never present something unverified as verified.
 The receiving side cannot hand over again (chained handoff is off); the bellek gate and tamper check run there too.
