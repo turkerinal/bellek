@@ -105,7 +105,6 @@ itself; write for it only the TASK and the concrete context it needs (file paths
     ./bellek devret --mode oku --to agy --model <model id> "<task>"  # Antigravity CLI (Gemini); always --sandbox
     ./bellek devret --mode yaz --to claude "<task>"         # may edit files and run commands
     ./bellek devret --mode oku --to hepsi --tur 2 --hakem codex "<task>"     # swarm: all other CLIs in parallel
-    ./bellek devret --review --to claude -d <project> --spec <file> --test "<test command>"   # fresh-context code review
 
 Swarm: `--to hepsi` (every installed CLI except you) or `--to claude,codex`. Read-only only. `--tur 2`: each agent sees
 the others' answers and corrects its own (about twice the calls). `--hakem <cli>`: one fresh read-only session merges
