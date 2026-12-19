@@ -205,6 +205,7 @@ def _ac_anahtar(root: Path, a: str, duzey: str, baslik: str, metin: str, betik: 
     simdi = time.time() if simdi is None else simdi
     kod = f"{secrets.randbelow(10000):04d}"
     tuz = secrets.token_hex(16)
+    _yol(root, a).with_suffix(".bitti").unlink(missing_ok=True)
     _yaz(_yol(root, a), {"anahtar": a, "duzey": duzey, "bitis": simdi + OMUR, "deneme": 0, "tuz": tuz,
                          "ozet": _ozet(tuz, kod), "telegram_onay": False, "baslik": baslik, "metin": metin,
                          "betik": betik[:2000], "cwd": cwd, "host": host, "oturum": oturum, "verildi": simdi})
@@ -229,11 +230,39 @@ def genel_ac(root: Path, a: str, duzey: str, baslik: str, metin: str, host: str,
     return _ac_anahtar(root, a, duzey, baslik, metin, baslik, "", host, oturum, simdi)
 
 
+def _tamamla(p: Path, simdi: float) -> None:
+    """İstek tüketilir; anahtar `OMUR` boyunca "tamamlandı" diye hatırlanır (`<anahtar>.bitti`, içerik yalnız zaman):
+    bekleme turu onayı yakalayıp komutu çalıştırdıktan sonra gelen `--kod`/`--onay-bekle` çağrısı "bekleyen istek yok,
+    doğrudan çalıştır" yerine "zaten yapıldı" alır (canlı gözlem 2026-12-19: Codex ve OpenCode ikinci kez çağırdı)."""
+    p.unlink(missing_ok=True)
+    try:
+        p.with_suffix(".bitti").write_text(f"{simdi:.0f}\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def tamamlandi(root: Path, a: str, simdi: float | None = None) -> bool:
+    """Bu istek son `OMUR` saniye içinde onaylanıp tüketildi mi?"""
+    simdi = time.time() if simdi is None else simdi
+    try:
+        t = float(_yol(root, a).with_suffix(".bitti").read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return False
+    return simdi - t <= OMUR
+
+
 def _temizle(root: Path, simdi: float) -> None:
     try:
         for p in dizin(root).glob("*.json"):
             d = _oku(p)
             if d is None or d.get("bitis", 0) < simdi:
+                p.unlink(missing_ok=True)
+        for p in dizin(root).glob("*.bitti"):
+            try:
+                eski = simdi - float(p.read_text(encoding="utf-8").strip()) > OMUR
+            except (OSError, ValueError):
+                eski = True
+            if eski:
                 p.unlink(missing_ok=True)
     except OSError:
         pass
@@ -258,7 +287,7 @@ def dogrula_anahtar(root: Path, a: str, kod: str | None, simdi: float | None = N
         p.unlink(missing_ok=True)
         return "yok"
     if d.get("telegram_onay") is True or (kod is None and d.get("kullanici_teyit") is True):
-        p.unlink(missing_ok=True)  # Telegram ya da kullanıcının kendi mesajında yazdığı doğru kod (bekleme turu, kanca)
+        _tamamla(p, simdi)  # Telegram ya da kullanıcının kendi mesajında yazdığı doğru kod (bekleme turu, kanca)
         return "tamam"
     if kod is None:
         return "bekliyor"
@@ -267,7 +296,7 @@ def dogrula_anahtar(root: Path, a: str, kod: str | None, simdi: float | None = N
     if len(girilen) == 4 and girilen.isdigit() and hmac.compare_digest(_ozet(d["tuz"], girilen), d["ozet"]):
         if d.get("kullanici_teyit") is True or kullanici_yazdi(
                 str(d.get("host") or ""), str(d.get("oturum") or ""), girilen, float(d.get("verildi", 0))):
-            p.unlink(missing_ok=True)
+            _tamamla(p, simdi)
             return "tamam"
         sonuc = "yazilmadi"
     d["deneme"] = int(d.get("deneme", 0)) + 1
@@ -312,7 +341,8 @@ BEKLE_TUR = 50.0  # tek bekleme turu (sn): her CLI'ın komut süre sınırının
 def bekleme_yonergesi(kod: str, ne: str, telegram: bool, bekle: str, kodla: str, cikis: str = "") -> str:
     """S-167 ek 6: BÜTÜN CLI'larda aynı onay yönergesi. Arka plan bildirimine dayanmaz (Codex'te yok): ajan bekleme
     turunu ön planda tekrarlar; Telegram onayı ya da kullanıcının sohbete yazdığı kod gelince komut çalışır."""
-    return (f"FIRST tell the user, in a message: {ne}, and that to approve they must TYPE the code {kod} themselves "
+    return (f"FIRST write to the user, as visible reply text (not only in your thinking) BEFORE you start waiting: "
+            f"{ne}, and that to approve they must TYPE the code {kod} themselves "
             "in the chat" + (" or approve on Telegram" if telegram else "") + ". The engine accepts the code only "
             "if it appears in the user's own message; you typing or running it yourself approves nothing. THEN, in "
             f"the same turn, wait for the approval: run {bekle} in the foreground. One run waits up to 50 seconds: "
