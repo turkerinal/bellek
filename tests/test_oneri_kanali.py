@@ -15,7 +15,7 @@ from unittest import mock
 from bellek import audit, cli, index, night, shellgate, yetki
 from bellek.hosts import hook
 
-from .helpers import NOW, ONAY_ANI, VaultCase, draft
+from .helpers import NOW, ONAY_ANI, VaultCase, draft, merge_proposal
 
 BASE = "Sunucu yedeği her gece saat ikide restic ile alınır ve doğrulanır."
 MID = "Sunucu yedeği her gece restic ile alınır."  # Jaccard 0,625: orta kademe → öneri
@@ -30,8 +30,8 @@ class ProposalChannel(VaultCase):
     def setUp(self):
         super().setUp()
         self.a = self.w(draft(BASE))[0].id
-        self.w(draft(MID, source={"type": "tool", "ref": "baska"}), now="2026-11-12T13:00:00Z")
-        night.run(self.root, "2026-11-12T14:00:00Z")
+        b = self.w(draft(MID, source={"type": "tool", "ref": "baska"}), now="2026-11-12T13:00:00Z")[0].id
+        merge_proposal(self.root, self.a, b)  # S-177: gece turu artık merge önerisi üretmez
         (meta, _), = night.list_proposals(self.root)
         self.pid = meta["id"]
         self.ancestor = None

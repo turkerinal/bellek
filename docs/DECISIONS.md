@@ -1659,3 +1659,20 @@ taşımayan `pano` nesnesi eklenir. Hash'ler diskte kalır, yalnız varsayılan 
 `--json` korur). OpenChamber ayar mantığı `bellek/ekler/openchamber/` altına taşındı; klasör yoksa çekirdek tam
 çalışır, ek kod yalnız güvenilir motorla gelir. Yardım: komutlar gruplanır, hiçbiri kaldırılmaz ya da yeniden
 adlandırılmaz. *Öldürücü:* `test_kart_sade`, `test_pano`, `test_show_multi`, `test_openchamber_ek`, `test_cli_yardim`.
+
+**S-177 — Kayıt bakımı onay beklemez: çelişen ya da eskimiş kayıt iki modelin kararıyla arşivlenir (0.122.0, 2026-12-20)**
+
+Kullanıcı isteği: birleştirme ve çelişki çözümü onay beklemeden yapılsın, mümkün olan her iş otomatik olsun. Canlı ölçüm
+(kasa açıldığından beri): gece turu kendiliğinden 4 kayıt arşivledi, ajan elle 228; LLM denetiminin 42 kararından 7'si
+"çelişki" çıktı ve kural gereği yalnız bekletildi, ne öneriye ne karta düştü; orta bant `merge` önerileri onay bekledi.
+Karar: (1) LLM denetiminde iki model de `celiski` derse (yeni kayıt eskisini geçersiz kılıyor: değer, durum, sürüm ya da
+seçim farklı) eski kayıt `archive_conflict` ile, `reason_code=celiski_yeni:<geçerli kayıt>` ve `authored_by=night`
+olarak arşivlenir; kapı (`gate_check`), olasılık eşiği (`llm_min_prob`), gece çağrı tavanı ve `restore` aynen geçerli.
+(2) Yetki: kullanıcının kendi kaydı ajan notuyla geçersiz kılınmaz; o çiftte çelişen ajan notu arşivlenir. (3) Orta bant
+(S-66, `dup_review_jaccard`) artık insan onaylı öneri üretmez; bu çiftler zaten LLM adayıdır (`llm_candidate_jaccard`
+daha düşük). Eski açık `dup-review-*` önerileri kayıtlara dokunmadan `.expired/`'a taşınır; elle yazılmış `merge`
+önerisi `proposals approve` ile uygulanabilir. (4) Önbellek kuralı sürümlenir (`LLM_KURAL=2`): eski kuralla bekletilen
+çiftler bir kez yeniden sorulur. Risk (ölçülmedi): S-67 ölçümünde karar modelinin 3 hatası "farklı→çelişki" yönündeydi,
+o zaman güvenli yöndü; şimdi arşivletebilir. Karşı önlem ikinci modelin bağımsız `celiski` onayı ve geri alınabilirlik;
+canlıda yanlış arşiv sayımı gerekir. LLM yoksa hiçbir kayıt değişmez. *Öldürücü:* `test_llm_night` (`Judge`, `NightLLM`),
+`test_similar.NightTiers`.

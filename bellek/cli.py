@@ -1329,8 +1329,9 @@ def _night_llm(args, root: Path, now: str) -> int:
                 res = {"asked": 0, "archived": [], "errors": [], "skipped": "", "bakim": True}
             else:
                 res = night.run_llm(root, now, dry_run=args.dry_run)
-                if res["archived"]:
-                    _autocommit(root, now, f"bellek: llm denetimi ({now[:10]}): {len(res['archived'])} yinelenen arşivlendi")
+                if res["archived"] or res.get("superseded"):
+                    _autocommit(root, now, f"bellek: llm denetimi ({now[:10]}): {len(res['archived'])} yinelenen, "
+                                           f"{len(res.get('superseded') or ())} çelişen/eskimiş arşivlendi")
             # S-125: doktor bakımına pay ayrılır — kart bakımı ortak bütçeyi tüketip doktoru aç bırakmasın.
             budget.reserve(C.get("doktor_cagri_payi"))
             # S-86: kart bakımı — kartta yer bulamayan kayıtları sohbet modeliyle arşivler ya da proje kapsamına taşır.
@@ -1382,6 +1383,7 @@ def _night_llm(args, root: Path, now: str) -> int:
         gece.record_run(root, now, ok=ok, error=err_msg, bakim=bakim, detail={
             "llm_asked": res.get("asked", 0),
             "llm_archived": len(res.get("archived") or ()),
+            "llm_superseded": len(res.get("superseded") or ()),
             "llm_errors": len(res.get("errors") or ()),
             "kart_asked": kart.get("asked", 0),
             "kart_archived": len(kart.get("archived") or ()),
@@ -1580,7 +1582,7 @@ def cmd_gece(args) -> int:
             if not run.get("ts"):
                 continue
             if run.get("ok"):
-                lines.append(f"  {label}: {run.get('ts')} · tamam (arşiv {run.get('llm_archived', 0) + run.get('kart_archived', 0)}, "
+                lines.append(f"  {label}: {run.get('ts')} · tamam (arşiv {run.get('llm_archived', 0) + run.get('llm_superseded', 0) + run.get('kart_archived', 0)}, "
                              f"taşınan {run.get('kart_rescoped', 0)}, konu {run.get('kart_konu', 0)})")
             else:
                 lines.append(f"  {label}: {run.get('ts')} · HATA ({run.get('error') or 'bilinmiyor'})")

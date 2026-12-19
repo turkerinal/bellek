@@ -23,7 +23,7 @@ vault/
 | `inject.py` | session card (including derived pending-attention notice from `.index/dikkat.json` + `proposals/*.md`, turned off with `"dikkat": false` in `prefs.json`) + per-turn recall, budget and accounting | know host APIs |
 | `kartozet.py` | derived card lines that merge related user rules (`.index/kart-ozet.json`), verified; a rule that still does not fit comes with the first message | change records |
 | `gate.py` | four axes, fail-closed, `policy_sha256` | write files |
-| `night.py` | deterministic proposals + gated application + TTL | silently resolve contradictions |
+| `night.py` | deterministic proposals + gated application + TTL; reversible archiving on the agreement of two models in the LLM review | resolve a contradiction with one model or without an audit record |
 | `skill.py` | skill validator, derived SKILL.md | write to protected paths |
 | `doctor.py` | orphans, contradictions, index, source rot, counters | repair authored files |
 | `backup.py` | manifested backup + canary restore | count a backup as "existing" |

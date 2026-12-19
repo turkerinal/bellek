@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.122.0 — 2026-12-20
+
+- The nightly LLM review now resolves contradictions by itself. When both models say a newer record overrides an older one
+  (different value, state, version or choice), the older record is archived (`celiski_yeni:<kept id>`, `authored_by=night`,
+  undo with `bellek restore <id>`). A user's own record is never overridden by an agent note; in that case the conflicting
+  agent note is archived. Disagreement, low confidence or an error changes nothing.
+- The mid-band similarity tier no longer leaves `merge` proposals waiting for approval; those pairs go to the LLM review.
+  Old open `dup-review-*` proposals are closed without touching any record.
+- Pairs held as "conflict" under the old rule are asked once more.
+
 ## 0.121.0 — 2026-12-19
 
 - `bellek --help` groups the commands and is about 1 KB instead of 6 KB: daily commands have a one-line description,
