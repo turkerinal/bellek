@@ -172,13 +172,17 @@ class Kart(VaultCase):
         self.assertIn("Başka cihazın işi", lines[0])  # vade sırası, işaret yok
         self.assertNotIn("device", bugun)
 
-    def test_dalli_bu_cihaz_once_baskasi_isaretli_sonda(self):
+    def test_dalli_bu_cihaz_once_baskasi_kartta_yok(self):
+        # Kart sadeleştirme: başka cihaza bırakılan iş (vadesi geçmiş olsa da) kartta yer tutmaz; yalnız sayılır.
         with sahte_cihaz():
-            lines = self.isler(self.card())
+            text = self.card()
+        lines = self.isler(text)
         self.assertIn(f"{inject.FOR_THIS_DEVICE} Bu cihazın işi", lines[0])
         self.assertIn("Etiketsiz iş", lines[1])
         self.assertNotIn("device", lines[1])
-        self.assertIn("(for device cihaz-ornek-b; leave it to that device) Başka cihazın işi", lines[2])
+        self.assertEqual(len(lines), 2)
+        self.assertNotIn("Başka cihazın işi", text)
+        self.assertIn(inject.OTHER_TASKS_LINE.format(n=1, baska=" (1 assigned to other devices)"), text)
 
     def test_kimlikle_eslesir(self):
         with sahte_cihaz(ad="cihaz-ornek-c", kid="c-00000000"):
