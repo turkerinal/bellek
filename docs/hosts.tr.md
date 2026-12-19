@@ -26,7 +26,13 @@ OpenChamber ya da OpenCode fark edilince (ayar dosyaları varsa) bellek önerile
 OpenChamber aracı kapalı, sıcak tutma "Seçilen oturumlar" 1 saat ve [docs/cache.tr.md](cache.tr.md)'deki sıkıştırma
 değerleri (OpenChamber açıksa yerel ayar ucundan, kapalıysa dosyalardan `*.bellek-yedek-*` yedeğiyle; hata anında
 fail-open). Bu `bellek setup`'ta, `bellek update`'ten sonra ve oturum başında (en sık 6 saatte bir) olur; sonradan
-sizin değiştirdiğiniz değere dokunulmaz. Atlamak: `--no-openchamber` ya da `BELLEK_OPENCHAMBER=0`.
+sizin değiştirdiğiniz değere dokunulmaz. Atlamak: `--no-openchamber` (kalıcı tercih olarak
+`~/.config/bellek/openchamber.json` içine yazılır; güncelleme ve oturum başında da dikkate alınır) ya da
+`BELLEK_OPENCHAMBER=0`. Bu ayar mantığı fiziksel olarak çıkarılabilen isteğe bağlı `bellek/ekler/openchamber/` alt
+paketinde tutulur (`bellek/openchamber.py` ince uyumluluk adaptörüdür); ek yoksa çekirdek motor tek CLI ile eksiksiz
+çalışır, otomatik adım sessizce atlanır, elle `./bellek openchamber` çağrısı açıklayıcı bilgi verir.
+`./bellek openchamber --otomatik ac` veya `--otomatik kapat` cihaz tercihini değiştirir.
+`openchamber-ayar` ek paketi etkinleştirme ve kontrol adımlarını içerir. Kod yalnız motorla birlikte gelir.
 Vault kökünde `./bellek openchamber` ayarların, sıcak tutmanın ve küresel skill listesinin
 durumunu ve önerileri gösterir, `./bellek openchamber --uygula` bütün önerileri (sizin değiştirdikleriniz dahil) uygular ve
 Claude masaüstünün senkronladığı, aracı bu hostta olmayan skill'leri `opencode.json`'dan `skill.use deny` ile
