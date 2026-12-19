@@ -236,7 +236,7 @@ def _tamamla(p: Path, simdi: float) -> None:
     doğrudan çalıştır" yerine "zaten yapıldı" alır (canlı gözlem 2026-12-19: Codex ve OpenCode ikinci kez çağırdı)."""
     p.unlink(missing_ok=True)
     try:
-        p.with_suffix(".bitti").write_text(f"{simdi:.0f}\n", encoding="utf-8")
+        p.with_suffix(".bitti").write_text(f"{simdi:.0f}\n", encoding="utf-8", newline="")
     except OSError:
         pass
 
