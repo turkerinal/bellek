@@ -32,6 +32,9 @@ if os.environ.get("FAKE_FAIL_ONLY") == name:
     sys.stderr.write("bu hedef düştü\n"); sys.exit(4)
 if mode == "sleep":
     time.sleep(30)
+if mode == "kota" and name == "claude":
+    print(json.dumps({"type": "result", "is_error": True, "session_id": "cl-kota",
+                      "result": "You've hit your 5-hour limit · resets 6pm (Europe/Istanbul)"})); sys.exit(1)
 if mode == "fail":
     sys.stderr.write("kimlik doğrulaması yok\n"); sys.exit(3)
 if mode == "oc_no_route" and name == "opencode" and sys.argv[1] == "run":
@@ -321,6 +324,91 @@ class IsTakibi(DevirCase):
         ids = [x["is"] for x in json.loads(r.stdout)["suru"]]
         self.assertEqual(len(set(ids)), 2)
         self.assertEqual({self.di.oku(i)["durum"] for i in ids}, {"bitti"})
+
+
+
+class AkilliDagitim(DevirCase):
+    """S-174: kotası dolan ya da girişi düşen CLI `hepsi` sürüsünde bir süre atlanır (ölçülen gerçek hata metinleri)."""
+
+    def setUp(self):
+        super().setUp()
+        os.environ["BELLEK_DEVRET_DURUM"] = str(self.tmp / "devret-durum")
+        from bellek.hosts import devir_is
+        self.di = devir_is
+
+    def bitmis(self, to, metin, ok=False, dk_once=1, errors=None):
+        import time as _t
+        rec = self.di.basla(to, "terminal", "oku", "x")
+        self.di.bitir(rec["id"], devir.Sonuc(to, "terminal", ok, metin, None, 0 if ok else 1, 1.0,
+                                             {"errors": errors} if errors else {}))
+        eski = _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime(_t.time() - dk_once * 60))
+        return self.di.guncelle(rec["id"], bitis=eski)
+
+    def test_olculen_metinler_siniflanir(self):
+        kota = ["You've hit your 5-hour limit · resets 6pm (Europe/Istanbul)",  # Claude
+                "You've hit your weekly limit · resets Dec 13, 12pm (Europe/Istanbul)",
+                "OpenCode Go monthly usage limit reached. Switch to a free model, or turn on Extra Usage",  # OpenCode Go
+                "Günlük token limitiniz aşıldı (tüm API anahtarlarınızın toplamı).",  # OpenCode, ücretli API sağlayıcısı
+                "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in "
+                "119h58m4s.: RESOURCE_EXHAUSTED (code 429)",  # agy
+                "RESOURCE_EXHAUSTED (429) Third-party quota reached"]  # agy üçüncü taraf havuzu (S-97)
+        giris = ["Not logged in · Please run /login", "Error: Not logged in. Run `codex login` or set CODEX_API_KEY."]
+        gecici = ["Model şu an yoğun; hesabınız bu modelde en fazla 2 eşzamanlı istek açabilir.",
+                  "Model şu anda dolu, lütfen kısa bir süre sonra tekrar deneyin.", "bu hedef düştü",
+                  "rate limit konusunu incele",
+                  # dış inceleme (2026-12-19): RESOURCE_EXHAUSTED tek başına kota kanıtı değil
+                  "RESOURCE_EXHAUSTED: Too many concurrent requests",
+                  "RESOURCE_EXHAUSTED: rate limit per minute exceeded"]
+        for m in kota:
+            self.assertEqual(self.di.engel_turu(m), "kota", m)
+        for m in giris:
+            self.assertEqual(self.di.engel_turu(m), "giris", m)
+        for m in gecici:
+            self.assertIsNone(self.di.engel_turu(m), m)
+
+    def test_kotali_hedef_hepsi_surusunde_atlanir(self):
+        self.bitmis("claude", "You've hit your 5-hour limit · resets 6pm (Europe/Istanbul)")
+        r = self.cli("devret", "--to", "hepsi", "--json", "--no-record", "x")
+        d = json.loads(r.stdout)
+        self.assertEqual([x["to"] for x in d["atlanan"]], ["claude"])
+        self.assertEqual(d["atlanan"][0]["engel"], "kota")
+        self.assertNotIn("claude", {c["name"] for c in self.calls()})
+        self.assertIn("claude", r.stderr)
+        # açık seçim kullanıcınındır: çalışır, yalnız uyarılır
+        self.log.unlink(missing_ok=True)
+        r = self.cli("devret", "--to", "claude", "--no-record", "x")
+        self.assertEqual([c["name"] for c in self.calls()], ["claude"])
+        self.assertIn("kota", r.stderr)
+        # sonraki başarılı devir engeli kaldırır
+        self.assertEqual(self.di.engeller(), {})
+
+    def test_atlanan_hedefin_modeli_suruyu_dusurmez(self):
+        """Dış inceleme (2026-12-19): atlanan hedefe verilmiş --model 'sürüdeki bir hedefe ait değil' diye çıkış 2 veriyordu."""
+        self.bitmis("claude", "You've hit your weekly limit · resets 12pm (Europe/Istanbul)")
+        r = self.cli("devret", "--to", "hepsi", "--model", "claude=haiku,codex=test", "--json", "--no-record", "x")
+        d = json.loads(r.stdout)
+        self.assertEqual([x["to"] for x in d["atlanan"]], ["claude"])
+        self.assertNotIn("claude", {c["name"] for c in self.calls()})
+        codex = next(c for c in self.calls() if c["name"] == "codex")
+        self.assertIn("test", codex["argv"])
+        self.cli("devret", "--to", "hepsi", "--model", "yok=haiku", "--no-record", "x", code=2)  # gerçek hata yine yakalanır
+
+    def test_eski_engel_ve_gecici_hata_atlatmaz(self):
+        self.bitmis("claude", "You've hit your 5-hour limit · resets 6pm", dk_once=120)
+        self.bitmis("codex", "Model şu an yoğun; hesabınız bu modelde en fazla 2 eşzamanlı istek açabilir.")
+        self.bitmis("agy", "Not logged in · Please run /login", dk_once=60)  # giriş engeli daha uzun sürer
+        self.assertEqual(set(self.di.engeller()), {"agy"})
+
+    def test_hepsi_engelliyse_calismaz(self):
+        for t in devir.TARGETS:
+            self.bitmis(t, "Not logged in · Please run /login")
+        r = self.cli("devret", "--to", "hepsi", "--no-record", "x", code=2)
+        self.assertIn("atlandı", r.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_gercek_calismada_kota_kaydedilir(self):
+        self.cli("devret", "--to", "claude", "--json", "--no-record", "x", code=1, env={"FAKE_MODE": "kota"})
+        self.assertEqual(self.di.engeller()["claude"]["engel"], "kota")
 
 
 class Commands(DevirCase):

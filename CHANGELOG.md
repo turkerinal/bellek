@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.119.0 — 2026-12-19
+
+- `devret --to hepsi` skips a CLI whose last delegation hit a quota limit (for 1 hour) or a login error (for 12 hours).
+  The skipped CLIs and the reason are printed. A later successful delegation clears the block.
+  A CLI chosen by name still runs, with a warning.
+- The patterns come from real error texts: Claude 5-hour/weekly limit, OpenCode Go and provider daily limits,
+  agy "Individual/Third-party quota reached", and Claude/Codex "Not logged in".
+  Concurrency limits, per-minute limits and "model busy" are transient and do not count;
+  a bare `RESOURCE_EXHAUSTED` is not taken as quota. No quota API is called and no token is read.
+
 ## 0.118.0 — 2026-12-19
 
 - Delegated sessions (`devret`) get a memory card without the user's open tasks.

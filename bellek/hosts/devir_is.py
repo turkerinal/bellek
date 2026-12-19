@@ -34,6 +34,49 @@ class IsHatasi(RuntimeError):
     pass
 
 
+# S-174 akıllı dağıtım: kotası dolan ya da girişi düşen CLI `hepsi` sürüsünde bir süre atlanır. Kalıplar ölçülen gerçek
+# hata metinlerinden (2026-12-19: Claude dökümleri, opencode.db, ~/.gemini, yalıtılmış HOME'da giriş denemesi).
+# Eşzamanlı istek sınırı ve "model dolu" geçicidir: engel sayılmaz. Codex'in kota metni ölçülmedi (genel kalıp).
+# `RESOURCE_EXHAUSTED` tek başına kanıt değil: Google eşzamanlılık ve dakikalık sınırda da verir (dış inceleme); ölçülen
+# agy kota metinleri "Individual quota reached" ve "Third-party quota reached" (S-97) taşır.
+_KOTA_RE = re.compile(r"you've hit your [\w -]{1,20}limit|usage limit reached|GoUsageLimitError|quota reached|"
+                      r"exhausted your quota|token limitiniz aşıldı|daily_tok", re.I)
+_GIRIS_RE = re.compile(r"not logged in|please run /login|run `?codex login", re.I)
+ENGEL_SURESI = {"kota": 60 * 60, "giris": 12 * 60 * 60}
+
+
+def engel_turu(metin: str) -> str | None:
+    """Başarısız devrin çıktısı kota ya da giriş engeli mi? (`kota` | `giris` | None)"""
+    if _GIRIS_RE.search(metin or ""):
+        return "giris"
+    if _KOTA_RE.search(metin or ""):
+        return "kota"
+    return None
+
+
+def _ts(s: str | None) -> float | None:
+    try:
+        import calendar
+        return float(calendar.timegm(time.strptime(s, "%Y-%m-%dT%H:%M:%SZ"))) if s else None
+    except (TypeError, ValueError):
+        return None
+
+
+def engeller(simdi: float | None = None) -> dict:
+    """Hedef → son biten işi engelliyse o kayıt. Her hedefin YALNIZ en son biten işine bakılır: sonraki başarılı devir
+    engeli kaldırır; engel süresi (kota 1 saat, giriş 12 saat) geçince de kalkar."""
+    simdi = time.time() if simdi is None else simdi
+    son: dict = {}
+    for rec in liste(AZAMI_IS):
+        t = _ts(rec.get("bitis"))
+        if t is None or rec.get("durum") in (CALISIYOR, DURDURULDU, ZAMAN_ASIMI):
+            continue
+        if rec["to"] not in son or t > son[rec["to"]][0]:
+            son[rec["to"]] = (t, rec)
+    return {to: rec for to, (t, rec) in son.items()
+            if rec.get("engel") in ENGEL_SURESI and simdi - t < ENGEL_SURESI[rec["engel"]]}
+
+
 def dizin() -> Path:
     o = os.environ.get(DURUM_ENV)
     if o:
@@ -136,6 +179,10 @@ def bitir(is_id: str, res) -> dict | None:
     else:
         durum = BITTI if res.ok else HATA
     ozet = " ".join((res.text or "").split())
+    if durum == HATA:
+        engel = engel_turu(" ".join([res.text or "", *map(str, res.extra.get("errors") or [])]))
+        if engel:
+            rec["engel"] = engel
     rec.update({"durum": durum, "bitis": _simdi(), "cikis": res.exit_code, "session": res.session or rec.get("session"),
                 "model": res.extra.get("model") or rec.get("model"), "sure_sn": round(res.seconds, 1),
                 "ozet": ozet if len(ozet) <= OZET_AZAMI else ozet[:OZET_AZAMI] + "…", "pid": None})
@@ -241,4 +288,4 @@ def surdurme_istemi(rec: dict, yeni: str) -> str:
 def satir(rec: dict) -> str:
     gorev = " ".join((rec.get("gorev") or "").split())[:70]
     return (f"{rec['id']} · {rec.get('from')} → {rec.get('to')} · {rec.get('mode')} · {rec.get('durum')} · "
-            f"oturum {rec.get('session') or '-'} · {gorev}")
+            f"oturum {rec.get('session') or '-'}{' · ENGEL ' + rec['engel'] if rec.get('engel') else ''} · {gorev}")
