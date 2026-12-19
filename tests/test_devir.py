@@ -741,7 +741,7 @@ class CodexInceleme(DevirCase):
         self.assertIn("korumalı alanı workspace-write", r.stdout)
 
     def test_review_test_command_refused_inside_codex(self):
-        (self.root / "spec.md").write_text("x", encoding="utf-8")
+        (self.root / "spec.md").write_text("x", encoding="utf-8", newline="")
         r = self.cli("devret", "--mode", "oku", "--review", "--to", "claude", "-d", str(self.root), "--spec",
                      str(self.root / "spec.md"), "--test", "touch /tmp/olmamali", code=2,
                      env={"CODEX_THREAD_ID": "t1"})
@@ -766,7 +766,7 @@ class CodexInceleme(DevirCase):
         r = self.cli("devret", "--mode", "oku", "--to", "claude", "--cwd", str(disari), "x", code=2,
                      env={"CODEX_THREAD_ID": "t1"})
         self.assertIn("yalnız kasa kökünde", r.stderr)
-        (self.root / "spec.md").write_text("x", encoding="utf-8")
+        (self.root / "spec.md").write_text("x", encoding="utf-8", newline="")
         r = self.cli("devret", "--mode", "oku", "--review", "--to", "claude", "-d", str(disari), "--spec",
                      str(self.root / "spec.md"), code=2, env={"CODEX_THREAD_ID": "t1"})
         self.assertIn("yalnız kasa kökünde", r.stderr)
