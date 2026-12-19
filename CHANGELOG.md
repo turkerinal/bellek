@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.110.0 — 2026-12-19
+
+Approval code in OpenCode (S-167, addendum).
+
+- **OpenCode shows the approval code in the chat.** OpenCode has no channel that hides it from the model, so the model
+  sees the code too. Approval therefore depends on **you typing it**: bellek accepts the code only if it appears in your
+  own message in that OpenCode session, sent after the code was issued. It reads OpenCode's database read-only
+  (`~/.local/share/opencode/opencode.db`, `session_message`). The model's messages, other sessions and older messages do
+  not count. If the database cannot be read, the code is refused and Telegram remains.
+- Telegram still works in parallel: whichever comes first wins.
+
 ## 0.109.1 — 2026-12-19
 
 Fixes from the first live test of the on-screen code (S-167).

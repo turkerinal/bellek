@@ -119,7 +119,7 @@ class EkranKodu(Ortam):
         self.assertEqual(argv, ["iste", "--neden", "x", "--", "grep", "--gun", "1", "dosya"])
 
     def test_gizli_kanali_olmayan_hostta_kod_yok(self):
-        for host in ("codex", "opencode"):
+        for host in ("codex", "agy"):
             out = self.pre(KOMUT, host=host)
             self.assertNotIn("systemMessage", out, host)
             self.assertNotIn("onay kodu", json.dumps(out, ensure_ascii=False))
@@ -242,3 +242,94 @@ class GenelKod(Ortam):
         with mock.patch("sys.stderr", err):
             self.assertFalse(cli._insan_onayi(self.root, NOW, "b", "m", {"tur": "otonom", "duzey": "pin"}, "yok", "x"))
         self.assertIn("BELLEK_ONAY_KODU=<kod>", err.getvalue())
+
+
+class OpenCodeKodu(Ortam):
+    """S-167 ek: OpenCode'da kod modelde de görünür; onay, kodun kullanıcının KENDİ mesajında geçmesine bağlı."""
+    OTURUM = "ses_s167deneme"
+
+    def setUp(self):
+        super().setUp()
+        import sqlite3
+        self.db = self.d / "opencode.db"
+        con = sqlite3.connect(self.db)
+        con.execute("create table session_message (id text, session_id text, type text, seq integer, "
+                    "time_created integer, time_updated integer, data text)")
+        con.commit()
+        con.close()
+        for m in (mock.patch("bellek.uzakonay.etkin", return_value=False),
+                  mock.patch.dict(os.environ, {"BELLEK_OPENCODE_DB": str(self.db)})):
+            m.start()
+            self.addCleanup(m.stop)
+
+    def mesaj(self, tur, metin, oturum=None, gecikme=1.0):
+        import sqlite3
+        import time
+        con = sqlite3.connect(self.db)
+        con.execute("insert into session_message values (?,?,?,?,?,?,?)",
+                    ("m", oturum or self.OTURUM, tur, 1, int((time.time() + gecikme) * 1000), 0,
+                     json.dumps({"text": metin})))
+        con.commit()
+        con.close()
+
+    def pre(self, cmd=KOMUT):
+        out = hook.handle("opencode", self.root, {"hook_event_name": "PreToolUse", "session_id": self.OTURUM,
+                                                  "cwd": str(self.repo), "tool_name": "bash",
+                                                  "tool_input": {"command": cmd}}, None, NOW)
+        d = json.loads(out)["hookSpecificOutput"]
+        self.assertEqual(d["permissionDecision"], "deny")
+        return d["permissionDecisionReason"]
+
+    def kod(self, neden):
+        return re.search(r"Approval code: (\d{4})", neden).group(1)
+
+    def calistir(self, kod):
+        return iste.calistir([KOMUT], str(self.repo), self.root, "gerekli", NOW, kod=kod)
+
+    def test_kullanici_yazinca_onaylanir(self):
+        kod = self.kod(self.pre())
+        self.mesaj("user", f"onaylıyorum {kod}")
+        self.assertEqual(self.calistir(kod), 0)
+
+    def test_model_kodu_bilse_de_kullanici_yazmadan_calismaz(self):
+        kod = self.kod(self.pre())
+        self.mesaj("assistant", f"Onaylamak için {kod} yazın")  # modelin kendi mesajı sayılmaz
+        self.mesaj("user", "evet")
+        self.mesaj("user", kod, oturum="ses_baska")  # başka oturum sayılmaz
+        with mock.patch("subprocess.run") as run, self.assertRaises(iste.IsteError) as e:
+            self.calistir(kod)
+        run.assert_not_called()
+        self.assertIn("kendi mesajında", str(e.exception))
+
+    def test_kod_verilmeden_onceki_mesaj_sayilmaz(self):
+        kod = self.kod(self.pre())
+        self.mesaj("user", kod, gecikme=-30)
+        with self.assertRaises(iste.IsteError):
+            self.calistir(kod)
+
+    def test_db_yoksa_reddeder(self):
+        kod = self.kod(self.pre())
+        with mock.patch.dict(os.environ, {"BELLEK_OPENCODE_DB": str(self.d / "yok.db")}), \
+                self.assertRaises(iste.IsteError):
+            self.calistir(kod)
+
+    def test_uc_basarisiz_deneme_iptal(self):
+        kod = self.kod(self.pre())
+        for _ in range(3):
+            with self.assertRaises(iste.IsteError):
+                self.calistir(kod)  # kullanıcı yazmadı
+        self.mesaj("user", kod)
+        with self.assertRaises(iste.IsteError):
+            self.calistir(kod)  # istek iptal edildi
+
+    def test_yonerge_kodu_ve_kullanicinin_yazmasini_soyler(self):
+        neden = self.pre()
+        kod = self.kod(neden)
+        self.assertIn(f"iste --kod {kod}", neden)
+        self.assertIn("TYPE the code", neden)
+
+    def test_oturumsuz_opencode_cagrisi_kod_uretmez(self):
+        out = hook.handle("opencode", self.root, {"hook_event_name": "PreToolUse", "session_id": "anon",
+                                                  "cwd": str(self.repo), "tool_name": "bash",
+                                                  "tool_input": {"command": KOMUT}}, None, NOW)
+        self.assertNotIn("Approval code", out)

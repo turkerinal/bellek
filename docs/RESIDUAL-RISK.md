@@ -77,6 +77,8 @@ What it does not stop: a model that deliberately reads the code from disk. The p
 its own transcript (`~/.claude/projects/…/*.jsonl`, `hook_system_message`). The shell gate refuses commands naming
 `onay-kod` or `hook_system_message` (best effort; the Read tool and indirect paths are not covered). The code guards
 against a mistaken approval and against injected instructions, not against a hostile model under the user's account.
-Other hosts (Codex, OpenCode, agy, Hermes) were not measured, so they get no on-screen code: approval there comes from
-Telegram or the user's own terminal.
+OpenCode has no channel hidden from the model, so there the code is shown in the gate message and the model sees it;
+the engine accepts it only if it appears in the user's own message in that session, sent after the code was issued
+(OpenCode database, read-only). A model that deliberately writes a fake user message into that database is not stopped.
+Codex, agy and Hermes were not measured: approval there comes from Telegram or the user's own terminal.
 | OC-8 | Deletes and pushes hidden behind names the parser does not expand (a git alias, a shell function from a profile, a remote `ssh` command, `trash`, `parallel`, `mv … /dev/null`) are not classified; neither are `for d in $(find …)` loops that `cd` first, nor `find … -exec rm` after a `cd` into a loop variable, nor vault notes named only by a `for` glob | best-effort parser, same class as OC-3 |

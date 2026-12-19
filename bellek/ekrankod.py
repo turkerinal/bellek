@@ -28,6 +28,10 @@ OMUR = 600
 DENEME = 3
 # Kodu modelden gizli gösterebildiği ÖLÇÜLEN hostlar. Ötekilerde kod gösterilmez (Telegram ya da kendi terminali).
 GIZLI_KANALLI = frozenset({"claude"})
+# Kodu modelin de gördüğü, ama onayın KULLANICININ KENDİ MESAJINDA kodun geçmesine bağlı olduğu hostlar (S-167 ek):
+# motor hostun oturum kaydında, kod verildikten sonraki bir kullanıcı mesajında kodu arar. Model kodu görse de
+# kullanıcı mesajı uyduramaz; kayıt okunamazsa (biçim değişti, dosya yok) onay REDDEDİLİR, Telegram kalır.
+KULLANICI_YAZAR = frozenset({"opencode"})
 
 
 def dizin(root: Path) -> Path:
@@ -61,15 +65,17 @@ def _yaz(p: Path, d: dict) -> None:
     os.replace(tmp, p)
 
 
-def ac(root: Path, cwd: str, betik: str, duzey: str, baslik: str, metin: str, simdi: float | None = None) -> tuple[str, str]:
-    """Yeni bekleyen istek açar (aynı komutun eskisinin yerine). Dönüş: (anahtar, kod). Kod yalnız çağırana döner."""
+def ac(root: Path, cwd: str, betik: str, duzey: str, baslik: str, metin: str, simdi: float | None = None,
+       host: str = "claude", oturum: str = "") -> tuple[str, str]:
+    """Yeni bekleyen istek açar (aynı komutun eskisinin yerine). Dönüş: (anahtar, kod). Kod yalnız çağırana döner.
+    `host` KULLANICI_YAZAR içindeyse onay, kodun o `oturum`da kullanıcının kendi mesajında geçmesine bağlıdır."""
     simdi = time.time() if simdi is None else simdi
     a = anahtar(cwd, betik)
     kod = f"{secrets.randbelow(10000):04d}"
     tuz = secrets.token_hex(16)
     _yaz(_yol(root, a), {"anahtar": a, "duzey": duzey, "bitis": simdi + OMUR, "deneme": 0, "tuz": tuz,
                          "ozet": _ozet(tuz, kod), "telegram_onay": False, "baslik": baslik, "metin": metin,
-                         "betik": betik[:2000], "cwd": cwd})
+                         "betik": betik[:2000], "cwd": cwd, "host": host, "oturum": oturum, "verildi": simdi})
     _temizle(root, simdi)
     return a, kod
 
@@ -90,6 +96,7 @@ def oku(root: Path, a: str) -> dict | None:
 
 def dogrula(root: Path, cwd: str, betik: str, kod: str | None, simdi: float | None = None) -> str:
     """`tamam` (kod doğru ya da Telegram'dan onaylı; istek tüketilir), `yanlis` (deneme sayılır), `iptal` (3. yanlış),
+    `yazilmadi` (kod doğru ama kullanıcı onu kendi mesajında yazmamış: KULLANICI_YAZAR hostları; deneme sayılır),
     `bekliyor` (kod verilmedi, Telegram onayı henüz yok), `yok` (bekleyen istek yok ya da süresi doldu)."""
     return dogrula_anahtar(root, anahtar(cwd, betik), kod, simdi)
 
@@ -107,15 +114,19 @@ def dogrula_anahtar(root: Path, a: str, kod: str | None, simdi: float | None = N
     if kod is None:
         return "bekliyor"
     girilen = str(kod).strip()
+    sonuc = "yanlis"
     if len(girilen) == 4 and girilen.isdigit() and hmac.compare_digest(_ozet(d["tuz"], girilen), d["ozet"]):
-        p.unlink(missing_ok=True)
-        return "tamam"
+        if d.get("host") not in KULLANICI_YAZAR or kullanici_yazdi(d["host"], d.get("oturum", ""), girilen,
+                                                                     float(d.get("verildi", 0))):
+            p.unlink(missing_ok=True)
+            return "tamam"
+        sonuc = "yazilmadi"
     d["deneme"] = int(d.get("deneme", 0)) + 1
     if d["deneme"] >= DENEME:
         p.unlink(missing_ok=True)
         return "iptal"
     _yaz(p, d)
-    return "yanlis"
+    return sonuc
 
 
 # --- Genel yol: motorun kendi onayları (yetki, otonom, commit, öneri, GitHub kurulumu) ---
@@ -217,3 +228,40 @@ def kanca_main(argv: list[str]) -> int:
     except Exception as e:  # noqa: BLE001 — fail-open: kod gösterilemezse ajan yine kodu ister, kullanıcı yeniden dener
         print(f"bellek: onay kodu gösterilemedi: {type(e).__name__}: {e}", file=sys.stderr)
     return 0
+
+
+def opencode_db() -> Path:
+    if os.environ.get("BELLEK_OPENCODE_DB"):
+        return Path(os.environ["BELLEK_OPENCODE_DB"])
+    base = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
+    return Path(base) / "opencode" / "opencode.db"
+
+
+def kullanici_yazdi(host: str, oturum: str, kod: str, verildi: float) -> bool:
+    """Kod, `oturum`da `verildi` anından sonra gelen bir KULLANICI mesajında ayrı sözcük olarak geçiyor mu?
+    OpenCode 2.x: `session_message` (type='user', data.text, time_created ms). Okunamazsa False (fail-closed)."""
+    if host != "opencode" or not oturum:
+        return False
+    import re
+    import sqlite3
+    db = opencode_db()
+    if not db.is_file():
+        return False
+    try:
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2)
+        try:
+            satirlar = con.execute("select data from session_message where session_id=? and type='user' "
+                                   "and time_created>=?", (oturum, int(verildi * 1000) - 1000)).fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return False
+    desen = re.compile(rf"(?<!\d){re.escape(kod)}(?!\d)")
+    for (veri,) in satirlar:
+        try:
+            metin = json.loads(veri).get("text")
+        except (ValueError, AttributeError, TypeError):
+            continue
+        if isinstance(metin, str) and desen.search(metin):
+            return True
+    return False
