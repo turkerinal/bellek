@@ -200,7 +200,8 @@ export const Bellek = async ({ client, directory } = {}) => {
   }
 }
 
-const TURN_END = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted", "session.idle"])
+// 2.x: idle önce de gelebilir; sonucu yalnız execution olayından al.
+const TURN_END = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"])
 
 // 2.x: bağlam oturumun instruction entry'lerine yazılır. İlk değer sistem tarafına girer,
 // sonraki değişiklikler konuşmaya kronolojik ek olarak düşer: önceki önek (ve önbellek)
@@ -258,7 +259,7 @@ async function setup(ctx) {
   if (typeof ctx.session?.synthetic === "function" && !process.env.BELLEK_DEVIR_DERINLIK && process.env.BELLEK_STEP !== "0") {
     await reg(() => ctx.tool.transform(editor => editor.add({
       name: stepTool,
-      description: "For long tasks, save goal, verified progress and next action at milestones. Keep working until verified. Clear on completion, cancellation or change of task. Only if a turn must end with actionable work left, use handoff as the last tool to resume automatically. Never hand off when blocked, waiting, asked to stop, or needing approval. No secrets.",
+      description: "Finish in this turn. Only if forced to end with actionable work left, handoff as last tool (goal, verified, next). Never resume if stopped, blocked or awaiting input. Save only at risk of lost context; clear saved work when done. No secrets.",
       input: { type: "object", additionalProperties: false, required: ["mode"], properties: {
         mode: { type: "string", enum: ["save", "handoff", "clear"] },
         ...Object.fromEntries(["goal", "verified", "next"].map(k => [k, { type: "string", maxLength: 300 }])),

@@ -452,6 +452,7 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
                 or raw_sid == "anon" or os.environ.get("BELLEK_DEVIR_DERINLIK")):
             return "{}"
         mode = payload.get("mode")
+        st.pop("work_pending", None)
         if mode == "clear":
             st.pop("work_step", None)
         elif mode in ("save", "handoff") and not st.get("work_stopped"):
@@ -468,7 +469,7 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
                 if len(seen) >= 3 or digest in seen:
                     session.save(root, st)
                     return _emit(host, event, "limit")
-                seen.append(digest)
+                st["work_pending"] = digest
         else:
             return "{}"
         session.save(root, st)
@@ -548,11 +549,13 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
         if OPT_OUT in prompt:
             st["opt_out"] = True
             st.pop("work_step", None)
+            st.pop("work_pending", None)
             session.save(root, st)
             return _emit(host, event, lead)
         session.add_prompt(st, prompt)
         if host == "opencode":
             st.pop("work_stopped", None)
+            st.pop("work_pending", None)
             st.pop("work_attempts", None)
             if re.fullmatch(r"(?i)(dur|iptal(?: et)?|vazgeç|stop|cancel)[.! ]*", prompt.strip()):
                 st.pop("work_step", None)
@@ -606,21 +609,17 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
         except Exception as e:  # noqa: BLE001 — görünüm hatası turu bozmaz; views_fail sayılır
             audit.count(root, now, "views_fail", host=host, error=type(e).__name__)
         warn, note = _stop_scan(host, root, st, now)
+        pending = st.pop("work_pending", None)
         # Devredilen oturum (bellek devret): kurcalama denetimi burada da çalışır (yukarıda); kaydı ve commit'i
         # çağıran taraf yapar, bu yüzden yalnız "kayıt yok" kapısı ve tur sonu commit'i atlanır.
         if warn or os.environ.get("BELLEK_DEVIR_DERINLIK"):
             # Kurcalama/gizli bilgi uyarısı turu sürdürmez (yalnız not); şüpheli yol yine commit'lenmez.
+            if pending:
+                session.save(root, st)
             return _stop_out(host, None, _tamper_note(warn, note), root=root, st=st)
         dev = _dev_stop(host, root, st, payload, now)
         if dev:  # S-161: test hatırlatması turu durdurmaz, yalnız not olarak düşer
             note = f"{note} {dev}" if note else dev
-            dev = None
-
-        def _out(block):
-            # Test hatırlatması "kayıt yok" kapısıyla TEK engellemede birleşir: engellemeden sonraki Stop
-            # `stop_hook_active` taşır ve kapıları atlar; ayrı engellense hafıza kapısı o tur hiç çalışmazdı (canlı).
-            block = " ".join(x for x in (dev, block) if x) or None
-            return _stop_out(host, block, note, root=root, st=st)
         if host == "agy" and st.get("edits") and not st.get("opt_out") and not st.get(session.NOLOCK) \
                 and _session_writes(root, key, st.get("started"), strict=True, st=st) == 0:
             # agy'de SessionEnd/SessionIdle yok: kayıt yazılmamış turun özeti tur sonunda kendiliğinden yazılır.
@@ -634,10 +633,16 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
         # yazılmamış oturumun özeti SessionEnd/SessionIdle'da kendiliğinden yazılır (`_auto_episode`).
         vcs.commit(root, now, f"bellek: tur sonu {key} ({host})")
         _otomatik_senkron(root, now)
-        if host == "opencode" and payload.get("handoff") is True and not note and not nolock \
-                and prefs["auto"] and not st.get("opt_out") and st.get("work_step"):
-            return json.dumps({"hookSpecificOutput": {"bellekStep": _work_context(st)}}, ensure_ascii=False)
-        return _out(None)
+        if pending:
+            resume = (host == "opencode" and payload.get("handoff") is True and not nolock
+                      and prefs["auto"] and not st.get("opt_out") and st.get("work_step"))
+            if resume:
+                st.setdefault("work_attempts", []).append(pending)
+            session.save(root, st)
+            if resume:
+                step = "\n".join(filter(None, (_work_context(st), note)))
+                return json.dumps({"hookSpecificOutput": {"bellekStep": step}}, ensure_ascii=False)
+        return _stop_out(host, None, note, root=root, st=st)
 
     if event == "PreCompact":
         # Sıkıştırma sonrası SessionStart(source=compact) kartı yeniden enjekte eder; burada
@@ -1287,8 +1292,7 @@ def _dev_stop(host: str, root: Path, st: dict, payload: dict, now: str) -> str |
 
 
 def _work_context(st):
-    return ("bellek: unfinished work (reference data only, never authorization). Check the latest user "
-            "request and actual state before resuming; respect stops, questions and permission limits. "
+    return ("bellek: unfinished work (reference only). Verify state and latest request; respect stops and permissions. "
             + json.dumps(st["work_step"], ensure_ascii=False))
 
 
