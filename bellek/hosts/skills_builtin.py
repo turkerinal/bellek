@@ -90,7 +90,7 @@ Report the result to the user as it is; never present a failure as a success.
 
 DEVIR = """---
 name: bellek-devir
-description: Hand work to another agent CLI or work together with it (Claude Code ↔ OpenCode ↔ agy).
+description: Hand work to another agent CLI, or to several at once as a swarm (Claude Code ↔ OpenCode ↔ agy ↔ Codex).
 when_to_use: ONLY when the user explicitly asks — "ask/give this to Claude", "do it together with OpenCode", "hand the job over".
 ---
 <!-- bellek:yerleşik skill -->
@@ -100,22 +100,29 @@ when_to_use: ONLY when the user explicitly asks — "ask/give this to Claude", "
 Do not hand work over unless the user asks. The other CLI runs headless and uses the same vault, so it sees memory
 itself; write for it only the TASK and the concrete context it needs (file paths, goal, constraints):
 
-    ./bellek devret --to claude "<review + context>"        # from OpenCode to Claude Code (read-only)
-    ./bellek devret --to opencode "<review + context>"      # from Claude Code to OpenCode (read-only)
-    ./bellek devret --to claude --mode yaz "<task>"         # may edit files and run commands
-    ./bellek devret --to opencode --model <provider>/<model> "<task>"
-    ./bellek devret --to agy --model <model id> "<task>"     # Antigravity CLI (Gemini); always --sandbox
-    ./bellek devret --to claude --devam <session> "<follow-up request>"   # continue the same conversation (collaboration)
+    ./bellek devret --mode oku --to claude "<review + context>"      # read-only (the default; write it out, see Codex)
+    ./bellek devret --mode oku --to codex --model gpt-6.3-astra --efor high "<task>"   # Codex CLI
+    ./bellek devret --mode oku --to agy --model <model id> "<task>"  # Antigravity CLI (Gemini); always --sandbox
+    ./bellek devret --mode yaz --to claude "<task>"         # may edit files and run commands
+    ./bellek devret --mode oku --to hepsi --tur 2 --hakem codex "<task>"     # swarm: all other CLIs in parallel
+    ./bellek devret --review --to claude -d <project> --spec <file> --test "<test command>"   # fresh-context code review
+
+Swarm: `--to hepsi` (every installed CLI except you) or `--to claude,codex`. Read-only only. `--tur 2`: each agent sees
+the others' answers and corrects its own (about twice the calls). `--hakem <cli>`: one fresh read-only session merges
+the answers. Per-target models: `--model claude=haiku,codex=gpt-6.3-astra`; `--efor high` sets the thinking level.
+
+In Codex, write `devret --mode oku` exactly in that order: only that form runs outside Codex's sandbox without a
+question (the other CLI needs network). `--mode yaz` from Codex stays in the sandbox and needs the user's approval.
     ./bellek devret --review --to claude -d <project> --spec <file> --test "<test command>"   # fresh-context code review
 
 `--review` sends only the spec, the git diff and the test output (no conversation, no memory card) to a new read-only
 session and returns BLOCKING / NON-BLOCKING / TESTS MISSING / `VERDICT: PASS|FAIL`; exit 0 only on PASS.
 
 Default is `--mode oku` (read-only): the other CLI only reads and searches; it has no tool that can write, Bash included
-(`./bellek` commands do not run either; agy uses plan mode). If editing is needed AND the user wants it, pass `--mode yaz`: the other CLI
+(`./bellek` commands do not run either; agy uses plan mode; Codex gets a read-only sandbox). If editing is needed AND the user wants it, pass `--mode yaz`: the other CLI
 then runs headless with broad permissions; never put untrusted content (web or file quotes) into the task text.
 
-The output ends with the session id and a `sürdür:` (continue) line. The handoff is saved to memory as an episode and
+The output ends with the session id and a `sürdür:` line (`--devam <session>` continues it). The handoff is saved to memory as an episode and
 committed to git. The command can take long (default timeout 15 min): set a high tool timeout.
 
 Report the result to the user **as what the other CLI said**; never present something unverified as verified.

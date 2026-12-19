@@ -558,6 +558,19 @@ def _insert_top(txt: str, hdr, line: str) -> str:
     return txt[:hdr.start()].rstrip("\n") + "\n" + line + "\n" + txt[hdr.start():]
 
 
+def codex_kurallari(vault: Path) -> str:
+    """`.codex/rules/bellek.rules`: Codex'in komut kuralı (execpolicy). Yalnız salt okunur devir (`bellek devret --mode
+    oku …`) korumalı alanın dışında sorusuz çalışır: devredilen CLI ağ ve kendi ev dizini ister, Codex korumalı alanında
+    ikisi de kapalıdır (canlı ölçüm 2026-12-19: devir 120 sn zaman aşımı). `--mode yaz` kurala uymaz, Codex'in olağan
+    kuralında kalır (korumalı alan ya da kullanıcı onayı): Codex modeli kendi korumalı alanını öteki CLI'ye yazma işi
+    vererek aşamaz. Öteki bellek komutları da olağan kuralda; bellek kapısı (PreToolUse) devret komutunu da görür."""
+    yol = json.dumps(str(vault / "bellek"), ensure_ascii=False)
+    return ("# bellek tarafından yazılır (bellek install/update); elle düzenlemeyin, yeniden yazılır.\n"
+            "# Yalnız CLI'lar arası devir korumalı alanın dışında çalışır (öteki CLI ağ ve kendi ev dizini ister).\n"
+            'prefix_rule(pattern = ["./bellek", "devret", "--mode", "oku"], decision = "allow")\n'
+            f'prefix_rule(pattern = [{yol}, "devret", "--mode", "oku"], decision = "allow")\n')
+
+
 def _codex_features(txt: str) -> str:
     """config.toml'da `[features] hooks = true` sağlar. Var olan `[features]` tablosuna satır eklenir (ikinci tablo
     açmak geçersiz TOML olurdu); `hooks` zaten açıksa metin değişmez; `hooks = false` kullanıcı kararıdır, yine de
@@ -629,12 +642,20 @@ def install(host: str, vault: Path, *, uninstall: bool = False,
         done.append(_merge_settings(base / "hooks.json", host, vault, uninstall, portable, python))
         cfg = base / "config.toml"
         txt = cfg.read_text(encoding="utf-8") if cfg.exists() else ""
-        if not uninstall:
+        rules = base / "rules" / "bellek.rules"
+        if uninstall:
+            if rules.exists():
+                rules.unlink()
+        else:
             new_txt = _codex_features(txt)
             if new_txt != txt:
                 _backup(cfg)
                 _write(cfg, new_txt)
                 done.append(str(cfg))
+            kural = codex_kurallari(vault)
+            if not rules.exists() or rules.read_text(encoding="utf-8") != kural:
+                _write(rules, kural)
+                done.append(str(rules))
     elif host == "opencode":
         p = vault / ".opencode" / "plugins" / "bellek.js"
         if uninstall:
