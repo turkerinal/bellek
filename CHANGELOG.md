@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.125.0 — 2026-12-20
+
+- OpenCode 2: the agent can save a session-local checkpoint and request automatic continuation after a successful
+  turn. Each user prompt allows up to three additional turns with distinct progress reports. `BELLEK_STEP=0`
+  disables the tool. No scheduler or additional model is required.
+
 ## 0.124.0 — 2026-12-20
 
 - The nightly LLM timeout (`bellek gece kur --timeout`, `BELLEK_LLM_TIMEOUT`) is now the time allowed for the answer to

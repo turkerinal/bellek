@@ -100,6 +100,17 @@ be in the training data appeared in the model's answer — the injection really 
 
 ### Using with OpenChamber
 
+**Continuing long tasks (OpenCode 2).** Describe the task normally. The agent can use `bellek_step`
+to save the goal, verified progress and next action in the local session state. Compaction and a
+“continue” message in the same chat bring the checkpoint back. “Stop” or “cancel” clears it.
+The checkpoint expires with the session data.
+
+If the agent requests a handoff as its last tool call, a successful turn resumes the same chat.
+Each user message allows up to three extra turns, which consume model quota. Repeated progress text,
+interruption, failure or an intervening tool prevents continuation. Automatic continuation requires
+the agent to request it and the host to stay running. Set `BELLEK_STEP=0` in the OpenCode environment
+to disable the tool.
+
 Open the vault folder as a project; the `.opencode/plugins/bellek.js` plugin loads by itself. When OpenChamber or OpenCode is noticed, bellek sets the recommended settings up by itself (conflicting tools off, keep-warm, compaction; with backups) at setup, after updates and at session start; `--no-openchamber` / `BELLEK_OPENCHAMBER=0` skips. `./bellek openchamber` shows the status, backup and recommendations, and `./bellek openchamber --uygula` applies everything (also over your own changes) plus skill-deny rules. Details: [docs/hosts.md](docs/hosts.md).
 
 - **Cache, keep-warm and compaction (including hosted providers):** recommended settings and measurements in [docs/cache.md](docs/cache.md).

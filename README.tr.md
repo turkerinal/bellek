@@ -100,6 +100,17 @@ olamayacak bir kelime modelin cevabında göründü — enjeksiyon gerçekten si
 
 ### OpenChamber ile kullanım
 
+**Uzun işleri sürdürme (OpenCode 2).** İşi normal bir cümleyle verin. Ajan `bellek_step` aracıyla
+hedefi, doğruladığı ilerlemeyi ve sıradaki adımı aynı oturumda saklayabilir. Sıkıştırmada ve aynı
+sohbette “devam et” yazınca bu bilgi geri gelir. Kayıt yerel oturum verisiyle birlikte silinir.
+“Dur” veya “iptal et” kaydı temizler.
+
+Ajan son araç çağrısında devam isterse başarılı turun ardından aynı sohbet otomatik sürer.
+Her kullanıcı mesajı için en fazla üç ek tur açılır; bunlar model kotası kullanır. Aynı ilerleme
+metniyle yeniden devam edilmez. Kesinti, hata veya araya giren başka bir araç devamı iptal eder.
+Ajanın adımı kaydetmediği veya uygulamanın kapandığı durumda otomatik devam garantisi yoktur.
+Aracı kapatmak için OpenCode ortamında `BELLEK_STEP=0` ayarlayın.
+
 Vault klasörünü proje olarak açmak yeter; `.opencode/plugins/bellek.js` eklentisi kendiliğinden yüklenir. OpenChamber ya da OpenCode fark edilince bellek önerilen ayarları kendisi kurar (çakışan araçlar kapalı, sıcak tutma, sıkıştırma; yedekli): kurulumda, güncellemeden sonra ve oturum başında; `--no-openchamber` / `BELLEK_OPENCHAMBER=0` atlar. `./bellek openchamber` durumu, yedeği ve önerileri gösterir; `./bellek openchamber --uygula` her şeyi (sizin değişiklikleriniz dahil) ve yabancı araçlı skill kurallarını uygular. Ayrıntılar: [docs/hosts.tr.md](docs/hosts.tr.md).
 
 - **Önbellek, sıcak tutma ve sıkıştırma (barındırılan sağlayıcılar dahil):** önerilen ayarlar ve ölçümler [docs/cache.tr.md](docs/cache.tr.md)'de.
