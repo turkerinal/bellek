@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.111.0 — 2026-12-19
+
+One approval method for every agent CLI (S-167, addendum 3).
+
+- **The approval code is shown in the message text in every CLI** (Claude Code, OpenCode, agy, Codex); the model sees
+  it too. Claude Code's hidden hook message is no longer used: a Claude Code update could change it, plain text works
+  in every version.
+- **Approval depends on you typing the code yourself.** bellek accepts it only if it appears in your own message,
+  recorded by the CLI after the code was issued: Claude Code and agy `history.jsonl`, OpenCode `opencode.db`, Codex
+  `history.jsonl` (Codex format not measured live). If the record cannot be read, the code is refused; Telegram and
+  your own terminal remain. Hermes has no known record and gets no code.
+- Engine approvals (`yetki`, `otonom ac`, commit, proposals, GitHub setup) use the same method: the code is in the
+  error message; the agent reruns with `BELLEK_ONAY_KODU=<code>` after you typed it.
+- Removed: the Claude PostToolUse(Bash) code hook (`--yalniz-kod`; an old entry does nothing until `update` removes it)
+  and the shell rule that blocked commands naming the pending-code files.
+- The gate message tells the agent that the background Telegram waiter closes by itself.
+
 ## 0.110.0 — 2026-12-19
 
 Approval code in OpenCode (S-167, addendum).

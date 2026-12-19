@@ -25,7 +25,7 @@ to ask:
 ./bellek iste --neden "<why>" -- <command>
 ```
 
-bellek classifies the command itself and asks you on every open channel: an approval code on screen (Claude Code), your terminal and Telegram.
+bellek classifies the command itself and asks you on every open channel: an approval code you type in the chat (every agent CLI), your terminal and Telegram.
 The first answer wins and the others close. After approval the command runs once. What runs is what you saw: a push is
 pinned to the commits shown, `gh` is pinned to the repository shown (also when `GH_REPO` is set), files named in the
 command are hashed, and everything is prepared and compared again after your answer. If anything changed meanwhile, it
@@ -55,7 +55,7 @@ the old `pin` level was removed in 0.108.0 (S-166); an old `"pin"` value counts 
 - From your own terminal (SSH included) `otonom ac` turns it on at once. If the agent asks for it, you are asked once;
   with no channel it stays off.
 - One-tap jobs pass the gate directly, with no `bellek iste` step (S-161, counted as `otonom_gecis`). PIN-level jobs are
-  still asked: a random 4-digit code on screen or in your terminal, or the 4-digit code on Telegram.
+  still asked: a random 4-digit code you type in the chat or in your terminal, or the 4-digit code on Telegram.
 - Every auto-approval is counted in `log/counters.jsonl` (`otonom_onay`).
 - Unchanged: jobs no approval allows (e.g. `git push` of the vault), root commands (only the
   `bellek yetki` catalog runs as root), and `uzak-onay` setup needing your own terminal.
@@ -75,10 +75,10 @@ The router deletes the digits you typed and never passes them to the assistant o
 - bellek sends the code itself, only to the allow-listed chat, and never to the agent that asked: not in its output, the
   request file, the socket answer, the audit or any memory record. When the request closes, the code message is edited
   and the code is gone from the chat.
-- If Telegram cannot be reached, no approval comes out: with no on-screen code or terminal the agent gets an error and you
+- If Telegram cannot be reached, no approval comes out: with no approval code or terminal the agent gets an error and you
   approve at the computer. A button never approves a PIN-level job by itself.
 
-On screen and in the terminal a PIN-level job is approved by typing a random 4-digit code, with a warning. The fixed PIN and its root helper were removed in 0.105.0 (S-161); `bellek iste` no longer runs root commands. If an old helper is still
+In the chat and in the terminal a PIN-level job is approved by typing a random 4-digit code, with a warning. The fixed PIN and its root helper were removed in 0.105.0 (S-161); `bellek iste` no longer runs root commands. If an old helper is still
 installed, `./bellek doctor` names the files to delete.
 
 ## Turning Telegram approval on
@@ -97,8 +97,8 @@ asked remotely. Every event is audited and nothing is approved by itself.
 ## What this does not protect against
 
 - A one-tap approval proves access to the approval channel, not knowledge of a secret. A process running as you that
-  already executes arbitrary code can read the bot token and race the router for a button press, or read a
-  pending on-screen code from disk. One-tap jobs are limited to reversible ones for that reason.
+  already executes arbitrary code can read the bot token and race the router for a button press, or write a
+  fake user message into the CLI's history. One-tap jobs are limited to reversible ones for that reason.
 - **The code proves access to the Telegram chat, not a secret you know.** The code arrives in the same chat you answer in.
   A process that runs as you, reads the bot token and races the router for `getUpdates` sees the button press and then
   the digits you type, and can submit them first. What it gets that way is only approval of the very request you were

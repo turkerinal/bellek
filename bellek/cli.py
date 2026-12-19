@@ -265,7 +265,7 @@ def _interactive_human() -> bool:
 
 
 def _insan_onayi(root: Path, now: str, baslik: str, metin: str, baglam: dict, yok: str, sayac: str) -> bool:
-    """Ajanın istediği işi kullanıcıya sorar (S-167: ekran kodu, terminal ya da Telegram; düzeyi `duzey` belirler). Hiçbir
+    """Ajanın istediği işi kullanıcıya sorar (S-167: sohbete yazılan onay kodu, terminal ya da Telegram; düzeyi `duzey` belirler). Hiçbir
     kanal yoksa `yok` yazılır ve RET."""
     from . import uzakonay, yetki
     try:
@@ -1795,7 +1795,7 @@ def _iste_kasasi(arg: str | None) -> Path:
 
 def cmd_iste(args) -> int:
     """S-144: onay gereken komut (`bellek iste --neden "…" -- <komut>`). Düzeyi `duzey` belirler,
-    onayı kullanıcı verir (ekran kodu, kendi terminali, Telegram; S-167), motor komutu bir kez çalıştırır."""
+    onayı kullanıcı verir (sohbete yazılan onay kodu, kendi terminali, Telegram; S-167), motor komutu bir kez çalıştırır."""
     from . import iste
     komut = list(args.komut or [])
     if komut[:1] == ["--"]:
@@ -3309,7 +3309,7 @@ def _canary_self_test(archive: Path, now: str) -> int:
 
 def _onay_al(root: Path, now: str, istek: dict) -> bool:
     """S-165: GitHub kurulumu ve otomatik senkron onayı tek onay yolundan alınır: kullanıcının kendi terminalinde
-    soru, ajan oturumunda ekran kodu ya da Telegram (`_insan_onayi`, S-167)."""
+    soru, ajan oturumunda sohbete yazılan onay kodu ya da Telegram (`_insan_onayi`, S-167)."""
     from . import yetki
     if _interactive_human():
         try:
@@ -4409,13 +4409,13 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--sohbet", action="append", help="kur: izinli Telegram sohbet kimliği (tekrarlanabilir)")
     s.add_argument("--omur", type=int, help="kur: istek ömrü, saniye (60–1800, varsayılan 600)")
     for ad_ in ("iste",):
-        s = p(ad_, cmd_iste, "onay gereken komutu kullanıcıya sorar (ekran kodu, kendi terminali ya da Telegram; düzeyi "
+        s = p(ad_, cmd_iste, "onay gereken komutu kullanıcıya sorar (sohbete yazılan onay kodu, kendi terminali ya da Telegram; düzeyi "
                              "motor belirler: onaysız / tek dokunuş / PIN), onaylanırsa bir kez çalıştırır")
         s.add_argument("--neden", help="onay sorusunda gösterilecek somut gerekçe (zorunlu)")
         s.add_argument("--kod", help="kullanıcının ekranda gördüğü 4 haneli onay kodu (kullanıcı yazar; tahmin edilmez)")
         s.add_argument("--telegram-bekle", dest="telegram_bekle", help=argparse.SUPPRESS)
         s.add_argument("--onay-bekle", dest="onay_bekle", action="store_true",
-                       help="ekran kodu bekleyen komutu Telegram onayı gelince çalıştırır (ajan bunu arka planda başlatır)")
+                       help="sohbete yazılan onay kodu bekleyen komutu Telegram onayı gelince çalıştırır (ajan bunu arka planda başlatır)")
         s.add_argument("komut", nargs=argparse.REMAINDER,
                        help="`--` sonrası komut; bileşik kabuk komutu tek (tırnaklı) argüman olarak verilir")
     s = p("yetki", cmd_yetki, "dar sudo yetkisi: durum | kur | calistir | kaldir | denetle; onaylı bakım "

@@ -1,7 +1,9 @@
-"""S-167: masaüstü penceresi yok; onay ekran kodu (Claude Code), kendi terminali ya da Telegram ile. İlk gelen kazanır.
+"""S-167: masaüstü penceresi yok. Onay kodu bütün CLI'larda metinde görünür (model de görür); onay, kullanıcının kodu
+KENDİ mesajında yazmasına bağlıdır (hostun kullanıcı mesajı kaydı). Telegram paralel; kendi terminalinde kod sorulur.
 
-Öldürücü: kod modele giden metne sızarsa `test_kod_yalniz_kullaniciya`, kod doğrulanmadan komut çalışırsa
-`test_yanlis_kod_calistirmaz`, Telegram onayı yolu bozulursa `test_telegram_onayi_kodsuz_calistirir` kırmızı.
+Öldürücü: model kodu bilip kullanıcı yazmadan onay geçerse `test_model_kodu_bilse_de_kullanici_yazmadan_calismaz`,
+kod doğrulanmadan komut çalışırsa `test_yanlis_kod_calistirmaz`, Telegram yolu bozulursa
+`test_telegram_onayi_kodsuz_calistirir` kırmızı.
 """
 
 from __future__ import annotations
@@ -10,131 +12,199 @@ import io
 import json
 import os
 import re
+import sqlite3
+import time
 from unittest import mock
 
-from bellek import ekrankod, iste, otonom, yetki
+from bellek import cli, ekrankod, iste, otonom, yetki
 from bellek.hosts import hook
 
 from .helpers import NOW
 from .test_iste import Ortam
 
-from bellek import cli
-
 KOMUT = 'rm -rf "$COZULMEZ/yok-boyle-bir-sey"'  # PIN düzeyi (hedefi belirsiz silme), zararsız
+OTURUM = {"claude": "9da9-oturum", "opencode": "ses_s167deneme", "agy": "agy-oturum", "codex": "codex-oturum"}
 
 
-class EkranKodu(Ortam):
+class Kayitli(Ortam):
+    """Her hostun kullanıcı mesajı kaydını sahte dosyalara yönlendirir."""
+
+    def setUp(self):
+        super().setUp()
+        self.gecmis = {h: self.d / f"{h}-history.jsonl" for h in ("claude", "agy", "codex")}
+        self.db = self.d / "opencode.db"
+        con = sqlite3.connect(self.db)
+        con.execute("create table session_message (id text, session_id text, type text, seq integer, "
+                    "time_created integer, time_updated integer, data text)")
+        con.commit()
+        con.close()
+        env = {"BELLEK_CLAUDE_HISTORY": str(self.gecmis["claude"]), "BELLEK_AGY_HISTORY": str(self.gecmis["agy"]),
+               "BELLEK_CODEX_HISTORY": str(self.gecmis["codex"]), "BELLEK_OPENCODE_DB": str(self.db)}
+        for m in (mock.patch("bellek.uzakonay.etkin", return_value=False), mock.patch.dict(os.environ, env)):
+            m.start()
+            self.addCleanup(m.stop)
+
+    def yaz(self, host, metin, oturum=None, gecikme=1.0, tur="user"):
+        """Kullanıcı (ya da `tur`) mesajını hostun kendi kayıt biçiminde ekler."""
+        zaman = time.time() + gecikme
+        oturum = OTURUM[host] if oturum is None else oturum
+        if host == "opencode":
+            con = sqlite3.connect(self.db)
+            con.execute("insert into session_message values (?,?,?,?,?,?,?)",
+                        ("m", oturum, tur, 1, int(zaman * 1000), 0, json.dumps({"text": metin})))
+            con.commit()
+            con.close()
+            return
+        satir = {"claude": {"display": metin, "timestamp": int(zaman * 1000), "sessionId": oturum},
+                 "agy": {"display": metin, "timestamp": int(zaman * 1000), "conversationId": oturum},
+                 "codex": {"text": metin, "ts": int(zaman), "session_id": oturum}}[host]
+        with open(self.gecmis[host], "a", encoding="utf-8") as f:
+            f.write(json.dumps(satir) + "\n")
+
+    def pre(self, cmd=KOMUT, host="claude"):
+        out = hook.handle(host, self.root, {"hook_event_name": "PreToolUse", "session_id": OTURUM[host],
+                                            "cwd": str(self.repo), "tool_name": "Bash",
+                                            "tool_input": {"command": cmd}}, None, NOW)
+        d = json.loads(out)
+        return str(d.get("hookSpecificOutput", {}).get("permissionDecisionReason") or d.get("reason") or "")
+
+    @staticmethod
+    def kod(neden):
+        m = re.search(r"Approval code: (\d{4})", neden)
+        return m.group(1) if m else None
+
+    def calistir(self, kod=None, **kw):
+        return iste.calistir([KOMUT], str(self.repo), self.root, "gerekli", NOW, kod=kod, **kw)
+
+
+class KapiKodu(Kayitli):
     def setUp(self):
         super().setUp()
         otonom.yaz(self.root, "dugme")
-        m = mock.patch("bellek.uzakonay.etkin", return_value=False)
-        m.start()
-        self.addCleanup(m.stop)
 
-    def pre(self, cmd, host="claude"):
-        out = hook.handle(host, self.root, {"hook_event_name": "PreToolUse", "session_id": "s167", "cwd": str(self.repo),
-                                            "tool_name": "Bash", "tool_input": {"command": cmd}}, None, NOW)
-        return json.loads(out) if out else {}
+    def test_her_cli_ayni_yontem(self):
+        for host in ("claude", "opencode", "agy", "codex"):
+            with self.subTest(host=host):
+                neden = self.pre(host=host)
+                kod = self.kod(neden)
+                self.assertIsNotNone(kod, neden)
+                self.assertIn(f"TYPE the code {kod}", neden)
+                self.yaz(host, f"onaylıyorum {kod}")
+                self.assertEqual(self.calistir(kod), 0)
 
-    def kod(self, out):
-        m = re.search(r"onay kodu: (\d{4})", out.get("systemMessage", ""))
-        return m.group(1) if m else None
+    def test_model_kodu_bilse_de_kullanici_yazmadan_calismaz(self):
+        for host in ("claude", "opencode"):
+            with self.subTest(host=host):
+                kod = self.kod(self.pre(host=host))
+                if host == "opencode":
+                    self.yaz(host, f"Onaylamak için {kod} yazın", tur="assistant")  # modelin mesajı sayılmaz
+                self.yaz(host, "evet")
+                self.yaz(host, kod, oturum="baska-oturum")  # başka oturum sayılmaz
+                with mock.patch("subprocess.run") as run, self.assertRaises(iste.IsteError) as e:
+                    self.calistir(kod)
+                run.assert_not_called()
+                self.assertIn("kendi mesajında", str(e.exception))
 
-    def test_kod_yalniz_kullaniciya(self):
-        out = self.pre(KOMUT)
-        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
-        kod = self.kod(out)
-        self.assertIsNotNone(kod, out)
-        neden = out["hookSpecificOutput"]["permissionDecisionReason"]
-        self.assertNotIn(kod, neden)
-        self.assertIn("iste --kod <CODE>", neden)
-        self.assertNotIn(kod, json.dumps(ekrankod.oku(self.root, ekrankod.anahtar(str(self.repo), iste._coz([KOMUT])[1]))))
+    def test_kod_verilmeden_onceki_mesaj_sayilmaz(self):
+        kod = self.kod(self.pre())
+        self.yaz("claude", kod, gecikme=-30)
+        with self.assertRaises(iste.IsteError):
+            self.calistir(kod)
 
-    def test_dogru_kod_calistirir_tek_kullanimlik(self):
-        kod = self.kod(self.pre(KOMUT))
-        self.assertEqual(iste.calistir([KOMUT], str(self.repo), self.root, "gerekli", NOW, kod=kod), 0)
-        with self.assertRaises(iste.IsteError):  # tüketildi
-            iste.calistir([KOMUT], str(self.repo), self.root, "gerekli", NOW, kod=kod)
+    def test_kayit_okunamazsa_reddeder(self):
+        kod = self.kod(self.pre())
+        self.yaz("claude", kod)
+        with mock.patch.dict(os.environ, {"BELLEK_CLAUDE_HISTORY": str(self.d / "yok.jsonl")}), \
+                self.assertRaises(iste.IsteError):
+            self.calistir(kod)
 
     def test_yanlis_kod_calistirmaz(self):
-        kod = self.kod(self.pre(KOMUT))
+        kod = self.kod(self.pre())
         yanlis = f"{(int(kod) + 1) % 10000:04d}"
+        self.yaz("claude", yanlis)
         with mock.patch("subprocess.run") as run:
             for _ in range(3):
                 with self.assertRaises(iste.IsteError):
-                    iste.calistir([KOMUT], str(self.repo), self.root, "gerekli", NOW, kod=yanlis)
+                    self.calistir(yanlis)
             run.assert_not_called()
-        with self.assertRaises(iste.IsteError):  # 3 yanlıştan sonra doğru kod da geçmez
-            iste.calistir([KOMUT], str(self.repo), self.root, "gerekli", NOW, kod=kod)
+        self.yaz("claude", kod)
+        with self.assertRaises(iste.IsteError):  # 3 başarısız denemeden sonra doğru kod da geçmez
+            self.calistir(kod)
+
+    def test_tek_kullanimlik(self):
+        kod = self.kod(self.pre())
+        self.yaz("claude", kod)
+        self.assertEqual(self.calistir(kod), 0)
+        with self.assertRaises(iste.IsteError):
+            self.calistir(kod)
 
     def test_kodsuz_cagri_bekler(self):
-        self.pre(KOMUT)
+        self.pre()
         with self.assertRaises(iste.IsteError) as e:
-            iste.calistir([KOMUT], str(self.repo), self.root, "gerekli", NOW)
+            self.calistir()
         self.assertIn("kodu iste", str(e.exception))
 
     def test_telegram_onayi_kodsuz_calistirir(self):
-        self.pre(KOMUT)
+        self.pre()
         a = ekrankod.anahtar(str(self.repo), iste._coz([KOMUT])[1])
         self.assertTrue(ekrankod.telegram_onayla(self.root, a))
-        self.assertEqual(iste.calistir([KOMUT], str(self.repo), self.root, "gerekli", NOW), 0)
+        self.assertEqual(self.calistir(), 0)
 
-    def test_telegram_kuruluysa_bekleyici_baslar(self):
+    def test_telegram_kuruluysa_bekleyici_ve_yonerge(self):
         with mock.patch("bellek.uzakonay.etkin", return_value=True), mock.patch("subprocess.Popen") as popen:
-            out = self.pre(KOMUT)
-        self.assertIn("Telegram", out["systemMessage"])
-        argv = popen.call_args.args[0]
-        self.assertIn("--telegram-bekle", argv)
+            neden = self.pre()
+        self.assertIn("--telegram-bekle", popen.call_args.args[0])
+        self.assertIn("iste --onay-bekle", neden)
+        self.assertIn("do not kill it", neden)
 
     def test_yonergedeki_komut_birebir_eslesir(self):
         # Canlı hata (2026-12-19): yönerge komutu vermiyordu, ajan sözcüklere bölünce anahtar tutmadı.
         import shlex
-        neden = self.pre(KOMUT)["hookSpecificOutput"]["permissionDecisionReason"]
+        neden = self.pre()
         self.assertIn("-- " + shlex.quote(KOMUT), neden)
-        argv = shlex.split(re.search(r"iste --kod <CODE> --neden \"[^\"]*\" -- (.+?)`", neden).group(1))
+        argv = shlex.split(re.search(r"iste --kod \d{4} --neden \"[^\"]*\" -- (.+?)`", neden).group(1))
         self.assertEqual(ekrankod.dogrula(self.root, str(self.repo), iste._coz(argv)[1], None), "bekliyor")
 
     def test_onay_bekle_telegram_gelince_calistirir(self):
         import threading
-        self.pre(KOMUT)
+        self.pre()
         a = ekrankod.anahtar(str(self.repo), iste._coz([KOMUT])[1])
         threading.Timer(1.5, ekrankod.telegram_onayla, (self.root, a)).start()
-        self.assertEqual(iste.calistir([KOMUT], str(self.repo), self.root, "gerekli", NOW, bekle=True, bekle_sn=10), 0)
+        self.assertEqual(self.calistir(bekle=True, bekle_sn=10), 0)
 
     def test_onay_bekle_sure_dolunca_calistirmaz(self):
-        self.pre(KOMUT)
+        self.pre()
         with mock.patch("subprocess.run") as run, self.assertRaises(iste.IsteError):
-            iste.calistir([KOMUT], str(self.repo), self.root, "gerekli", NOW, bekle=True, bekle_sn=1.5)
+            self.calistir(bekle=True, bekle_sn=1.5)
         run.assert_not_called()
 
-    def test_telegram_varsa_yonerge_arka_plan_bekleyisini_soyler(self):
-        with mock.patch("bellek.uzakonay.etkin", return_value=True), mock.patch("subprocess.Popen"):
-            neden = self.pre(KOMUT)["hookSpecificOutput"]["permissionDecisionReason"]
-        self.assertIn("iste --onay-bekle", neden)
-        self.assertIn("background", neden)
+    def test_kaydi_bilinmeyen_hostta_kod_yok(self):
+        out = hook.handle("hermes", self.root, {"hook_event_name": "PreToolUse", "session_id": "h",
+                                                "cwd": str(self.repo), "tool_name": "Bash",
+                                                "tool_input": {"command": KOMUT}}, None, NOW)
+        self.assertNotIn("Approval code", out)
+
+    def test_gizli_kanal_kullanilmaz(self):
+        out = hook.handle("claude", self.root, {"hook_event_name": "PreToolUse", "session_id": "s",
+                                                "cwd": str(self.repo), "tool_name": "Bash",
+                                                "tool_input": {"command": KOMUT}}, None, NOW)
+        self.assertNotIn("systemMessage", out)
+
+    def test_tek_dokunus_otonomda_kod_istemez(self):
+        gercek = iste.hazirla
+        with mock.patch.object(iste, "hazirla", side_effect=lambda *a, **k: {**gercek(*a, **k), "duzey": "dugme"}):
+            self.assertIsNone(self.kod(self.pre()))
 
     def test_kaldirilan_secenek_komutun_icine_dokunmaz(self):
         argv, rc = cli._kaldirilan(["iste", "--neden", "x", "--", "grep", "--gun", "1", "dosya"])
         self.assertIsNone(rc)
         self.assertEqual(argv, ["iste", "--neden", "x", "--", "grep", "--gun", "1", "dosya"])
 
-    def test_gizli_kanali_olmayan_hostta_kod_yok(self):
-        for host in ("codex", "agy"):
-            out = self.pre(KOMUT, host=host)
-            self.assertNotIn("systemMessage", out, host)
-            self.assertNotIn("onay kodu", json.dumps(out, ensure_ascii=False))
-
-    def test_tek_dokunus_otonomda_kod_istemez(self):
-        gercek = iste.hazirla
-        with mock.patch.object(iste, "hazirla", side_effect=lambda *a, **k: {**gercek(*a, **k), "duzey": "dugme"}):
-            out = self.pre(KOMUT)
-        self.assertNotIn("onay kodu", out.get("systemMessage", ""))
-
-    def test_kod_dosyasi_kabuktan_okunmaz(self):
-        out = self.pre("cat .locks/onay-kod/*.json")
-        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
-        out = self.pre("grep hook_system_message ~/.claude/projects/x/y.jsonl")
-        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
+    def test_bash_sonrasi_kanca_kurulmaz_eskisi_sessiz(self):
+        from bellek.hosts import install
+        blok = install._hooks_block("claude", self.root, True)["PostToolUse"]
+        self.assertFalse(any(g["matcher"] == "Bash" for g in blok))
+        self.assertEqual(hook.main(["--host", "claude", "--vault", str(self.root), "--yalniz-kod"]), 0)
 
 
 class Terminal(Ortam):
@@ -166,73 +236,42 @@ class Terminal(Ortam):
         popen.assert_not_called()
 
 
-class GenelKod(Ortam):
-    """Motorun kendi onayları (yetki, otonom, commit…): kod PostToolUse ile yalnız kullanıcıya gider."""
+class MotorKodu(Kayitli):
+    """Motorun kendi onayları (yetki, otonom, commit…): aynı yöntem, kod hata iletisinde."""
 
     def setUp(self):
         super().setUp()
-        for m in (mock.patch("bellek.uzakonay.etkin", return_value=False),
-                  mock.patch.dict(os.environ, {"CLAUDECODE": "1"})):
-            m.start()
-            self.addCleanup(m.stop)
+        m = mock.patch.dict(os.environ, {"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": OTURUM["claude"]})
+        m.start()
+        self.addCleanup(m.stop)
         os.environ.pop("BELLEK_ONAY_KODU", None)
 
-    def sor(self):
-        return yetki.ask_consent("bellek — otonom mod", "otonom modu aç", timeout=1, root=self.root,
-                                 baglam={"tur": "otonom", "duzey": "pin"})
+    def sor(self, kod=None):
+        env = {"BELLEK_ONAY_KODU": kod} if kod else {}
+        with mock.patch.dict(os.environ, env):
+            return yetki.ask_consent("bellek — otonom mod", "otonom modu aç", timeout=1, root=self.root,
+                                     baglam={"tur": "otonom", "duzey": "pin"})
 
-    def post(self, host="claude"):
-        """Kurulan kanca komutu gibi: launcher üzerinden, ayrı süreçte (hafif yol)."""
-        import subprocess
-        import sys
-        from pathlib import Path
-        launcher = Path(__file__).resolve().parents[1] / "bin" / "bellek"
-        r = subprocess.run([sys.executable, str(launcher), "hook", "--host", host, "--vault", str(self.root),
-                            "--yalniz-kod"], input='{"hook_event_name": "PostToolUse", "tool_name": "Bash"}',
-                           capture_output=True, text=True, timeout=30)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        return json.loads(r.stdout) if r.stdout.strip() else {}
-
-    def test_kurulan_kanca_komutu(self):
-        from bellek.hosts import install
-        blok = install._hooks_block("claude", self.root, True)["PostToolUse"]
-        self.assertTrue(any(g["matcher"] == "Bash" and g["hooks"][0]["command"].endswith("--yalniz-kod") for g in blok))
-        self.assertTrue(install._ours(blok[-1]["hooks"][0]["command"]))
-        self.assertFalse(any(g["matcher"] == "Bash" for g in install._hooks_block("codex", self.root, True)["PostToolUse"]))
-
-    def test_kod_ajana_degil_kullaniciya(self):
+    def ilk_kod(self):
         with self.assertRaises(yetki.EkranKoduGerekli) as e:
             self.sor()
-        out = self.post()
-        kod = re.search(r"onay kodu: (\d{4})", out["systemMessage"]).group(1)
-        self.assertNotIn(kod, str(e.exception))
-        self.assertNotIn(kod, json.dumps(out.get("hookSpecificOutput", {})))
-        self.assertNotIn("systemMessage", self.post())  # bir kez gösterilir, düz kod dosyadan silinir
-        self.assertNotIn(kod, "".join(p.read_text(encoding="utf-8") for p in ekrankod.dizin(self.root).glob("*.json")))
-        with mock.patch.dict(os.environ, {"BELLEK_ONAY_KODU": kod}):
-            self.assertTrue(self.sor())
-        with self.assertRaises(yetki.EkranKoduGerekli):  # tek kullanımlık: yeni kod gerekir
-            self.sor()
+        return re.search(r"Onay kodu: (\d{4})", str(e.exception)).group(1)
 
-    def test_yanlis_kod_onaylamaz(self):
+    def test_kullanici_yazinca_onaylanir_tek_kullanimlik(self):
+        kod = self.ilk_kod()
+        self.yaz("claude", kod)
+        self.assertTrue(self.sor(kod))
         with self.assertRaises(yetki.EkranKoduGerekli):
             self.sor()
-        kod = re.search(r"onay kodu: (\d{4})", self.post()["systemMessage"]).group(1)
-        with mock.patch.dict(os.environ, {"BELLEK_ONAY_KODU": f"{(int(kod) + 1) % 10000:04d}"}):
-            for _ in range(3):
-                with self.assertRaises(yetki.YetkiError):
-                    self.sor()
-        with mock.patch.dict(os.environ, {"BELLEK_ONAY_KODU": kod}), self.assertRaises(yetki.YetkiError):
-            self.sor()  # 3 yanlıştan sonra iptal; aynı kod yeni bir istek açar, onaylamaz
 
-    def test_baska_hostta_kod_gosterilmez(self):
-        with self.assertRaises(yetki.EkranKoduGerekli):
-            self.sor()
-        self.assertNotIn("systemMessage", self.post("codex"))
+    def test_kullanici_yazmadan_onaylanmaz(self):
+        kod = self.ilk_kod()
+        with self.assertRaises(yetki.YetkiError) as e:
+            self.sor(kod)
+        self.assertIn("kendi mesajında", str(e.exception))
 
     def test_telegram_onayi_genel(self):
-        with self.assertRaises(yetki.EkranKoduGerekli):
-            self.sor()
+        self.ilk_kod()
         a = ekrankod.genel_anahtar(os.getcwd(), "bellek — otonom mod", "otonom modu aç")
         self.assertTrue(ekrankod.telegram_onayla(self.root, a))
         self.assertTrue(self.sor())
@@ -242,94 +281,9 @@ class GenelKod(Ortam):
         with mock.patch("sys.stderr", err):
             self.assertFalse(cli._insan_onayi(self.root, NOW, "b", "m", {"tur": "otonom", "duzey": "pin"}, "yok", "x"))
         self.assertIn("BELLEK_ONAY_KODU=<kod>", err.getvalue())
+        self.assertRegex(err.getvalue(), r"Onay kodu: \d{4}")
 
-
-class OpenCodeKodu(Ortam):
-    """S-167 ek: OpenCode'da kod modelde de görünür; onay, kodun kullanıcının KENDİ mesajında geçmesine bağlı."""
-    OTURUM = "ses_s167deneme"
-
-    def setUp(self):
-        super().setUp()
-        import sqlite3
-        self.db = self.d / "opencode.db"
-        con = sqlite3.connect(self.db)
-        con.execute("create table session_message (id text, session_id text, type text, seq integer, "
-                    "time_created integer, time_updated integer, data text)")
-        con.commit()
-        con.close()
-        for m in (mock.patch("bellek.uzakonay.etkin", return_value=False),
-                  mock.patch.dict(os.environ, {"BELLEK_OPENCODE_DB": str(self.db)})):
-            m.start()
-            self.addCleanup(m.stop)
-
-    def mesaj(self, tur, metin, oturum=None, gecikme=1.0):
-        import sqlite3
-        import time
-        con = sqlite3.connect(self.db)
-        con.execute("insert into session_message values (?,?,?,?,?,?,?)",
-                    ("m", oturum or self.OTURUM, tur, 1, int((time.time() + gecikme) * 1000), 0,
-                     json.dumps({"text": metin})))
-        con.commit()
-        con.close()
-
-    def pre(self, cmd=KOMUT):
-        out = hook.handle("opencode", self.root, {"hook_event_name": "PreToolUse", "session_id": self.OTURUM,
-                                                  "cwd": str(self.repo), "tool_name": "bash",
-                                                  "tool_input": {"command": cmd}}, None, NOW)
-        d = json.loads(out)["hookSpecificOutput"]
-        self.assertEqual(d["permissionDecision"], "deny")
-        return d["permissionDecisionReason"]
-
-    def kod(self, neden):
-        return re.search(r"Approval code: (\d{4})", neden).group(1)
-
-    def calistir(self, kod):
-        return iste.calistir([KOMUT], str(self.repo), self.root, "gerekli", NOW, kod=kod)
-
-    def test_kullanici_yazinca_onaylanir(self):
-        kod = self.kod(self.pre())
-        self.mesaj("user", f"onaylıyorum {kod}")
-        self.assertEqual(self.calistir(kod), 0)
-
-    def test_model_kodu_bilse_de_kullanici_yazmadan_calismaz(self):
-        kod = self.kod(self.pre())
-        self.mesaj("assistant", f"Onaylamak için {kod} yazın")  # modelin kendi mesajı sayılmaz
-        self.mesaj("user", "evet")
-        self.mesaj("user", kod, oturum="ses_baska")  # başka oturum sayılmaz
-        with mock.patch("subprocess.run") as run, self.assertRaises(iste.IsteError) as e:
-            self.calistir(kod)
-        run.assert_not_called()
-        self.assertIn("kendi mesajında", str(e.exception))
-
-    def test_kod_verilmeden_onceki_mesaj_sayilmaz(self):
-        kod = self.kod(self.pre())
-        self.mesaj("user", kod, gecikme=-30)
-        with self.assertRaises(iste.IsteError):
-            self.calistir(kod)
-
-    def test_db_yoksa_reddeder(self):
-        kod = self.kod(self.pre())
-        with mock.patch.dict(os.environ, {"BELLEK_OPENCODE_DB": str(self.d / "yok.db")}), \
-                self.assertRaises(iste.IsteError):
-            self.calistir(kod)
-
-    def test_uc_basarisiz_deneme_iptal(self):
-        kod = self.kod(self.pre())
-        for _ in range(3):
-            with self.assertRaises(iste.IsteError):
-                self.calistir(kod)  # kullanıcı yazmadı
-        self.mesaj("user", kod)
-        with self.assertRaises(iste.IsteError):
-            self.calistir(kod)  # istek iptal edildi
-
-    def test_yonerge_kodu_ve_kullanicinin_yazmasini_soyler(self):
-        neden = self.pre()
-        kod = self.kod(neden)
-        self.assertIn(f"iste --kod {kod}", neden)
-        self.assertIn("TYPE the code", neden)
-
-    def test_oturumsuz_opencode_cagrisi_kod_uretmez(self):
-        out = hook.handle("opencode", self.root, {"hook_event_name": "PreToolUse", "session_id": "anon",
-                                                  "cwd": str(self.repo), "tool_name": "bash",
-                                                  "tool_input": {"command": KOMUT}}, None, NOW)
-        self.assertNotIn("Approval code", out)
+    def test_ajan_dışı_ortamda_kod_yolu_yok(self):
+        with mock.patch.dict(os.environ, {"CLAUDECODE": ""}), self.assertRaises(yetki.YetkiError) as e:
+            self.sor()
+        self.assertNotIsInstance(e.exception, yetki.EkranKoduGerekli)

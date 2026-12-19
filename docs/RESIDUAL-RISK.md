@@ -55,30 +55,28 @@ The three levels (`bellek/duzey.py`) decide who has to say yes; the shell gate t
 
 | ID | Risk | Why it is accepted |
 |---|---|---|
-| OC-1 | One tap can be forged by a process that runs arbitrary code as the user: it can read the bot token and win a `getUpdates` race for a button press, or read a pending on-screen approval code (`.locks/onay-kod/`, or the Claude Code transcript under `~/.claude/projects/`) and pass it back | one tap covers reversible jobs only; root and the PIN helper are the real boundary |
+| OC-1 | One tap can be forged by a process that runs arbitrary code as the user: it can read the bot token and win a `getUpdates` race for a button press, or write a fake user message containing an approval code into the CLI's own history (S-167) | one tap covers reversible jobs only; root and the PIN helper are the real boundary |
 | OC-2 | The same process can run a modified engine copy. On Telegram (S-146): a process that reads the bot token and wins a `getUpdates` race sees the button press and the digits the user types, and can submit them first (the code proves access to the chat, not a secret) | what it gets is approval of the very request the user was answering: key, code, chat and content digest are bound to it; it cannot read the code before the user acts (bot messages never arrive through `getUpdates`), has 3 tries, and the code lives 5 minutes; the root PIN helper stays the real boundary for root |
 | OC-3 | A command that does not go through a hooked shell (an unhooked host, a script file that contains a force push or a delete) is not classified | RR-5; a script run through `bellek iste` is shown by name and hash, not by content |
 | OC-4 | An agent can burn tries or lock the approval channel (15 minutes) with wrong keys | denial of service only; `bellek pin kur` in the user's terminal resets the PIN |
 | OC-5 | Removed (S-161): the fixed PIN and its root helper are gone; `bellek iste` runs no root command | — |
-| OC-6 | PIN-level jobs need a random 4-digit code everywhere: on screen (Claude Code, S-167), in the terminal and on Telegram, never a button alone | keeps an installation without a PIN working; no PIN is required |
+| OC-6 | PIN-level jobs need a random 4-digit code everywhere: typed by the user in the chat (S-167), in the terminal and on Telegram, never a button alone | keeps an installation without a PIN working; no PIN is required |
 | OC-7 | A root command may read a data file the user can write (`cp a.conf /etc/…`). Its hash is compared again after approval, but a process of the same user can still swap it in the milliseconds before root opens it | code files, programs and working directories are refused outright; what is copied is shown by name and hash |
 
-### On-screen approval code (S-167)
-
-The desktop approval window was removed (it did not work on every distribution and blocked SSH or remote sessions). In a
-Claude Code session bellek shows the user a random 4-digit code through a hook's `systemMessage`, which reaches the
-user's screen but not the model's context (measured 2026-12-19, Claude Code 2.1.348, PreToolUse and PostToolUse, also
-after `--resume`). The user types the code into the chat; the agent reruns the command with it. Bound to the command
-and folder (gate path) or to the question text (engine path), single use, 10 minutes, 3 wrong tries cancel it; only a
-salted hash is kept on disk once it is shown.
-
-What it does not stop: a model that deliberately reads the code from disk. The plain code sits in
-`.locks/onay-kod/` for the milliseconds between the engine and the hook, and Claude Code keeps the `systemMessage` in
-its own transcript (`~/.claude/projects/…/*.jsonl`, `hook_system_message`). The shell gate refuses commands naming
-`onay-kod` or `hook_system_message` (best effort; the Read tool and indirect paths are not covered). The code guards
-against a mistaken approval and against injected instructions, not against a hostile model under the user's account.
-OpenCode has no channel hidden from the model, so there the code is shown in the gate message and the model sees it;
-the engine accepts it only if it appears in the user's own message in that session, sent after the code was issued
-(OpenCode database, read-only). A model that deliberately writes a fake user message into that database is not stopped.
-Codex, agy and Hermes were not measured: approval there comes from Telegram or the user's own terminal.
 | OC-8 | Deletes and pushes hidden behind names the parser does not expand (a git alias, a shell function from a profile, a remote `ssh` command, `trash`, `parallel`, `mv … /dev/null`) are not classified; neither are `for d in $(find …)` loops that `cd` first, nor `find … -exec rm` after a `cd` into a loop variable, nor vault notes named only by a `for` glob | best-effort parser, same class as OC-3 |
+
+### Approval code (S-167)
+
+The desktop approval window was removed (it did not work on every distribution and blocked SSH or remote sessions).
+In every agent CLI the approval code is a random 4 digits shown in the message text; the model sees it too. A hidden
+channel (Claude Code's hook `systemMessage`, measured hidden in 2.1.348) is deliberately not used: an update could
+change it. Approval depends on the user typing the code themselves: the engine accepts it only if it appears in a user
+message recorded by the CLI after the code was issued: Claude Code and agy `history.jsonl`, OpenCode `opencode.db`
+(`session_message`, type `user`), Codex `history.jsonl` (format not measured live). Bound to the command and folder
+(gate path) or to the question text (engine path), single use, 10 minutes, 3 failed tries cancel it; only a salted
+hash is kept on disk. If the record cannot be read, the code is refused; Telegram and the user's own terminal remain.
+Hermes has no known record, so it gets no code.
+
+What it does not stop: a model that deliberately writes a fake line into the CLI's user-message record (same account).
+The code guards against a mistaken approval and against injected instructions, not against a hostile model under the
+user's account.

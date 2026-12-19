@@ -125,9 +125,6 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-if sys.argv[1:2] == ["hook"] and "--yalniz-kod" in sys.argv:  # S-167: her Bash çağrısından sonra; hafif yol
-    from bellek.ekrankod import kanca_main  # noqa: E402
-    raise SystemExit(kanca_main(sys.argv[2:]))
 from bellek.cli import main  # noqa: E402
 
 raise SystemExit(main())
@@ -401,10 +398,7 @@ def _hooks_block(host: str, vault: Path, portable: bool, python: str | None = No
         "SessionStart": [{"hooks": h()}],
         "UserPromptSubmit": [{"hooks": h()}],
         "PreToolUse": [{"matcher": pre, "hooks": h()}],
-        "PostToolUse": [{"matcher": m, "hooks": h()}] + (
-            # S-167: motorun ürettiği onay kodu Bash komutundan hemen sonra yalnız kullanıcıya gösterilir (hafif yol).
-            [{"matcher": "Bash", "hooks": [{"type": "command", "command": c + " --yalniz-kod", "timeout": 5}]}]
-            if host == "claude" else []),
+        "PostToolUse": [{"matcher": m, "hooks": h()}],
         "PreCompact": [{"hooks": h()}],
         "Stop": [{"hooks": h()}],
         "SessionEnd": [{"hooks": h(3)}],  # Codex SessionEnd'i 3 sn'ye kırpar (canlı gözlem)

@@ -729,9 +729,12 @@ def ask_consent(baslik: str, metin: str, timeout: int | None = ONAY_TIMEOUT, *,
     if root is not None and otonom.kapsar(seviye, root):
         otonom.onayla(root, baslik, metin, seviye, baglam)
         return True
-    if root is not None and not _human_tty() and os.environ.get("CLAUDECODE"):
-        _ekran_kodu(root, baslik, _plain(metin), seviye)  # her zaman YetkiError ya da True
-        return True
+    if root is not None and not _human_tty():
+        from . import ekrankod
+        host, oturum = ekrankod.ortam_hostu()
+        if host in ekrankod.KOD_HOSTLARI:
+            _ekran_kodu(root, baslik, _plain(metin), seviye, host, oturum)  # onaylıysa döner, yoksa YetkiError
+            return True
     uzak = _uzak_istek(baslik, _plain(metin), baglam, root)
     try:
         if _human_tty():
@@ -758,9 +761,10 @@ class EkranKoduGerekli(YetkiError):
     """Onay kodu kullanıcıya gösterildi (ya da bekleniyor); ajan kodu kullanıcıdan isteyip komutu yeniden çalıştırır."""
 
 
-def _ekran_kodu(root, baslik: str, metin: str, seviye: str) -> None:
-    """S-167, Claude Code ajan oturumu: kod ekranda (PostToolUse `systemMessage`), modelde değil. Kod doğruysa ya da
-    istek Telegram'dan onaylandıysa döner; yoksa `EkranKoduGerekli`/`YetkiError`."""
+def _ekran_kodu(root, baslik: str, metin: str, seviye: str, host: str, oturum: str) -> None:
+    """S-167, ajan oturumu (bütün CLI'lar): kod metinde gösterilir (model de görür); onay kullanıcının kodu KENDİ
+    mesajında yazmasına bağlıdır (`ekrankod.kullanici_yazdi`). Kod doğru ve kullanıcı yazmışsa ya da istek Telegram'dan
+    onaylandıysa döner; yoksa `EkranKoduGerekli`/`YetkiError`."""
     from . import ekrankod, uzakonay
     a = ekrankod.genel_anahtar(os.getcwd(), baslik, metin)
     kod = os.environ.get("BELLEK_ONAY_KODU") or None
@@ -769,22 +773,30 @@ def _ekran_kodu(root, baslik: str, metin: str, seviye: str) -> None:
         return
     yeniden = ("komutu aynı klasörde, başına `BELLEK_ONAY_KODU=<kod> ` ekleyerek yeniden çalıştır"
                + (" (kullanıcı Telegram'dan onayladığını söylerse kodsuz yeniden çalıştır)" if uzakonay.etkin() else ""))
+    if r == "yazilmadi":
+        raise YetkiError("kod doğru, ama kullanıcı onu kendi mesajında yazmadı: onay kullanıcının yazmasına bağlıdır. "
+                         f"Kullanıcıdan kodu KENDİSİNİN yazmasını iste, turu bitir; sonra {yeniden}")
     if r == "yanlis":
         raise YetkiError(f"onay kodu yanlış: kullanıcıdan kodu yeniden iste, sonra {yeniden}. Kodu tahmin etme")
     if r == "iptal":
-        raise YetkiError("3 yanlış kod: istek iptal edildi. Kodu tahmin etme; kullanıcıya sor, isterse komutu kodsuz "
-                         "yeniden çalıştır (yeni kod gösterilir)")
+        raise YetkiError("3 başarısız deneme: istek iptal edildi. Kullanıcıya sor; isterse komutu kodsuz yeniden "
+                         "çalıştır (yeni kod verilir)")
     if r == "bekliyor":
-        raise EkranKoduGerekli(f"onay henüz gelmedi: kullanıcıdan ekrandaki 4 haneli kodu iste ve turu bitir; sonra {yeniden}")
-    ekrankod.genel_ac(Path(root), a, seviye, baslik, metin)
+        raise EkranKoduGerekli(f"onay henüz gelmedi: kullanıcı kodu sohbete kendisi yazmalı; turu bitir, sonra {yeniden}")
+    kod = ekrankod.genel_ac(Path(root), a, seviye, baslik, metin, host, oturum)
     if uzakonay.etkin():
         try:
             ekrankod.telegram_bekleyici(Path(root), a)
         except OSError:
             pass
-    raise EkranKoduGerekli("kullanıcı onayı gerekiyor: kullanıcı ekranda 4 haneli bir onay kodu görüyor, sen göremezsin. "
-                           f"Kullanıcıdan kodu iste ve TURU BİTİR; kodu verince {yeniden}. Kod 10 dakika geçerli, 3 yanlış "
-                           "kod isteği iptal eder; kodu tahmin etme, başka yoldan deneme")
+    ozet = " ".join(metin.split())
+    ozet = ozet if len(ozet) <= 600 else ozet[:599] + "…"
+    raise EkranKoduGerekli(
+        f"kullanıcı onayı gerekiyor. Onay kodu: {kod}. Kullanıcıya yanıtında şunu göster: {baslik} — {ozet} ve "
+        f"onaylıyorsa {kod} kodunu sohbete KENDİSİNİN yazması gerektiğini"
+        + (" (ya da Telegram'dan onaylayabileceğini)" if uzakonay.etkin() else "") + "; TURU BİTİR. Motor kodu yalnız "
+        f"kullanıcının kendi mesajında geçiyorsa kabul eder; senin yazman ya da çalıştırman onay sayılmaz. Kullanıcı "
+        f"yazınca {yeniden}. Kod 10 dakika geçerli, 3 başarısız deneme isteği iptal eder")
 
 
 def _uzak_istek(baslik: str, text: str, baglam: dict | None, root):

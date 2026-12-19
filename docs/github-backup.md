@@ -20,7 +20,7 @@ lives in `policy.json` (the agent can't write that file, it can only turn it off
 that clones the repository syncs automatically.
 
 **One approval path.** From your own terminal the question is asked right there. From an agent session the same
-question shows you a 4-digit approval code on screen (Claude Code; the agent cannot see it), or asks on Telegram if
+question gives a 4-digit approval code that you type into the chat yourself, or asks on Telegram if
 remote approval is set up (`bellek uzak-onay`); without either the command stops and asks you to run it in your own
 terminal. Nothing waits in the background.
 
