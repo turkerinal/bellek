@@ -8,6 +8,7 @@ from .helpers import NOW, VaultCase, draft
 from .test_cihaz_kart import is_, sahte_cihaz
 
 BUGUN = NOW[:10]  # 2026-11-12
+ESKI_YAZIM = "2026-10-20T00:00:00Z"  # `card_task_soon_days` dışında açılmış işler
 
 
 def isler_bolumu(text: str) -> str:
@@ -26,7 +27,7 @@ class Isler(VaultCase):
                    is_("Global yakın iş", due="2026-11-16"),
                    is_("Global uzak iş", due="2026-12-30"),
                    is_("Başka cihazın gecikmiş işi", cihaz="cihaz-ornek-b", due="2026-11-02"),
-                   is_("Bu cihazın vadesiz işi", cihaz="cihaz-ornek-a"))
+                   is_("Bu cihazın vadesiz işi", cihaz="cihaz-ornek-a"), now=ESKI_YAZIM)
 
     def card(self, scope="projx", **kw):
         with sahte_cihaz():
@@ -40,16 +41,42 @@ class Isler(VaultCase):
         self.assertIn("overdue", sec)
         for t in ("Global vadesiz iş", "Global uzak iş", "Başka cihazın gecikmiş işi"):
             self.assertNotIn(t, card.text)
-        self.assertIn(inject.OTHER_TASKS_LINE.format(n=3, baska=" (1 assigned to other devices)"), card.text)
+        self.assertIn(inject.OTHER_TASKS_LINE.format(
+            n=3, baska=f" (1 assigned to other devices, 1 open over {C.get('card_stale_task_days')}d)"), card.text)
         self.assertIn("`./bellek task list`", card.text)
         # Muhasebe: gizlenen işler candidates = returned + omitted dengesinde sayılır.
         self.assertEqual(card.candidates, card.returned + card.omitted_budget)
 
-    def test_global_kartta_kapsamin_kendi_isi_kalir(self):
-        text = self.card("global").text
-        self.assertIn("Global vadesiz iş", text)
-        self.assertNotIn("Başka cihazın gecikmiş işi", text)
-        self.assertIn(inject.OTHER_TASKS_LINE.format(n=1, baska=" (1 assigned to other devices)"), text)
+    def test_global_kartta_yalniz_acil_ve_yeni_isler(self):
+        # Kasa kökü global kapsamdır ve işlerin çoğu globaldir: "kapsamın kendi işi" orada süzgeci boşa çıkarıyordu.
+        with sahte_cihaz():
+            self.w(is_("Global yeni vadesiz iş"), now=NOW)
+        sec = isler_bolumu(self.card("global").text)
+        for t in ("Global gecikmiş iş", "Global yakın iş", "Bu cihazın vadesiz işi", "Global yeni vadesiz iş"):
+            self.assertIn(t, sec)
+        for t in ("Global vadesiz iş\n", "Global uzak iş", "Başka cihazın gecikmiş işi", "Proje vadesiz işi"):
+            self.assertNotIn(t, sec)
+        self.assertIn(inject.OTHER_TASKS_LINE.format(
+            n=3, baska=f" (1 assigned to other devices, 1 open over {C.get('card_stale_task_days')}d)"), sec)
+
+    def test_gizlenen_bayat_isler_sayilir(self):
+        # "still current?" işareti gizlenen işte görünmez; temizlik hatırlatması sayı satırında kalır.
+        n = C.get("card_stale_task_days")
+        with sahte_cihaz():
+            self.w(is_("Çok eski vadesiz iş"), now="2026-09-01T00:00:00Z")
+        sec = isler_bolumu(self.card("global").text)
+        self.assertIn(inject.OTHER_TASKS_LINE.format(
+            n=4, baska=f" (1 assigned to other devices, 2 open over {n}d)"), sec)
+
+    def test_butceye_sigmayan_is_tek_sayi_satirinda(self):
+        with sahte_cihaz():
+            self.w(*[is_(f"Acil iş {i}: " + "ayrıntı " * 30, due="2026-11-13") for i in range(30)], now=ESKI_YAZIM)
+        card = self.card("global")
+        sec = isler_bolumu(card.text)
+        self.assertEqual(sec.count("not shown"), 1, sec)
+        self.assertNotIn("more records not shown", sec)
+        self.assertIn("`./bellek task list`", sec)
+        self.assertEqual(card.candidates, card.returned + card.omitted_budget)
 
     def test_devredilen_oturumda_is_satiri_yok(self):
         text = self.card(acik_isler=False).text

@@ -104,7 +104,8 @@ class KartOncelik(VaultCase):
     def setUp(self):
         super().setUp()
         for i in range(12):
-            self.w(draft(f"İş {i}: " + " ".join(["adım"] * 10), kind="task", extra={"state": "open"}), now=f"2026-01-{i + 1:02d}T00:00:00Z")
+            self.w(draft(f"İş {i}: " + " ".join(["adım"] * 10), kind="task", extra={"state": "open", "due": "2026-05-12"}),
+                   now=f"2026-01-{i + 1:02d}T00:00:00Z")  # vadesi yakın: kart süzgecinden geçer
         for i in range(5):
             self.w(draft(f"Karar {i}: " + " ".join(["ayrıntı"] * 12), kind="decision"),
                    now=f"2026-02-0{i + 1}T00:00:00Z")
@@ -124,7 +125,7 @@ class KartOncelik(VaultCase):
     def test_history_shrinks_before_rules(self):
         fits_with_history_cut = 0
         for budget in range(2000, 9000, 150):
-            card = inject.build_card(self.root, "global", budget=budget)
+            card = inject.build_card(self.root, "global", budget=budget, now="2026-05-11T00:00:00Z")
             sec = card.sections
             self.assertLessEqual(len(card.text), budget)
             rules_cut = sum(sec[k]["omitted"] for k in PRIO)
@@ -136,7 +137,7 @@ class KartOncelik(VaultCase):
                 hidden = sum(v["omitted"] for k, v in sec.items() if k not in PRIO)
                 if hidden:
                     fits_with_history_cut += 1
-                    self.assertIn("more records not shown", card.text)
+                    self.assertTrue("more records not shown" in card.text or "Other open tasks not shown" in card.text)
         self.assertGreater(fits_with_history_cut, 0, "tarihçe kırpılarak kuralların sığdığı bütçe görülmeli")
 
     def test_all_rules_fit_when_their_total_fits(self):
