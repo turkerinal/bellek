@@ -567,7 +567,7 @@ def codex_kurallari(vault: Path) -> str:
     yol = json.dumps(str(vault / "bellek"), ensure_ascii=False)
     return ("# bellek tarafından yazılır (bellek install/update); elle düzenlemeyin, yeniden yazılır.\n"
             "# Yalnız CLI'lar arası devir korumalı alanın dışında çalışır (öteki CLI ağ ve kendi ev dizini ister).\n"
-            'prefix_rule(pattern = ["./bellek", "devret", "--mode", "oku"], decision = "allow")\n'
+            "# Yalnız kasanın mutlak yolu: göreli `./bellek` her klasördeki aynı adlı betiğe uyardı.\n"
             f'prefix_rule(pattern = [{yol}, "devret", "--mode", "oku"], decision = "allow")\n')
 
 

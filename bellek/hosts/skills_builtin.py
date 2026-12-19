@@ -110,8 +110,8 @@ Swarm: `--to hepsi` (every installed CLI except you) or `--to claude,codex`. Rea
 the others' answers and corrects its own (about twice the calls). `--hakem <cli>`: one fresh read-only session merges
 the answers. Per-target models: `--model claude=haiku,codex=gpt-6.3-astra`; `--efor high` sets the thinking level.
 
-In Codex, write `devret --mode oku` exactly in that order: only that form runs outside Codex's sandbox without a
-question (the other CLI needs network). `--mode yaz` from Codex stays in the sandbox and needs the user's approval.
+In Codex, start with the vault's absolute path and `devret --mode oku` in that order (`/path/to/vault/bellek devret
+--mode oku --to …`): only that form runs outside Codex's sandbox without a question (the other CLI needs network). `--mode yaz` from Codex stays in the sandbox and needs the user's approval.
 From Codex the other CLI runs only in the vault root, and `--review` takes `--test-output <file>`, not `--test`.
     ./bellek devret --review --to claude -d <project> --spec <file> --test "<test command>"   # fresh-context code review
 
