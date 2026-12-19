@@ -395,7 +395,8 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
     report["info"]["policy_sha256"] = dec.policy_sha256
     # 9. sayaçlar: fail-open görünürlüğü
     totals: dict[str, float] = {}
-    for c in audit.read_counters(root):
+    rows = audit.read_counters(root)
+    for c in rows:
         if isinstance(c, dict) and c.get("name") in ("failopen_total", "inject_fail", "lock_conflict", "gate_blocked", "injection_echo", "index_fail",
                              "secret_blocked", "tamper_detected"):
             try:
@@ -406,7 +407,10 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
     # Yalnız son 7 günün AÇIK olayları uyarı üretir: eski ya da düzeldiği kanıtlanmış (S-152) olay kalıcı gürültü
     # olmasın (sayılar info'da kalır). `git_fail` işi durdurmaz (D8), görünmeyince kayıtlar commit'siz kalıyordu.
     from . import uyari
-    uy = uyari.ozet(root, now)
+    uy = uyari.ozet(root, now, rows=rows)
+    for ad in ("inject_fail", "index_fail"):
+        if uy[ad]["acik"]:
+            report["warnings"].append(f"{ad} (son {uyari.PENCERE_GUN} gün): {uy[ad]['acik']} — log/counters.jsonl")
     fo, gf = uy["failopen_total"], uy["git_fail"]
     if totals.get("failopen_total"):
         report["info"]["failopen_eski"] = fo["eski"]

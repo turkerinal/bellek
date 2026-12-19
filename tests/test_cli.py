@@ -114,7 +114,7 @@ class Cli(VaultCase):
         self.run_cli("write", "--kind", "fact", "--text", "x" * 600, "--source-type", "tool", "--ref", "cli:uzun", code=3)
         st = self.run_cli("status", json_out=True)
         self.assertEqual(st["write_rejected_by_code"], {"text_too_long": 1})
-        self.assertIn("write_rejected: 1 (text_too_long 1)", self.run_cli("status"))
+        self.assertIn("write_rejected: 1 (text_too_long 1)", self.run_cli("status", "--detay"))
         arc = self.tmp / "y.tar.gz"
         self.run_cli("backup", "--out", str(arc))
         res = self.run_cli("canary", str(arc), "--target", str(self.tmp / "geri"), json_out=True)
