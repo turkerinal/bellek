@@ -156,6 +156,8 @@ Ajan bir git deposunda ilk kez kod dosyası düzenleyince kendiliğinden açıl�
 
 Bir değişikliği taze bağlamda incelemek için `./bellek devret --review` yalnız tanımı, diff'i ve test sonuçlarını (oturum geçmişi ve hafıza kartı olmadan) salt okunur bir ajana verir; yanıt BLOCKING / NON-BLOCKING / TESTS MISSING / `VERDICT: PASS|FAIL` biçimindedir. Bkz. [docs/review.tr.md](docs/review.tr.md).
 
+Paralel geliştirme için `./bellek devret --mode yaz --worktree --cwd PROJE --to claude,agy --pay "claude=uygulama" --pay "agy=testler" "ortak görev"` kullanın. `PROJE`, `bellek projects dir` altında güvendiğiniz temiz bir Git proje kökü olmalı. Ajanlar ayrı dal ve klasörlerde çalışır, Git verilerini paylaşır. İş kimliğiyle sürdürün (`--mode yaz --devam dv-…`). Birleştirme öncesi her dalı ve commit edilmemiş dosyaları inceleyin; birleştirme ve temizlik size aittir.
+
 ## Zamanlanmış görevler
 
 `bellek zamanla` bir ajan istemini arayüz gerekmeden zamanında çalıştırır: Linux'ta systemd kullanıcı zamanlayıcısı, Windows'ta Görev Zamanlayıcısı, macOS'ta launchd. Çalışma kasada başsız olur (`--yaz` verilmezse salt okunur), sonucu episode olarak kaydedilir.

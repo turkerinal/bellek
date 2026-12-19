@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.120.0 — 2026-12-19
+
+- `devret --mode yaz --worktree --cwd <project> --to claude,agy --pay "claude=edit src/" --pay "agy=write tests/" "<shared task>"`
+  starts each named CLI on its own branch in a sibling Git worktree at the same commit. Use a clean, trusted Git root under
+  `bellek projects dir`. Shared-folder swarms remain read-only.
+- Results include each branch, directory, base, final HEAD and pending changes. Resume by job ID to keep the assigned
+  directory and branch. Worktrees are kept for review, local commits and integration even if one CLI fails.
+
 ## 0.119.0 — 2026-12-19
 
 - `devret --to hepsi` skips a CLI whose last delegation hit a quota limit (for 1 hour) or a login error (for 12 hours).
