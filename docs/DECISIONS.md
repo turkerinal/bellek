@@ -1550,3 +1550,19 @@ proje kaydına tek yazımda girer. Mevcut kaydın üstüne yazılmaz. Hesap taş
 Skill bağlantıları yerel izin kurallarını değiştirmez. Codex ve agy kasada aynı dizini kullanır.
 Yeni ayarlar yazılmadan önce özgün metin karşılaştırılır. TOML ve YAML eklemelerinde ortaya
 çıkan yapı yeniden okunur ve beklenen birleşimle karşılaştırılır. Testler tests/test_ortak.py içinde.
+
+**S-170 — Sıkıştırma payı %60, arka plan özeti açık (0.115.0, 2026-12-19)**
+
+Kullanıcı: "alt bir ajan ile çok sık sıkıştırma bilgi kaybı yapabilir oranları nasıl yapmam gerektiğini bilmiyorum sen bul".
+Ölçülen (opencode.db, 451 olay): %75 payda 256-272K modeller ~65K'da sıkışıyor, sıkıştırma sonrası bağlam ~31K;
+qwen alt ajanları 5-14 istekte bir sıkışıyordu. 1M modeller ~250K'da sıkışıyor, sonrası 27-61K. Karar: büyük pencere
+varsa pay %60 (256K → ~105K, ~74K yer; 1M → 400-419K); üst eşik 300K'dan 420K'ya. Küçük pencereyi önerilenden erken
+sıkıştıran pay da bulgu sayılır. S-123'ün `background=false` kararı V1 anahtarına (`experimental.background_compaction`)
+yazılıyordu ve V2'de etkisizdi; arka plan özeti fiilen hep açıktı. V2 anahtarı `compaction.background` okunur, önerilen
+değer açık (V2 varsayılanı; özetten sonraki konuşma olduğu gibi kalır, Claude Agent sonrası ~61K), eski anahtar silinir.
+Ayar sürümü 2. **Reddedilen:** %50 (1M'de 524K, Claude Agent token'ının çoğu 150-300K bağlamda; kota ve uzun bağlam
+kalitesi riski); model başına `limit.input` daraltması (katalog modellerini sayıp yazmak gerekir, karmaşıklık);
+ayrı özet modeli `agents.compaction.model` (önbelleği kullanamaz, veriyi başka sağlayıcıya taşır). **Ölçülmemiş:**
+sıkıştırma başına bilgi kaybı ve 400K bağlamda kalite. *Öldürücü:* `test_opencode_doctor`
+(`test_fazla_bosluk_kucuk_pencerede_erken_sikistirma_uyarilir`, `test_eski_surumun_yazdigi_75_kendiliginden_60a_tasinir`,
+`test_v2_arka_plan_anahtari_okunur_ve_kullanicinin_kapattigina_dokunulmaz`).

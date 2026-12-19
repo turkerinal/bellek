@@ -47,9 +47,14 @@ VARSAYILAN_BOSLUK_ASGARI = 16_000
 VARSAYILAN_KORUNAN = 15_000
 # Sıkıştırmadan sonra korunanın yanında kalan sabit yük (sistem+araçlar ~9-20K, özet ~5-10K). PROVISIONAL.
 SIKISTIRMA_SABIT_PAY = 25_000
-# Bu eşiğin üstünde sıkıştırılan oturum her istekte bu kadar bağlamı yeniden okutur; 1M pencerede %50 boşluk 524K
-# demektir. PROVISIONAL: ölçümde oturum token'ının çoğu 50-300K bağlamdaydı; 300K üstü kalite ve kota kaybı.
-SIKISTIRMA_UST_ESIK = 300_000
+# S-170: büyük ve küçük pencere bir aradayken önerilen boşluk (opencode'da model başına boşluk yok). Ölçüm
+# (2026-12-19, 451 olay): %75'te 256-272K modeller ~65K'da sıkışıyor, sıkıştırma sonrası bağlam ~31K, yani yalnız
+# ~34K yer kalıyor; alt ajanlar 5-14 istekte bir sıkışıyordu. %60: 262K → ~105K (~74K yer), 1M → 400-419K.
+# PROVISIONAL: sıkıştırma başına bilgi kaybı ve 400K bağlamda kalite ölçülmedi.
+ONERILEN_BOSLUK = "60%"
+# Bu eşiğin üstünde sıkıştırılan oturum her istekte bu kadar bağlamı yeniden okutur (1M pencerede %50 boşluk 524K).
+# PROVISIONAL: ölçümde Claude Agent token'ının çoğu 150-300K bağlamdaydı; 420K, %60'lık 1M (419K) eşiğini kapsar.
+SIKISTIRMA_UST_ESIK = 420_000
 BUYUK_PENCERE = 500_000
 # S-123: Claude Agent (Claude aboneliği) bağlam penceresi. PROVISIONAL: opencode bunu yayımlamıyor; ölçülen
 # sıkıştırma noktası (~249K, %75 boşlukla) 1M pencereyle tutarlı.
@@ -124,8 +129,9 @@ def durum(cfg: Path | None = None) -> dict:
         "compaction_auto": comp.get("auto") is not False,
         "compaction_buffer": comp.get("buffer"),
         "compaction_keep_tokens": keep.get("tokens"),
-        "compaction_background": (oc.get("experimental") or {}).get("background_compaction") is True
-        if isinstance(oc.get("experimental"), dict) else False,
+        # S-170: opencode V2 anahtarı `compaction.background` (varsayılan açık); eski `experimental.background_compaction`
+        # V2'de okunmuyor.
+        "compaction_background": comp.get("background") is not False,
         "pencereler": _pencereler(oc),
         # S-123: Claude Agent sağlayıcısı (Claude aboneliği) opencode.json'da görünmez ama opencode sıkıştırması ona
         # da uygulanır (ölçüm 2026-12-05: 47 olay ~249K'da = 1M pencere, %75 boşluk). OpenChamber kurulu ve `claude`
@@ -162,12 +168,20 @@ def bulgular(d: dict) -> list[dict]:
     buffer = d["compaction_buffer"]
     keep = d["compaction_keep_tokens"] if isinstance(d["compaction_keep_tokens"], int) else VARSAYILAN_KORUNAN
     buyuk = [w for w in pencereler if w >= BUYUK_PENCERE]
+    kucuk = min((w for w in pencereler if w < BUYUK_PENCERE), default=None)
     if buyuk and sikistirma_esigi(max(buyuk), buffer) > SIKISTIRMA_UST_ESIK:
-        out.append({"anahtar": "compaction.buffer", "simdi": buffer or "varsayılan (%15)", "onerilen": "75%",
+        out.append({"anahtar": "compaction.buffer", "simdi": buffer or "varsayılan (%15)", "onerilen": ONERILEN_BOSLUK,
                     "uygulanir": True,
                     "neden": f"{max(buyuk) // 1000}K pencerede sıkıştırma ancak {sikistirma_esigi(max(buyuk), buffer) // 1000}K'da "
                              "başlar; o boyda her istek bütün bağlamı yeniden okutur (kota) ve uzun girdide kalite düşer. "
-                             "%75 boşlukla 1M modeller ~260K'da sıkışır (korunan son bağlamı 30K'yı geçmeyecek kadar tut)"})
+                             f"%{ONERILEN_BOSLUK[:-1]} boşlukla 1M modeller ~400K'da, 256K modeller ~105K'da sıkışır"})
+    elif buyuk and kucuk and sikistirma_esigi(kucuk, buffer) < sikistirma_esigi(kucuk, ONERILEN_BOSLUK):
+        # S-170: boşluk fazla büyük; küçük pencereli model (çoğu alt ajan) çok erken ve sık sıkışır, her sıkıştırma kayıplı.
+        out.append({"anahtar": "compaction.buffer", "simdi": buffer, "onerilen": ONERILEN_BOSLUK, "uygulanir": True,
+                    "neden": f"{kucuk // 1000}K pencereli model {sikistirma_esigi(kucuk, buffer) // 1000}K'da sıkışıyor; "
+                             "sıkıştırmadan sonra ~30K bağlamla başladığı için birkaç istekte bir yeniden sıkışır ve her "
+                             f"sıkıştırma bilgi kaybettirir. %{ONERILEN_BOSLUK[:-1]} boşlukla "
+                             f"{sikistirma_esigi(kucuk, ONERILEN_BOSLUK) // 1000}K'da sıkışır"})
     for w in pencereler:
         esik = sikistirma_esigi(w, buffer)
         if keep + SIKISTIRMA_SABIT_PAY >= esik:
@@ -236,7 +250,7 @@ def uygula(cfg: Path | None = None, put=None) -> dict:
 # değeri cihaz düzeyindeki durum dosyasında tutar; dosyadaki değer artık o değilse karar kullanıcınındır.
 # Tetikleyiciler: `bellek setup`, `bellek update`, oturum başı kancası (ayrık, seyrek) ve `bellek openchamber --uygula`
 # (bu sonuncusu kullanıcının değiştirdiklerini de önerilene çeker).
-AYAR_SURUMU = 1
+AYAR_SURUMU = 2  # S-170: %60 boşluk ve V2 arka plan anahtarı; oturum başı kancası yeni sürümü hemen uygular
 TAZELEME_S = 6 * 3600  # oturum başı kancası en sık bu aralıkla bakar
 BEKLEYEN_TAZELEME_S = 20 * 60  # uygulama açık ve parola korumalıyken bekleyen ayar için yeniden deneme aralığı
 
@@ -287,11 +301,13 @@ def oneriler(d: dict) -> dict:
     buyuk = any(w >= BUYUK_PENCERE for w in pencereler)
     out["compaction.auto"] = True
     if buyuk:
-        out["compaction.buffer"] = "75%"
+        out["compaction.buffer"] = ONERILEN_BOSLUK
     keep = korunan_onerisi(pencereler, out.get("compaction.buffer", d["compaction_buffer"]))
     if keep is not None:
         out["compaction.keep.tokens"] = keep
-    out["compaction.background"] = False
+    # S-170: arka plan özeti açık kalır (V2 varsayılanı). Özet eşikten önce yazılır, ondan sonraki konuşma olduğu
+    # gibi korunur (ölçüm: Claude Agent sıkıştırma sonrası ~61K, keep 30K'nın üstünde): kayıp azalır, bekleme olmaz.
+    out["compaction.background"] = True
     if d["kurulu"]:
         out["warming.mode"] = "session"
         out["warming.minutes"] = ONERILEN_SICAK_DK
@@ -304,7 +320,7 @@ def mevcut(d: dict) -> dict:
         "compaction.auto": d["compaction_auto"],
         "compaction.buffer": d["compaction_buffer"],
         "compaction.keep.tokens": d["compaction_keep_tokens"],
-        "compaction.background": d.get("compaction_background", False),
+        "compaction.background": d.get("compaction_background", True),
         "warming.mode": d["warming"],
         "warming.minutes": d["warming_minutes"],
     })
@@ -355,12 +371,21 @@ def _opencode_yaz(cfg: Path, yaz: dict, sicak_session: bool) -> str | None:
         keep = dict(comp["keep"]) if isinstance(comp.get("keep"), dict) else {}
         keep["tokens"] = yaz["compaction.keep.tokens"]
         comp["keep"] = keep
+    if "compaction.background" in yaz:
+        if yaz["compaction.background"] is True:
+            comp.pop("background", None)  # varsayılan açık: anahtar yazılmaz
+        else:
+            comp["background"] = yaz["compaction.background"]
     if comp:
         oc["compaction"] = comp
-    if "compaction.background" in yaz:
-        exp = dict(oc["experimental"]) if isinstance(oc.get("experimental"), dict) else {}
-        exp["background_compaction"] = yaz["compaction.background"]
-        oc["experimental"] = exp
+    exp = oc.get("experimental")
+    if isinstance(exp, dict) and "background_compaction" in exp:
+        # S-170: eski sürümlerin yazdığı V1 anahtarı V2'de etkisiz; kaldırılır.
+        exp = {k: v for k, v in exp.items() if k != "background_compaction"}
+        if exp:
+            oc["experimental"] = exp
+        else:
+            oc.pop("experimental", None)
     if sicak_session:
         oc.pop("warming", None)  # genel sıcak tutma kapanır, "Seçilen oturumlar" devralır
     bak = _yedekle(path)

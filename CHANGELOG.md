@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.115.0 — 2026-12-19
+
+- Compaction headroom is now 60% instead of 75% when large and small model windows are both configured.
+  At 75%, 256K models compacted at ~65K and subagents compacted every 5–14 requests.
+  Now 256K compacts at ~105K and 1M at ~400K.
+- Background compaction uses the V2 key `compaction.background` and stays on (V2 default).
+  The old `experimental.background_compaction` key had no effect in V2 and is removed.
+- The doctor reports headroom that compacts small windows too early.
+- Settings version 2: the session-start hook applies the new values without waiting.
+
 ## 0.114.0 — 2026-12-19
 
 - Share user MCP definitions and portable skills with Codex and configured Hermes profiles.

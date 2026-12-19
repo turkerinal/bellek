@@ -117,12 +117,18 @@ class SicakTutmaVeSikistirma(VaultCase):
     def test_buyuk_pencerede_gec_sikistirma_onerilir(self):
         self.assertIn("compaction.buffer", self.kur(self.oc("50%", 50_000, 262_144, 1_048_576)))
         self.assertIn("compaction.buffer", self.kur(self.oc(None, None, 1_048_576)))
-        self.assertEqual(self.kur(self.oc("75%", 30_000, 262_144, 524_288, 1_048_576)), [])
+        self.assertEqual(self.kur(self.oc("60%", 30_000, 262_144, 524_288, 1_048_576)), [])
         self.assertEqual(self.kur(self.oc(None, None, 200_000)), [])  # büyük pencere yoksa öneri yok
 
     def test_sikistirma_dongusu_uyarilir(self):
-        # %75 boşlukta 262K model 65K'da sıkışır; 50K korunan + sabit pay eşiğe dayanır
-        self.assertEqual(self.kur(self.oc("75%", 50_000, 262_144, 1_048_576)), ["compaction.keep.tokens"])
+        # %60 boşlukta 262K model ~105K'da sıkışır; 80K korunan + sabit pay eşiğe dayanır
+        self.assertEqual(self.kur(self.oc("60%", 80_000, 262_144, 1_048_576)), ["compaction.keep.tokens"])
+
+    def test_fazla_bosluk_kucuk_pencerede_erken_sikistirma_uyarilir(self):
+        """S-170: %75'te 262K alt ajan modeli ~65K'da, ~31K'dan başlayıp birkaç istekte bir sıkışıyordu."""
+        self.assertEqual(self.kur(self.oc("75%", 30_000, 262_144, 1_048_576)), ["compaction.buffer"])
+        self.assertEqual(self.kur(self.oc("75%", 30_000, 1_048_576)), [])  # yalnız büyük pencere: erken değil
+        self.assertEqual(self.kur(self.oc("75%", 15_000, 200_000)), [])  # büyük pencere yok: öneri yok
 
     def test_claude_agent_penceresi_sayilmaz_ve_sikistirma_kapaliysa_tek_bulgu(self):
         self.assertEqual(self.kur({"compaction": {"auto": False, "buffer": "50%"},
@@ -275,11 +281,11 @@ class SetupOpenChamberTest(VaultCase):
         per = json.loads((self.cfg / "openchamber" / "session-warming.json").read_text(encoding="utf-8"))
         self.assertEqual(per, {"enabled": True, "sessions": {}})  # süre yoksa OpenChamber varsayılanı 60 dk (öneriyle aynı)
         oc = json.loads((self.cfg / "opencode" / "opencode.json").read_text(encoding="utf-8"))
-        self.assertEqual(oc["compaction"], {"buffer": "75%", "keep": {"tokens": 30000}})  # auto yoksa varsayılan açık
+        self.assertEqual(oc["compaction"], {"buffer": "60%", "keep": {"tokens": 30000}})  # auto yoksa varsayılan açık
         oc_lines = [ln for ln in out.splitlines() if "OpenChamber:" in ln]
         self.assertEqual(len(oc_lines), 1, out)
         for word in ("agentMemoryToolEnabled=False", "agentKnowledgeToolEnabled=False", "warming.mode=session",
-                     "compaction.buffer=75%", baks[0].name, "./bellek openchamber"):
+                     "compaction.buffer=60%", baks[0].name, "./bellek openchamber"):
             self.assertIn(word, oc_lines[0])
 
         # İkinci setup: eşgüçlü, ek yedek oluşturmaz.
@@ -391,7 +397,8 @@ class OtoKurulum(VaultCase):
         res = self.kur()
         self.assertTrue(res["ok"], res)
         oc = json.loads(self.oc.read_text(encoding="utf-8"))
-        self.assertEqual(oc["compaction"], {"buffer": "75%", "keep": {"tokens": 30000}})  # auto yoksa varsayılan açık
+        self.assertEqual(oc["compaction"], {"buffer": "60%", "keep": {"tokens": 30000}})  # auto yoksa varsayılan açık
+        self.assertNotIn("experimental", oc)  # arka plan özeti V2'de varsayılan açık: anahtar yazılmaz
         self.assertEqual(oc["mcp"], {"x": {}})  # başka anahtara dokunulmaz
         self.assertEqual(len(list(self.oc.parent.glob("opencode.json.bellek-yedek-*"))), 1)
         self.assertEqual(self.kur()["yazilan"], {})  # eşgüçlü
@@ -404,15 +411,15 @@ class OtoKurulum(VaultCase):
         self.assertEqual(comp["keep"]["tokens"], 30000)
 
     def test_dongu_riski_korunani_dusurur(self):
-        self.oc_yaz(self.model(200_000, 1_048_576))  # %75 → 200K'da eşik 50K: 30K+25K döngü
+        self.oc_yaz(self.model(120_000, 1_048_576))  # %60 → 120K'da eşik 48K: 30K+25K döngü
         self.kur()
-        self.assertEqual(json.loads(self.oc.read_text(encoding="utf-8"))["compaction"]["keep"]["tokens"], 24000)
+        self.assertEqual(json.loads(self.oc.read_text(encoding="utf-8"))["compaction"]["keep"]["tokens"], 22000)
 
     def test_claude_agent_buyuk_pencere_sayilir(self):
         self.oc_yaz(self.model(262_144))
         with mock.patch("bellek.openchamber._claude_var", return_value=True):
             self.kur()
-        self.assertEqual(json.loads(self.oc.read_text(encoding="utf-8"))["compaction"]["buffer"], "75%")
+        self.assertEqual(json.loads(self.oc.read_text(encoding="utf-8"))["compaction"]["buffer"], "60%")
 
     def test_kullanicinin_degistirdigine_dokunmaz_zorla_ceker(self):
         self.oc_yaz(self.model(1_048_576))
@@ -424,12 +431,40 @@ class OtoKurulum(VaultCase):
         self.assertEqual(res["kullanici"], ["compaction.buffer"])
         self.assertEqual(json.loads(self.oc.read_text(encoding="utf-8"))["compaction"]["buffer"], "50%")
         res = self.kur(zorla=True)
-        self.assertEqual(res["yazilan"].get("compaction.buffer"), "75%")
-        self.assertEqual(json.loads(self.oc.read_text(encoding="utf-8"))["compaction"]["buffer"], "75%")
+        self.assertEqual(res["yazilan"].get("compaction.buffer"), "60%")
+        self.assertEqual(json.loads(self.oc.read_text(encoding="utf-8"))["compaction"]["buffer"], "60%")
 
     def test_onceden_kullanici_degeri_ilk_kurulumda_duzeltilir(self):
         self.oc_yaz({**self.model(1_048_576), "compaction": {"buffer": "50%", "auto": True}})
-        self.assertEqual(self.kur()["yazilan"].get("compaction.buffer"), "75%")
+        self.assertEqual(self.kur()["yazilan"].get("compaction.buffer"), "60%")
+
+    def test_eski_surumun_yazdigi_75_kendiliginden_60a_tasinir(self):
+        """S-170: 0.114 ve öncesi %75 ve V1 arka plan anahtarını yazmıştı; sahiplik bellek'te olduğu için güncellenir."""
+        from bellek import openchamber
+        self.oc_yaz({**self.model(262_144, 1_048_576),
+                     "compaction": {"auto": True, "buffer": "75%", "keep": {"tokens": 30000}},
+                     "experimental": {"background_compaction": False}})
+        openchamber._oto_yaz({"surum": 1, "yazilan": {"compaction.auto": True, "compaction.buffer": "75%",
+                                                      "compaction.keep.tokens": 30000, "compaction.background": False}},
+                             self.cfg)
+        self.assertTrue(openchamber.oto_gerekli(NOW, self.cfg))  # yeni ayar sürümü: kanca hemen uygular
+        res = self.kur()
+        self.assertEqual(res["kullanici"], [])
+        oc = json.loads(self.oc.read_text(encoding="utf-8"))
+        self.assertEqual(oc["compaction"], {"auto": True, "buffer": "60%", "keep": {"tokens": 30000}})
+        self.assertNotIn("experimental", oc)  # V2'de etkisiz eski anahtar kaldırıldı
+
+    def test_v2_arka_plan_anahtari_okunur_ve_kullanicinin_kapattigina_dokunulmaz(self):
+        from bellek import openchamber
+        self.oc_yaz({**self.model(262_144), "compaction": {"background": False}})
+        self.assertFalse(openchamber.durum(self.cfg)["compaction_background"])
+        self.kur()
+        self.assertTrue(openchamber.durum(self.cfg)["compaction_background"])  # bellek önerisi: V2 varsayılanı
+        oc = json.loads(self.oc.read_text(encoding="utf-8"))
+        oc["compaction"]["background"] = False  # kullanıcı sonradan kapattı
+        self.oc_yaz(oc)
+        self.assertEqual(self.kur()["kullanici"], ["compaction.background"])
+        self.assertFalse(json.loads(self.oc.read_text(encoding="utf-8"))["compaction"]["background"])
 
     def test_genel_sicak_tutma_secilen_oturumlara_gecer(self):
         self.oc_yaz({"warming": {"duration": "60 minutes"}})
