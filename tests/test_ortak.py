@@ -78,13 +78,19 @@ class MCPTest(Ortam):
         self.assertEqual(oc["mcp"]["servers"]["cb"], {"type": "local", "command": ["/bin/cb", "-q"]})
         self.assertEqual(oc["compaction"], {"auto": True})  # başka anahtara dokunulmaz
 
-    def test_kapali_ve_oauth_eslenmez(self):
+    def test_kapali_ve_oauth_kapali_eslenir(self):
         self.oc({"g": {"type": "remote", "url": "https://g/mcp", "oauth": {"client_id": "x"}},
                  "k": {"type": "local", "command": ["/bin/k"], "disabled": True}})
         res = self.uygula()
-        self.assertEqual(res["eklenen"], [])
-        durumlar = {r["ad"]: r["durum"] for r in res["plan"]["mcp"]["rapor"]}
-        self.assertEqual(durumlar, {"g": "elle", "k": "kapali"})
+        self.assertTrue(res["ok"], res["hatalar"])
+        self.assertFalse(self.cagrilar)
+        self.assertEqual(len(res["eklenen"]), 6)
+        cl = json.loads(self.y["claude"].read_text(encoding="utf-8"))
+        yerel = cl["projects"][str(self.vault.resolve())]
+        self.assertEqual(set(yerel["disabledMcpServers"]), {"g", "k"})
+        self.assertNotIn("oauth", yerel["mcpServers"]["g"])
+        self.assertTrue(json.loads(self.y["agy"].read_text(encoding="utf-8"))["mcpServers"]["k"]["disabled"])
+        self.assertEqual(self.uygula()["eklenen"], [])
 
     def test_duz_gizli_anahtar_kopyalanmaz(self):
         self.oc({"w": {"type": "remote", "url": "http://127.0.0.1:8000/mcp", "headers": {"Authorization": "Bearer s3cr3t"}},
@@ -128,6 +134,112 @@ class MCPTest(Ortam):
         self.assertEqual(self.uygula()["eklenen"], [])
 
 
+
+class OrtakBesHost(Ortam):
+    def toml(self, metin):
+        p = self.y["codex"]
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(metin, encoding="utf-8", newline="")
+
+    def test_codex_kapali_kaynak_ve_hermes_tur(self):
+        self.toml('[mcp_servers."ornek.x"]\ncommand = "tool"\nenabled = false\nargs = ["merhaba"]\n')
+        _yaz(self.y["hermes"], {"mcp_servers": {}})
+        self.oc({})
+        res = self.uygula()
+        self.assertTrue(res["ok"], res["hatalar"])
+        self.assertEqual(len(res["eklenen"]), 4)
+        self.assertFalse(self.cagrilar)
+        oc = json.loads(self.y["opencode"].read_text(encoding="utf-8"))["mcp"]["servers"]
+        self.assertTrue(oc["ornek.x"]["disabled"])
+        self.assertFalse(json.loads(self.y["hermes"].read_text(encoding="utf-8"))["mcp_servers"]["ornek.x"]["enabled"])
+        self.assertEqual(self.uygula()["eklenen"], [])
+
+    def test_hermes_yaml_yorumlar_kalir(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest("isteğe bağlı PyYAML kurulu değil")
+        p = self.y["hermes"]
+        p.parent.mkdir(parents=True)
+        p.write_text('# keep\nmcp_servers:\n  h:\n    command: tool\n    enabled: false\nmodel: abc\n', encoding="utf-8", newline="")
+        self.oc({"b": {"type": "local", "command": ["work"], "disabled": True}})
+        res = self.uygula()
+        self.assertTrue(res["ok"], res["hatalar"])
+        self.assertIn("# keep", p.read_text(encoding="utf-8"))
+        self.assertEqual(yaml.safe_load(p.read_text(encoding="utf-8"))["model"], "abc")
+        self.assertFalse(yaml.safe_load(p.read_text(encoding="utf-8"))["mcp_servers"]["b"]["enabled"])
+        self.assertEqual(self.uygula()["eklenen"], [])
+
+    def test_toml_yorum_izin_ve_sirlar(self):
+        import tomllib
+        eski = '# keep\n[features]\nhooks = true\n[mcp_servers.me]\ncommand = "keep"\nenabled = true\n'
+        self.toml(eski)
+        self.oc({"me": {"type": "local", "command": ["keep"], "disabled": True},
+                 "w": {"type": "remote", "url": "https://example.org/mcp", "disabled": True,
+                       "headers": {"Authorization": "Bearer {env:EXAMPLE}"}},
+                 "a": {"type": "remote", "url": "https://example.org/a", "disabled": True,
+                       "oauth": {"client_secret": "no-copy"}},
+                 "b": {"type": "local", "command": ["bin", "--token", "no-copy"], "disabled": True}})
+        res = self.uygula()
+        self.assertTrue(res["ok"], res["hatalar"])
+        raw = self.y["codex"].read_text(encoding="utf-8")
+        self.assertTrue(raw.startswith(eski))
+        data = tomllib.loads(raw)["mcp_servers"]
+        self.assertTrue(data["me"]["enabled"])
+        self.assertFalse(data["w"]["enabled"])
+        self.assertIn("mcp-kopru", data["w"]["args"])
+        self.assertEqual(data["a"], {"url": "https://example.org/a", "enabled": False})
+        for host in ("codex", "agy", "claude"):
+            self.assertNotIn("no-copy", self.y[host].read_text(encoding="utf-8"))
+        self.assertIn("durum", {r["durum"] for r in res["plan"]["mcp"]["rapor"]})
+
+    def test_bozuk_toml_ve_eksik_hermes(self):
+        self.toml("[bozuk")
+        self.oc({"b": {"type": "local", "command": ["b"], "disabled": True}})
+        res = self.uygula()
+        self.assertEqual(res["plan"]["mcp"]["okunamayan"], ["codex"])
+        self.assertEqual(self.y["codex"].read_text(encoding="utf-8"), "[bozuk")
+        self.assertFalse(self.y["hermes"].exists())
+
+    def test_claude_kapali_kasa_olmadan_kuresel_acilmaz(self):
+        self.oc({"k": {"type": "local", "command": ["k"], "enabled": False}})
+        res = ortak.uygula(self.home, self.cfg, run=self.run_sahte)
+        self.assertFalse(self.cagrilar)
+        self.assertFalse(self.y["claude"].exists())
+        self.assertIn("claude", {r["host"] for r in res["plan"]["mcp"]["rapor"]})
+
+    def test_claude_yerel_kapali_kaynak(self):
+        yerel = {"mcpServers": {"k": {"command": "tool"}}, "disabledMcpServers": ["k"]}
+        _yaz(self.y["claude"], {"projects": {str(self.vault.resolve()): yerel}})
+        self.uygula()
+        self.assertFalse(json.loads(self.y["opencode"].read_text(encoding="utf-8"))["mcp"]["k"]["enabled"])
+        self.assertEqual(self.uygula()["eklenen"], [])
+
+    def test_skill_iki_yon_ve_kasa_tek_hedef(self):
+        k = _skill(self.home / ".codex/skills", "tasima")
+        _skill(self.home / ".hermes/skills", "ters")
+        _skill(self.vault / ".claude/skills", "kasa")
+        res = self.uygula()
+        self.assertEqual((self.home / ".hermes/skills/tasima").resolve(), k)
+        self.assertTrue((self.home / ".agents/skills/ters").is_symlink())
+        self.assertFalse((self.home / ".agents/skills/kasa").exists())
+        self.assertEqual(len([x for x in res["plan"]["skill"]["ekle"] if x["ad"] == "kasa"]), 1)
+        self.assertEqual(self.uygula()["eklenen"], [])
+
+    def test_hermes_kasa_skill_yerel_kalir(self):
+        kay = _skill(self.vault / ".hermes/skills", "deneme")
+        self.uygula()
+        self.assertEqual((self.vault / ".agents/skills/deneme").resolve(), kay.resolve())
+        self.assertFalse((self.home / ".agents/skills/deneme").exists())
+        self.assertEqual(self.uygula()["eklenen"], [])
+
+    def test_yerel_izin_kisitini_dusurmez(self):
+        self.toml('[mcp_servers.x]\ncommand = "tool"\nenabled_tools = []\n')
+        res = self.uygula()
+        self.assertFalse(res["eklenen"])
+        self.assertTrue(res["plan"]["mcp"]["rapor"])
+
+
 class SkillTest(Ortam):
     def test_kuresel_skill_bag_ile_paylasilir(self):
         kaynak = _skill(self.home / ".claude" / "skills", "video")
@@ -159,11 +271,12 @@ class SkillTest(Ortam):
         self.assertFalse((self.home / ".claude" / "skills" / "docx").exists())
         self.assertIn("docx", [a["ad"] for a in res["plan"]["skill"]["atla"]])
 
-    def test_opencode_yasakli_yayilmaz(self):
+    def test_opencode_yerel_yasak_korunur_tanim_paylasilir(self):
         _skill(self.home / ".agents" / "skills", "gizle")
         _yaz(self.y["opencode"], {"policies": [{"action": "skill.use", "resource": "gizle", "effect": "deny"}]})
         self.uygula()
-        self.assertFalse((self.home / ".claude" / "skills" / "gizle").exists())
+        self.assertTrue((self.home / ".claude" / "skills" / "gizle").exists())
+        self.assertEqual(json.loads(self.y["opencode"].read_text(encoding="utf-8"))["policies"][0]["effect"], "deny")
 
     def test_vault_kapsami_ve_bos_dizin(self):
         _skill(self.vault / ".claude" / "skills", "video-yap")
@@ -178,7 +291,7 @@ class SkillTest(Ortam):
         import shutil
         shutil.rmtree(kaynak)
         res = self.uygula()
-        self.assertEqual(len(res["temizlenen"]), 1)
+        self.assertEqual(len(res["temizlenen"]), 2)
         self.assertFalse((self.home / ".gemini" / "config" / "skills" / "gecici").is_symlink())
         self.assertEqual(self.uygula()["eklenen"], [])
 

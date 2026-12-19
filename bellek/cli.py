@@ -1211,14 +1211,18 @@ def cmd_ortak(args) -> int:
         res = ortak.uygula(vault=vault)
         satir = ortak.ozet(res)
         baslik = "ortak MCP/skill: " + (f"{len(res['eklenen'])} eklendi" if res["eklenen"] else "eklenecek bir şey yok")
-        _out(args, {k: v for k, v in res.items() if k != "plan"} | {"rapor": res["plan"]["mcp"]["rapor"]},
+        _out(args, {k: v for k, v in res.items() if k != "plan"} | {"rapor": res["plan"]["mcp"]["rapor"],
+             "okunamayan": res["plan"]["mcp"]["okunamayan"], "atla": res["plan"]["skill"]["atla"]},
              "\n".join([baslik, *satir]))
         return 0 if res["ok"] else 1
     d = ortak.durum(vault=vault)
     eksik = len(d["mcp"]["ekle"]) + len(d["skill"]["ekle"]) + len(d["skill"]["sarkan"])
-    baslik = "ortak MCP/skill: " + (f"{eksik} eksik (eklemek: bellek ortak --uygula)" if eksik else "TAMAM, CLI'lar eşit")
+    baslik = "ortak MCP/skill: " + (f"{eksik} eksik (eklemek: bellek ortak --uygula)" if eksik else
+        "uyarılar var" if d["mcp"]["rapor"] or d["mcp"]["okunamayan"] or d["skill"]["atla"] else "TAMAM, CLI'lar eşit")
+    baslik += " [" + ", ".join(d["mcp"]["hostlar"]) + "]"
     _out(args, {"mcp": {k: v for k, v in d["mcp"].items() if k != "ekle"}
-                | {"ekle": [{"ad": e["ad"], "host": e["host"], "kaynak": e["kaynak"]} for e in d["mcp"]["ekle"]]},
+                | {"ekle": [{"ad": e["ad"], "host": e["host"], "kaynak": e["kaynak"],
+                             "kapali": e["ortak"]["kapali"]} for e in d["mcp"]["ekle"]]},
                 "skill": d["skill"]}, "\n".join([baslik, *ortak.ozet(d)]))
     return 0
 
@@ -4490,7 +4494,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = p("openchamber", cmd_openchamber, "OpenChamber/OpenCode ayarlarının bellek'le uyumu")
     s.add_argument("--uygula", action="store_true", help="önerilen bütün OpenChamber/OpenCode ayarlarını kur (sizin değiştirdikleriniz dahil), yabancı araçlı küresel skill'leri yasakla")
     s.add_argument("--oto", action="store_true", help="sessiz otomatik kurulum (oturum başı kancası çağırır; sizin değiştirdiğinize dokunmaz)")
-    s = p("ortak", cmd_ortak, "CLI'lar arası ortak MCP sunucuları ve skill'ler (OpenCode, Claude Code, agy)")
+    s = p("ortak", cmd_ortak, "CLI'lar arası ortak MCP sunucuları ve skill'ler (OpenCode, Claude Code, agy, Codex, Hermes)")
     s.add_argument("--uygula", action="store_true", help="eksik MCP/skill'i öteki CLI'lara ekle (var olanın üzerine yazmaz)")
     s = p("night", cmd_night, "gece turu")
     s.add_argument("--dry-run", action="store_true")

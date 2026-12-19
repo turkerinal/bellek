@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.114.0 — 2026-12-19
+
+- Share user MCP definitions and portable skills with Codex and configured Hermes profiles.
+  Disabled servers stay disabled on import. Existing local choices are preserved.
+  OAuth endpoints can be shared without copying the account or client secrets.
+- Report skipped entries, differences and unreadable settings in the sync summary.
+
 ## 0.113.1 — 2026-12-19
 
 Live test of 0.113.0 with all four CLIs. Results:

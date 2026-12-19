@@ -295,3 +295,14 @@ with the additional attribution terms in [NOTICE](NOTICE). In short:
 ## Türkçe
 
 A Turkish version of this README is available at [README.tr.md](README.tr.md).
+
+## Shared MCP servers and skills
+
+Run "bellek ortak" in the vault to preview missing definitions and "bellek ortak --uygula" to
+add them across OpenCode, Claude Code, agy, Codex and configured Hermes profiles. Disabled
+servers are imported disabled, scoped to the vault in Claude Code. Existing settings stay
+intact. OAuth endpoints are imported disabled without credentials. Sign in separately.
+Portable skills are linked without changing local permissions. A local deny stays local.
+Exclude names across hosts with haric_mcp and haric_skill in ~/.config/bellek/ortak.json.
+Codex TOML requires Python 3.11+ or tomli. Existing Hermes YAML needs PyYAML. Unreadable
+configurations are skipped and reported.
