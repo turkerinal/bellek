@@ -1608,3 +1608,20 @@ doldurur (bütçe değişmedi). **Reddedilen:** devirde ayrı küçük kart büt
 Önbellek: kart oturumlar arasında byte-aynı kalır (oturum kimliği kartın dışında), değişmedi. **Ölçülmemiş:** token
 karşılığı (karakter/token oranı modele göre değişir) ve alt ajan sonuç kalitesine etkisi. *Öldürücü:*
 `test_devir.DelegatedHooks.test_devredilen_kartta_acik_isler_yok`.
+
+**S-174 — Akıllı dağıtım: engelli hedef sürüde atlanır (0.119.0, 2026-12-19)**
+
+Kullanıcının seçtiği 7. madde. 10. madde (otomatik model seçimi) kapsam dışı: model seçilmez, yalnız hedef. Karar: kota
+API'si çağrılmaz, hiçbir CLI'nin belirteci okunmaz (telegram-yonlendirici `/kota` Claude OAuth belirtecini okur; çekirdekte
+kullanılamaz, çekirdek ek pakete de bağlanamaz). Bunun yerine S-172 iş kaydı: başarısız devrin çıktısı kota ya da giriş
+kalıbına uyuyorsa kayda `engel` yazılır; `hepsi` sürüsü, en son biten işi engelli olan hedefi atlar (kota 1 saat, giriş 12
+saat; sonraki başarılı devir engeli kaldırır). Açıkça seçilen hedef çalışır, yalnız uyarılır; hepsi engelliyse çıkış 2.
+Kalıplar ölçülmüş metinlerden: Claude dökümleri ("You've hit your 5-hour/weekly limit"), opencode.db (`GoUsageLimitError`,
+API sağlayıcısının günlük token sınırı `daily_tok`), ~/.gemini (agy "Individual quota reached … RESOURCE_EXHAUSTED"), yalıtılmış
+HOME'da giriş denemesi (Claude "Not logged in · Please run /login", Codex "Not logged in. Run `codex login`"), S-97 (agy
+"Third-party quota reached"). Eşzamanlı istek sınırı (429), dakikalık sınır ve "model dolu" (503) geçicidir, engel sayılmaz;
+yalın `RESOURCE_EXHAUSTED` kota sayılmaz (Google onu geçici sınırda da verir). Atlanan hedefe verilmiş `--model
+hedef=…` sürüyü düşürmez. İkisi de başka oturumdaki dış incelemenin bulgusu, önce düşen testle düzeltildi. **Ölçülmemiş:** Codex'in kota metni (kayıtta örnek yok;
+genel "usage limit reached" kalıbı), agy ve OpenCode'un giriş hatası (yalıtılmış HOME'da agy girişini başka yerden buldu,
+OpenCode girişsiz ücretsiz modelle çalıştı), sıfırlanma saatinin metinden okunması (sabit süre kullanıldı). *Öldürücü:*
+`test_devir.AkilliDagitim`.
