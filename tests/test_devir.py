@@ -726,9 +726,9 @@ class CodexInceleme(DevirCase):
             ilk = devir.suru(["agy", "codex"], "gorev", cwd=self.root)
             with mock.patch.dict(os.environ, {"FAKE_FAIL_ONLY": "codex"}):
                 iki = devir.ikinci_tur(ilk, "gorev", cwd=self.root)
-        self.assertTrue(iki[1].ok)
-        self.assertEqual(iki[1].text, ilk[1].text)
-        self.assertIn("başarısız", iki[1].extra["tur2"])
+        self.assertFalse(iki[1].ok)
+        self.assertIn(ilk[1].text, iki[1].text)
+        self.assertEqual(iki[1].extra["tur2"], "başarısız")
         self.assertEqual(iki[0].extra["tur2"], "tamam")
 
     def test_round2_sandbox_mismatch_fails_swarm(self):
@@ -741,3 +741,31 @@ class CodexInceleme(DevirCase):
         r = self.cli("devret", "--to", "agy,codex", "--tur", "2", "x", code=1,
                      env={"CLAUDECODE": "1", "FAKE_MODE": "codex_wrong_sandbox"})
         self.assertIn("korumalı alanı workspace-write", r.stdout)
+
+    def test_review_test_command_refused_inside_codex(self):
+        (self.root / "spec.md").write_text("x", encoding="utf-8")
+        r = self.cli("devret", "--mode", "oku", "--review", "--to", "claude", "-d", str(self.root), "--spec",
+                     str(self.root / "spec.md"), "--test", "touch /tmp/olmamali", code=2,
+                     env={"CODEX_THREAD_ID": "t1"})
+        self.assertIn("Codex içinden --test", r.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_continue_line_keeps_mode(self):
+        r = self.cli("devret", "--to", "codex", "--json", "x")
+        self.assertTrue(json.loads(r.stdout)["continue"].startswith("./bellek devret --mode oku --to codex --devam"))
+
+    def test_codex_caller_only_from_vault_root(self):
+        disari = self.tmp / "baska"
+        disari.mkdir()
+        r = self.cli("devret", "--mode", "oku", "--to", "claude", "--cwd", str(disari), "x", code=2,
+                     env={"CODEX_THREAD_ID": "t1"})
+        self.assertIn("yalnız kasa kökünde", r.stderr)
+        (self.root / "spec.md").write_text("x", encoding="utf-8")
+        r = self.cli("devret", "--mode", "oku", "--review", "--to", "claude", "-d", str(disari), "--spec",
+                     str(self.root / "spec.md"), code=2, env={"CODEX_THREAD_ID": "t1"})
+        self.assertIn("yalnız kasa kökünde", r.stderr)
+        self.assertEqual(self.calls(), [])
+        r = self.cli("devret", "--mode", "oku", "--to", "claude", "--json", "x", env={"CODEX_THREAD_ID": "t1"})
+        self.assertEqual(json.loads(r.stdout)["from"], "codex")
+        # Codex dışından başka klasöre devir eskisi gibi serbest.
+        self.cli("devret", "--to", "agy", "--cwd", str(disari), "x", env={"CLAUDECODE": "1"})
