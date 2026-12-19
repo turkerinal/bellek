@@ -813,7 +813,10 @@ def _ekran_kodu(host: str, root: Path, payload: dict, out: str) -> str:
     (`ekrankod.GIZLI_KANALLI`) rastgele 4 haneli kod üretir; kod `systemMessage` ile YALNIZ kullanıcıya gider, modele
     giden metin kodu taşımaz. Telegram kuruluysa ayrık bekleyici aynı isteği oradan da sorar. Arıza RET'i değiştirmez."""
     from .. import ekrankod
-    if host not in ekrankod.GIZLI_KANALLI or not _is_deny(out) or " iste " not in out:
+    gizli = host in ekrankod.GIZLI_KANALLI
+    oturum = str(payload.get("session_id") or "")
+    if not (gizli or (host in ekrankod.KULLANICI_YAZAR and oturum.startswith("ses_"))) or not _is_deny(out) \
+            or " iste " not in out:
         return out
     try:
         from .. import duzey, iste, otonom, secretscan, uzakonay
@@ -828,7 +831,7 @@ def _ekran_kodu(host: str, root: Path, payload: dict, out: str) -> str:
             return out  # onayla da bu biçimde yapılamaz: eski RET metni yolu söyler
         if h["duzey"] == duzey.ONAYSIZ or otonom.kapsar(h["duzey"], root):
             return out
-        a, kod = ekrankod.ac(root, cwd, h["betik"], h["duzey"], h["baslik"], h["metin"])
+        a, kod = ekrankod.ac(root, cwd, h["betik"], h["duzey"], h["baslik"], h["metin"], host=host, oturum=oturum)
         telegram = uzakonay.etkin()
         if telegram:
             ekrankod.telegram_bekleyici(root, a)
@@ -843,6 +846,21 @@ def _ekran_kodu(host: str, root: Path, payload: dict, out: str) -> str:
     ek = eski.split("do NOT retry it another way.", 1)[1].strip() if "do NOT retry it another way." in eski else ""
     gerekce = "; ".join(h["nedenler"])[:300]
     bl = shlex.quote(str(Path(root) / 'bellek'))
+    if not gizli:  # S-167 ek (OpenCode): kod modelde de görünür; onay kodun KULLANICININ mesajında geçmesine bağlı
+        goster = secretscan.redact(h["betik"], level="tam", replacement="[GİZLİ]")
+        reason = (f"bellek gate: blocked. This command needs the user's approval (level: {duzey.ADLAR[h['duzey']]}; "
+                  f"{gerekce}). Approval code: {kod}. Tell the user, in your reply: the command ({goster[:300]}), what it "
+                  f"does, and that to approve they must TYPE the code {kod} themselves in the chat"
+                  + (" (or approve on Telegram)" if telegram else "") + ". Then END YOUR TURN. The engine accepts the "
+                  "code only if it appears in the user's own message; you typing or running it yourself does not "
+                  "approve anything. "
+                  + (f"Before ending the turn, start this in the background (it runs the command as soon as the user "
+                     f"approves on Telegram): `{bl} iste --onay-bekle --neden \"<why>\" -- {komut}`. " if telegram else "")
+                  + f"After the user has typed the code, run from the same folder: `{bl} iste --kod {kod} --neden "
+                  f"\"<why, one sentence>\" -- {komut}`. Valid for 10 minutes; 3 failed tries cancel it. Do NOT retry "
+                  "the command another way." + (" " + ek if ek else ""))
+        return json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                  "permissionDecisionReason": reason}}, ensure_ascii=False)
     reason = (f"bellek gate: blocked. This command needs the user's approval (level: {duzey.ADLAR[h['duzey']]}; {gerekce}). "
               "The user now sees a 4-digit approval code on their screen; you cannot see it"
               + (" (it is also on Telegram)" if telegram else "") + ". "

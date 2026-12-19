@@ -130,6 +130,10 @@ def calistir(argv: list[str], cwd: str, vault: Path | None, neden: str | None, n
             if ekran != "tamam":
                 raise IsteError("Telegram onayı gelmedi (istek kodla tamamlandı, süresi doldu ya da beklenen süre "
                                 "geçti); bu bekleyiş kapandı, başka bir şey yapma")
+        if ekran == "yazilmadi":
+            say("kod_yazilmadi")
+            raise IsteError("kod doğru, ama kullanıcı onu kendi mesajında yazmadı: onay kullanıcının yazmasına bağlıdır. "
+                            "Kullanıcıya kodu ve komutu göster, kodu KENDİSİNİN yazmasını iste, turu bitir")
         if ekran in ("yanlis", "iptal"):
             say("kod_" + ekran)
             raise IsteError("onay kodu yanlış; " + ("3 yanlış deneme: istek iptal edildi. Komutu yeniden çalıştır, kapı yeni "
