@@ -2915,11 +2915,28 @@ def cmd_zamanla(args) -> int:
 
 def cmd_devret(args) -> int:
     """Kullanıcı istediğinde işi öteki CLI'ye ver; sonucu yazdır, devri hafızaya kaydet."""
-    from .hosts import devir
+    from .hosts import devir, devir_is
+    if args.isler or args.durdur:
+        return _devret_isler(args)
     if args.review:
         return _devret_review(args)
     root = find_vault(args.vault)
     task = " ".join(args.gorev)
+    yarim = None
+    if devir_is.is_id_mi(args.devam):  # S-172: yarım işi iş kimliğiyle sürdür (hedef, oturum, mod, klasör kayıttan)
+        yarim = devir_is.oku(args.devam)
+        err = _devam_isi_denetle(args, yarim)
+        if err:
+            print(f"bellek devret: {err}", file=sys.stderr)
+            return 2
+        args.to = args.to or yarim["to"]
+        args.devam = yarim["session"]
+        args.cwd = args.cwd or yarim.get("cwd")
+        args.model = args.model or yarim.get("model")
+        task = devir_is.surdurme_istemi({**yarim, "durum": devir_is.durumu(yarim)}, task)
+    if not args.to:
+        print("bellek devret: --to gerekli (claude | opencode | agy | codex | hepsi)", file=sys.stderr)
+        return 2
     if not task.strip():
         print("bellek devret: görev metni gerekli", file=sys.stderr)
         return 2
@@ -2940,7 +2957,7 @@ def cmd_devret(args) -> int:
         return 2
     try:
         res = devir.run(targets[0], task, cwd=cwd, model=args.model, mode=args.mode, resume=args.devam,
-                        timeout=args.timeout, efor=args.efor)
+                        timeout=args.timeout, efor=args.efor, takip=True, devam_eden=yarim["id"] if yarim else None)
     except devir.DevirError as e:
         print(f"bellek devret: {e}", file=sys.stderr)
         return 2
@@ -2955,8 +2972,44 @@ def cmd_devret(args) -> int:
         warn = f"\nUYARI: istenen model {args.model}, çalışan model {model}"
         print(f"bellek devret: istenen model {args.model}, çalışan {model}", file=sys.stderr)
     _out(args, d, f"{res.text}\n\n— devir {res.source} → {res.to} · {'tamam' if res.ok else 'BAŞARISIZ'} · "
-                  f"model {model} · {res.seconds:.0f} sn · kayıt {rec or '-'} · sürdür: {cont}{warn}")
+                  f"model {model} · {res.seconds:.0f} sn · kayıt {rec or '-'} · iş {res.extra.get('is') or '-'} · "
+                  f"sürdür: {cont}{warn}")
     return 0 if res.ok else 1
+
+
+def _devam_isi_denetle(args, rec: dict | None) -> str | None:
+    """İş kimliğiyle devam: hedef kayıttan gelir; mod sessizce değişmez (`yaz` iş ancak açık `--mode yaz` ile sürer,
+    Codex'in `devret --mode oku` önek kuralı yazma yetkisine dönüşmesin)."""
+    from .hosts import devir_is
+    if rec is None:
+        return f"iş bulunamadı: {args.devam} (liste: bellek devret --isler)"
+    if not rec.get("session"):
+        return f"işin oturum kimliği yok, sürdürülemez ({rec['id']}); görevi yeniden verin"
+    if devir_is.durumu(rec) == devir_is.CALISIYOR:
+        return f"iş hâlâ çalışıyor; önce durdurun: bellek devret --durdur {rec['id']}"
+    if args.to and args.to != rec["to"]:
+        return f"bu iş {rec['to']} oturumudur; --to {rec['to']} ile ya da --to vermeden sürdürün"
+    if rec.get("mode") == "yaz" and not getattr(args, "_tek_mode", False):
+        return f"iş yaz modundaydı; sürdürmek için --mode yaz açıkça verilmeli (ya da --mode oku)"
+    return None
+
+
+def _devret_isler(args) -> int:
+    """`devret --isler`: bu cihazdaki son devir işleri; `--durdur <iş>`: çalışan devri durdurur (S-172)."""
+    from .hosts import devir_is
+    if args.durdur:
+        try:
+            rec = devir_is.durdur(args.durdur)
+        except devir_is.IsHatasi as e:
+            print(f"bellek devret: {e}", file=sys.stderr)
+            return 2
+        cont = f"bellek devret --devam {rec['id']} --mode {rec.get('mode')} \"<yeni yönerge>\""
+        _out(args, {"is": rec["id"], "durduruldu": True, "continue": cont},
+             f"durduruldu: {rec['id']} ({rec.get('to')}, {rec.get('mode')}). Asıl görevle sürdürmek için: {cont}")
+        return 0
+    isler = devir_is.liste(args.limit or 20)
+    _out(args, {"isler": isler}, "\n".join(devir_is.satir(r) for r in isler) or "devir işi yok")
+    return 0
 
 
 def _codex_kasa_disi(root: Path, cwd: Path) -> str | None:
@@ -3016,12 +3069,13 @@ def _devret_suru(args, root: Path, targets: list[str], task: str, cwd: Path) -> 
         return 2
     try:
         sonuclar = devir.suru(targets, task, cwd=cwd, mode=args.mode, timeout=args.timeout, models=models,
-                              efor=args.efor)
+                              efor=args.efor, takip=True)
     except devir.DevirError as e:
         print(f"bellek devret: {e}", file=sys.stderr)
         return 2
     if args.tur == 2:
-        sonuclar = devir.ikinci_tur(sonuclar, task, cwd=cwd, timeout=args.timeout, models=models, efor=args.efor)
+        sonuclar = devir.ikinci_tur(sonuclar, task, cwd=cwd, timeout=args.timeout, models=models, efor=args.efor,
+                                    takip=True)
     items, parts = [], []
     for res in sonuclar:
         rec = _devir_kaydet(args, root, res, task)
@@ -3039,7 +3093,7 @@ def _devret_suru(args, root: Path, targets: list[str], task: str, cwd: Path) -> 
     if args.hakem:
         try:
             h = devir.hakem(args.hakem, sonuclar, task, cwd=cwd, timeout=args.timeout,
-                            model=models.get(args.hakem), efor=args.efor)
+                            model=models.get(args.hakem), efor=args.efor, takip=True)
         except devir.DevirError as e:
             h = devir.Sonuc(args.hakem, sonuclar[0].source, False, f"hakem başlamadı: {e}", None, 2, 0.0, {})
         rec = _devir_kaydet(args, root, h, "[hakem] " + task)
@@ -4613,7 +4667,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--yaz", action="store_true", help="dosya değiştirebilsin (varsayılan salt okunur)")
     s = p("devret", cmd_devret, "işi öteki CLI'ye ver (claude ↔ opencode ↔ agy ↔ codex) ya da sürüye (paralel); sonuç "
           "döner, devir hafızaya yazılır")
-    s.add_argument("--to", required=True, metavar="HEDEF",
+    s.add_argument("--to", metavar="HEDEF",
                    help="claude | opencode | agy | codex; virgülle birden çok (sürü, paralel) ya da hepsi "
                         "(çağıran dışındaki kurulu CLI'ler)")
     s.add_argument("--tur", type=int, choices=(1, 2), default=1,
@@ -4629,7 +4683,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="oku (varsayılan): salt okunur, yalnız okuma/arama araçları; Bash dahil yazabilen araç ve MCP "
                         "yok (agy: plan modu); yaz: başsız geniş yetkiyle düzenler ve komut çalıştırır (claude acceptEdits, "
                         "opencode --auto, agy Auto; agy her zaman --sandbox)")
-    s.add_argument("--devam", metavar="OTURUM", help="önceki devrin oturumunu sürdür (iş birliği)")
+    s.add_argument("--devam", metavar="OTURUM|İŞ",
+                   help="önceki devrin oturumunu sürdür (iş birliği); iş kimliği (dv-…) verilirse hedef, oturum, mod ve "
+                        "klasör kayıttan gelir, yarım kalan işte asıl görev yeniden verilir")
+    s.add_argument("--isler", action="store_true", help="bu cihazdaki son devir işleri (durum, oturum, mod)")
+    s.add_argument("--durdur", metavar="İŞ", help="çalışan devri durdur (önce SIGTERM, sonra SIGKILL; bütün süreç ağacı)")
+    s.add_argument("--limit", type=int, help="--isler: en çok kaç iş (varsayılan 20)")
     s.add_argument("--timeout", type=int)
     s.add_argument("--cwd", help="devredilen CLI'nin çalışma dizini (varsayılan: şimdiki)")
     s.add_argument("--scope")

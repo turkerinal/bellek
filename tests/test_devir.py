@@ -233,6 +233,96 @@ class Kesinti(DevirCase):
         self.assertIn(d["session"], d["continue"])
 
 
+
+class IsTakibi(DevirCase):
+    """S-172: devir işi durumu (çalışıyor/bitti/yarım), durdurma ve yarım işi iş kimliğiyle sürdürme."""
+
+    def setUp(self):
+        super().setUp()
+        self.durum = self.tmp / "devret-durum"
+        os.environ["BELLEK_DEVRET_DURUM"] = str(self.durum)
+        from bellek.hosts import devir_is
+        self.di = devir_is
+
+    def test_is_kaydi_tutulur_ham_cikti_yok(self):
+        r = self.cli("devret", "--to", "claude", "--mode", "yaz", "--json", "--no-record", "gizli görev")
+        d = json.loads(r.stdout)
+        rec = self.di.oku(d["is"])
+        self.assertEqual((rec["durum"], rec["to"], rec["mode"], rec["gorev"]), ("bitti", "claude", "yaz", "gizli görev"))
+        self.assertEqual(rec["session"], d["session"])
+        self.assertLessEqual(len(rec["ozet"]), self.di.OZET_AZAMI + 1)
+        self.assertNotIn("stdout", rec)
+        self.assertEqual(oct(next(self.durum.glob("dv-*.json")).stat().st_mode & 0o777), "0o600")
+        r = self.cli("devret", "--isler", "--json")
+        self.assertEqual(json.loads(r.stdout)["isler"][0]["id"], d["is"])
+
+    def test_durdur_calisan_isi_keser_ve_yarim_isi_surdurur(self):
+        import threading
+        e = {**os.environ, "BELLEK_VAULT": str(self.root), "FAKE_MODE": "sleep"}
+        p = subprocess.Popen([sys.executable, str(BIN), "devret", "--to", "claude", "--mode", "yaz", "--json",
+                              "--no-record", "uzun iş"], env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             text=True, cwd=str(self.root), stdin=subprocess.DEVNULL)
+        try:
+            import time
+            son = time.monotonic() + 20
+            rec = None
+            while time.monotonic() < son:
+                isler = self.di.liste()
+                if isler and isler[0].get("pid"):
+                    rec = isler[0]
+                    break
+                time.sleep(0.1)
+            self.assertIsNotNone(rec, "iş kaydı ve süreç kimliği görünmedi")
+            self.assertEqual(rec["durum"], "calisiyor")
+            r = self.cli("devret", "--durdur", rec["id"])
+            self.assertIn(rec["id"], r.stdout)
+            out, _ = p.communicate(timeout=30)
+        finally:
+            if p.poll() is None:
+                p.kill()
+        self.assertEqual(json.loads(out)["is_durum"], "durduruldu")
+        self.assertEqual(self.di.oku(rec["id"])["durum"], "durduruldu")
+        # mod kayıttan gelir; görev yeniden verilir; aynı oturum sürdürülür
+        self.log.unlink(missing_ok=True)
+        self.cli("devret", "--to", "claude", "--mode", "yaz", "--devam", rec["id"], "--no-record", "testleri de koş")
+        (c,) = self.calls()
+        self.assertIn("--resume", c["argv"])
+        self.assertIn(rec["session"], c["argv"])
+        istem = c["argv"][ARGS]
+        self.assertIn("uzun iş", istem)
+        self.assertIn("testleri de koş", istem)
+
+    def test_is_kimligiyle_devamda_mod_sessizce_yukselmez(self):
+        rec = self.di.basla("claude", "terminal", "yaz", "x", session="s-1", cwd=str(self.root))
+        self.di.guncelle(rec["id"], durum="zaman_asimi")
+        r = self.cli("devret", "--devam", rec["id"], "sürdür", code=2)
+        self.assertIn("--mode yaz", r.stderr)
+        self.assertEqual(self.calls(), [])
+        # hedef de kayıttan gelir; başka hedefle sürdürülemez
+        r = self.cli("devret", "--to", "codex", "--mode", "yaz", "--devam", rec["id"], "x", code=2)
+        self.assertIn("claude", r.stderr)
+
+    def test_durdur_calismayan_ise_dokunmaz(self):
+        rec = self.di.basla("claude", "terminal", "oku", "x")
+        self.di.guncelle(rec["id"], durum="bitti")
+        self.cli("devret", "--durdur", rec["id"], code=2)
+        self.cli("devret", "--durdur", "../../etc/passwd", code=2)
+        rec2 = self.di.basla("claude", "terminal", "oku", "x")
+        self.di.guncelle(rec2["id"], pid=os.getpid())  # kimliği yeniden kullanılmış süreç: bu test süreci
+        self.cli("devret", "--durdur", rec2["id"], code=2)
+
+    def test_olmus_devret_isi_yarim_gorunur(self):
+        rec = self.di.basla("claude", "terminal", "oku", "x")
+        self.di.guncelle(rec["id"], pid=2 ** 22 + 12345)
+        self.assertEqual(self.di.liste()[0]["durum"], "yarim")
+
+    def test_suru_her_hedefe_is_kaydi(self):
+        r = self.cli("devret", "--to", "claude,codex", "--json", "--no-record", "x")
+        ids = [x["is"] for x in json.loads(r.stdout)["suru"]]
+        self.assertEqual(len(set(ids)), 2)
+        self.assertEqual({self.di.oku(i)["durum"] for i in ids}, {"bitti"})
+
+
 class Commands(DevirCase):
     def test_claude_flags(self):
         self.assertIn("acceptEdits", devir.command("claude", "p", model=None, mode="yaz", resume=None))

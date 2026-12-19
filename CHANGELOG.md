@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.117.0 — 2026-12-19
+
+- `devret` keeps a per-device job record: job ID, target, mode, session ID, status, short result.
+  It is stored in `$XDG_STATE_HOME/bellek/devir` with mode 0600. Raw output is not stored.
+  The engine's job directory is not used. No new service.
+- `devret --isler` lists jobs: running, done, error, timed out, stopped, or interrupted (the `devret` process died).
+- `devret --durdur <job>` stops a running delegation. It sends SIGTERM to the whole process tree, then SIGKILL.
+  It does not touch a process whose ID was reused.
+- `devret --devam <job>` resumes a stopped or timed-out job. Target, session and folder come from the record.
+  The original task is given again.
+  A `yaz` job needs `--mode yaz` written out, so the mode never rises silently.
+- Swarm rounds and the judge get job records too.
+
 ## 0.116.0 — 2026-12-19
 
 - `devret`: a CLI's tokens, passwords and keys no longer reach another CLI. Each CLI keeps its own login.
