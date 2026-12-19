@@ -571,7 +571,9 @@ def _reply_language(root: Path, conn, rows: list, labels: dict) -> tuple[str, st
 
 def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int | None = None, conn=None,
                session_key: str | None = None, short_ids: bool | None = None,
-               now: str | None = None, record_omitted: bool = True) -> Card:
+               now: str | None = None, record_omitted: bool = True, acik_isler: bool = True) -> Card:
+    """`acik_isler=False`: devredilen oturum (S-173); alt ajan yalnız verilen görevi yapar, kullanıcının açık işleri
+    kartta yer tutmaz ve onu başka işe yöneltmez. Görevle ilgili iş tur başı recall'la yine gelir."""
     budget = C.get("card_budget_chars") if budget is None else budget
     ts = now or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if short_ids is None:
@@ -610,7 +612,8 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
             elif k == "lesson":
                 buckets["Kurallar ve dersler"].append(r)
             elif k == "task" and r["task_state"] in OPEN_STATES:
-                buckets["Açık işler"].append(r)
+                if acik_isler:
+                    buckets["Açık işler"].append(r)
             elif k == "decision":
                 buckets["Son kararlar"].append(r)
             elif k == "episode":
@@ -968,14 +971,14 @@ def forget_session(conn, session: str) -> None:
 
 
 def session_context(root: Path, scope: str, *, now: str, session: str, turn_id: str, agent: str | None = None,
-                    compacted: bool = False, budget: int | None = None) -> tuple[str, dict]:
+                    compacted: bool = False, budget: int | None = None, acik_isler: bool = True) -> tuple[str, dict]:
     conn = index.connect(root)
     try:
         if compacted:
             forget_session(conn, session)
         # Önbellek: kart metnine oturum kimliği girmez (boş hafıza yönergesi de `<SESSION_ID>` taşır);
         # kimlik kartın ardındaki `session_block`'ta. Aynı vault durumunda kart oturumlar arasında byte-aynıdır.
-        card = build_card(root, scope, agent=agent, conn=conn, budget=budget, now=now)
+        card = build_card(root, scope, agent=agent, conn=conn, budget=budget, now=now, acik_isler=acik_isler)
         texts = {r["id"]: r["text"] for r in conn.execute(
             f"SELECT id, text FROM notes_meta WHERE id IN ({','.join('?' * len(card.items))})", [i for i, _ in card.items])} if card.items else {}
         record_injection(conn, now, session, turn_id, card.items, texts)

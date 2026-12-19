@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.118.0 — 2026-12-19
+
+- Delegated sessions (`devret`) get a memory card without the user's open tasks.
+  The other CLI does only the task it was given; open tasks were 35% of the live card and could pull it toward other work.
+  Tasks related to the message still arrive with the per-turn recall.
+  Measured on the live vault: card 8,303 → 6,498 characters. Part of the freed room goes to recent decisions and sessions.
+
 ## 0.117.0 — 2026-12-19
 
 - `devret` keeps a per-device job record: job ID, target, mode, session ID, status, short result.

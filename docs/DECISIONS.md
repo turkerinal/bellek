@@ -1596,3 +1596,15 @@ sürdürülmez: Codex'in `devret --mode oku` önek kuralı yazma yetkisine dön�
 yeni yönergeyle sürdür) çözülüyor. **Canlı (2026-12-19):** Claude (haiku) 12 sn'de, Codex (gpt-6.3-astra) 27 sn'de
 `--durdur` ile kesildi; ikisi de `--devam <iş>` ile aynı oturumda sürdü ve kesintiden önceki araç çağrılarını saydı
 (Claude 8 Glob, Codex 6 komut): SIGTERM'de oturum diske yazılıyor. **Ölçülmemiş:** agy ve OpenCode'da aynı akış. *Öldürücü:* `test_devir.IsTakibi`.
+
+**S-173 — Devredilen kartta açık işler yok (0.118.0, 2026-12-19)**
+
+Kullanıcının seçtiği 6. madde (token ve önbellek). Ölçülen (gerçek devir, Claude haiku, 2026-12-19): ilk istek ~13,8K
+token; bellek payı oturum kartı 8,7K + tur başı kayıtlar 3,4K + AGENTS 3,7K karakter. Kart dökümünde en büyük bölüm
+açık işler: 8.303 karakterin 2.936'sı. Karar: `BELLEK_DEVIR_DERINLIK` varken kart açık işleri taşımaz (görevle ilgili iş
+tur başı recall'la gelir). Canlı kasada kart 8.303 → 6.498 karakter; boşalan bütçenin bir kısmını son kararlar/oturumlar
+doldurur (bütçe değişmedi). **Reddedilen:** devirde ayrı küçük kart bütçesi (tercih/kurallar sığmayabilir; kalite riski
+ölçülmedi), tur başı recall'u kapatmak (görev bağlamı gider), AGENTS.md'yi kısaltmak (tüm CLI'lerin ortak yönergesi).
+Önbellek: kart oturumlar arasında byte-aynı kalır (oturum kimliği kartın dışında), değişmedi. **Ölçülmemiş:** token
+karşılığı (karakter/token oranı modele göre değişir) ve alt ajan sonuç kalitesine etkisi. *Öldürücü:*
+`test_devir.DelegatedHooks.test_devredilen_kartta_acik_isler_yok`.
