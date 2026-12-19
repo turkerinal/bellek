@@ -414,16 +414,20 @@ def _git_geri_alinir(p: str) -> bool:
 
 
 def _deneme_alani(p: str, vault: Path | None) -> bool:
-    """Proje klasörünün `tmp/` altı: ajanın atılacak deneme klasörleri (S-157). İçindeki git deposu da atılabilir;
-    sembolik bağla dışarı çıkan yol sayılmaz."""
+    """Projeler kökünün ya da bir projenin `tmp/` altı: ajanın atılacak deneme klasörleri (S-157; S-166: her projenin
+    kendi `tmp/`u da, AGENTS.md'deki kural). İçindeki git deposu da atılabilir. Gerçek yola bakılır: sembolik bağla
+    projeler kökünden dışarı çıkan yol sayılmaz."""
     if vault is None:
         return False
     from . import projects
     try:
-        kok = os.path.join(os.path.realpath(projects.projects_dir(vault)), "tmp")
+        kok = os.path.realpath(projects.projects_dir(vault))
     except (OSError, ValueError):
         return False
-    return not os.path.islink(kok) and os.path.realpath(p).startswith(kok + os.sep)
+    gercek = os.path.realpath(p)
+    if not gercek.startswith(kok + os.sep):
+        return False
+    return "tmp" in os.path.relpath(gercek, kok).split(os.sep)[:-1]
 
 
 _TEST_DIZIN = frozenset({"test", "tests", "deneme"})
