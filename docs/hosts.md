@@ -15,6 +15,9 @@ For limits, see `docs/DECISIONS.md` S-90.
 
 ## Using with OpenChamber
 
+Use `./bellek openchamber --otomatik ac` or `--otomatik kapat` to enable or disable automatic settings on this device.
+The `openchamber-ayar` extra contains activation and verification instructions. Only the engine supplies the code.
+
 OpenChamber is the interface for the OpenCode server: opening the vault folder as a project is enough, `.opencode/plugins/bellek.js`
 is loaded automatically. Both OpenCode models and the Claude Agent provider (Claude subscription) go through the same plugin.
 Live test on 2026-11-14 (opencode 2.2.7, `claude-agent/haiku`): the session card and turn context reach the model, the cache
@@ -26,7 +29,11 @@ When OpenChamber or OpenCode is noticed (their settings files exist), bellek set
 the three conflicting OpenChamber tools off, keep-warm "Selected sessions" for 1 hour, and the compaction values from
 [docs/cache.md](cache.md) (via OpenChamber's local settings endpoint if running, otherwise directly in the files with a
 `*.bellek-yedek-*` backup; fail-open on error). This runs in `bellek setup`, after `bellek update` and at session start
-(at most every 6 hours); a value you change later is left alone. Skip with `--no-openchamber` or `BELLEK_OPENCHAMBER=0`.
+(at most every 6 hours); a value you change later is left alone. Skip with `--no-openchamber` (saved as a persistent
+preference in `~/.config/bellek/openchamber.json` and respected by `update` and session-start hooks) or
+`BELLEK_OPENCHAMBER=0`. This settings logic lives in the optional, physically removable `bellek/ekler/openchamber/`
+subpackage (`bellek/openchamber.py` is a thin compatibility adapter); without it, the core engine runs completely via
+the single CLI, automatic steps are skipped silently, and manual `./bellek openchamber` calls print an explanatory note.
 In the vault root, `./bellek openchamber` shows the state of the settings, keep-warm and the global skill list
 along with recommendations; `./bellek openchamber --uygula` applies every recommendation (also over values you changed) and
 denies, via `skill.use deny` in `opencode.json`, skills synced by Claude desktop whose tools are not available on this host
