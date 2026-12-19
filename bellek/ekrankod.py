@@ -309,6 +309,19 @@ _DORT_HANE = re.compile(r"(?<!\d)\d{4}(?!\d)")
 BEKLE_TUR = 50.0  # tek bekleme turu (sn): her CLI'ın komut süre sınırının altında
 
 
+def bekleme_yonergesi(kod: str, ne: str, telegram: bool, bekle: str, kodla: str, cikis: str = "") -> str:
+    """S-167 ek 6: BÜTÜN CLI'larda aynı onay yönergesi. Arka plan bildirimine dayanmaz (Codex'te yok): ajan bekleme
+    turunu ön planda tekrarlar; Telegram onayı ya da kullanıcının sohbete yazdığı kod gelince komut çalışır."""
+    return (f"FIRST tell the user, in a message: {ne}, and that to approve they must TYPE the code {kod} themselves "
+            "in the chat" + (" or approve on Telegram" if telegram else "") + ". The engine accepts the code only "
+            "if it appears in the user's own message; you typing or running it yourself approves nothing. THEN, in "
+            f"the same turn, wait for the approval: run {bekle} in the foreground. One run waits up to 50 seconds: "
+            + (cikis or "exit 0 = approved and done; exit 3 = no approval yet, run the same command again (the "
+               "request is valid for 10 minutes); exit 2 = the request is closed, stop.")
+            + " If the user stops your turn and types the code, "
+            f"run {kodla}. 3 failed tries cancel the request.")
+
+
 def yazilan_kod(root: Path, a: str) -> bool:
     """Bekleme turu (S-167 ek 6): kullanıcı kodu sohbete yazdıysa (kod verildikten sonra, o oturumda, kendi mesajında)
     isteği `kullanici_teyit` ile işaretler. Kod bilinmez (tuzlu özet): mesajlardaki 4 haneli sayılar özetle karşılaştırılır.
