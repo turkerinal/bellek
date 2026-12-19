@@ -1593,5 +1593,6 @@ SIGKILL; PID yeniden kullanılmışsa `/proc/<pid>/cmdline` hedefi içermediği 
 yeni yönergeyle birlikte yeniden verilir; S-171'deki Codex yönerge kaybına karşı). `yaz` iş, açık `--mode yaz` olmadan
 sürdürülmez: Codex'in `devret --mode oku` önek kuralı yazma yetkisine dönüşmesin. **Reddedilen:** tur içinde yönlendirme
 (Codex app-server `turn/steer`, agy ACP): her CLI'ye ayrı uzun ömürlü istemci gerekir, mevcut özelliklerle (durdur +
-yeni yönergeyle sürdür) çözülüyor. **Ölçülmemiş:** SIGTERM'de her CLI'nin oturumu diske yazıp yazmadığı (sahte CLI ile
-sınandı; gerçek Claude/Codex/agy/OpenCode canlı denenecek). *Öldürücü:* `test_devir.IsTakibi`.
+yeni yönergeyle sürdür) çözülüyor. **Canlı (2026-12-19):** Claude (haiku) 12 sn'de, Codex (gpt-6.3-astra) 27 sn'de
+`--durdur` ile kesildi; ikisi de `--devam <iş>` ile aynı oturumda sürdü ve kesintiden önceki araç çağrılarını saydı
+(Claude 8 Glob, Codex 6 komut): SIGTERM'de oturum diske yazılıyor. **Ölçülmemiş:** agy ve OpenCode'da aynı akış. *Öldürücü:* `test_devir.IsTakibi`.
