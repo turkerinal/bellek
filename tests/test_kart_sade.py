@@ -1,8 +1,9 @@
 """Kart sadeleştirme: ilgili iş süzgeci, yaşlı geçmiş, hedef bütçe ve kurallar için büyüme."""
 import unittest
+from unittest import mock
 
 from bellek import constants as C
-from bellek import index, inject
+from bellek import index, inject, vault
 
 from .helpers import NOW, VaultCase, draft
 from .test_cihaz_kart import is_, sahte_cihaz
@@ -166,6 +167,46 @@ class Butce(VaultCase):
         card = inject.build_card(self.root, "global", now=NOW, budget=2000)
         self.assertLessEqual(len(card.text), 2000)
         self.assertTrue(card.rules_omitted, "açık bütçe (ekonomik mod) tavanı korur; taşan kural ilk mesajla gelir")
+
+    def test_buyume_dongusu_veriyi_tek_kez_toplar(self):
+        long_rule = " ".join(["kural"] * 30)
+        self.w(*[draft(f"Tercih {i}: {long_rule}", kind="preference") for i in range(25)],
+               *[draft(f"Karar {i}: " + "ayrıntı " * 20, kind="decision") for i in range(4)], now=NOW)
+        with mock.patch.object(inject, "_prepare_card_data", wraps=inject._prepare_card_data) as prep, \
+                mock.patch.object(index, "validity", wraps=index.validity) as val:
+            card = inject.build_card(self.root, "global", now=NOW)
+        self.assertGreater(len(card.text), C.get("card_target_chars"))
+        self.assertEqual(prep.call_count, 1)
+        self.assertEqual(val.call_count, 1)
+        # Büyüme sonucu tek seferlik eşdeğer bütçeyle byte-aynı olmalı.
+        b = min(C.get("card_target_chars"), C.get("card_budget_chars"))
+        while b < len(card.text):
+            b = min(C.get("card_budget_chars"), b + C.get("card_grow_step_chars"))
+        ref = inject.build_card(self.root, "global", now=NOW, budget=b)
+        self.assertEqual(card.text, ref.text)
+
+    def test_agy_kural_tekrari_yalniz_dogrulaninca_kalkar(self):
+        vault.ensure_agents(self.root)
+        gem = self.root / "GEMINI.md"
+        # GEMINI.md yokken kurallar kuyrukta kalır.
+        if gem.exists():
+            gem.unlink()
+        self.assertIn(vault.PROJE_GIT, inject.card_rules(self.root, "global", str(self.root), "agy"))
+        # GEMINI.md var ama @AGENTS.md içermiyorsa kurallar kalır.
+        gem.write_text("# sadece not\n", encoding="utf-8", newline="")
+        self.assertIn(vault.PROJE_GIT, inject.card_rules(self.root, "global", str(self.root), "agy"))
+        # GEMINI.md @AGENTS.md içeriyor ve AGENTS.md 3 kuralı taşıyor + cwd kasa içinde: tekrar kalkar.
+        gem.write_text("@AGENTS.md\n", encoding="utf-8", newline="")
+        kisa = inject.card_rules(self.root, "global", str(self.root), "agy")
+        self.assertNotIn(vault.PROJE_GIT, kisa)
+        self.assertNotIn(vault.KULLANICI_KOMUT, kisa)
+        self.assertNotIn(vault.LANGUAGE_RULE, kisa)
+        # Kasa dışı cwd'de kurallar kalır.
+        self.assertIn(vault.PROJE_GIT, inject.card_rules(self.root, "global", str(self.root.parent), "agy"))
+        # AGENTS.md içinden bir kural silinirse belirsiz/eksik sayılır, kurallar kalır.
+        agents = self.root / "AGENTS.md"
+        agents.write_text(agents.read_text(encoding="utf-8").replace(vault.KULLANICI_KOMUT, ""), encoding="utf-8", newline="")
+        self.assertIn(vault.PROJE_GIT, inject.card_rules(self.root, "global", str(self.root), "agy"))
 
 
 if __name__ == "__main__":
