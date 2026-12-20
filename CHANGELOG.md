@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.127.0 — 2026-12-20
+
+- Split CLI handlers into command modules with shared context and argument registration. Existing commands,
+  flags and the `bellek.cli:main` entry point remain available.
+- Extracted vault layout, source and provenance checks, retrieval helpers, shell parsing, proposal handling
+  and Git destination checks into focused subpackages. Existing Python entry points continue to expose
+  public functions. No vault migration or new runtime dependency is required.
+- Extended static checks to follow the write path across subpackages and added a command binding test.
+
 ## 0.126.2 — 2026-12-20
 
 - Patch release on the cleaned `main` history (after removing automated bot author/co-author metadata on `main` and

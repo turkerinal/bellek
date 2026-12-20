@@ -18,6 +18,25 @@ otherwise have the right to submit it under the project's license.
 git commit -s -m "your message"
 ```
 
+## Where to make changes
+
+| Change | Files |
+| --- | --- |
+| CLI routing and exit codes | `bellek/cli.py` |
+| Command options, help and dispatch | `bellek/commands/parser.py` |
+| Command implementation | The matching module in `bellek/commands/`, such as `records.py` or `sync.py` |
+| Shared CLI environment, approval and output helpers | `bellek/commands/context.py` |
+| Vault layout, file references and provenance | `bellek/core/` |
+| Search results, scoring and term expansion | `bellek/retrieval/` |
+| Shell parsing and secret access checks | `bellek/security/` |
+| Nightly proposal handling | `bellek/automation/` |
+| Git transport and destination checks | `bellek/integrations/` |
+| Agent adapters and hook installation | `bellek/hosts/` |
+
+Keep existing public imports working. For example, callers can still use `bellek.recall.Hit`.
+Import shared command helpers from `commands.context` to keep handlers independent of the CLI entry point.
+In tests, patch a dependency where the implementation looks it up.
+
 ## Before opening a pull request
 
 - Run the tests: `python3 -m unittest discover -t . -s tests -q` (standard library only).
