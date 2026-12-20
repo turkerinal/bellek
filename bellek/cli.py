@@ -4566,7 +4566,8 @@ KOMUT_GRUPLARI: tuple[tuple[str, bool, tuple[str, ...]], ...] = (
                              "prefs", "projects")),
     ("Kurulum ve güncelleme", False, ("setup", "update", "guncelleme", "rollback", "install", "init")),
     ("Senkron, yedek ve cihazlar", False, ("sync", "senkron", "github", "git", "backup", "canary", "cihaz", "is")),
-    ("Ajanlar ve otomasyon", False, ("devret", "zamanla", "gece", "otonom", "iste", "uzak-onay", "yetki")),
+    ("Ajanlar ve otomasyon", False, ("devret", "zamanla", "gece", "otonom", "iste", "uzak-onay", "yetki",
+                                      "istatistik")),
     ("Ekler ve entegrasyonlar", False, ("extra", "openchamber", "ortak", "vektor")),
     ("İç araçlar (kancalar ve gece turu çağırır)", False, ("night", "proposals", "index", "skill", "commit",
                                                            "gate", "gizlilik")),
@@ -4604,6 +4605,14 @@ class _TumYardim(argparse.Action):
 class _AnaYardim(argparse.ArgumentParser):
     def format_help(self) -> str:
         return _ana_yardim()
+
+
+def cmd_istatistik(args) -> int:
+    from . import istatistik
+    root = find_vault(args.vault)
+    d = istatistik.ozet(root, None if args.hepsi else args.gun, args.donem)
+    _out(args, d, istatistik.metin(d))
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -4946,6 +4955,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--aciklama", help="kur: depo açıklaması")
     s = p("status", cmd_status, "pano: açık ve çözülen hatalar, öneriler, senkron; geçmiş sayaçlar --detay")
     s.add_argument("--detay", action="store_true", help="geçmiş sayaçları, recall, enjeksiyon ve senkron ayrıntılarını göster")
+    s = p("istatistik", cmd_istatistik, "model, gerçek efor, kullanım, kota ve model değişim nedenleri (yerel, anonim)")
+    s.add_argument("--gun", type=int, default=30, help="son kaç gün (varsayılan 30)")
+    s.add_argument("--hepsi", action="store_true", help="tüm kayıtlar")
+    s.add_argument("--donem", choices=("gun", "hafta", "ay"), default="hafta", help="dönem kırılımı")
     s = p("backup", cmd_backup, "authored içeriği tar.gz + SHA-256 manifest olarak yedekle")
     s.add_argument("--out")
     s = p("canary", cmd_canary, "yedeği boş dizine aç, doğrula, 8 spot kontrol (yedek çalışıyor mu)")

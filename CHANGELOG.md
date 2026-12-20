@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.126.0 — 2026-12-20
+
+- New `bellek istatistik`: models, real reasoning effort, tokens, host-reported quota per pool and window, and
+  evidence-based model change reasons (`kota`, `kota-olasi`, `hata`, `elle`, `efor`, `bilinmiyor`). The turn-end hook
+  reads only new steps from Claude Code / Codex transcripts and the local OpenCode 2 database (cursor, no rescans, no
+  model calls) and appends anonymous rows to `log/istatistik.jsonl`. No double counting of streamed chunks, Claude
+  Agent SDK copies or unfinished sub-agent steps; unknown effort stays unknown. `BELLEK_ISTATISTIK=0` turns it off.
+  See docs/usage-stats.md.
+
 ## 0.125.1 — 2026-12-20
 
 - OpenCode 2: carry informational reminders into the next step, preserve the continuation budget on

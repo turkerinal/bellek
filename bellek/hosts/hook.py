@@ -608,6 +608,7 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
             views.build(root)
         except Exception as e:  # noqa: BLE001 — görünüm hatası turu bozmaz; views_fail sayılır
             audit.count(root, now, "views_fail", host=host, error=type(e).__name__)
+        _istatistik(host, root, payload, st, now)
         warn, note = _stop_scan(host, root, st, now)
         pending = st.pop("work_pending", None)
         # Devredilen oturum (bellek devret): kurcalama denetimi burada da çalışır (yukarıda); kaydı ve commit'i
@@ -669,6 +670,8 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
                 _hata(root, now, "hook/auto_episode", e, host)
         if edits:
             session.save(root, st)  # imleç (SessionIdle tekrarlanabilir)
+        if host == "opencode":
+            _istatistik(host, root, payload, st, now)  # tur sonundan sonra biten arka plan alt ajan adımları
         try:
             views.build(root)
         except Exception as e:  # noqa: BLE001 — görünüm hatası commit'i ve senkronu engellemez; views_fail sayılır
@@ -680,6 +683,20 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
         return _emit(host, event)
 
     return _emit(host, event)
+
+
+def _istatistik(host: str, root: Path, payload: dict, st: dict, now: str) -> None:
+    """Model/efor/kota satırları (`bellek/istatistik.py`). İmleç kaydedilemezse (kilitsiz tur) okunmaz: aynı adım
+    sonraki turda iki kez sayılırdı. Hata turu bozmaz; sayılır."""
+    if st.get(session.NOLOCK) or st.get("opt_out"):
+        return
+    try:
+        from .. import istatistik
+        if istatistik.tur_sonu(root, host, payload, st, now,
+                               "devir" if os.environ.get("BELLEK_DEVIR_DERINLIK") else "oturum"):
+            session.save(root, st)
+    except Exception as e:  # noqa: BLE001 — istatistik turu bozmaz
+        audit.count(root, now, "failopen_total", where="istatistik", error=type(e).__name__)
 
 
 def _pre_tool(host: str, root: Path, payload: dict, now: str) -> str:

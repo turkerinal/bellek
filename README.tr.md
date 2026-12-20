@@ -163,6 +163,10 @@ kaldırıldı.
 
 Ajan bir git deposunda ilk kez kod dosyası düzenleyince kendiliğinden açılır: kısa bir önce-test protokolü ve tur sonu test hatırlatması. Kapatmak: `BELLEK_GELISTIRME=0`. Bkz. [docs/development-mode.tr.md](docs/development-mode.tr.md).
 
+## Kullanım istatistiği
+
+`./bellek istatistik` gerçekte kullanılan model ve akıl yürütme eforunu, token miktarını, her havuzun bildirdiği kotayı ve her model değişiminin kanıta dayalı nedenini özetler. Tur sonunda hostun kendi yerel kaydından (Claude Code, Codex, OpenCode 2) toplanır; ek model çağrısı yok, sohbet metni yok. Bkz. [docs/usage-stats.tr.md](docs/usage-stats.tr.md).
+
 ## Değişiklik incelemesi
 
 Bir değişikliği taze bağlamda incelemek için `./bellek devret --review` yalnız tanımı, diff'i ve test sonuçlarını (oturum geçmişi ve hafıza kartı olmadan) salt okunur bir ajana verir; yanıt BLOCKING / NON-BLOCKING / TESTS MISSING / `VERDICT: PASS|FAIL` biçimindedir. Bkz. [docs/review.tr.md](docs/review.tr.md).
@@ -227,6 +231,7 @@ bellek gece ozet-model claude:claude-haiku-5-5        # yalnız kart özetleri i
 bellek update --check && bellek update                # gömülü motoru yenile (başarısızsa geri alır)
 bellek rollback
 bellek doctor && bellek status
+bellek istatistik --gun 7 --donem gun               # model, gerçek efor, token, kota ve model değişim nedeni (yerel, anonim)
 bellek ders denetle [--baseline-yaz]                  # aktif derslerin test/kural kanıtı denetimi (isteğe bağlı eşleme: .bellek/ders-esleme.json; temel çizgi: .index/ders-baseline.json)
 bellek karar denetle                                  # aktif kararlarda eksik komut, bayrak, dosya yolu, S-NN tasarım kaydı veya sürüm denetimi (salt okunur)
 bellek backup && bellek canary <arşiv>
