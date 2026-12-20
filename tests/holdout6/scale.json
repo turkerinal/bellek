@@ -1,0 +1,91 @@
+{
+  "version": "0.128.0",
+  "python": "3.14.10",
+  "system": "Linux",
+  "samples": 40,
+  "warmup": 4,
+  "vector": false,
+  "encoding": "cl100k_base",
+  "sizes": {
+    "100": {
+      "explicit": {
+        "p50_ms": 1.017,
+        "p95_ms": 1.691,
+        "cpu_ms_mean": 1.032,
+        "peak_rss_mib": 24.76,
+        "chars_mean": 139.3,
+        "nonempty": 30,
+        "tokens_mean": 54.77
+      },
+      "prompt": {
+        "p50_ms": 3.812,
+        "p95_ms": 5.577,
+        "cpu_ms_mean": 3.101,
+        "peak_rss_mib": 25.38,
+        "chars_mean": 203.45,
+        "nonempty": 30,
+        "tokens_mean": 59.6
+      }
+    },
+    "1000": {
+      "explicit": {
+        "p50_ms": 2.955,
+        "p95_ms": 7.121,
+        "cpu_ms_mean": 3.499,
+        "peak_rss_mib": 27.43,
+        "chars_mean": 256.68,
+        "nonempty": 30,
+        "tokens_mean": 100.05
+      },
+      "prompt": {
+        "p50_ms": 18.242,
+        "p95_ms": 24.793,
+        "cpu_ms_mean": 17.18,
+        "peak_rss_mib": 29.53,
+        "chars_mean": 295.7,
+        "nonempty": 30,
+        "tokens_mean": 92.5
+      }
+    },
+    "10000": {
+      "explicit": {
+        "p50_ms": 21.834,
+        "p95_ms": 35.147,
+        "cpu_ms_mean": 23.617,
+        "peak_rss_mib": 32.96,
+        "chars_mean": 256.68,
+        "nonempty": 30,
+        "tokens_mean": 100.05
+      },
+      "prompt": {
+        "p50_ms": 183.624,
+        "p95_ms": 210.919,
+        "cpu_ms_mean": 177.682,
+        "peak_rss_mib": 52.33,
+        "chars_mean": 295.98,
+        "nonempty": 30,
+        "tokens_mean": 92.4
+      }
+    },
+    "100000": {
+      "explicit": {
+        "p50_ms": 261.011,
+        "p95_ms": 337.135,
+        "cpu_ms_mean": 257.35,
+        "peak_rss_mib": 74.38,
+        "chars_mean": 256.68,
+        "nonempty": 30,
+        "tokens_mean": 100.05
+      },
+      "prompt": {
+        "p50_ms": 2454.958,
+        "p95_ms": 2680.249,
+        "cpu_ms_mean": 2353.468,
+        "peak_rss_mib": 259.95,
+        "chars_mean": 296.3,
+        "nonempty": 30,
+        "tokens_mean": 92.58
+      }
+    }
+  }
+}
