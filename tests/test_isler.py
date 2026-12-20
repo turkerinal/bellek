@@ -60,9 +60,9 @@ class IsCase(VaultCase):
 
     def cli(self, *argv, human=False, onay=True):
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(cli, "_interactive_human", return_value=human), \
+        with mock.patch.object(cli.context, "_interactive_human", return_value=human), \
                 mock.patch("bellek.yetki.ask_consent", **onay_taklidi(onay)) as ask, \
-                mock.patch.object(cli, "utcnow", return_value=NOW), \
+                mock.patch.object(cli.context, "utcnow", return_value=NOW), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = cli.main(["is", argv[0], *argv[1:2], "--vault", str(self.root), *argv[2:]])
         return rc, out.getvalue(), err.getvalue(), ask

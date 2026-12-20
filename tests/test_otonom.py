@@ -98,7 +98,7 @@ class TestOnayBogazi(_Kanalsiz):
 
 class TestKomut(_Kanalsiz):
     def cli(self, *a, insan=True):
-        with mock.patch.object(cli, "_interactive_human", return_value=insan):
+        with mock.patch.object(cli.context, "_interactive_human", return_value=insan):
             return cli.main([*a, "--vault", str(self.root)])
 
     def test_kullanici_terminalinden_ac_kapat(self):
@@ -128,7 +128,7 @@ class TestKomut(_Kanalsiz):
         self.assertIn("otonom mod AÇIK", " ".join(str(c.args[0]) for c in pr.call_args_list if c.args))
 
     def test_kurulum_bayragi_var_olan_kasada_ajandan_acmaz(self):
-        with mock.patch.object(cli, "_interactive_human", return_value=False):
+        with mock.patch.object(cli.context, "_interactive_human", return_value=False):
             cli._setup_otonom(self.root, "pin", True)
             self.assertIsNone(otonom.ayar(self.root))
             cli._setup_otonom(self.root, "pin", False)

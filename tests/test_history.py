@@ -118,7 +118,7 @@ class History(VcsCase):
         git(self.root, "-c", "user.name=a", "-c", "user.email=a@x", "revert", "--no-edit", bad)
         opens = vcs.history_check(self.root)
         self.assertEqual([e["kind"] for e in opens], ["gizli"], "değer geçmişte durdukça açık")
-        with mock.patch.object(cli, "_interactive_human", return_value=True):
+        with mock.patch.object(cli.context, "_interactive_human", return_value=True):
             self.assertEqual(run_cli("commit", "--onayla", "deneme/oc-test.txt", "--vault", str(self.root)), 0)
         self.assertEqual(vcs.history_check(self.root), [])
         self.assertEqual(vcs.trusted_base(self.root), git(self.root, "rev-parse", "HEAD"))
@@ -160,10 +160,10 @@ class History(VcsCase):
         write_policy(self.root, pol)
         agent_commit(self.root, "kullanıcı politikayı bilerek değiştirdi")
         self.assertTrue(blocked(stop(self.root)))
-        with mock.patch.object(cli, "_interactive_human", return_value=False):
+        with mock.patch.object(cli.context, "_interactive_human", return_value=False):
             self.assertEqual(run_cli("commit", "--onayla", "policy.json", "--vault", str(self.root)), 1)
         self.assertEqual(len(vcs.history_check(self.root)), 1)
-        with mock.patch.object(cli, "_interactive_human", return_value=True):
+        with mock.patch.object(cli.context, "_interactive_human", return_value=True):
             self.assertEqual(run_cli("commit", "--onayla", "policy.json", "--vault", str(self.root)), 0)
         self.assertEqual(vcs.history_check(self.root), [])
         self.assertEqual(vcs.trusted_base(self.root), git(self.root, "rev-parse", "HEAD"))
@@ -190,7 +190,7 @@ class History(VcsCase):
         put(self.root, "pinned/y.md", "# y\n")
         stop(self.root)
         self.assertIn("pinned/y.md", tracked(self.root), "motor kilitlenmez")
-        with mock.patch.object(cli, "_interactive_human", return_value=True):
+        with mock.patch.object(cli.context, "_interactive_human", return_value=True):
             self.assertEqual(run_cli("commit", "--onayla", "taban", "--vault", str(self.root)), 0)
         self.assertEqual(vcs.history_check(self.root), [])
 

@@ -40,11 +40,11 @@ class ProposalChannel(VaultCase):
         args = argparse.Namespace(vault=str(self.root), op=op, id=self.pid, reason=None, cmd="proposals", json=False,
                                   session="", kanal=kanal, kimlik=kimlik, all=False)
         err = io.StringIO()
-        with mock.patch.dict(os.environ, env), mock.patch.object(cli, "find_vault", return_value=self.root), \
-                mock.patch.object(cli, "_agent_ancestor", return_value=self.ancestor), \
-                mock.patch.object(cli, "_interactive_human", return_value=False), \
-                mock.patch.object(cli, "utcnow", return_value=ONAY_ANI), \
-                mock.patch.object(cli, "_autocommit"), redirect_stdout(io.StringIO()), redirect_stderr(err):
+        with mock.patch.dict(os.environ, env), mock.patch.object(cli.context, "find_vault", return_value=self.root), \
+                mock.patch.object(cli.context, "_agent_ancestor", return_value=self.ancestor), \
+                mock.patch.object(cli.context, "_interactive_human", return_value=False), \
+                mock.patch.object(cli.context, "utcnow", return_value=ONAY_ANI), \
+                mock.patch.object(cli.context, "_autocommit"), redirect_stdout(io.StringIO()), redirect_stderr(err):
             return cli.cmd_proposals(args), err.getvalue()
 
     def _decisions(self):
@@ -128,11 +128,11 @@ class ProposalChannel(VaultCase):
         def read_bytes(self_):
             return fake["cmdline"]
         with mock.patch.object(cli.os, "getppid", return_value=10), \
-                mock.patch.object(cli.Path, "read_text", read_text), mock.patch.object(cli.Path, "read_bytes", read_bytes):
+                mock.patch.object(cli.context.Path, "read_text", read_text), mock.patch.object(cli.context.Path, "read_bytes", read_bytes):
             self.assertEqual(cli._agent_ancestor(), "opencode")
         fake.update(comm="python3\n", cmdline=b"/usr/bin/python3\0-m\0yonlendirici\0", stat="10 (python3) S 1 0")
         with mock.patch.object(cli.os, "getppid", return_value=10), \
-                mock.patch.object(cli.Path, "read_text", read_text), mock.patch.object(cli.Path, "read_bytes", read_bytes):
+                mock.patch.object(cli.context.Path, "read_text", read_text), mock.patch.object(cli.context.Path, "read_bytes", read_bytes):
             self.assertIsNone(cli._agent_ancestor())
 
     def test_identity_must_be_numeric(self):
@@ -164,7 +164,7 @@ class ProposalChannel(VaultCase):
         args = argparse.Namespace(vault=str(self.root), op="list", id=None, reason=None, cmd="proposals", json=True,
                                   session="", kanal=None, kimlik=None, all=False)
         out = io.StringIO()
-        with mock.patch.object(cli, "find_vault", return_value=self.root), redirect_stdout(out):
+        with mock.patch.object(cli.context, "find_vault", return_value=self.root), redirect_stdout(out):
             self.assertEqual(cli.cmd_proposals(args), 0)
         item, = json.loads(out.getvalue())
         self.assertEqual(item["id"], self.pid)

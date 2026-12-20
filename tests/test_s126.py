@@ -63,7 +63,7 @@ class Kilit(GeceCliTest):
     def test_second_turn_skips_when_lock_held(self):
         called = []
         with WriteLock(self.root / ".locks" / "gece-llm.lock"), \
-                mock.patch("bellek.cli._night_llm", side_effect=lambda *a: called.append(1) or 0):
+                mock.patch("bellek.commands.nightly._night_llm", side_effect=lambda *a: called.append(1) or 0):
             rc, out, err = self.run_cli("night", "--llm", "--bakim", "--vault", str(self.root))
         self.assertEqual(rc, 0, err)
         self.assertEqual(called, [], "kilit doluyken tur çalışmamalı")
@@ -81,7 +81,7 @@ class Kilit(GeceCliTest):
 
     def test_lock_free_runs_and_releases(self):
         called = []
-        with mock.patch("bellek.cli._night_llm", side_effect=lambda *a: called.append(1) or 0):
+        with mock.patch("bellek.commands.nightly._night_llm", side_effect=lambda *a: called.append(1) or 0):
             for _ in range(2):
                 rc, _, err = self.run_cli("night", "--llm", "--vault", str(self.root))
                 self.assertEqual(rc, 0, err)
@@ -92,7 +92,7 @@ class Kilit(GeceCliTest):
         night.run(self.root, "2026-12-11T12:00:00Z")
         called = []
         with mock.patch.object(night, "maybe_run", side_effect=AssertionError("--llm maybe_run'a gitmez")), \
-                mock.patch("bellek.cli._night_llm", side_effect=lambda *a: called.append(1) or 0):
+                mock.patch("bellek.commands.nightly._night_llm", side_effect=lambda *a: called.append(1) or 0):
             rc, _, err = self.run_cli("night", "--llm", "--bakim", "--vault", str(self.root))
         self.assertEqual((rc, called), (0, [1]), err)
 

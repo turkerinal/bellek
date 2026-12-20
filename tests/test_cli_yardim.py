@@ -30,6 +30,14 @@ class Yardim(unittest.TestCase):
         self.assertEqual(len(gruplu), len(set(gruplu)), "bir komut iki grupta")
         self.assertEqual(set(gruplu), set(_komutlar()), "gruplanmamış ya da var olmayan komut")
 
+    def test_komutlar_modullerinde_ve_eski_giriste(self):
+        for ad, parser in _komutlar().items():
+            fn = parser.get_default("fn")
+            with self.subTest(komut=ad):
+                self.assertTrue(fn.__module__.startswith("bellek.commands."), fn)
+                if ad not in {"dispute", "archive", "restore"}:  # durum kararları lambda ile bağlanır
+                    self.assertIs(getattr(cli, fn.__name__), fn)
+
     def test_ana_yardim_kisa_ve_gruplu(self):
         rc, metin = _cikti("--help")
         self.assertEqual(rc, 0)

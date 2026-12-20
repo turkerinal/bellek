@@ -112,7 +112,7 @@ class NightTest(Rol):
     def test_llm_turu_uyduda_atlanir_ve_kaydedilir(self):
         _politika(self.root, yonetici=YON)
         self.rol(False)
-        with mock.patch.object(cli, "_night_llm", side_effect=AssertionError("uyduda çalışmamalı")):
+        with mock.patch("bellek.commands.nightly._night_llm", side_effect=AssertionError("uyduda çalışmamalı")):
             rc, err = self._cli("night", "--llm")
             rc2, _ = self._cli("night", "--llm", "--bakim")
         self.assertEqual((rc, rc2), (0, 0))
@@ -123,7 +123,7 @@ class NightTest(Rol):
     def test_llm_turu_yoneticide_calisir(self):
         _politika(self.root, yonetici=YON)
         self.rol(True)
-        with mock.patch.object(cli, "_night_llm", return_value=0) as m:
+        with mock.patch("bellek.commands.nightly._night_llm", return_value=0) as m:
             self.assertEqual(self._cli("night", "--llm")[0], 0)
         m.assert_called_once()
 

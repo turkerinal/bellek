@@ -467,9 +467,9 @@ class TestCommitOnaylaUzak(VcsCase):
         sonuc = {}
         t = threading.Thread(target=lambda: sonuc.setdefault("v", yanitlayici()), daemon=True)
         t.start()
-        with mock.patch.object(cli_mod, "_interactive_human", return_value=False), \
-                mock.patch.object(cli_mod, "_agent_env", return_value=False), \
-                mock.patch.object(cli_mod, "_agent_ancestor", return_value=None):
+        with mock.patch.object(cli_mod.context, "_interactive_human", return_value=False), \
+                mock.patch.object(cli_mod.context, "_agent_env", return_value=False), \
+                mock.patch.object(cli_mod.context, "_agent_ancestor", return_value=None):
             rc = run_cli("commit", "--onayla", ".env", "--kanal", "telegram", "--kimlik", str(SOHBET),
                          "--vault", str(self.root))
         t.join(5)
@@ -513,8 +513,8 @@ class TestCommitOnaylaUzak(VcsCase):
 
     def test_ajan_ortami_hala_ret(self):
         put(self.root, ".env", "X=1\n")
-        with mock.patch.object(cli_mod, "_interactive_human", return_value=False), \
-                mock.patch.object(cli_mod, "_agent_env", return_value=True):
+        with mock.patch.object(cli_mod.context, "_interactive_human", return_value=False), \
+                mock.patch.object(cli_mod.context, "_agent_env", return_value=True):
             self.assertEqual(run_cli("commit", "--onayla", ".env", "--kanal", "telegram", "--kimlik", "1",
                                      "--vault", str(self.root)), 1)
         self.assertEqual(list(self.q.glob("istek-*.json")), [])
@@ -522,7 +522,7 @@ class TestCommitOnaylaUzak(VcsCase):
 
 class TestCliVeKapi(unittest.TestCase):
     def test_kur_ajandan_ret(self):
-        with mock.patch.object(cli_mod, "_interactive_human", return_value=False):
+        with mock.patch.object(cli_mod.context, "_interactive_human", return_value=False):
             self.assertEqual(cli_mod.main(["uzak-onay", "kur", "--sohbet", "5"]), 1)
             self.assertEqual(cli_mod.main(["uzak-onay", "kapat"]), 1)
 
@@ -586,7 +586,7 @@ class TestSohbetSecimi(Ortam):
 
     def test_kur_listeden_secer(self):
         self.yonlendirici_durumu({"chat_id": 111})
-        with mock.patch.object(cli_mod, "_interactive_human", return_value=True), \
+        with mock.patch.object(cli_mod.context, "_interactive_human", return_value=True), \
                 mock.patch("builtins.input", return_value="1"), \
                 mock.patch.object(uzakonay, "yonlendirici_token", return_value=TOKEN), \
                 mock.patch.dict(os.environ, {"XDG_STATE_HOME": ""}), mock.patch("builtins.print"):

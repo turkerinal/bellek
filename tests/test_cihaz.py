@@ -42,7 +42,7 @@ class CihazCase(VaultCase):
 
     def run_cli(self, *argv, human=False, onay=True):
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(cli, "_interactive_human", return_value=human), \
+        with mock.patch.object(cli.context, "_interactive_human", return_value=human), \
                 mock.patch("bellek.yetki.ask_consent", **onay_taklidi(onay)) as ask, \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = cli.main(["cihaz", *argv, "--vault", str(self.root)])

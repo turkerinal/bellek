@@ -205,7 +205,7 @@ class Gonderim(HedefCase):
 class Komut(HedefCase):
     def cli(self, *argv, insan=False):
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(cli, "_interactive_human", return_value=insan), redirect_stdout(out), \
+        with mock.patch.object(cli.context, "_interactive_human", return_value=insan), redirect_stdout(out), \
                 redirect_stderr(err):
             rc = cli.main([*argv, "--vault", str(self.root)])
         return rc, out.getvalue(), err.getvalue()

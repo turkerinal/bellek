@@ -15,7 +15,7 @@ NOW = "2026-11-11T00:00:00Z"
 class Pano(VaultCase):
     def status(self, *args, sy=None):
         out = io.StringIO()
-        with patch.object(cli, "utcnow", return_value=NOW), patch.object(cli, "senkron_durum", return_value=sy or {}), \
+        with patch.object(cli.context, "utcnow", return_value=NOW), patch("bellek.commands.sync.senkron_durum", return_value=sy or {}), \
                 contextlib.redirect_stdout(out):
             self.assertEqual(cli.main(["status", "--vault", str(self.root), *args]), 0)
         return json.loads(out.getvalue()) if "--json" in args else out.getvalue()

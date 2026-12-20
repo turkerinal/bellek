@@ -113,7 +113,9 @@ class BostaKalma(unittest.TestCase):
         self.assertEqual(vektor.idle_for(Path("/home/u/bellek")), C.get("vektor_idle_s"))
 
     def test_cli_serve_uses_idle_for(self):
-        src = (KOK / "bellek" / "cli.py").read_text(encoding="utf-8")
+        import inspect
+        from bellek import cli
+        src = inspect.getsource(cli.cmd_vektor)
         self.assertIn("idle_s=vektor.idle_for(root)", src)
 
 

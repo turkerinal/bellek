@@ -13,7 +13,7 @@ class SetupBellekVault(VaultCase):
     def kur(self, ortam):
         err = io.StringIO()
         with mock.patch.dict(os.environ, ortam), mock.patch("bellek.hosts.install.setup", return_value=[]), \
-                mock.patch.object(cli, "_interactive_human", return_value=False), \
+                mock.patch.object(cli.context, "_interactive_human", return_value=False), \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
             rc = cli.main(["setup", str(self.root), "--no-git", "--no-vektor", "--no-gece", "--no-openchamber",
                            "--no-global", "--no-projects"])

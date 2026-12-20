@@ -61,8 +61,8 @@ class Zamanla(unittest.TestCase):
         self.kur_m.assert_not_called()
 
     def test_yaz_ajan_oturumunda_onay_ister(self):
-        with mock.patch.object(cli, "_interactive_human", return_value=False), \
-                mock.patch.object(cli, "_insan_onayi", return_value=False) as sor:
+        with mock.patch.object(cli.context, "_interactive_human", return_value=False), \
+                mock.patch.object(cli.context, "_insan_onayi", return_value=False) as sor:
             rc, _, err = self.cli("ekle", "duzelt", "--istem", "x", "--her", "60", "--ajan", "claude", "--yaz")
         self.assertEqual(rc, 1)
         sor.assert_called_once()

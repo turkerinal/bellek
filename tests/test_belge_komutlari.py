@@ -287,12 +287,13 @@ class KirikBoru(unittest.TestCase):
 
         err = io.StringIO()
         with contextlib.redirect_stdout(Kapali()), contextlib.redirect_stderr(err):
-            orijinal = cli.cmd_recap
+            from bellek.commands import query
+            orijinal = query.cmd_recap
             try:
-                cli.cmd_recap = lambda args: print("{}") or 0
+                query.cmd_recap = lambda args: print("{}") or 0
                 rc = cli.main(["recap"])
             finally:
-                cli.cmd_recap = orijinal
+                query.cmd_recap = orijinal
         self.assertEqual(rc, 141)
         self.assertEqual(err.getvalue(), "")
 

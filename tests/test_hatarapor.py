@@ -140,7 +140,7 @@ class Cli(VaultCase):
 
     def test_beklenmeyen_hata_kaydedilir_ve_yonlendirir(self):
         msg = f"{Path.home()}/x bozuk, sahibi kisi{AT}example.org"
-        with mock.patch.object(cli, "cmd_doctor", side_effect=RuntimeError(msg)):
+        with mock.patch("bellek.commands.health.cmd_doctor", side_effect=RuntimeError(msg)):
             rc, _, err = self._run("doctor")
         self.assertEqual(rc, 70)
         self.assertNotIn(f"kisi{AT}example.org", err)

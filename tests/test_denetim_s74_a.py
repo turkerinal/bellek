@@ -200,10 +200,10 @@ class Proposals(VaultCase):
             shutil.rmtree(exp)  # boş klasör git'te izlenmez: klonlanan vault'ta yok
         args = argparse.Namespace(vault=str(self.root), op="approve", id=meta["id"], reason="aynı olgu", cmd="proposals",
                                   json=False, session="")
-        with mock.patch.object(cli, "_interactive_human", return_value=True), \
-                mock.patch.object(cli, "find_vault", return_value=self.root), \
-                mock.patch.object(cli, "utcnow", return_value=ONAY_ANI), \
-                mock.patch.object(cli, "_autocommit"), redirect_stdout(io.StringIO()):
+        with mock.patch.object(cli.context, "_interactive_human", return_value=True), \
+                mock.patch.object(cli.context, "find_vault", return_value=self.root), \
+                mock.patch.object(cli.context, "utcnow", return_value=ONAY_ANI), \
+                mock.patch.object(cli.context, "_autocommit"), redirect_stdout(io.StringIO()):
             code = cli.cmd_proposals(args)
         self.assertEqual(code, 0)
         self.assertFalse(p.exists())

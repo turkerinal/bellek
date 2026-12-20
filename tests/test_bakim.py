@@ -414,7 +414,7 @@ class Perms(VaultCase):
         os.chmod(log, 0o644)
         out = io.StringIO()
         with mock.patch("bellek.hosts.install.setup", return_value=[]), \
-                mock.patch.object(cli, "_interactive_human", return_value=False), \
+                mock.patch.object(cli.context, "_interactive_human", return_value=False), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
             cli.main(["setup", str(self.root), "--no-git", "--no-vektor", "--no-gece", "--no-openchamber",
                       "--no-global"])

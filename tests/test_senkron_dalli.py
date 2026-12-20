@@ -573,7 +573,7 @@ class Zamanli(DalliCase):
 
     def test_zamanlayici_kur_terminal_ister(self):
         from bellek import cli
-        with self.on(A), mock.patch.object(cli, "_interactive_human", return_value=False), \
+        with self.on(A), mock.patch.object(cli.context, "_interactive_human", return_value=False), \
                 mock.patch("bellek.zamanlayici.install_sync") as inst:
             self.assertEqual(self._cli(self.a, "--zamanlayici", "kur"), 1)
         inst.assert_not_called()
@@ -581,13 +581,13 @@ class Zamanli(DalliCase):
     def test_zamanlayici_kur_aralik_gecer_ve_sinirli(self):
         # S-136: `--aralik 5` kurulan göreve geçer; sınır dışı aralık hiçbir şey kurmadan reddedilir.
         from bellek import cli
-        with self.on(A), mock.patch.object(cli, "_interactive_human", return_value=True), \
+        with self.on(A), mock.patch.object(cli.context, "_interactive_human", return_value=True), \
                 mock.patch("bellek.zamanlayici.install_sync",
                            return_value={"zamanlayici": "systemd", "aralik_dk": 5, "uyarilar": []}) as inst:
             self.assertEqual(self._cli(self.a, "--zamanlayici", "kur", "--aralik", "5"), 0)
         inst.assert_called_once()
         self.assertEqual(inst.call_args.args[1], 5)
-        with self.on(A), mock.patch.object(cli, "_interactive_human", return_value=True), \
+        with self.on(A), mock.patch.object(cli.context, "_interactive_human", return_value=True), \
                 mock.patch("bellek.zamanlayici._run") as run:
             self.assertEqual(self._cli(self.a, "--zamanlayici", "kur", "--aralik", "2"), 2)
         run.assert_not_called()
@@ -603,7 +603,7 @@ class Zamanli(DalliCase):
 
     def test_zamanlayici_kur_uyduda_reddedilir(self):
         from bellek import cli
-        with self.on(B), mock.patch.object(cli, "_interactive_human", return_value=True), \
+        with self.on(B), mock.patch.object(cli.context, "_interactive_human", return_value=True), \
                 mock.patch("bellek.zamanlayici.install_sync") as inst:
             self.assertEqual(self._cli(self.b, "--zamanlayici", "kur"), 1)
         inst.assert_not_called()

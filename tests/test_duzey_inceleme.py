@@ -47,7 +47,7 @@ class TestKasaSecimi(Duzenek):
     def kos(self, *secenek, ortam=None, cwd=None):
         motor = self.root / ".bellek" / "motor" / "bellek"
         cagri = []
-        with mock.patch.object(cli, "__file__", str(motor / "cli.py")), \
+        with mock.patch.object(cli.context, "__file__", str(motor / "commands" / "context.py")), \
                 mock.patch.object(iste, "calistir", side_effect=lambda *a, **k: cagri.append(a[2]) or 0), \
                 mock.patch.dict(os.environ, ortam or {}), contextlib.redirect_stderr(io.StringIO()) as hata:
             eski = os.getcwd()

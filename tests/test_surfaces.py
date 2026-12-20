@@ -303,7 +303,7 @@ class UpdateVisibility(VcsCase):
         def fake_update(*a, **k):
             (self.root / ".bellek/motor/VERSION").write_text("9.9.9\n", encoding="utf-8", newline="")
             return res
-        with mock.patch.object(install, "update", fake_update), mock.patch.object(cli, "_interactive_human", return_value=False):
+        with mock.patch.object(install, "update", fake_update), mock.patch.object(cli.context, "_interactive_human", return_value=False):
             self.assertEqual(run_cli("update", "--vault", str(self.root)), 0)
         self.assertIn("(ajan oturumundan)", git(self.root, "log", "-1", "--format=%s"))
         self.assertEqual(vcs.guarded(self.root), [], "akış bozulmadı: güncelleme yine commit edilir")

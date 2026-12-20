@@ -161,7 +161,7 @@ class UnutTamamen(VcsCase):
         self.assertTrue(vcs_init["committed"], vcs_init)
 
     def tamamen(self, interactive):
-        with mock.patch("bellek.cli._interactive_human", return_value=interactive):
+        with mock.patch("bellek.commands.context._interactive_human", return_value=interactive):
             return run_cli(self.root, "unut", self.n.id, "--neden", REASON, "--tamamen")
 
     def test_refused_when_not_interactive(self):
@@ -217,7 +217,7 @@ class UnutTamamen(VcsCase):
         # B, A'yı süpersede eder; A unutulup silinince supersedes satırı (B→A) kalır. Bu kırık işaretçi DEĞİLDİR.
         (a,) = self.w(draft("Eski değer.", kind="fact", scope="global"))
         self.w(draft("Yeni değer.", kind="fact", scope="global", supersedes=[a.id]))
-        with mock.patch("bellek.cli._interactive_human", return_value=True):
+        with mock.patch("bellek.commands.context._interactive_human", return_value=True):
             code, out, err = run_cli(self.root, "unut", a.id, "--neden", REASON, "--tamamen")
         self.assertEqual(code, 0, err)
         rep = doctor.check(self.root, "2026-11-15T08:00:00Z")

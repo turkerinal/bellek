@@ -79,14 +79,14 @@ class RunDugmesi(VaultCase):
         err = io.StringIO()
         bas = next(iter(tablo), 2)
         with mock.patch.dict(os.environ, env if env is not None else TEMIZ), \
-                mock.patch.object(cli, "find_vault", return_value=self.root), \
-                mock.patch.object(cli, "_interactive_human", return_value=False), \
-                mock.patch.object(cli, "utcnow", return_value="2026-11-13T12:00:00Z"), \
+                mock.patch.object(cli.context, "find_vault", return_value=self.root), \
+                mock.patch.object(cli.context, "_interactive_human", return_value=False), \
+                mock.patch.object(cli.context, "utcnow", return_value="2026-11-13T12:00:00Z"), \
                 mock.patch.object(cli.os, "getppid", return_value=bas), \
-                mock.patch.object(cli, "_proc_info", Probe(tablo), create=True), \
-                mock.patch.object(cli, "_opencode_shell_record", kullanici_kaydi, create=True), \
-                mock.patch.object(cli, "utcnow", return_value=ONAY_ANI), \
-                mock.patch.object(cli, "_autocommit"), redirect_stdout(io.StringIO()), redirect_stderr(err):
+                mock.patch.object(cli.context, "_proc_info", Probe(tablo), create=True), \
+                mock.patch.object(cli.context, "_opencode_shell_record", kullanici_kaydi, create=True), \
+                mock.patch.object(cli.context, "utcnow", return_value=ONAY_ANI), \
+                mock.patch.object(cli.context, "_autocommit"), redirect_stdout(io.StringIO()), redirect_stderr(err):
             return cli.cmd_proposals(args), err.getvalue()
 
     def _durum(self):
@@ -145,7 +145,7 @@ class RunDugmesi(VaultCase):
         # Telegram yolu değişmedi: kanalsız etkileşimsiz komut RET, --kanal telegram ile kabul.
         code, _ = self.run_cli("approve", TELEGRAM)
         self.assertEqual(code, 1)
-        with mock.patch.object(cli, "_agent_ancestor", return_value=None):
+        with mock.patch.object(cli.context, "_agent_ancestor", return_value=None):
             code, err = self.run_cli("approve", TELEGRAM, kanal="telegram", kimlik="42")
         self.assertEqual(code, 0, err)
 
@@ -195,10 +195,10 @@ class CommitOnaylaRun(VcsCase):
         (self.root / ".env").write_text("X=1\n", encoding="utf-8", newline="")
 
         def dene(tablo, env=TEMIZ):
-            with mock.patch.dict(os.environ, env), mock.patch.object(cli, "_interactive_human", return_value=False), \
+            with mock.patch.dict(os.environ, env), mock.patch.object(cli.context, "_interactive_human", return_value=False), \
                     mock.patch.object(cli.os, "getppid", return_value=next(iter(tablo))), \
-                    mock.patch.object(cli, "_proc_info", Probe(tablo), create=True), \
-                    mock.patch.object(cli, "_opencode_shell_record", kullanici_kaydi, create=True):
+                    mock.patch.object(cli.context, "_proc_info", Probe(tablo), create=True), \
+                    mock.patch.object(cli.context, "_opencode_shell_record", kullanici_kaydi, create=True):
                 return run_cli("commit", "--onayla", ".env", "--vault", str(self.root))
 
         self.assertEqual(dene(AJAN_ENV_U), 1)
@@ -216,8 +216,8 @@ class ExecZinciri(VaultCase):
     def run_mi(self, tablo, kayit):
         with mock.patch.dict(os.environ, TEMIZ), \
                 mock.patch.object(cli.os, "getppid", return_value=next(iter(tablo), 2)), \
-                mock.patch.object(cli, "_proc_info", Probe(tablo), create=True), \
-                mock.patch.object(cli, "_opencode_shell_record", lambda pid, server: kayit, create=True):
+                mock.patch.object(cli.context, "_proc_info", Probe(tablo), create=True), \
+                mock.patch.object(cli.context, "_opencode_shell_record", lambda pid, server: kayit, create=True):
             return cli._opencode_user_shell()
 
     ZIN = zincir((800, "python3", set()), (801, "fish", set()), (802, "script", set()), (90, "opencode-pty", set()),
@@ -257,7 +257,7 @@ class TtyYoluAtaOrtami(VaultCase):
         with mock.patch.dict(os.environ, env), mock.patch.object(cli.sys, "stdin", _Tty()), \
                 mock.patch.object(cli.sys, "stdout", _Tty()), \
                 mock.patch.object(cli.os, "getppid", return_value=next(iter(tablo), 2)), \
-                mock.patch.object(cli, "_proc_info", Probe(tablo), create=True):
+                mock.patch.object(cli.context, "_proc_info", Probe(tablo), create=True):
             return cli._interactive_human()
 
     def test_script_ile_sahte_tty_red(self):

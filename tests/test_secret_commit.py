@@ -143,7 +143,7 @@ class SecretCommit(VcsCase):
     def test_modified_binary_with_dangerous_name_flagged_and_benign_allowed(self):
         put(self.root, "client.p12", b"\x30\x82\x00\x01\x00v1")
         put(self.root, "img/b.png", b"\x89PNG\r\n\x1a\n\x00\x00v1")
-        with mock.patch.object(cli, "_interactive_human", return_value=True):
+        with mock.patch.object(cli.context, "_interactive_human", return_value=True):
             self.assertEqual(run_cli("commit", "--onayla", "client.p12", "--vault", str(self.root)), 0)
         self.assertIn("client.p12", tracked(self.root))
         self.assertIn("img/b.png", tracked(self.root))
@@ -233,7 +233,7 @@ class SecretCommit(VcsCase):
     def test_onayla_commits_and_later_edits_scan_added_lines(self):
         put(self.root, "conf/prod.txt", f"anahtar {GH}\n")
         self.assertTrue(tamper_warned(stop(self.root)), stop(self.root))
-        with mock.patch.object(cli, "_interactive_human", return_value=True):
+        with mock.patch.object(cli.context, "_interactive_human", return_value=True):
             self.assertEqual(run_cli("commit", "--onayla", "conf/prod.txt", "--vault", str(self.root)), 0)
         self.assertIn(GH.encode(), head(self.root, "conf/prod.txt"))
         rows = [r for r in audit.iter_log(self.root) if r.get("op") == "onay"]
@@ -246,21 +246,21 @@ class SecretCommit(VcsCase):
 
     def test_onayla_refused_for_agent(self):
         put(self.root, ".env", "X=1\n")
-        with mock.patch.object(cli, "_interactive_human", return_value=False):
+        with mock.patch.object(cli.context, "_interactive_human", return_value=False):
             self.assertEqual(run_cli("commit", "--onayla", ".env", "--vault", str(self.root)), 1)
         self.assertNotIn(".env", tracked(self.root))
 
     def test_onayla_telegram_kanali(self):
         # Telegram Çalıştır + onay düğmesi: terminal yok ama ajan ortamı/atası da yok -> kabul; ajan ortamında RET.
         put(self.root, ".env", "X=1\n")
-        with mock.patch.object(cli, "_interactive_human", return_value=False), \
-                mock.patch.object(cli, "_agent_env", return_value=True):
+        with mock.patch.object(cli.context, "_interactive_human", return_value=False), \
+                mock.patch.object(cli.context, "_agent_env", return_value=True):
             self.assertEqual(run_cli("commit", "--onayla", ".env", "--kanal", "telegram", "--kimlik", "42",
                                      "--vault", str(self.root)), 1)
         self.assertNotIn(".env", tracked(self.root))
-        with mock.patch.object(cli, "_interactive_human", return_value=False), \
-                mock.patch.object(cli, "_agent_env", return_value=False), \
-                mock.patch.object(cli, "_agent_ancestor", return_value=None):
+        with mock.patch.object(cli.context, "_interactive_human", return_value=False), \
+                mock.patch.object(cli.context, "_agent_env", return_value=False), \
+                mock.patch.object(cli.context, "_agent_ancestor", return_value=None):
             self.assertEqual(run_cli("commit", "--onayla", ".env", "--kanal", "telegram", "--vault", str(self.root)), 2)
             self.assertEqual(run_cli("commit", "--onayla", ".env", "--kanal", "telegram", "--kimlik", "42",
                                      "--vault", str(self.root)), 0)

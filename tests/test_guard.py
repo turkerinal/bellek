@@ -465,7 +465,7 @@ class EngineFiles(VcsCase):
         install.update(self.root)
         vcs.commit(self.root, NOW, "güncel", trusted=(vcs.MOTOR_DIR,))
         (self.root / ".bellek/motor.prev/VERSION").write_text("0.0.0-sahte\n", encoding="utf-8", newline="")  # izlenmeyen önceki motor
-        with mock.patch.object(cli, "_interactive_human", return_value=False):
+        with mock.patch.object(cli.context, "_interactive_human", return_value=False):
             self.assertEqual(run_cli("rollback", "--vault", str(self.root)), 0)
         self.assertIn(".bellek/motor/VERSION", dict(vcs.guarded(self.root)))
 
@@ -498,7 +498,7 @@ class Approve(VcsCase):
         pol = loosened(drop=())
         pol["protected"].append("gizli/**")
         write_policy(self.root, pol)
-        with mock.patch.object(cli, "_interactive_human", return_value=True):
+        with mock.patch.object(cli.context, "_interactive_human", return_value=True):
             self.assertEqual(run_cli("commit", "--onayla", "policy.json", "--vault", str(self.root)), 0)
         self.assertEqual(vcs.guarded(self.root), [])
         self.assertIn(b"gizli/**", head(self.root, "policy.json"))
@@ -508,6 +508,6 @@ class Approve(VcsCase):
         from .test_provenance import plant
         fake = plant(self.root)
         rel = fake.relative_to(self.root).as_posix()
-        with mock.patch.object(cli, "_interactive_human", return_value=True):
+        with mock.patch.object(cli.context, "_interactive_human", return_value=True):
             self.assertEqual(run_cli("commit", "--onayla", rel, "--vault", str(self.root)), 1)
         self.assertNotIn(rel, git(self.root, "ls-files"))

@@ -470,8 +470,8 @@ class OnayAkisi(Base):
     def kur(self, onay_sonucu, **kw):
         from bellek import cli
         err, out = io.StringIO(), io.StringIO()
-        with mock.patch.object(cli, "_interactive_human", return_value=False), \
-                mock.patch.object(cli, "_insan_onayi", return_value=onay_sonucu) as sor, \
+        with mock.patch.object(cli.context, "_interactive_human", return_value=False), \
+                mock.patch.object(cli.context, "_insan_onayi", return_value=onay_sonucu) as sor, \
                 contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
             rc = cli.main(["github", "kur", "--sahip", "sahip", "--vault", str(self.root)])
         return rc, sor, err.getvalue(), out.getvalue()
@@ -604,7 +604,7 @@ class IkinciCihaz(Base):
             "BELLEK_VEKTOR": "0",
         }
         with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out), \
-                mock.patch.object(cli, "_setup_projects", return_value=self.tmp):
+                mock.patch("bellek.commands.setup._setup_projects", return_value=self.tmp):
             rc = cli.main(["setup", str(self.root), "--host", "claude", "--no-git",
                            "--no-vektor", "--no-gece", "--no-openchamber"])
         self.assertEqual(rc, 0)

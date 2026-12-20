@@ -212,8 +212,8 @@ class GeriAlCommit(VcsCase):
         self.assertIn(self.rec.path, [e["path"] for e in doctor.check(self.root, NOW)["info"]["history"]])
 
         def onayla(karar):
-            with mock.patch.object(cli, "_interactive_human", return_value=False), \
-                    mock.patch.object(cli, "_opencode_user_shell", return_value=False), \
+            with mock.patch.object(cli.context, "_interactive_human", return_value=False), \
+                    mock.patch.object(cli.context, "_opencode_user_shell", return_value=False), \
                     mock.patch("bellek.yetki.ask_consent", **karar) as ask, \
                     contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
                 return cli.main(["commit", "--onayla", self.rec.path, "--vault", str(self.root)]), ask
@@ -232,7 +232,7 @@ class GeriAlCommit(VcsCase):
         yol = self.root / self.rec.path
         yol.write_bytes(yol.read_bytes() + b"\nelle eklenen\n")
         err = io.StringIO()
-        with mock.patch.object(cli, "_interactive_human", return_value=True), contextlib.redirect_stderr(err), \
+        with mock.patch.object(cli.context, "_interactive_human", return_value=True), contextlib.redirect_stderr(err), \
                 contextlib.redirect_stdout(io.StringIO()):
             rc = cli.main(["commit", "--onayla", self.rec.path, "--vault", str(self.root)])
         self.assertEqual(rc, 1)
