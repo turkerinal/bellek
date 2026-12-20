@@ -354,17 +354,37 @@ def card_tail(root: Path, key: str, scope: str, cwd, host: str | None = None) ->
     return card_rules(root, scope, cwd, host) + "\n\n" + session_block(key)
 
 
+def _agy_loads_agents(root: Path) -> bool:
+    """agy için GEMINI.md → AGENTS.md zincirinde kuyruk kurallarının gerçekten yüklendiğini doğrular.
+    Herhangi bir eksik, okuma hatası ya da kural eksikliğinde False döner (kurallar kuyrukta kalır)."""
+    try:
+        gem = (root / "GEMINI.md").read_text(encoding="utf-8")
+        agents = (root / "AGENTS.md").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
+    # GEMINI.md, kasa kökündeki AGENTS.md'yi `@AGENTS.md` ya da tam yoluyla içe aktarmalı.
+    gem_lines = [ln.strip() for ln in gem.splitlines()]
+    target_abs = f"@{root / 'AGENTS.md'}"
+    if "@AGENTS.md" not in gem_lines and target_abs not in gem_lines:
+        return False
+    return all(rule in agents for rule in (vault.LANGUAGE_RULE, vault.PROJE_GIT, vault.KULLANICI_KOMUT))
+
+
 def _host_loads_agents(root: Path, cwd, host: str | None) -> bool:
     """Host bu çalışma dizininde vault'un AGENTS.md'sini yükler mi? Boş/çözümlenemeyen cwd 'hayır'dır:
     kurallar kuyrukta kalır (güvenli taraf)."""
-    if host not in AGENTS_HOSTS or not isinstance(cwd, str) or not cwd:
+    if host not in (*AGENTS_HOSTS, "agy") or not isinstance(cwd, str) or not cwd:
         return False
     try:
         c = Path(cwd).expanduser().resolve()
         r = Path(root).expanduser().resolve()
     except (OSError, ValueError, TypeError):
         return False
-    return c == r or r in c.parents
+    if not (c == r or r in c.parents):
+        return False
+    if host == "agy":
+        return _agy_loads_agents(r)
+    return True
 
 
 def max_tail_chars(root: Path) -> int:
@@ -575,6 +595,173 @@ def _reply_language(root: Path, conn, rows: list, labels: dict) -> tuple[str, st
 OTHER_TASKS_LINE = "Other open tasks not shown: {n}{baska} — list them with `./bellek task list`."
 
 
+@dataclass
+class _CardData:
+    sync_err: str
+    attn_cand: str
+    rows: list
+    row_of: dict
+    topics: dict
+    tline: str
+    labels: dict
+    buckets: dict
+    hedefler: dict
+    acil: set
+    diger: list
+    baska_ek: str
+    sliced: int
+    n_pin: int
+    candidates: int
+    lang_line: str
+    lang_id: str | None
+    live: str
+    jobs: str
+    ozet_cache: dict = field(default_factory=dict)
+
+
+def _prepare_card_data(root: Path, scope: str, *, conn, agent: str | None = None,
+                       short_ids: bool | None = None, ts: str, acik_isler: bool = True) -> _CardData:
+    """Kartın bütçeden bağımsız tüm verilerini (indeks, geçerlilik, kısa kimlikler, süzgeçler, sabit/proje/iş
+    bilgileri) tek kez toplar; bütçe büyüme döngüsü bu veriyi yeniden kullanır."""
+    if short_ids is None:
+        short_ids = short_ids_enabled(root)
+    sync_err = _sync_error_line(root, ts)
+    attn_cand = _attention_line(root, ts, include_sync=False)
+    baglam = kisisel.cihaz_baglami(root)
+    state = index.validity(conn)
+    rows = [r for r in _rows(conn, scope, agent, baglam.ozel_kapali) if state.get(r["id"]) == "active"]
+    topics: dict[str, int] = {}
+    core = []
+    for r in rows:
+        t = _topical(r, scope)
+        if t:
+            topics[t] = topics.get(t, 0) + 1
+        else:
+            core.append(r)
+    rows = core
+    tline = topic_line(topics)
+    # S-88: etiketler indeksteki bütün kimliklere göre tekildir (kisaid); çözüm aynı kümeyi kullanır.
+    labels = kisaid.labels([r["id"] for r in rows if r["kind"] != "doc"], kisaid.universe(conn)) if short_ids else {}
+    buckets: dict[str, list] = {name: [] for name, _ in SECTIONS}
+    for r in rows:
+        k = r["kind"]
+        if k == "doc":
+            if r["pinned"]:
+                buckets["Sabit notlar"].append(r)
+        elif agent_written(r):
+            buckets["Ajan notları"].append(r)
+        elif k == "preference":
+            buckets["Kullanıcı ve tercihler"].append(r)
+        elif k == "lesson":
+            buckets["Kurallar ve dersler"].append(r)
+        elif k == "task" and r["task_state"] in OPEN_STATES:
+            if acik_isler:
+                buckets["Açık işler"].append(r)
+        elif k == "decision":
+            buckets["Son kararlar"].append(r)
+        elif k == "episode":
+            buckets["Son oturumlar"].append(r)
+    # S-64: tercihler eskiden yeniye. Hâlâ geçerli eski tercih (hitap, rol, yanıt biçimi) kalıcıdır;
+    # yeni ve duruma bağlı tercih tur recall'uyla sözcüksel eşleşince zaten gelir. Yeniden eskiye
+    # dizilimde her yeni tercih en temel olanı karttan düşürüyordu.
+    buckets["Kullanıcı ve tercihler"].reverse()
+    # S-76: kullanıcının kendi düzeltmesi (authored_by=user) ajan dersinden önce gelir; her grup kendi
+    # içinde yeniden eskiye kalır (kararlı sıralama). Yeniden eskiye tek dizilimde ajanın yeni mühendislik
+    # dersleri en eski kullanıcı kuralını karttan düşürüyordu.
+    buckets["Kurallar ve dersler"].sort(key=lambda r: r["authored_by"] != "user")
+    if scope != "global":
+        # M4: proje kartında kullanıcıya dair global tercih/ders, daha yeni proje kayıtlarının altında
+        # bütçe dışı kalıyordu (baskı testinde ikisi de düşüyordu). Bölüm içinde global ve kapsam
+        # kayıtları — her biri kendi yenilik sırasıyla — dönüşümlü dizilir: ikisi de bölümün payını paylaşır.
+        for name in ("Kullanıcı ve tercihler", "Kurallar ve dersler"):
+            buckets[name] = _interleave(buckets[name])
+    # P4: çok cihazlı modda bu cihaza bırakılan iş önce, başka cihazınki en sonda (tek-dal: hedef hep None).
+    hedefler = {r["id"]: baglam.hedef(r) for r in buckets["Açık işler"]}
+    _sira = {"bu": 0, None: 1, "baska": 2}
+    buckets["Açık işler"].sort(key=lambda r: (_sira[hedefler[r["id"]]], (r["due"] or "9999")[:10], r["id"]))
+    # Kart sadeleştirme: kartta yalnız bu oturumla ilgili iş kalır — bu cihaza bırakılan, kapsamın kendi işi, vadesi
+    # geçmiş ya da `card_task_soon_days` içinde olan. Başka cihaza bırakılan iş (vadesi geçmiş olsa da) o cihazındır.
+    # Ötekiler tek sayı satırına iner (OTHER_TASKS_LINE); candidates/omitted muhasebesinde sayılır.
+    try:
+        soon = (date.fromisoformat(ts[:10]) + timedelta(days=C.get("card_task_soon_days"))).isoformat()
+    except ValueError:
+        soon = ""
+
+    def _ilgili(r) -> bool:
+        h = hedefler[r["id"]]
+        if h == "baska":
+            return False
+        # Global kapsamda "kapsamın kendi işi" ölçüt olamaz: kasa kökü globaldir ve işlerin çoğu globaldir.
+        if h == "bu" or (scope != "global" and r["scope"] == scope):
+            return True
+        d = (r["due"] or "")[:10]
+        if d and soon and d <= soon:
+            return True
+        yas = _gun_farki(r["created"], ts[:10])  # yeni açılan iş birkaç gün görünür kalır
+        return yas is not None and 0 <= yas <= C.get("card_task_soon_days")
+
+    def _acil(r) -> bool:
+        d = (r["due"] or "")[:10]
+        return hedefler[r["id"]] == "bu" or bool(d and soon and d <= soon)
+
+    acil = {r["id"] for r in buckets["Açık işler"] if _ilgili(r) and _acil(r)}
+    diger = [r for r in buckets["Açık işler"] if not _ilgili(r)]
+    buckets["Açık işler"] = [r for r in buckets["Açık işler"] if _ilgili(r)]
+    # Süzülen ve bütçeye sığmayan işler bölüm sonunda TEK satırda sayılır (ayrıca "+N" satırı yok).
+    n_baska = sum(1 for r in diger if hedefler[r["id"]] == "baska")
+    # Gizlenen vadesiz işin "still current?" işareti görünmez; temizlik hatırlatması sayı olarak kalır.
+    stale_gun = C.get("card_stale_task_days")
+    n_bayat = sum(1 for r in diger if hedefler[r["id"]] != "baska" and not r["due"]
+                  and (_gun_farki(r["valid_from"] or r["created"], ts[:10]) or 0) >= stale_gun)
+    ekler = ([f"{n_baska} assigned to other devices"] if n_baska else []) + \
+        ([f"{n_bayat} open over {stale_gun}d"] if n_bayat else [])
+    baska_ek = f" ({', '.join(ekler)})" if ekler else ""
+    # S-74: tavan dışı kalan karar/oturumlar kart metnine girmez ama sayılır (candidates = returned + omitted).
+    sliced = len(diger)
+    for name in HISTORY_SECTIONS:
+        # Geçerlilik zamanına göre yeniden eskiye (normal yazımda created ile aynı); yalnız kanıtı yenilenen eski
+        # kayıt (doktor bakımı, valid_from korunur) "son" sayılmaz. Kararlı sıralama: eşitlikte created sırası.
+        buckets[name].sort(key=lambda r: r["valid_from"] or r["created"], reverse=True)
+    # Denetim 2026-12-11: kancanın kendiliğinden yazdığı oturum kaydı ("kayıt yazılmadı", devir özeti) insan ya da
+    # ajan kaydının ardına düşer; her biri kendi yenilik sırasında kalır (kararlı sıralama). Yoksa birkaç otomatik
+    # kayıt `card_recent_episodes` tavanını doldurup gerçek oturum notunu karttan itiyordu.
+    buckets["Son oturumlar"].sort(key=lambda r: r["authored_by"] == "hook")
+    # Kart sadeleştirme: `card_history_max_days`ten eski karar/oturum düşer; bölümün en yenisi yaşından bağımsız kalır.
+    for name in HISTORY_SECTIONS:
+        b = buckets[name]
+        keep = b[:1] + [r for r in b[1:]
+                        if (_gun_farki(r["valid_from"] or r["created"], ts[:10]) or 0) <= C.get("card_history_max_days")]
+        sliced += len(b) - len(keep)
+        buckets[name] = keep
+    for name, key in (("Son kararlar", "card_recent_decisions"), ("Son oturumlar", "card_recent_episodes")):
+        sliced += max(0, len(buckets[name]) - C.get(key))
+        buckets[name] = buckets[name][: C.get(key)]
+    buckets["Sabit notlar"].sort(key=lambda r: r["path"])
+    n_pin = len(buckets["Sabit notlar"]) or 1
+    candidates = sum(len(v) for v in buckets.values()) + sliced
+    lang_line, lang_id = _reply_language(root, conn, rows, labels)
+    # S-72: kapsam projesinin canlı sürüm/commit satırı (depo yoksa, git hata verirse, etiket yoksa
+    # satır çıkmaz). Kart başlığına girer, bütçeden yer ayırır; test sayısı gibi sık değişen değer
+    # pinned'e elle yazılmaz, buradan türetilir.
+    live = ""
+    try:
+        live = projects.live_line(root, scope) if scope != "global" else ""
+    except Exception:  # noqa: BLE001 — kart her koşulda kurulur (fail-open)
+        live = ""
+    # S-135: bu cihaza başka cihazdan bırakılmış bekleyen iş varsa ajan oturum başında görsün.
+    try:
+        from . import isler
+        jobs = isler.kart_satiri(root, ts)
+    except Exception:  # noqa: BLE001 — kart her koşulda kurulur (fail-open)
+        jobs = ""
+    return _CardData(
+        sync_err=sync_err, attn_cand=attn_cand, rows=rows, row_of={r["id"]: r for r in rows},
+        topics=topics, tline=tline, labels=labels, buckets=buckets, hedefler=hedefler,
+        acil=acil, diger=diger, baska_ek=baska_ek, sliced=sliced, n_pin=n_pin,
+        candidates=candidates, lang_line=lang_line, lang_id=lang_id, live=live, jobs=jobs,
+    )
+
+
 def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int | None = None, conn=None,
                session_key: str | None = None, short_ids: bool | None = None,
                now: str | None = None, record_omitted: bool = True, acik_isler: bool = True) -> Card:
@@ -585,18 +772,21 @@ def build_card(root: Path, scope: str, *, agent: str | None = None, budget: int 
     sığmadıysa bütçe `card_grow_step_chars` adımlarla `card_budget_chars` tavanına kadar büyür (kural kaybı yok).
     Sabit notların özet payı her zaman tavandan hesaplanır: devir kartı hedef bütçede kısalmaz."""
     ts = now or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    kw = dict(agent=agent, session_key=session_key, short_ids=short_ids, now=ts, acik_isler=acik_isler)
     own = conn is None
     if own:
         conn = index.connect(root)
     try:
+        data = _prepare_card_data(root, scope, conn=conn, agent=agent, short_ids=short_ids, ts=ts,
+                                  acik_isler=acik_isler)
         if budget is not None:
-            card = _build_card(root, scope, budget=budget, conn=conn, **kw)
+            card = _build_card(root, scope, budget=budget, conn=conn, session_key=session_key,
+                               now=ts, data=data)
         else:
             cap = C.get("card_budget_chars")
             b = min(C.get("card_target_chars"), cap)
             while True:
-                card = _build_card(root, scope, budget=b, pin_budget=cap, conn=conn, **kw)
+                card = _build_card(root, scope, budget=b, pin_budget=cap, conn=conn, session_key=session_key,
+                                   now=ts, data=data)
                 if b >= cap or not _should_grow(card):
                     break
                 b = min(cap, b + max(1, C.get("card_grow_step_chars")))
@@ -620,151 +810,51 @@ def _should_grow(card: Card) -> bool:
 
 def _build_card(root: Path, scope: str, *, budget: int, conn, agent: str | None = None, pin_budget: int | None = None,
                 session_key: str | None = None, short_ids: bool | None = None,
-                now: str | None = None, acik_isler: bool = True) -> Card:
+                now: str | None = None, acik_isler: bool = True, data: _CardData | None = None) -> Card:
     pin_budget = budget if pin_budget is None else max(budget, pin_budget)
     ts = now or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    if short_ids is None:
-        short_ids = short_ids_enabled(root)
-    sync_err = _sync_error_line(root, ts)
-    attn_cand = _attention_line(root, ts, include_sync=False)
-    baglam = kisisel.cihaz_baglami(root)
     own = conn is None
     if own:
         conn = index.connect(root)
     try:
-        state = index.validity(conn)
-        rows = [r for r in _rows(conn, scope, agent, baglam.ozel_kapali) if state.get(r["id"]) == "active"]
-        topics: dict[str, int] = {}
-        core = []
-        for r in rows:
-            t = _topical(r, scope)
-            if t:
-                topics[t] = topics.get(t, 0) + 1
-            else:
-                core.append(r)
-        rows = core
-        tline = topic_line(topics)
-        # S-88: etiketler indeksteki bütün kimliklere göre tekildir (kisaid); çözüm aynı kümeyi kullanır.
-        labels = kisaid.labels([r["id"] for r in rows if r["kind"] != "doc"], kisaid.universe(conn)) if short_ids else {}
-        buckets: dict[str, list] = {name: [] for name, _ in SECTIONS}
-        for r in rows:
-            k = r["kind"]
-            if k == "doc":
-                if r["pinned"]:
-                    buckets["Sabit notlar"].append(r)
-            elif agent_written(r):
-                buckets["Ajan notları"].append(r)
-            elif k == "preference":
-                buckets["Kullanıcı ve tercihler"].append(r)
-            elif k == "lesson":
-                buckets["Kurallar ve dersler"].append(r)
-            elif k == "task" and r["task_state"] in OPEN_STATES:
-                if acik_isler:
-                    buckets["Açık işler"].append(r)
-            elif k == "decision":
-                buckets["Son kararlar"].append(r)
-            elif k == "episode":
-                buckets["Son oturumlar"].append(r)
-        # S-64: tercihler eskiden yeniye. Hâlâ geçerli eski tercih (hitap, rol, yanıt biçimi) kalıcıdır;
-        # yeni ve duruma bağlı tercih tur recall'uyla sözcüksel eşleşince zaten gelir. Yeniden eskiye
-        # dizilimde her yeni tercih en temel olanı karttan düşürüyordu.
-        buckets["Kullanıcı ve tercihler"].reverse()
-        # S-76: kullanıcının kendi düzeltmesi (authored_by=user) ajan dersinden önce gelir; her grup kendi
-        # içinde yeniden eskiye kalır (kararlı sıralama). Yeniden eskiye tek dizilimde ajanın yeni mühendislik
-        # dersleri en eski kullanıcı kuralını karttan düşürüyordu.
-        buckets["Kurallar ve dersler"].sort(key=lambda r: r["authored_by"] != "user")
-        if scope != "global":
-            # M4: proje kartında kullanıcıya dair global tercih/ders, daha yeni proje kayıtlarının altında
-            # bütçe dışı kalıyordu (baskı testinde ikisi de düşüyordu). Bölüm içinde global ve kapsam
-            # kayıtları — her biri kendi yenilik sırasıyla — dönüşümlü dizilir: ikisi de bölümün payını paylaşır.
-            for name in ("Kullanıcı ve tercihler", "Kurallar ve dersler"):
-                buckets[name] = _interleave(buckets[name])
-        # P4: çok cihazlı modda bu cihaza bırakılan iş önce, başka cihazınki en sonda (tek-dal: hedef hep None).
-        hedefler = {r["id"]: baglam.hedef(r) for r in buckets["Açık işler"]}
-        _sira = {"bu": 0, None: 1, "baska": 2}
-        buckets["Açık işler"].sort(key=lambda r: (_sira[hedefler[r["id"]]], (r["due"] or "9999")[:10], r["id"]))
-        # Kart sadeleştirme: kartta yalnız bu oturumla ilgili iş kalır — bu cihaza bırakılan, kapsamın kendi işi, vadesi
-        # geçmiş ya da `card_task_soon_days` içinde olan. Başka cihaza bırakılan iş (vadesi geçmiş olsa da) o cihazındır.
-        # Ötekiler tek sayı satırına iner (OTHER_TASKS_LINE); candidates/omitted muhasebesinde sayılır.
-        try:
-            soon = (date.fromisoformat(ts[:10]) + timedelta(days=C.get("card_task_soon_days"))).isoformat()
-        except ValueError:
-            soon = ""
-
-        def _ilgili(r) -> bool:
-            h = hedefler[r["id"]]
-            if h == "baska":
-                return False
-            # Global kapsamda "kapsamın kendi işi" ölçüt olamaz: kasa kökü globaldir ve işlerin çoğu globaldir.
-            if h == "bu" or (scope != "global" and r["scope"] == scope):
-                return True
-            d = (r["due"] or "")[:10]
-            if d and soon and d <= soon:
-                return True
-            yas = _gun_farki(r["created"], ts[:10])  # yeni açılan iş birkaç gün görünür kalır
-            return yas is not None and 0 <= yas <= C.get("card_task_soon_days")
-
-        def _acil(r) -> bool:
-            d = (r["due"] or "")[:10]
-            return hedefler[r["id"]] == "bu" or bool(d and soon and d <= soon)
-
-        acil = {r["id"] for r in buckets["Açık işler"] if _ilgili(r) and _acil(r)}
-        diger = [r for r in buckets["Açık işler"] if not _ilgili(r)]
-        buckets["Açık işler"] = [r for r in buckets["Açık işler"] if _ilgili(r)]
-        # Süzülen ve bütçeye sığmayan işler bölüm sonunda TEK satırda sayılır (ayrıca "+N" satırı yok).
-        n_baska = sum(1 for r in diger if hedefler[r["id"]] == "baska")
-        # Gizlenen vadesiz işin "still current?" işareti görünmez; temizlik hatırlatması sayı olarak kalır.
-        stale_gun = C.get("card_stale_task_days")
-        n_bayat = sum(1 for r in diger if hedefler[r["id"]] != "baska" and not r["due"]
-                      and (_gun_farki(r["valid_from"] or r["created"], ts[:10]) or 0) >= stale_gun)
-        ekler = ([f"{n_baska} assigned to other devices"] if n_baska else []) + \
-            ([f"{n_bayat} open over {stale_gun}d"] if n_bayat else [])
-        baska_ek = f" ({', '.join(ekler)})" if ekler else ""
+        if data is None:
+            data = _prepare_card_data(root, scope, conn=conn, agent=agent, short_ids=short_ids, ts=ts,
+                                      acik_isler=acik_isler)
+        sync_err, attn_cand = data.sync_err, data.attn_cand
+        topics, tline, labels = data.topics, data.tline, data.labels
+        hedefler, acil, diger, baska_ek = data.hedefler, data.acil, data.diger, data.baska_ek
+        sliced, candidates = data.sliced, data.candidates
+        pin_limit = pin_limit_chars(pin_budget, data.n_pin)
 
         def other_line(n_butce: int) -> str:
             n = len(diger) + n_butce
             return OTHER_TASKS_LINE.format(n=n, baska=baska_ek) if n else ""
-        # S-74: tavan dışı kalan karar/oturumlar kart metnine girmez ama sayılır (candidates = returned + omitted).
-        sliced = len(diger)
-        for name in HISTORY_SECTIONS:
-            # Geçerlilik zamanına göre yeniden eskiye (normal yazımda created ile aynı); yalnız kanıtı yenilenen eski
-            # kayıt (doktor bakımı, valid_from korunur) "son" sayılmaz. Kararlı sıralama: eşitlikte created sırası.
-            buckets[name].sort(key=lambda r: r["valid_from"] or r["created"], reverse=True)
-        # Denetim 2026-12-11: kancanın kendiliğinden yazdığı oturum kaydı ("kayıt yazılmadı", devir özeti) insan ya da
-        # ajan kaydının ardına düşer; her biri kendi yenilik sırasında kalır (kararlı sıralama). Yoksa birkaç otomatik
-        # kayıt `card_recent_episodes` tavanını doldurup gerçek oturum notunu karttan itiyordu.
-        buckets["Son oturumlar"].sort(key=lambda r: r["authored_by"] == "hook")
-        # Kart sadeleştirme: `card_history_max_days`ten eski karar/oturum düşer; bölümün en yenisi yaşından bağımsız kalır.
-        for name in HISTORY_SECTIONS:
-            b = buckets[name]
-            keep = b[:1] + [r for r in b[1:]
-                            if (_gun_farki(r["valid_from"] or r["created"], ts[:10]) or 0) <= C.get("card_history_max_days")]
-            sliced += len(b) - len(keep)
-            buckets[name] = keep
-        for name, key in (("Son kararlar", "card_recent_decisions"), ("Son oturumlar", "card_recent_episodes")):
-            sliced += max(0, len(buckets[name]) - C.get(key))
-            buckets[name] = buckets[name][: C.get(key)]
-        buckets["Sabit notlar"].sort(key=lambda r: r["path"])
-        n_pin = len(buckets["Sabit notlar"]) or 1
-        pin_limit = pin_limit_chars(pin_budget, n_pin)
-        candidates = sum(len(v) for v in buckets.values()) + sliced
+
         head = f"{HEADER}\nscope: {scope}"
-        lang_line, lang_id = _reply_language(root, conn, rows, labels)
-        lang_items: list[tuple[str, str]] = []
-        if lang_line and len(head) + len(lang_line) + 200 <= budget:
+        lang_line, lang_id = data.lang_line, data.lang_id
+        lang_in_head = bool(lang_line and len(head) + len(lang_line) + 200 <= budget)
+        if lang_in_head:
             head = lang_line + "\n" + head
-            # S-153: kaydın tam metni başlıkta; bölümde yinelenmez, sığmayınca da "eksik kural" sayılmaz.
-            for name in ("Kullanıcı ve tercihler", "Kurallar ve dersler"):
-                if lang_id is not None and any(r["id"] == lang_id for r in buckets[name]):
-                    buckets[name] = [r for r in buckets[name] if r["id"] != lang_id]
-                    lang_items = [(lang_id, lang_line)]
-        # S-154: yakın kuralların doğrulanmış özeti; asıl kayıtlar değişmez, üyelerden biri değişirse asıl satırlar döner.
-        try:
-            from . import kartozet
-            ozet = kartozet.uygula(root, buckets, ("Kullanıcı ve tercihler", "Kurallar ve dersler"))
-        except Exception as e:  # noqa: BLE001 — özet yardımcıdır; kart asıl metinle kurulur
-            audit.count(root, ts, "failopen_total", where="card:ozet", error=type(e).__name__)
-            ozet = {}
+        from . import kartozet
+        cached = data.ozet_cache.get(lang_in_head)
+        if cached is not None:
+            buckets, ozet, lang_items = cached
+        else:
+            buckets = {name: list(items) for name, items in data.buckets.items()}
+            lang_items = []
+            if lang_in_head and lang_id is not None:
+                # S-153: kaydın tam metni başlıkta; bölümde yinelenmez, sığmayınca da "eksik kural" sayılmaz.
+                for name in ("Kullanıcı ve tercihler", "Kurallar ve dersler"):
+                    if any(r["id"] == lang_id for r in buckets[name]):
+                        buckets[name] = [r for r in buckets[name] if r["id"] != lang_id]
+                        lang_items = [(lang_id, lang_line)]
+            # S-154: yakın kuralların doğrulanmış özeti; asıl kayıtlar değişmez, üyelerden biri değişirse asıl satırlar döner.
+            try:
+                ozet = kartozet.uygula(root, buckets, ("Kullanıcı ve tercihler", "Kurallar ve dersler"))
+            except Exception as e:  # noqa: BLE001 — özet yardımcıdır; kart asıl metinle kurulur
+                audit.count(root, ts, "failopen_total", where="card:ozet", error=type(e).__name__)
+                ozet = {}
+            data.ozet_cache[lang_in_head] = (buckets, ozet, lang_items)
 
         def uyeler(nid: str) -> list[str]:
             return [u["id"] for u in ozet[nid][1]] if nid in ozet else [nid]
@@ -775,24 +865,10 @@ def _build_card(root: Path, scope: str, *, budget: int, conn, agent: str | None 
             if avail_err > 0:
                 sync_shown = sync_err[:avail_err]
                 head += "\n" + sync_shown
-        # S-72: kapsam projesinin canlı sürüm/commit satırı (depo yoksa, git hata verirse, etiket yoksa
-        # satır çıkmaz). Kart başlığına girer, bütçeden yer ayırır; test sayısı gibi sık değişen değer
-        # pinned'e elle yazılmaz, buradan türetilir.
-        live = ""
-        try:
-            live = projects.live_line(root, scope) if scope != "global" else ""
-        except Exception:  # noqa: BLE001 — kart her koşulda kurulur (fail-open)
-            live = ""
-        if live and len(head) + len(live) + 200 <= budget:
-            head += "\n" + live
-        # S-135: bu cihaza başka cihazdan bırakılmış bekleyen iş varsa ajan oturum başında görsün.
-        try:
-            from . import isler
-            jobs = isler.kart_satiri(root, ts)
-        except Exception:  # noqa: BLE001 — kart her koşulda kurulur (fail-open)
-            jobs = ""
-        if jobs and len(head) + len(jobs) + 200 <= budget:
-            head += "\n" + jobs
+        if data.live and len(head) + len(data.live) + 200 <= budget:
+            head += "\n" + data.live
+        if data.jobs and len(head) + len(data.jobs) + 200 <= budget:
+            head += "\n" + data.jobs
         if not buckets["Kullanıcı ve tercihler"] and not buckets["Sabit notlar"]:
             head += "\n" + onboarding(session_key)
         used = len(head) + 1 + (len(tline) + 2 if tline else 0) + (len(other_line(0)) + 2 if diger else 0)
@@ -911,7 +987,7 @@ def _build_card(root: Path, scope: str, *, budget: int, conn, agent: str | None 
         text, items, omitted, sections = render()
         # "+N" satırları tavanı aşarsa en düşük öncelikli bölümün son öğesi BÜTÜN düşer. Önce birden çok
         # öğesi olan bölümden alınır: 1. turda payına sığmış tek öğe (bölüm tabanı) kırpmayla kaybolmasın.
-        row_of = {r["id"]: r for r in rows}
+        row_of = data.row_of
         while len(text) > budget:
             # S-126: önce tarihçe/bilgi bölümleri (tek öğeleri de) kırpılır; tercih/kural/sabit en son.
             victim = next((n for n, _ in reversed(SECTIONS) if n not in _PRIORITY_SECTIONS and len(chosen[n]) > 1),

@@ -99,6 +99,10 @@ def havuz(saglayici: str, root: Path, st: dict) -> str:
 # Her okuyucu adım listesi döndürür: {ts, alt, p, m, e, tok[5], hata: None|"kota"|"diger", red: {...}|None,
 # kota: [(pencere, yüzde 0-1, sıfırlama epoch sn)], elle: bool}
 
+def _durum_izi(st: dict) -> str:
+    return json.dumps({k: v for k, v in st.items() if k.startswith("istat_")}, sort_keys=True)
+
+
 def _yeni_satirlar(path, st: dict, ad: str, sonuc: dict) -> list[str]:
     try:
         p = Path(path).expanduser()
@@ -108,6 +112,8 @@ def _yeni_satirlar(path, st: dict, ad: str, sonuc: dict) -> list[str]:
     ofs = st.get(ad)
     if not isinstance(ofs, int) or ofs > boy:
         ofs = 0
+    if boy == ofs:
+        return []
     if boy - ofs > OKUMA_TAVANI:
         st[ad] = boy
         sonuc["atla"] = "buyuk"
@@ -116,7 +122,8 @@ def _yeni_satirlar(path, st: dict, ad: str, sonuc: dict) -> list[str]:
         f.seek(ofs)
         veri = f.read(boy - ofs)
     son = veri.rfind(b"\n") + 1
-    st[ad] = ofs + son
+    if son:
+        st[ad] = ofs + son
     return veri[:son].decode("utf-8", "replace").splitlines()
 
 
@@ -213,8 +220,9 @@ def opencode_db() -> Path:
 _OC_SORGU = """
 WITH RECURSIVE t(id, d) AS (SELECT ?, 0 UNION ALL
   SELECT s.id, t.d + 1 FROM session_v2 s JOIN t ON s.parent_id = t.id WHERE t.d < 4)
-SELECT m.id, m.session_id, m.type, m.time_created, m.data FROM session_message m JOIN t ON m.session_id = t.id
-WHERE m.time_created > ? AND m.type IN ('assistant', 'model-switched', 'compaction')
+SELECT m.id, m.session_id, m.type, m.time_created, m.data
+FROM t CROSS JOIN session_message m
+WHERE m.session_id = t.id AND m.time_created > ? AND m.type IN ('assistant', 'model-switched', 'compaction')
 ORDER BY m.time_created, m.seq LIMIT ?"""
 
 
@@ -232,6 +240,8 @@ def _opencode(sid: str, root: Path, st: dict, sonuc: dict) -> list[dict]:
             con.close()
     except sqlite3.Error:
         sonuc["atla"] = "okunamadi"
+        return []
+    if not rows:
         return []
     out, bitmemis, sayilan = [], [], []
     elle = False
@@ -287,6 +297,7 @@ def tur_sonu(root: Path, host: str, payload: dict, st: dict, now: str, kaynak: s
     çağıran fail-open sayar."""
     if kapali() or host not in ("claude", "codex", "opencode"):
         return False
+    once = _durum_izi(st)
     sonuc: dict = {}
     if host == "claude":
         adimlar = _claude(payload.get("transcript_path"), st, sonuc)
@@ -300,7 +311,7 @@ def tur_sonu(root: Path, host: str, payload: dict, st: dict, now: str, kaynak: s
     if sonuc.get("atla"):
         audit._append_line(yol, {"ts": now, "t": "atla", "h": host, "neden": sonuc["atla"]})
     if not adimlar:
-        return True
+        return _durum_izi(st) != once
     for a in adimlar:
         a["p"] = havuz(a.get("p"), root, st) if host == "opencode" else a.get("p")
         a["m"] = _model(a.get("m"))

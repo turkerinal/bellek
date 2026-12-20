@@ -100,6 +100,15 @@ class Claude(Base):
                          [("adim", "claude-sonnet-5-5", 1)])
         self.assertEqual([g["neden"] for g in yeni if g["t"] == "gecis"], ["efor"])
 
+    def test_imlec_degismezse_false_ilerlerse_true(self):
+        self.assertTrue(self.tur())
+        self.assertFalse(self.tur(), "yeni satır yoksa durum değişmez, gereksiz kayıt olmaz")
+        # Adım üretmeyen satır yine de imleci ilerletir: durum değiştiği için True dönmeli (imleç kaybolmaz)
+        with self.tr.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"type": "user", "message": {"content": "merhaba"}}) + "\n")
+        self.assertTrue(self.tur())
+        self.assertFalse(self.tur())
+
     def test_buyuk_dokum_atlanir(self):
         with mock.patch.object(istatistik, "OKUMA_TAVANI", 10):
             self.tur()
@@ -205,8 +214,24 @@ class OpenCode(Base):
 
     def test_veritabani_yoksa_sessiz(self):
         self.db.unlink()
-        self.assertTrue(self.tur())
+        self.assertFalse(self.tur())
         self.assertEqual(self.satirlar(), [])
+
+    def test_bos_tur_false_imlec_ilerlerse_true(self):
+        self.assertFalse(self.tur(), "kayıt yokken durum değişmez")
+        self.ekle("s1", "ses_kok", 1000, tip="model-switched")
+        self.assertTrue(self.tur(), "adım üretmese de imleç ilerledi")
+        self.assertFalse(self.tur(), "ikinci boş çağrıda durum değişmez")
+
+    def test_sorgu_plani_bilesik_indeks_kullanir(self):
+        con = sqlite3.connect(self.db)
+        con.executescript("""
+            CREATE INDEX session_message_time_created_idx ON session_message (time_created);
+            CREATE INDEX session_message_session_time_created_id_idx ON session_message (session_id, time_created, id);
+        """)
+        plan = " ".join(str(r[3]) for r in con.execute("EXPLAIN QUERY PLAN " + istatistik._OC_SORGU, ("ses_kok", 0, 5000)))
+        con.close()
+        self.assertIn("session_message_session_time_created_id_idx", plan)
 
 
 class Kanca(Base):

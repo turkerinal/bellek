@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.126.1 — 2026-12-20
+
+- `bellek istatistik`: drive the OpenCode 2 query from the session CTE (`CROSS JOIN`) so SQLite uses the
+  `(session_id, time_created, id)` composite index instead of scanning all messages by `time_created`, and return
+  `False` from `tur_sonu` when no cursor or state field changed (preventing redundant session-file writes while
+  preserving cursor advances).
+- Session card: collect budget-independent card data once per `build_card` call instead of repeating index queries and
+  file scans across budget-growth steps; omit duplicate `AGENTS.md` tail rules on `agy` only when `GEMINI.md` imports
+  `@AGENTS.md` and `AGENTS.md` is verified to contain all three tail rules (otherwise keep them).
+
 ## 0.126.0 — 2026-12-20
 
 - New `bellek istatistik`: models, real reasoning effort, tokens, host-reported quota per pool and window, and
