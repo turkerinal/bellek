@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.128.0 — 2026-12-20
+
+- Added [Holdout6](tests/holdout6/README.md) with 1,000 synthetic records and 500 queries covering
+  lexical retrieval, historical decisions, missing answers, privacy and project boundaries.
+- Added regression tests against v0.127.0. The same records appeared in the same order across both
+  versions for all 1,450 search and prompt evaluations. Retrieval behavior is unchanged.
+- Added a scale benchmark for search and prompt context up to 100,000 records. It reports latency,
+  CPU time, peak memory and output size. Optional token counting uses a development-only dependency.
+
 ## 0.127.0 — 2026-12-20
 
 - Split CLI handlers into command modules with shared context and argument registration. Existing commands,

@@ -105,7 +105,7 @@ with its own echo). `bellek` ties both to a **machine gate** instead of leaving 
 
 | Set | Written by | n | recall@5 | MRR |
 |---|---|---|---|---|
-| `tests/fixtures` (16 bands, frozen + SHA-256) | engine author | 49 | 1.000 | 1.000 |
+| `tests/fixtures` (19 bands, frozen + SHA-256) | engine author | 57 | 1.000 | 1.000 |
 | `tests/holdout` v1 (9 bands) | a separate agent that never saw the engine | 65 | 0.892 | 0.892 |
 
 A 1.0 on its own set is not proof by itself; every threshold has a **killer test** (breaking the threshold must turn the
@@ -114,6 +114,11 @@ a structural limit of lexical search. `--tag` synonyms at write time and default
 blind test hook recall@5 0.58 → 0.75) address this; CPU is always the default (optional manual GPU:
 `./bellek vektor kur --gpu`). Details: [`tests/holdout/README.md`](tests/holdout/README.md) and
 [docs/vector-search.md](docs/vector-search.md).
+
+[Holdout6](tests/holdout6/README.md) adds 500 synthetic queries over 1,000 records. With vectors off,
+search reached **86% Recall@5** and **0.8657 MRR@5** on 350 queries with known answers. It returned
+no results on 120 of 150 negative queries. No private or cross-project records appeared. The report
+also covers prompt context and latency, CPU, memory and output token counts up to 100,000 records.
 
 Live host canary (Claude Code, tools disabled, single turn): a word written to the vault that could not be in the
 training data appeared in the model's answer — confirming injection reaches the system side.
@@ -335,6 +340,8 @@ and rolls back if the smoke test fails):
 python3 -m unittest discover -s tests -t .         # full stdlib test suite
 python3 scripts/fixture_run.py                     # frozen fixtures, per-band breakdown
 python3 scripts/fixture_run.py --no-manifest --corpus tests/holdout/corpus.json --cases tests/holdout/cases.json
+python3 scripts/holdout6.py
+python3 scripts/perf_olcek.py --sizes 100 1000 --samples 8
 python3 scripts/kurulum_sinama.py                  # clean-HOME install check (no network, PASS/FAIL per step)
 ```
 
