@@ -163,6 +163,10 @@ there and is updated in place; `setup` never opens a second one. The automatic m
 
 Turns on by itself when the agent first edits a code file in a git repository: a short test-first protocol and an end-of-turn test reminder. Turn it off with `BELLEK_GELISTIRME=0`. See [docs/development-mode.md](docs/development-mode.md).
 
+## Usage statistics
+
+`./bellek istatistik` summarizes which models and reasoning efforts you actually used, tokens, the quota each pool reported and the evidence-based reason for every model change. Collected at turn end from the host's own local record (Claude Code, Codex, OpenCode 2); no extra model calls, no conversation text. See [docs/usage-stats.md](docs/usage-stats.md).
+
 ## Change review
 
 To review a change in a fresh context, `./bellek devret --review` hands only the spec, the diff and the test results (no conversation history, no memory card) to a read-only agent, which answers BLOCKING / NON-BLOCKING / TESTS MISSING / `VERDICT: PASS|FAIL`. See [docs/review.md](docs/review.md).
@@ -227,6 +231,7 @@ bellek gece ozet-model claude:claude-haiku-5-5        # separate, faster model f
 bellek update --check && bellek update                # refresh the embedded engine (rolls back on failure)
 bellek rollback
 bellek doctor && bellek status
+bellek istatistik --gun 7 --donem gun               # models, real effort, tokens, quota and why the model changed (local, anonymous)
 bellek ders denetle [--baseline-yaz]                  # audit active lessons for test/rule evidence (optional map: .bellek/ders-esleme.json; baseline: .index/ders-baseline.json)
 bellek karar denetle                                  # audit active decisions for missing commands, flags, file paths, S-NN design records or versions (read-only)
 bellek backup && bellek canary <archive>
