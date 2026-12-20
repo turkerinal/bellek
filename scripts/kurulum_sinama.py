@@ -2,9 +2,9 @@
 """Temiz HOME üzerinde elle sürüm/kurulum doğrulaması (INSTALL.md uçtan uca akışı, S-107, S-108, S-109).
 
 Geçici bir HOME dizininde bu depoyu yerel olarak klonlar (ağ yok), sahte `claude` + `systemctl`
-ikilileri, geçici OpenChamber `settings.json` ve çevrimdışı pip ortamıyla `bin/bellek setup ... --global`
+ikilileri, geçici OpenChamber `settings.json` ve çevrimdışı pip ortamıyla `bin/bellek setup ...`
 çalıştırır (vektör, gece LLM ve OpenChamber bayraksız varsayılan açıktır), tüm doğrulamaları, gerçekçi
-bir Claude Code oturum turunu ve ikinci `setup --global --no-vektor` eşgüçlülüğünü adım adım PASS/FAIL
+bir Claude Code oturum turunu ve ikinci `setup --no-vektor` eşgüçlülüğünü adım adım PASS/FAIL
 biçiminde yazdırır. Çıkışta geçici dizin silinir (`--keep` ile tutulabilir).
 
 Kullanım:
@@ -191,27 +191,29 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
         def s_setup():
-            r = _run([str(src / "bin" / "bellek"), "setup", str(vault), "--projects", str(projects),
-                      "--global"], cwd=home, env=setup_env)
+            r = _run([str(src / "bin" / "bellek"), "setup", str(vault), "--projects", str(projects)], cwd=home, env=setup_env)
             if r.returncode != 0:
                 raise RuntimeError((r.stderr or r.stdout).strip()[-400:])
-            if "global köprü: claude" not in r.stdout or "bellek install --host claude --global --uninstall" not in r.stdout:
-                raise RuntimeError(f"beklenen claude global köprü çıktısı yok:\n{r.stdout}")
+            if "global köprü" in r.stdout or cset.read_text(encoding="utf-8") != orig_claude:
+                raise RuntimeError("setup kullanıcı genelindeki Claude ayarlarına dokunmamalı")
+            if not (vault / ".claude" / "settings.json").is_file():
+                raise RuntimeError("kasa içindeki Claude kancaları eksik")
             if "gece LLM: kuruldu (cli: claude" not in r.stdout or "bellek gece kaldir" not in r.stdout:
                 raise RuntimeError(f"beklenen gece LLM çıktısı yok:\n{r.stdout}")
             oc_lines = [ln for ln in r.stdout.splitlines() if "OpenChamber:" in ln]
-            if (len(oc_lines) != 1 or "agentMemoryToolEnabled=kapalı" not in oc_lines[0]
-                    or "agentKnowledgeToolEnabled=kapalı" not in oc_lines[0]
-                    or "dosya" not in oc_lines[0] or "./bellek openchamber" not in oc_lines[0]):
+            if (len(oc_lines) != 1 or "agentMemoryToolEnabled=False" not in oc_lines[0]
+                    or "agentKnowledgeToolEnabled=False" not in oc_lines[0]
+                    or "warming.mode=session" not in oc_lines[0] or "settings.json.bellek-yedek-" not in oc_lines[0]
+                    or "./bellek openchamber" not in oc_lines[0]):
                 raise RuntimeError(f"beklenen OpenChamber satırı yok:\n{r.stdout}")
             vlines = [ln for ln in r.stdout.splitlines() if "vektör:" in ln]
             if len(vlines) != 1 or "bellek vektor kur" not in vlines[0]:
                 raise RuntimeError(f"beklenen çevrimdışı vektör yeniden deneme satırı yok:\n{r.stdout}")
             if (home / ".local" / "share" / "bellek" / "vektor" / "venv").exists():
                 raise RuntimeError("başarısız vektör kurulumundan yarım venv kaldı")
-            return "vault+claude köprüsü+gece LLM (cli:claude)+OpenChamber+çevrimdışı vektör fail-open"
+            return "vault+yerel Claude kancaları+gece LLM (cli:claude)+OpenChamber+çevrimdışı vektör fail-open"
 
-        if not run.step("2. bin/bellek setup --global (INSTALL.md komutu, sahte claude/systemctl + OpenChamber + çevrimdışı pip)", s_setup):
+        if not run.step("2. bin/bellek setup (INSTALL.md komutu, sahte claude/systemctl + OpenChamber + çevrimdışı pip)", s_setup):
             return 1
 
         def s_version():
@@ -223,6 +225,19 @@ def main(argv: list[str] | None = None) -> int:
             return got
 
         run.step("3a. ./bellek --version paket sürümüyle eşleşir", s_version)
+
+        def s_modules():
+            package = src / "bellek"
+            installed = vault / vcs.MOTOR_DIR / "bellek"
+            files = sorted(p.relative_to(package) for p in package.rglob("*.py"))
+            if not files:
+                raise RuntimeError("kaynak pakette Python dosyası yok")
+            for rel in files:
+                if (installed / rel).read_bytes() != (package / rel).read_bytes():
+                    raise RuntimeError(f"kurulan modül kaynaktan farklı: {rel}")
+            return f"{len(files)} Python dosyası"
+
+        run.step("Gömülü motorun tüm modülleri kaynakla eşleşir", s_modules)
 
         def s_doctor():
             r = _run([str(vault / "bellek"), "doctor"], cwd=vault, env=env)
@@ -269,7 +284,11 @@ def main(argv: list[str] | None = None) -> int:
                 raise RuntimeError(f"tam 1 OpenChamber yedeği bekleniyordu, bulunan: {oc_baks}")
             want_outside = sorted([
                 ".claude/settings.json",
-                ".claude/settings.json.bak.1",
+                ".config/bellek/openchamber.json",
+                ".config/openchamber/session-warming.json",
+                ".config/opencode/opencode.json",
+                ".config/systemd/user/bellek-bakim.service",
+                ".config/systemd/user/bellek-bakim.timer",
                 ".config/bellek/config.json",
                 ".config/bellek/gece.env",
                 ".config/bellek/gece.json",
@@ -282,11 +301,12 @@ def main(argv: list[str] | None = None) -> int:
             got = _files_outside(home, vault, projects)
             if got != want_outside:
                 raise RuntimeError(f"beklenen {want_outside}, bulunan {got}")
-            if (home / ".claude" / "settings.json.bak.1").read_text(encoding="utf-8") != orig_claude:
-                raise RuntimeError(".claude/settings.json.bak.1 özgün içerikle eşleşmiyor")
-            merged = json.loads(cset.read_text(encoding="utf-8"))
-            if merged.get("existingSetting") is not True or "hooks" not in merged:
-                raise RuntimeError("claude global ayarları beklenildiği gibi birleştirilmedi")
+            if cset.read_text(encoding="utf-8") != orig_claude:
+                raise RuntimeError("genel Claude ayarları değişti")
+            warming = json.loads((oc_set.parent / "session-warming.json").read_text(encoding="utf-8"))
+            opencode = json.loads((home / ".config" / "opencode" / "opencode.json").read_text(encoding="utf-8"))
+            if warming.get("enabled") is not True or opencode.get("compaction") != {"buffer": "60%", "keep": {"tokens": 30000}}:
+                raise RuntimeError("oturum ısıtma veya sıkıştırma ayarı hatalı")
             if oc_baks[0].read_text(encoding="utf-8") != orig_oc:
                 raise RuntimeError("OpenChamber yedeği özgün içerikle eşleşmiyor")
             oc_merged = json.loads(oc_set.read_text(encoding="utf-8"))
@@ -296,7 +316,7 @@ def main(argv: list[str] | None = None) -> int:
             genv = (home / ".config" / "bellek" / "gece.env").read_text(encoding="utf-8")
             if "BELLEK_LLM_CLI=claude" not in genv:
                 raise RuntimeError(f"gece.env beklenen CLI ayarını taşımıyor: {genv!r}")
-            return f"{len(got)} dosya (config, claude+.bak.1, OpenChamber+yedek, gece 0600 + systemd timer)"
+            return f"{len(got)} dosya (config, Claude ayarları korundu, OpenChamber+yedek, gece 0600 + systemd timer)"
 
         run.step("3f. Vault ve projeler dışında yalnız beklenen ayar/yedek/gece/OpenChamber dosyaları", s_outside)
 
@@ -376,12 +396,12 @@ def main(argv: list[str] | None = None) -> int:
 
         def s_idempotent():
             r = _run([str(src / "bin" / "bellek"), "setup", str(vault), "--projects", str(projects),
-                      "--global", "--no-vektor"], cwd=home, env=setup_env)
+                      "--no-vektor"], cwd=home, env=setup_env)
             if r.returncode != 0:
                 raise RuntimeError((r.stderr or r.stdout).strip()[-400:])
             if "zaten kurulu" not in r.stdout:
                 raise RuntimeError(f"ikinci setup gece için zaten kurulu demedi:\n{r.stdout}")
-            if "çakışan araç ayarı yok" not in r.stdout:
+            if "ayarlar zaten önerilen değerlerde" not in r.stdout:
                 raise RuntimeError(f"ikinci setup OpenChamber için zaten uyumlu demedi:\n{r.stdout}")
             if "vektör:" in r.stdout:
                 raise RuntimeError(f"--no-vektor vektörü atlamadı:\n{r.stdout}")
@@ -395,12 +415,14 @@ def main(argv: list[str] | None = None) -> int:
             got = _files_outside(home, vault, projects)
             if got != state.get("want_outside"):
                 raise RuntimeError(f"ikinci setup dış dosyaları değiştirdi: {got}")
+            if cset.read_text(encoding="utf-8") != orig_claude:
+                raise RuntimeError("ikinci setup genel Claude ayarlarını değiştirdi")
             doc = _run([str(vault / "bellek"), "doctor"], cwd=vault, env=env)
             if doc.returncode != 0 or not doc.stdout.startswith("TAMAM"):
                 raise RuntimeError(f"doctor2 başarısız: {doc.stdout.strip()[:300]}")
             return "veri, HEAD ve dış dosyalar değişmedi, doctor TAMAM"
 
-        run.step("5. İkinci setup --global --no-vektor eşgüçlülüğü (idempotency)", s_idempotent)
+        run.step("5. İkinci setup --no-vektor eşgüçlülüğü (idempotency)", s_idempotent)
     finally:
         if args.keep:
             print(f"not: geçici dizin korundu: {root_tmp}")
