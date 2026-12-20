@@ -20,6 +20,23 @@ the card nor mentioned last); if you're up to date, nothing is added to the cont
   status, `bellek guncelleme durum`. The setting is per device/user (`~/.config/bellek/guncelleme.json`), not written to the vault.
 - **Fork/your own repository:** `bellek guncelleme ac --depo https://sunucu/sahip/depo` (plain https address only).
 
+### One-time lossless migration for pre-`0.126.2` clones
+
+On 2026-12-20, `main` was cleaned of automated bot author/co-author metadata while keeping `v0.126.1` untouched.
+New clones fast-forward cleanly to `v0.126.2` and later tags. Existing clones created on the older `main` history
+refuse to fast-forward (by design, `bellek guncelleme uygula` never force-resets). If your clone has no local changes
+(`git status --porcelain` is empty), switch once without losing history:
+
+```bash
+cd ~/bellek-projects/bellek
+git branch yedek-eski-main
+git fetch origin main --tags
+git checkout -B main v0.126.2
+cd ~/bellek-vault && ./bellek update && ./bellek doctor
+```
+
+If you have local commits or uncommitted edits, keep them on your branch and rebase/cherry-pick after inspecting.
+
 ## Error reporting (`bellek hata`)
 
 If an unexpected error happens in bellek's own code, the agent tells you and first tries to fix it itself; if it is a bug in

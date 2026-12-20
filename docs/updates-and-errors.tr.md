@@ -19,6 +19,23 @@ güncelse bağlama hiçbir şey eklenmez. Bildirim sürüm etiketlerine (`vX.Y.Z
   durum `bellek guncelleme durum`. Ayar cihaza/kullanıcıya özeldir (`~/.config/bellek/guncelleme.json`), vault'a yazılmaz.
 - **Fork/kendi depon:** `bellek guncelleme ac --depo https://sunucu/sahip/depo` (yalnız düz https adresi).
 
+### `0.126.2` öncesi klonlar için tek seferlik kayıpsız geçiş
+
+2026-12-20'de `main` dalındaki otomatik bot yazar/ortak-yazar kayıtları temizlendi, `v0.126.1` etiketi ise taşınmadan
+korundu. Yeni klonlar `v0.126.2` ve sonraki etiketlere kendiliğinden ileri sarar. Eski `main` geçmişinden açılmış
+klonlar tasarımları gereği otomatik zorla sıfırlama yapmaz (`bellek guncelleme uygula` ayrışmış klonda durur).
+Klonunuz temizse (`git status --porcelain` boşsa), yerel yedek dal bırakarak tek seferlik geçebilirsiniz:
+
+```bash
+cd ~/bellek-projects/bellek
+git branch yedek-eski-main
+git fetch origin main --tags
+git checkout -B main v0.126.2
+cd ~/bellek-vault && ./bellek update && ./bellek doctor
+```
+
+Yerel commit'iniz ya da kaydedilmemiş düzenlemeniz varsa önce kendi dalınızda koruyup inceledikten sonra aktarın.
+
 ## Hata bildirimi (`bellek hata`)
 
 bellek'in kendi kodunda beklenmeyen bir hata olursa ajan bunu sana söyler, önce kendisi çözmeyi dener; bellek'teki bir

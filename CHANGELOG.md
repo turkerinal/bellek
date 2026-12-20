@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.126.2 — 2026-12-20
+
+- Patch release on the cleaned `main` history (after removing automated bot author/co-author metadata on `main` and
+  pruning tags older than `v0.126.1`) so new and migrated clones fast-forward cleanly via `bellek guncelleme uygula`
+  without moving or deleting `v0.126.1`.
+- Documentation: refreshed `README.md` / `README.tr.md` and documented the one-time lossless migration for existing
+  clean clones created on the pre-`0.126.2` `main` history in `docs/updates-and-errors.md` and
+  `docs/updates-and-errors.tr.md`.
+
 ## 0.126.1 — 2026-12-20
 
 - `bellek istatistik`: drive the OpenCode 2 query from the session CTE (`CROSS JOIN`) so SQLite uses the
