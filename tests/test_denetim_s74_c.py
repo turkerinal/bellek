@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 from bellek import constants as C
+from bellek.core import sources
 from bellek import fixture, index, inject, recall, views
 from tests.helpers import NOW, VaultCase, draft
 
@@ -33,7 +34,7 @@ class SourceCap(VaultCase):
         def spy(p, *a, **k):
             opened.append(str(p))
             return real_open(p, *a, **k)
-        with mock.patch("bellek.index.open", spy, create=True):
+        with mock.patch("bellek.core.sources.open", spy, create=True):
             res = index.catch_up(self.root, NOW)
         self.assertEqual(res["source_changed"], 0)
         self.assertNotIn(str(big), opened)          # dev dosya yenilemede okunmaz
@@ -54,13 +55,13 @@ class SourceCap(VaultCase):
             f.write(b"basta duran ifade\n")
             f.truncate(C.get("source_max_bytes") * 4)
         reads = []
-        real = index._load_source
+        real = sources._load_source
 
         def spy(p, cap, truncate):
             out = real(p, cap, truncate)
             reads.append(len(out.text))
             return out
-        with mock.patch.object(index, "_load_source", spy):
+        with mock.patch.object(sources, "_load_source", spy):
             (ok,) = self.w(draft("buyuk kaynakli kayit", source=fsrc(str(big), "basta duran ifade")))
         self.assertEqual(ok.status, "written")
         self.assertTrue(reads and max(reads) <= C.get("source_max_bytes"))

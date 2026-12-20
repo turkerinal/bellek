@@ -32,6 +32,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import constants as C, index, vcs
+from .integrations.target import (
+    HEDEF_DOSYA as HEDEF_DOSYA, etkin_hedef as etkin_hedef, hedef_denetimi, hedef_oku as hedef_oku,
+    hedef_sabitle as hedef_sabitle, hedef_sil as hedef_sil, hedef_yaz as hedef_yaz, hedef_yolu as hedef_yolu,
+)
+from .integrations.transport import (
+    SyncError, _ANON_DENIED, _ANON_PUBLIC_RC, _anon_env, _config_hazards, _net_env, _slug_of, anon_probe_url,
+    is_network_url, mask_url, url_ok,
+)
+
 
 NETWORK_TIMEOUT = 120  # sn: fetch/push bütçesi (yerel git çağrıları da bu bütçe içinde)
 PRIVATE_WARNING = ("uzak depo GİZLİ olmalı: her gönderimden önce doğrulanır, herkese açık depoya gönderilmez; "
@@ -40,55 +49,12 @@ PRIVATE_WARNING = ("uzak depo GİZLİ olmalı: her gönderimden önce doğrulan�
 DURUM_FILE = ".index/senkron-durum.json"
 AYAR = "senkron"
 
-# Uzak adres şemaları: yalnız veri taşıyan protokoller. `ext::` gibi taşıyıcılar komut çalıştırır.
-# scp biçimi (`kullanici@makine:yol`): kullanıcı ve makine `-` ile başlayamaz (ssh'a seçenek olarak geçerdi,
-# CVE-2017-1000117 sınıfı); makine boşluk ya da `/` içeremez.
-_URL_OK = re.compile(r"^(https?://|ssh://|git://|file://|[A-Za-z0-9._][A-Za-z0-9._-]*@[^:/\s-][^:/\s]*:|/|\.\.?/|~/)")
-# Windows yerel yolu: sürücü harfi (C:\ ya da C:/), UNC (\\sunucu\pay) ya da .\ / ..\ . POSIX'te kabul edilmez:
-# orada `C:\x` git'e scp biçimli ssh adresi gibi görünür.
-_URL_OK_NT = re.compile(r"^([A-Za-z]:[\\/]|\\\\[^\\/]+[\\/]|\.\.?\\)")
-
-
-def url_ok(url: str, nt: bool | None = None) -> bool:
-    """Uzak adres güvenli bir taşıyıcı mı (ext::/fd:: gibi komut çalıştıranlar hayır)?"""
-    if _URL_OK.match(url):
-        return True
-    return bool((os.name == "nt" if nt is None else nt) and _URL_OK_NT.match(url))
-
-
-_DRIVER_CFG = re.compile(r"^(merge\..*\.(driver|name)|core\.(sshcommand|gitproxy)|credential\..*)$", re.I)
-
-
-class SyncError(RuntimeError):
-    """Senkron reddedildi/başarısız: ileti kullanıcıya olduğu gibi gösterilir."""
-
-
-_CRED = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*://)([^/@]+)@")
-
-
-def mask_url(url: str | None) -> str | None:
-    """Adres içindeki kimlik bilgisini (`kullanici:parola@`, `belirtec@`) gösterimden siler; ssh `git@` kalır."""
-    if not isinstance(url, str):
-        return url
-    m = _CRED.match(url)
-    if not m or (m.group(1).lower() in ("ssh://", "git://") and ":" not in m.group(2)):
-        return url
-    return m.group(1) + "***@" + url[m.end():]
-
-
 def _out(r: subprocess.CompletedProcess) -> str:
     text = (r.stderr or r.stdout or "").strip()
     return " ".join(text.split())[:300]
 
 
 KIMLIK_IPUCU = "kimlik yardımcısı yanıt vermiyor olabilir (anahtarlık kilitli?)"
-
-
-def _net_env(root: Path | None = None) -> dict:
-    """Ağa çıkan git çağrılarının ortamı: terminal/anahtarlık istemi kapalı. Kilitli bir anahtarlıkta
-    kimlik yardımcısı (gh, GCM) kullanıcıdan yanıt bekleyip asılı kalabilir: GIT_TERMINAL_PROMPT=0,
-    GCM_INTERACTIVE=never."""
-    return {**vcs._net_env(root, kasa=True), "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
 
 
 def _git_net(root: Path, *args: str, timeout: float | None = None) -> subprocess.CompletedProcess:
@@ -187,153 +153,6 @@ def set_remote(root: Path, url: str, name: str = "origin") -> dict:
     if r.returncode != 0:
         raise SyncError(f"uzak adres yazılamadı: {_out(r)}")
     return {"remote": name, "url": url, "created": name not in have, "uyari": PRIVATE_WARNING}
-
-
-def _config_hazards(root: Path) -> list[str]:
-    """Senkronun çağıracağı ağ komutlarını ele geçirebilecek YEREL ayarlar (komut çalıştırır)."""
-    r = vcs._git(root, "config", "--local", "--name-only", "--get-regexp", _DRIVER_CFG.pattern)
-    if r.returncode != 0:
-        return []
-    return [k for k in dict.fromkeys(r.stdout.split()) if _DRIVER_CFG.match(k)]
-
-
-# ---------------------------------------------------------------- gönderim hedefi (S-151)
-# Kasanın gönderildiği depo İLK gönderimde sabitlenir. Her gönderimden önce git'in GERÇEKTEN gideceği adres (insteadOf
-# ve pushInsteadOf uygulanmış, gönderimle aynı ortamda) bu sabitle karşılaştırılır; farklıysa gönderim soru sormadan
-# REDDEDİLİR ve nedeni yazılır. Sabit `.git/` altındadır: korumalı yol (ajan yazamaz, düzeyi PIN değil yasak),
-# commit'lenmez (geçmiş geri alınarak eskiye dönmez), `git clean` silmez. Değiştirmek yalnız kullanıcının kendi
-# terminalinden: `bellek senkron hedef --sabitle` ya da `bellek git remote <adres>` (eski sabiti siler).
-HEDEF_DOSYA = "bellek-senkron-hedef.json"
-_YONLENDIREN_CFG = re.compile(r"^core\.(sshcommand|gitproxy)$", re.I)
-
-
-def _git_dizini(root: Path) -> Path | None:
-    g = Path(root) / ".git"
-    if g.is_dir():
-        return g
-    r = vcs._git(root, "rev-parse", "--absolute-git-dir")
-    return Path(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else None
-
-
-def hedef_yolu(root: Path) -> Path | None:
-    g = _git_dizini(root)
-    return g / HEDEF_DOSYA if g is not None else None
-
-
-def hedef_oku(root: Path) -> dict | None:
-    """Sabitlenmiş hedef: dict, yoksa None. Dosya var ama okunamıyor/bozuk: `{"bozuk": True}` (gönderim REDDEDİLİR;
-    bozuk dosya ilk gönderim sayılıp yeniden sabitlenmez)."""
-    p = hedef_yolu(root)
-    if p is None or not p.exists():
-        return None
-    try:
-        v = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {"bozuk": True}
-    return v if isinstance(v, dict) and isinstance(v.get("slug"), str) and v["slug"] else {"bozuk": True}
-
-
-def hedef_yaz(root: Path, slug: str, now: str, kaynak: str) -> dict:
-    p = hedef_yolu(root)
-    if p is None:
-        raise SyncError("git dizini bulunamadı; gönderim hedefi sabitlenemedi")
-    v = {"slug": slug, "ts": now, "kaynak": kaynak}
-    tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(v, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8", newline="")
-    os.replace(tmp, p)
-    return v
-
-
-def hedef_sil(root: Path) -> bool:
-    p = hedef_yolu(root)
-    if p is None or not p.exists():
-        return False
-    p.unlink()
-    return True
-
-
-def _git_cikti(root: Path, *args: str, env: dict) -> list[str] | None:
-    try:
-        r = subprocess.run(["git", *vcs.SAFE_CFG, "-C", str(root), *args], cwd=str(root), env=env,
-                           stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=30)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return [x.strip() for x in r.stdout.splitlines() if x.strip()] if r.returncode == 0 else None
-
-
-def etkin_hedef(root: Path, rem: str) -> dict:
-    """Gönderimin gerçekten gideceği yer, gönderimle AYNI ortamda git'e sorulur (`remote get-url --push --all`
-    insteadOf/pushInsteadOf'u uygular). `yazili`: kasanın kendi `.git/config`indeki adres (yönlendirme uygulanmamış).
-    Dönüş: {urls, slug (tek hedef; birden çoksa None), yazili_slug, yerel (hiçbiri ağda değil), yonlendiren
-    (kasa yapılandırmasındaki komut çalıştıran ssh/vekil ayarları)}."""
-    root = Path(root)
-    urls = _git_cikti(root, "remote", "get-url", "--push", "--all", rem, env=_net_env(root)) or []
-    yazili = (_git_cikti(root, "config", "--local", "--get-all", f"remote.{rem}.pushurl", env=vcs._env())
-              or _git_cikti(root, "config", "--local", "--get-all", f"remote.{rem}.url", env=vcs._env()) or [])
-    ag = [u for u in urls if is_network_url(u)]
-    slugs = sorted({_slug_of(u) for u in ag})
-    yz = sorted({_slug_of(u) for u in yazili if is_network_url(u)})
-    yon = [k for k in _config_hazards(root) if _YONLENDIREN_CFG.match(k)]
-    return {"urls": [mask_url(u) for u in urls], "url": urls[0] if len(urls) == 1 else None,
-            "slug": slugs[0] if len(slugs) == 1 else None, "slugs": slugs,
-            "yazili_slug": yz[0] if len(yz) == 1 else None, "yerel": bool(urls) and not ag and not yz,
-            "yonlendiren": yon}
-
-
-def _hedef_ipucu() -> str:
-    return ("hedefi sen değiştirdiysen kendi terminalinde `./bellek senkron hedef --sabitle` çalıştır "
-            "(ajan oturumundan çalışmaz)")
-
-
-def hedef_denetimi(root: Path, rem: str, now: str) -> dict:
-    """Gönderimden hemen önce: git'in gideceği depo sabitlenmiş depo mu? `ok` False ise gönderim YAPILMAZ, soru
-    sorulmaz; `neden` kullanıcıya yazılır. Sabit yoksa (ilk gönderim) yalnız kasa yapılandırmasındaki adres ile
-    gerçekten gidilecek adres aynı depoysa sabitlenir."""
-    e = etkin_hedef(root, rem)
-    if e["yonlendiren"]:
-        return {"ok": False, **e, "neden": f"kasa deposunda gönderimi başka komuta yönlendirebilen git ayarı var "
-                f"({', '.join(e['yonlendiren'][:3])}); kaldır: `git -C <kasa> config --unset <anahtar>`"}
-    if not e["urls"]:
-        return {"ok": False, **e, "neden": f"'{rem}' uzağının gönderim adresi okunamadı"}
-    if e["yerel"]:
-        return {"ok": True, **e, "sabit": None}
-    if not e["slugs"]:
-        return {"ok": False, **e, "neden": f"gönderim, kasada yazılı depodan ({e['yazili_slug']}) başka bir yere "
-                "yönlendiriliyor (git `insteadOf` ayarı); gönderilmedi"}
-    if e["slug"] is None:
-        return {"ok": False, **e, "neden": "gönderim birden çok depoya gidiyor (" + ", ".join(e["slugs"][:3]) +
-                "); kasa tek bir private depoya gönderilir"}
-    sabit = hedef_oku(root)
-    if sabit is not None and sabit.get("bozuk"):
-        return {"ok": False, **e, "sabit": None, "neden": "sabitlenmiş gönderim hedefi okunamıyor (dosya bozuk ya da "
-                "değiştirilmiş); " + _hedef_ipucu()}
-    if sabit is None:
-        if e["yazili_slug"] != e["slug"]:
-            return {"ok": False, **e, "sabit": None, "neden": f"gönderim, kasada yazılı depodan ({e['yazili_slug']}) "
-                    f"başka bir depoya ({e['slug']}) yönlendiriliyor (git `insteadOf` ayarı); gönderilmedi"}
-        sabit = hedef_yaz(root, e["slug"], now, "ilk_gonderim")
-        return {"ok": True, **e, "sabit": sabit, "yeni_sabit": True}
-    if sabit["slug"] != e["slug"]:
-        return {"ok": False, **e, "sabit": sabit, "neden": f"gönderim hedefi değişmiş: sabit depo {sabit['slug']}, "
-                f"şimdiki {e['slug']}; gönderilmedi. " + _hedef_ipucu()}
-    return {"ok": True, **e, "sabit": sabit}
-
-
-def hedef_sabitle(root: Path, rem: str, now: str) -> dict:
-    """`bellek senkron hedef --sabitle` (yalnız insan): şimdiki hedefi sabitler. Yönlendirme varsa reddeder."""
-    e = etkin_hedef(root, rem)
-    if e["yonlendiren"]:
-        raise SyncError(f"kasa deposunda gönderimi yönlendirebilen git ayarı var ({', '.join(e['yonlendiren'][:3])}); "
-                        "önce kaldır")
-    if e["yerel"] or not e["urls"]:
-        raise SyncError(f"'{rem}' ağdaki bir depoyu göstermiyor; sabitlenecek hedef yok")
-    if e["slug"] is None:
-        raise SyncError("gönderim birden çok depoya gidiyor; tek adres bırak")
-    if e["yazili_slug"] != e["slug"]:
-        raise SyncError(f"gönderim, kasada yazılı depodan ({e['yazili_slug']}) başka bir depoya ({e['slug']}) "
-                        "yönlendiriliyor (git `insteadOf` ayarı); önce o ayarı kaldır")
-    return {**e, "sabit": hedef_yaz(root, e["slug"], now, "kullanici")}
 
 
 def _unmerged(root: Path) -> list[str]:
@@ -1215,58 +1034,6 @@ def otomatik_yaz(root: Path, otomatik: bool, uzak: str = "origin") -> dict:
     return {"onceki": old, "yeni": pol[AYAR]}
 
 
-_NET_URL = re.compile(r"^(?:https?|ssh|git)://", re.I)
-_SCP_URL = re.compile(r"^(?:[^@/:]+@)?([^/:]+):(?!//)(.+)$")  # git@host:yol (git'in kuralı: ilk '/'dan önce ':')
-_ANON_PUBLIC_RC = 0
-# Kimliksiz okuma reddi: depo herkese açık DEĞİL. Ağ/çözümleme hataları bu listede yok → "bilinmiyor".
-_ANON_DENIED = re.compile(r"authentication|could not read username|terminal prompts disabled|\b40[134]\b|"
-                          r"not found|does not exist|access denied|permission denied|forbidden|"
-                          r"does not appear to be a git repository|unauthorized", re.I)
-
-
-def is_network_url(url: str | None, nt: bool | None = None) -> bool:
-    """Ağ üzerindeki uzak mı (https/http/ssh/git ya da scp biçimi)? Yerel yol ve file:// değildir. Windows'ta
-    `C:\\x`, `C:/x`, `\\\\sunucu\\pay` de yereldir (POSIX'te `C:\\x` git için scp biçimli ssh adresidir)."""
-    u = (url or "").strip()
-    if not u or u.lower().startswith("file://") or u.startswith(("/", "./", "../", "~")):
-        return False
-    if (os.name == "nt" if nt is None else nt) and _URL_OK_NT.match(u):
-        return False
-    return bool(_NET_URL.match(u) or _SCP_URL.match(u))
-
-
-def anon_probe_url(url: str) -> str | None:
-    """Kimliksiz okuma denemesinin adresi: ssh/scp/https adresi `https://host/yol` biçimine çevrilir (kullanıcı
-    ve ssh portu atılır); git:// olduğu gibi kalır (zaten kimliksiz protokoldür)."""
-    u = (url or "").strip()
-    m = re.match(r"^(https?|ssh|git)://(?:[^@/]*@)?([^/:]+)(?::(\d+))?(/.*)$", u, re.I)
-    if m:
-        scheme, host, port, path = m.group(1).lower(), m.group(2), m.group(3), m.group(4)
-        if scheme == "git":
-            return u if "@" not in u.split("//", 1)[1].split("/", 1)[0] else f"git://{host}{path}"
-        keep_port = f":{port}" if port and scheme in ("http", "https") else ""
-        return f"{'http' if scheme == 'http' else 'https'}://{host}{keep_port}{path}"
-    m = _SCP_URL.match(u)
-    if m:
-        return f"https://{m.group(1)}/{m.group(2).lstrip('/')}"
-    return None
-
-
-def _anon_env(home: str) -> dict:
-    """Kimliksiz okuma denemesi için yalıtılmış git ortamı (kullanıcı kimliği ve global ayarlar kapalı)."""
-    env = {k: v for k, v in vcs.clean_environ().items()
-           if not k.startswith(("GIT_", "SSH_", "GH_", "GITHUB_", "XDG_CONFIG", "CURL_", "NETRC"))}
-    env.update({"HOME": home, "XDG_CONFIG_HOME": home, "GIT_CONFIG_NOSYSTEM": "1",
-                "GIT_CONFIG_GLOBAL": os.devnull, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never",
-                "GIT_ASKPASS": "", "SSH_ASKPASS": "", "LC_ALL": "C"})
-    if os.name == "nt":
-        # Windows'ta Git ve libcurl global ayar/_netrc için USERPROFILE okur; HOME tek başına yetmez.
-        env["USERPROFILE"] = home
-        env.pop("HOMEDRIVE", None)
-        env.pop("HOMEPATH", None)
-    return env
-
-
 def anonim_okunur(url: str) -> bool | None:
     """Depo KİMLİKSİZ okunabiliyor mu (= herkese açık)? Platformdan bağımsızdır (GitHub, GitLab, Gitea, kendi
     sunucun). True: herkese açık · False: kimliksiz okuma reddedildi (gizli) · None: karar verilemedi (ağ yok,
@@ -1291,11 +1058,6 @@ def anonim_okunur(url: str) -> bool | None:
     if r.returncode == _ANON_PUBLIC_RC:
         return True
     return False if _ANON_DENIED.search(r.stderr or "") else None
-
-
-def _slug_of(url: str) -> str:
-    from . import github
-    return github.remote_slug(url) or f"url:{mask_url(anon_probe_url(url) or url)}"
 
 
 def private_dogrulama(root: Path, now: str) -> dict | None:

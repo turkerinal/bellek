@@ -12,7 +12,9 @@ from bellek import gate
 from .helpers import VaultCase
 
 PKG = Path(__file__).resolve().parents[1] / "bellek"
-CORE = sorted(p for p in PKG.glob("*.py") if p.name not in ("cli.py", "__main__.py"))  # CLI kabuktur, çekirdek değil
+# CLI ve konak uyarlayıcıları kabuktur. Alt paketlere taşınan kod da aynı denetimlerden geçmeli.
+CORE = sorted(p for p in PKG.rglob("*.py")
+              if p.relative_to(PKG).parts[0] not in {"cli.py", "__main__.py", "commands", "hosts", "edge", "ekler"})
 NETWORK = {"urllib", "http", "socket", "requests", "httpx", "aiohttp", "ssl", "ftplib", "smtplib", "anthropic", "openai"}
 
 
@@ -23,10 +25,14 @@ def imports(path: Path) -> set[str]:
         if isinstance(node, ast.Import):
             out |= {a.name for a in node.names}
         elif isinstance(node, ast.ImportFrom):
-            mod = ("." * node.level) + (node.module or "")
-            out.add(mod)
-            if node.level and not node.module:
-                out |= {"." + a.name for a in node.names}
+            if not node.level:
+                if node.module == "bellek":
+                    out.update("bellek." + a.name for a in node.names)
+                out.add(node.module)
+                continue
+            prefix = path.relative_to(PKG).parts[:-node.level]
+            modules = [node.module] if node.module else [a.name for a in node.names]
+            out.update("." + ".".join((*prefix, mod)) for mod in modules)
     return out
 
 
@@ -104,33 +110,37 @@ class Static(unittest.TestCase):
             for m in imports(p):
                 self.assertNotIn(m.split(".")[0], NETWORK, f"{p.name} ağ modülü import ediyor: {m}")
 
-    def test_write_path_does_not_reach_github(self):  # D2: ağ modülü yazma yolunun dışında
-        seen, stack = set(), ["vault"]
+    def _write_dependencies(self):
+        """Paket içi göreli ve mutlak içe aktarmaları alt paketlerde de izle."""
+        graph, stack = {}, ["vault"]
         while stack:
-            m = stack.pop()
-            if m in seen:
+            name = stack.pop()
+            if name in graph:
                 continue
-            seen.add(m)
-            for imp in imports(PKG / f"{m}.py"):
-                self.assertNotIn("github", imp, f"{m}.py → {imp}")
-                self.assertNotIn("senkron", imp, f"{m}.py → {imp}")
-                self.assertNotIn("llm", imp.split(".")[-1], f"{m}.py → {imp}")  # S-67: model çağrısı yazma yolunda yok
-                self.assertNotIn("onay", imp, f"{m}.py → {imp}")
+            path = PKG.joinpath(*name.split(".")).with_suffix(".py")
+            graph[name] = imports(path)
+            for imp in graph[name]:
+                if not imp.startswith((".", "bellek.")):
+                    continue
+                child = imp.removeprefix("bellek.").lstrip(".")
+                if child and PKG.joinpath(*child.split(".")).with_suffix(".py").is_file():
+                    stack.append(child)
+        return graph
+
+    def test_write_path_does_not_reach_github(self):  # D2: ağ modülü yazma yolunun dışında
+        for name, deps in self._write_dependencies().items():
+            for imp in deps:
+                for forbidden in ("github", "senkron", "onay", "integrations"):
+                    self.assertNotIn(forbidden, imp, f"{name} → {imp}")
+                self.assertNotEqual("llm", imp.split(".")[-1], f"{name} → {imp}")
 
     def test_write_path_never_reaches_edge(self):  # D2: ağlı kenar bileşenleri yazma yolunun dışında
-        seen, stack = set(), ["vault"]
-        while stack:
-            m = stack.pop()
-            if m in seen:
-                continue
-            seen.add(m)
-            for imp in imports(PKG / f"{m}.py"):
-                name = imp.lstrip(".").split(".")[0]
-                if imp.startswith(".") and (PKG / f"{name}.py").exists():
-                    stack.append(name)
-                self.assertNotIn("edge", imp, f"{m}.py → {imp}")
-                self.assertNotIn(imp.split(".")[0], NETWORK, f"{m}.py → {imp}")
-        self.assertIn("index", seen)
+        graph = self._write_dependencies()
+        self.assertTrue({"index", "core.layout", "core.sources", "core.provenance"} <= graph.keys(), graph.keys())
+        for name, deps in graph.items():
+            for imp in deps:
+                self.assertNotIn("edge", imp, f"{name} → {imp}")
+                self.assertNotIn(imp.split(".")[0], NETWORK, f"{name} → {imp}")
 
     def test_broad_except_only_with_counter_marker(self):  # D8, A1
         for p in CORE + sorted((PKG / "hosts").glob("*.py")):

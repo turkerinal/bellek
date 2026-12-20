@@ -616,7 +616,7 @@ class ShellgateWindowsPaths(unittest.TestCase):
     vault'a yazım kapıdan görünmüyordu (fail-open)."""
 
     def test_win_word_maps_git_bash_forms(self):
-        from bellek import shellgate as sg
+        from bellek.security import shell as sg
         cwd = "C:\\Users\\u\\proj"
         self.assertEqual(sg._win_word("/c/Users/u/v/notes", cwd), "C:\\Users\\u\\v\\notes")
         self.assertEqual(sg._win_word("/D/x", cwd), "D:\\x")
@@ -632,7 +632,7 @@ class ShellgateWindowsPaths(unittest.TestCase):
         self.assertEqual(sg._win_word("//nas/pay/v", cwd), "\\\\nas\\pay\\v")
 
     def test_resolve_uses_windows_mapping_only_on_windows(self):
-        from bellek import shellgate as sg
+        from bellek.security import shell as sg
         if os.name != "nt":
             self.assertEqual(sg._resolve("/c/x", sg._Ctx(Path("/srv/p"))), Path("/c/x"), "POSIX'te dokunulmaz")
         with mock.patch.object(sg.os, "name", "nt"), mock.patch.object(sg, "Path", side_effect=lambda s: s):
@@ -930,7 +930,7 @@ class ShellgateExeSuffix(VaultCase):
 
     def t(self, cmd, nt=True):
         from bellek import shellgate
-        with mock.patch.object(shellgate, "_NT", nt):
+        with mock.patch("bellek.security.shell._NT", nt):
             return shellgate.write_targets(cmd, str(self.root), self.root)
 
     def test_exe_suffix_and_case_on_windows(self):
@@ -944,7 +944,7 @@ class ShellgateExeSuffix(VaultCase):
         """Linux'ta `RM` ve `rm.exe` başka programlardır: kapının ad eşlemesi değişmez."""
         self.assertIn(str(self.root / "notes/a.md"), self.t("rm notes/a.md", nt=False))
         from bellek import shellgate
-        with mock.patch.object(shellgate, "_NT", False):
+        with mock.patch("bellek.security.shell._NT", False):
             self.assertEqual(shellgate._cmd("/usr/bin/RM.EXE"), "RM.EXE")
             self.assertEqual(shellgate._cmd("rm.exe"), "rm.exe")
 
