@@ -13,20 +13,23 @@ indeksi silinip yeniden kurulabilen bir türevdir. Sıfır dış bağımlılık:
 
 ## Kısa örnek
 
-Vault klasörünüzde (`~/bellek-vault`) bir ajan CLI'si açıp normal çalışın — ya da doğrudan CLI'yi kullanın.
+[Kurulumdan](#hızlı-başlangıç) sonra vault klasöründe ilk kaydınızı yazıp yeniden bulun:
 
 ```bash
-# 1. Bir kullanıcı tercihini kaynağıyla kaydedin ve açık görev ekleyin
-bellek write --kind preference --text "Kullanıcıya dostum diye hitap edilir." \
-  --source-type user --ref conv:2026-11-12 --quote "bana dostum de" --authored-by user \
-  --entity kullanici --attribute hitap --tag hitap --tag ünvan
-bellek task add "Holdout v2 üret" --due 2026-11-20
-
-# 2. Sonraki oturumda oturum kartı ve ilgili kayıtlar kendiliğinden enjekte edilir.
-#    Doğrudan da inceleyebilirsiniz:
-bellek card
-bellek recall "hitap" --explain          # neden döndü: terimler, r_idf, kapı, boost
+cd ~/bellek-vault
+./bellek write --kind preference --text "Yanıtlar kısa ve sade Türkçe olsun."
+./bellek recall "kısa yanıt"
+./bellek task add "Alan adını yenile"
 ```
+
+`recall` kaydedilen kaydı yazdırır (kısa kimlik sizde farklı olabilir):
+
+```text
+- [@pmhl] (preference, agent-written, confidence 0.80) Yanıtlar kısa ve sade Türkçe olsun.
+```
+
+Ajanla çalışırken elle aramanız gerekmez. Vault klasöründe bir ajan CLI'si açtığınızda ilgili kayıtlar ve açık
+görevler oturuma kendiliğinden eklenir. `./bellek card` bu oturum kartını gösterir.
 
 Her kayıt `notes/` altında değişmez bir Markdown dosyası olarak saklanır ve yerelde git'e commit edilir (kendiliğinden
 push yapılmaz). Bilgi değiştiğinde eski dosya üzerine yazılmaz; yeni kayıt onu deterministik biçimde geçersiz kılar ya
