@@ -5,6 +5,7 @@ elle kuruldu işaretlenir ve kaldırma planına girerse işlem RET olur; onay pe
 import contextlib
 import io
 import os
+import re
 import subprocess
 import shutil
 import tempfile
@@ -127,9 +128,23 @@ class DenetimScriptTest(unittest.TestCase):
         pac.chmod(0o755)
         self.home = self.d / "home" / "u"
         (self.home / ".local" / "bin").mkdir(parents=True)
+        # Gerçek sistem dizinleri yerine sahte kök: tarama makineye bağlı kalmasın (süre ve sonuç).
+        self.sys = self.d / "sys"
+        for yol in ("opt", "usr/local", "etc/systemd/system", "var/spool/cron"):
+            (self.sys / yol).mkdir(parents=True)
+        betik = yetki._DENETIM
+        for gercek, sahte in (("PATH=/usr/bin:/bin", f"PATH={self.d}/bin:/usr/bin:/bin"),
+                              ("/home/* /root", f"{self.d}/home/*"),
+                              ("/opt /usr/local", f"{self.sys}/opt {self.sys}/usr/local"),
+                              ("/etc/systemd/system /var/spool/cron",
+                               f"{self.sys}/etc/systemd/system {self.sys}/var/spool/cron")):
+            self.assertIn(gercek, betik, f"denetim betiği değişti; testteki yönlendirme güncellenmeli: {gercek}")
+            betik = betik.replace(gercek, sahte)
+        kod = "\n".join(sat for sat in betik.splitlines() if not sat.lstrip().startswith("#"))
+        kalan = re.findall(r"(?<![\w/.-])/(?:opt|usr/local|etc/systemd/system|var/spool/cron|root)\b", kod)
+        self.assertEqual(kalan, [], "betikte taranan gerçek sistem yolu kaldı")
         self.sh = self.d / "denetim.sh"
-        self.sh.write_text(yetki._DENETIM.replace("PATH=/usr/bin:/bin", f"PATH={self.d}/bin:/usr/bin:/bin")
-                           .replace("/home/* /root", f"{self.d}/home/*"), encoding="utf-8", newline="")
+        self.sh.write_text(betik, encoding="utf-8", newline="")
 
     def _run(self, pkgs, **env):
         e = {**os.environ, **{k: str(v) for k, v in env.items()}}
@@ -145,6 +160,27 @@ class DenetimScriptTest(unittest.TestCase):
         r = self._run(["fuse2"], OPT_fuse2="None", FILES_fuse2="/usr/lib/libfuse.so.2")
         self.assertEqual(r.returncode, 3)
         self.assertIn("Uygulama.AppImage", r.stderr)
+
+    def test_appimage_in_system_opt_needs_libfuse(self):
+        (self.sys / "opt" / "Arac.AppImage").write_text("x", encoding="utf-8", newline="")
+        r = self._run(["fuse2"], OPT_fuse2="None", FILES_fuse2="/usr/lib/libfuse.so.2")
+        self.assertEqual(r.returncode, 3)
+        self.assertIn(f"{self.sys}/opt/Arac.AppImage", r.stderr)
+
+    def test_system_service_command_reference_blocks(self):
+        (self.sys / "etc" / "systemd" / "system" / "yedek.service").write_text(
+            "[Service]\nExecStart=/usr/bin/rsync -a /src /dst\n", encoding="utf-8", newline="")
+        r = self._run(["rsync"], OPT_rsync="None", FILES_rsync="/usr/bin/rsync")
+        self.assertEqual(r.returncode, 3)
+        self.assertIn("rsync komutu kullanılıyor", r.stderr)
+        self.assertIn(f"{self.sys}/etc/systemd/system", r.stderr)
+
+    def test_system_cron_command_reference_blocks(self):
+        (self.sys / "var" / "spool" / "cron" / "root").write_text("0 3 * * * restic backup /home\n",
+                                                                   encoding="utf-8", newline="")
+        r = self._run(["restic"], OPT_restic="None", FILES_restic="/usr/bin/restic")
+        self.assertEqual(r.returncode, 3)
+        self.assertIn("restic komutu kullanılıyor", r.stderr)
 
     def test_user_script_command_reference_blocks(self):
         sc = self.home / ".local" / "bin" / "gunluk"
