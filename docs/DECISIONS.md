@@ -1734,3 +1734,31 @@ veren denemeyi eledik. Güncel ve geçmiş kararlarda MRR@5 değerini 1,00'dan 0
 Ölçüm sırasında v1 ve v6 hatalarına bakıldı. Sonuçlar bu veri kümeleri üzerindeki değişimi gösterir.
 Sınırlı sözlük, farklı kelimelerle anlatılan her ilişkiyi çözemez. Örnekler ve ters durumlar
 `tests/test_recall_context.py` içinde, karşılaştırma [Holdout6 raporunda](../tests/holdout6/README.md).
+
+**S-181 — Tam ifade, sayısal birim ve otomatik bağlamda benzer başlıklar (2026-12-21)**
+
+Küçük sözlükteki bir ifadenin tamamı tek sözcükle karşılanabiliyor. “Saat dilimi” aramasında
+“timezone” bu nedenle yeterli. Yalnızca “dilimi” içeren bir başlık yetersiz. Tam ifade kuralı
+yalnızca sözcük sırası ve sorgunun tamamı sözlükteki adla eşleşirse uygulanır. Ek bir niteleyici
+varsa olağan çok terimli arama kuralları geçerlidir. Önek tahmini, bilinen tam ifadeyi değiştirmez.
+
+Sayısal sorularda “km” ile “kilometre” gibi karşılıklar, kayıtta sayıdan hemen sonra gelen birim
+ile eşleştirilir. Birimler arasında hesaplama yapılmaz. S-180 konu çarpanı yalnızca sorudaki konu
+başlığın başında yer aldığında uygulanır. Konu adının metinde rastlantısal olarak geçmesi yetersizdir.
+
+Otomatik aramada aynı alanı bildiren kısa notlar için sıralamadan sonra, bütçe hesabından önce ek
+bir denetim yapılır. Sıralama öncesinde eleme yapmak, daha iyi bir yanıtın mevcut olup olmadığını
+bilemeden bilgi kaybına yol açabilirdi.
+
+- Kapsam, kayıt türü, kaynak durumu ve yazarlık alanı aynı olmalı. Yalnızca gövdesi başlığını
+  tekrarlayan `fact` ve `decision` kayıtları değerlendirilir.
+- İlk üç içerik terimi bir ad ve ortak iki alan terimi olarak ele alınır. Aynı alan için
+  en az üç farklı ad gerekir (`series_min_names`). Soru alan terimlerinden en az birini içermelidir.
+- Daha üstteki bir yanıt sorulan adı ve diğer kaydın eşleştiği tüm sorgu terimlerini kapsıyorsa,
+  sorulmayan ada ait sonuç çıkarılır. Sorulan adı ayrıca içeren kayıtlar ve kendine özgü ek
+  eşleşmesi olanlar korunur. Çıkarılan sonuçlar `omitted_threshold` sayacına girer.
+- Elle aramada (`explicit`) seri elemesi yapılmaz. Vektör katmanı ayrı çalışır ve kendi
+  eşleşmelerini ekleyebilir. Kapsam, özel kayıt, tarih, izin ve oturum denetimleri değişmez.
+
+Sınırları ve sonuçları [Holdout6 raporunda](../tests/holdout6/README.md) bulabilirsiniz.
+Karşı örnekler `tests/test_recall_precision.py` içinde yer alır.

@@ -141,3 +141,63 @@ kaynaklanıyor. Bunların 10'unda sonuç yok, 6'sında ilk kayıt hatalı. İlk 
 da gürültü var. Aramada dönen toplam 1.517 kaydın 1.133'ü cevap anahtarında yer almıyor. Bu sayı
 kullanıcının tüm ek kayıtları yararsız bulacağı anlamına gelmez. İstem Recall@5 değeri %95 hedefine
 henüz ulaşmadı. Ölçümler yalnızca vektörler kapalıyken geçerlidir.
+
+## S-181 geliştirme dalı karşılaştırması
+
+Aynı sabit sorgular v0.129.0 ve `eb85630` üzerinden ayrı geçici kasalarda çalıştırıldı. Vektörler
+kapalıydı. Geliştirme sırasında v1 ve v6 hataları incelendi. Sonuçlar bu örneklerdeki değişimi ölçüyor.
+Özellikle tekrarlanan başlıkların sıklığı gerçek bir kasada farklı olabilir.
+
+| Ölçüm | v0.129.0 | S-181 |
+|---|---:|---:|
+| İki arama kipinde de Recall@5 | %95,43 | %96,57 |
+| Farklı ifadelerle sorulan 50 soruda doğru kayıt ilk beşte | 34 | 38 |
+| Aramada yanlış ilk sonuç | 6/340 | 2/340 |
+| İstem bağlamı Recall@5 | %94,67 | %96,00 |
+| İstemde yanlış ilk sonuç | 6/290 | 2/290 |
+| İsteme eklenen kayıt sayısı | 1.267 | 494 |
+| İsteme eklenen ve cevap anahtarında bulunmayan kayıt sayısı | 933 | 156 |
+| Eklenen metnin toplam karakter sayısı | 168.062 | 104.749 |
+| Eklenen metnin toplam token sayısı (`cl100k_base`) | 55.270 | 30.105 |
+| Boş kalması gereken sorgularda boş sonuç | 150/150 | 150/150 |
+| Özel, kapsam dışı veya yasak kayıt | 0 | 0 |
+
+**Nerede fark oluştu?** Otomatik aramada (`strict`) cevap anahtarında bulunmayan kayıt sayısı
+1.133'ten 181'e indi. Elle aramada (`explicit`) iki sürümde de bu sayı 1.133. Benzer başlıkların
+elenmesi otomatik aramaya özgü. Anahtarda olmayan her kaydın kullanıcı için gereksiz olduğunu
+varsayamayız. Farklı ifadelerle sorulan 50 sorunun 12’sinde doğru kayıt bulunamadı.
+Bu 12 sorgunun 10’unda sonuç dönmedi, ikisinde ilk sonuç yanlıştı. Önceki v1–v5 kümelerinde 930 sorgu ve kip karşılaştırmasının
+hiçbirinde Recall@5 ya da ilk doğru kaydın ters sırası gerilemedi. v1 `strict` Recall@5
+%90,77'den %92,31'e yükseldi.
+
+**Tekrarlama.** Her iki sürümde de `python3 scripts/holdout6.py --details` çıktısında
+`paths.prompt.total` özetini ve `cases.prompt` satırlarını karşılaştırın. Token sayımı için
+aşağıdaki kodu ayrı geliştirme ortamında `tiktoken==0.14.0` ile depo kökünden çalıştırın.
+Boş yanıtlar dahil 450 sorgunun her biri ayrı sayılır. %45,53 azalma yalnızca Bellek'in eklediği
+metin için geçerlidir. Kullanıcı mesajı, sistem talimatları, geçmiş ve model yanıtı bu hesaba girmez.
+
+```python
+import os
+import tempfile
+from pathlib import Path
+
+import tiktoken
+from scripts import holdout6 as h
+
+os.environ.update(BELLEK_VEKTOR="0", BELLEK_EXTRA="0", BELLEK_GUNCELLEME="0")
+encoder = tiktoken.get_encoding("cl100k_base")
+notes, cases = h.load()
+total = 0
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    h.build(root, notes)
+    for case in cases:
+        if "as_of" in case:
+            continue
+        text, _ = h.inject.prompt_context(
+            root, case["query"], case["scope"], now=h.NOW,
+            session="holdout6-" + case["id"], turn_id="1",
+        )
+        total += len(encoder.encode_ordinary(text))
+print(total)
+```
