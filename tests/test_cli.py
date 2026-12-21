@@ -21,6 +21,23 @@ class Cli(VaultCase):
         self.assertEqual(r.returncode, code, f"{args}: {r.stdout[-400:]} {r.stderr[-400:]}")
         return json.loads(r.stdout) if json_out else r.stdout
 
+    def test_recall_empty_results_guide_the_user(self):
+        from .helpers import draft
+        self.w(draft("Bakır ada iskelesi cuma günleri kapalı."))
+        for query, options, hint in (
+            ("...", [], "kelime yazın"),
+            ("zümrüt", [], "Başka bir kelime"),
+            ("Meteoroloji tahmin çizelgesi (Bakır Ada)", [], "daha açık"),
+            ("Bakır ada", ["--limit", "0"], "--limit"),
+        ):
+            with self.subTest(query=query):
+                out = self.run_cli("recall", query, "--no-vector", *options)
+                self.assertIn(hint, out)
+                self.assertEqual(len(out.splitlines()), 1)
+        self.assertIn("no_candidates", self.run_cli("recall", "zümrüt", "--no-vector", "--explain"))
+        data = self.run_cli("recall", "zümrüt", "--no-vector", json_out=True)
+        self.assertEqual((data["hits"], data["reason"]), ([], "no_candidates"))
+
     def test_full_lifecycle(self):
         out = self.run_cli("write", "--kind", "fact", "--text", "Sunucu portu 2222.", "--source-type", "tool", "--ref", "cli:1",
                            "--entity", "sunucu", "--attribute", "port", "--tag", "ssh", json_out=True)

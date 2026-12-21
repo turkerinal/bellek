@@ -59,9 +59,23 @@ def cmd_recall(args) -> int:
                         kinds=kinds, limit=args.limit, as_of=args.as_of, explain=args.explain,
                         mode="strict" if args.strict else "explicit", include_private=args.include_private,
                         vector=False if args.no_vector else None)
-    d = res.as_dict()
+    if args.json:
+        ctx._out(args, res.as_dict())
+        return 0
+    if res.vector_fallback:
+        print(f"bellek: {res.vector_warning}. Bu sorguda yalnızca sözcüksel arama kullanıldı.", file=sys.stderr)
+    if not res.hits and not args.explain:
+        hints = {
+            "no_terms": "Aramak için bir kelime yazın.",
+            "no_candidates": "Eşleşen kayıt bulunamadı. Başka bir kelime deneyin.",
+            "below_threshold": "Yakın bir eşleşme bulunamadı. Konuyu biraz daha açık yazın.",
+            "budget": ("Kayıtları görmek için --limit değerini en az 1 yapın."
+                       if args.limit is not None and args.limit <= 0 else "Eşleşen kayıtlar çıktı sınırına sığmadı."),
+        }
+        print(hints.get(res.reason, "Eşleşen kayıt bulunamadı."))
+        return 0
     labels = {}
-    if res.hits and not (args.explain or args.json) and inject.short_ids_enabled(root):
+    if res.hits and not args.explain and inject.short_ids_enabled(root):
         from .. import kisaid
         conn = index.connect(root)
         try:
@@ -70,12 +84,10 @@ def cmd_recall(args) -> int:
             conn.close()
     txt = "\n".join(h.render(labels.get(h.id)) for h in res.hits) or f"(boş: {res.reason})"
     txt += f"\n\naday {res.candidates} · dönen {res.returned} · bütçe dışı {res.omitted_budget} · eşik altı {res.omitted_threshold}"
-    if res.vector_fallback and not args.json:
-        print(f"bellek: {res.vector_warning}. Bu sorguda yalnızca sözcüksel arama kullanıldı.", file=sys.stderr)
     if args.explain:
         txt += f" · vektör {res.vector_status}"
         txt += "\n" + json.dumps([h.explain | {"id": h.id} for h in res.hits], ensure_ascii=False, indent=2)
-    ctx._out(args, d, txt)
+    print(txt)
     return 0
 
 
