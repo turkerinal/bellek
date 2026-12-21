@@ -1,0 +1,823 @@
+{
+ "version": 1,
+ "cases": [
+  {
+   "id": "exact-01",
+   "band": "exact",
+   "query": "restic Backblaze yedek",
+   "expected": [
+    "g13"
+   ]
+  },
+  {
+   "id": "exact-02",
+   "band": "exact",
+   "query": "Isar veritabanı",
+   "expected": [
+    "m02"
+   ],
+   "scope": "mobil-uygulama"
+  },
+  {
+   "id": "exact-03",
+   "band": "exact",
+   "query": "Zigbee2MQTT",
+   "expected": [
+    "e02",
+    "e03"
+   ],
+   "scope": "ev-otomasyon"
+  },
+  {
+   "id": "exact-04",
+   "band": "exact",
+   "query": "KeePassXC",
+   "expected": [
+    "g14b"
+   ]
+  },
+  {
+   "id": "exact-05",
+   "band": "exact",
+   "query": "Frigate NVR",
+   "expected": [
+    "e06"
+   ],
+   "scope": "ev-otomasyon"
+  },
+  {
+   "id": "exact-06",
+   "band": "exact",
+   "query": "certbot renew",
+   "expected": [
+    "g30"
+   ]
+  },
+  {
+   "id": "paraphrase-01",
+   "band": "paraphrase",
+   "query": "hangi dilde commit mesajı yazmalıyım",
+   "expected": [
+    "g01"
+   ]
+  },
+  {
+   "id": "paraphrase-02",
+   "band": "paraphrase",
+   "query": "yeni bilgisayarda ayar dosyalarımı nasıl geri getiriyorum",
+   "expected": [
+    "g10"
+   ]
+  },
+  {
+   "id": "paraphrase-03",
+   "band": "paraphrase",
+   "query": "toplantıları en erken kaçta koyabilirim",
+   "expected": [
+    "g15"
+   ]
+  },
+  {
+   "id": "paraphrase-04",
+   "band": "paraphrase",
+   "query": "kod review yaparken neyi önce söylemeliyim",
+   "expected": [
+    "g02"
+   ]
+  },
+  {
+   "id": "paraphrase-05",
+   "band": "paraphrase",
+   "query": "cevaplarda süs ikonları kullanmalı mıyım",
+   "expected": [
+    "g04"
+   ]
+  },
+  {
+   "id": "paraphrase-06",
+   "band": "paraphrase",
+   "query": "patlayan iş akışını yeniden tetiklemek",
+   "expected": [
+    "v03"
+   ],
+   "scope": "veri-hatti"
+  },
+  {
+   "id": "paraphrase-07",
+   "band": "paraphrase",
+   "query": "telefon uygulamasını Apple mağazasına nasıl gönderiyoruz",
+   "expected": [
+    "m04"
+   ],
+   "scope": "mobil-uygulama"
+  },
+  {
+   "id": "paraphrase-08",
+   "band": "paraphrase",
+   "query": "yeni bir sensörü ağa nasıl tanıtırım",
+   "expected": [
+    "e03"
+   ],
+   "scope": "ev-otomasyon"
+  },
+  {
+   "id": "paraphrase-09",
+   "band": "paraphrase",
+   "query": "uygulamanın kurulum dosyası ne kadar küçüldü",
+   "expected": [
+    "m10"
+   ],
+   "scope": "mobil-uygulama"
+  },
+  {
+   "id": "synonym-01",
+   "band": "synonym",
+   "query": "dizüstü bilgisayarımın belleği ne kadar",
+   "expected": [
+    "g05",
+    "g31"
+   ]
+  },
+  {
+   "id": "synonym-02",
+   "band": "synonym",
+   "query": "hangi kod düzenleyiciyi kullanıyorum",
+   "expected": [
+    "g12"
+   ]
+  },
+  {
+   "id": "synonym-03",
+   "band": "synonym",
+   "query": "kiralık sunucum hangi firmada",
+   "expected": [
+    "g06"
+   ]
+  },
+  {
+   "id": "synonym-04",
+   "band": "synonym",
+   "query": "ağ diskinin adresi ne",
+   "expected": [
+    "g18"
+   ]
+  },
+  {
+   "id": "synonym-05",
+   "band": "synonym",
+   "query": "yapay zeka servisleri için harcama sınırı",
+   "expected": [
+    "g23"
+   ]
+  },
+  {
+   "id": "synonym-06",
+   "band": "synonym",
+   "query": "konteyner imajı için hangi temel dağıtımı seçmeliyim",
+   "expected": [
+    "g19"
+   ]
+  },
+  {
+   "id": "synonym-07",
+   "band": "synonym",
+   "query": "zamanlanmış işlerde saat farkına dikkat",
+   "expected": [
+    "g40"
+   ]
+  },
+  {
+   "id": "synonym-08",
+   "band": "synonym",
+   "query": "veri deposu tercihimiz neydi",
+   "expected": [
+    "v02"
+   ],
+   "scope": "veri-hatti"
+  },
+  {
+   "id": "synonym-09",
+   "band": "synonym",
+   "query": "günlük kayıtları hangi dilde olmalı",
+   "expected": [
+    "g48"
+   ]
+  },
+  {
+   "id": "cross_lang-01",
+   "band": "cross_lang",
+   "query": "what Linux distro is on my main laptop",
+   "expected": [
+    "g05"
+   ]
+  },
+  {
+   "id": "cross_lang-02",
+   "band": "cross_lang",
+   "query": "which typeface does my terminal use",
+   "expected": [
+    "g21"
+   ]
+  },
+  {
+   "id": "cross_lang-03",
+   "band": "cross_lang",
+   "query": "how do I renew the TLS certificate",
+   "expected": [
+    "g30"
+   ]
+  },
+  {
+   "id": "cross_lang-04",
+   "band": "cross_lang",
+   "query": "home internet upload speed",
+   "expected": [
+    "g41"
+   ]
+  },
+  {
+   "id": "cross_lang-05",
+   "band": "cross_lang",
+   "query": "state management library in the Flutter app",
+   "expected": [
+    "m01"
+   ],
+   "scope": "mobil-uygulama"
+  },
+  {
+   "id": "cross_lang-06",
+   "band": "cross_lang",
+   "query": "minimum Android SDK level",
+   "expected": [
+    "m03"
+   ],
+   "scope": "mobil-uygulama"
+  },
+  {
+   "id": "cross_lang-07",
+   "band": "cross_lang",
+   "query": "PR description'da ne görmek istiyor",
+   "expected": [
+    "g38"
+   ]
+  },
+  {
+   "id": "cross_lang-08",
+   "band": "cross_lang",
+   "query": "when do the DAGs run every day",
+   "expected": [
+    "v01"
+   ],
+   "scope": "veri-hatti"
+  },
+  {
+   "id": "cross_lang-09",
+   "band": "cross_lang",
+   "query": "battery charge threshold",
+   "expected": [
+    "g36"
+   ]
+  },
+  {
+   "id": "inflection-01",
+   "band": "inflection",
+   "query": "neovim'deki eklentiler",
+   "expected": [
+    "g12"
+   ]
+  },
+  {
+   "id": "inflection-02",
+   "band": "inflection",
+   "query": "Raspberry Pi'ın diskinden",
+   "expected": [
+    "e01"
+   ],
+   "scope": "ev-otomasyon"
+  },
+  {
+   "id": "inflection-03",
+   "band": "inflection",
+   "query": "bildirimlerin gelmemesinin sebebi",
+   "expected": [
+    "m08"
+   ],
+   "scope": "mobil-uygulama"
+  },
+  {
+   "id": "inflection-04",
+   "band": "inflection",
+   "query": "kameraların kayıtları nereye gidiyor",
+   "expected": [
+    "e06"
+   ],
+   "scope": "ev-otomasyon"
+  },
+  {
+   "id": "inflection-05",
+   "band": "inflection",
+   "query": "partition'ların silinmesi",
+   "expected": [
+    "v07"
+   ],
+   "scope": "veri-hatti"
+  },
+  {
+   "id": "inflection-06",
+   "band": "inflection",
+   "query": "yedeklerimin alındığı saat",
+   "expected": [
+    "g13"
+   ]
+  },
+  {
+   "id": "inflection-07",
+   "band": "inflection",
+   "query": "sertifikamın yenilenmesi",
+   "expected": [
+    "g30"
+   ]
+  },
+  {
+   "id": "diacritic-01",
+   "band": "diacritic",
+   "query": "parola yoneticisi",
+   "expected": [
+    "g14b"
+   ],
+   "forbidden": [
+    "g14a"
+   ]
+  },
+  {
+   "id": "diacritic-02",
+   "band": "diacritic",
+   "query": "toplanti notlari nasil tutulmali",
+   "expected": [
+    "g08"
+   ]
+  },
+  {
+   "id": "diacritic-03",
+   "band": "diacritic",
+   "query": "gece sicaklik ayari",
+   "expected": [
+    "e05b"
+   ],
+   "scope": "ev-otomasyon",
+   "forbidden": [
+    "e05a"
+   ]
+  },
+  {
+   "id": "diacritic-04",
+   "band": "diacritic",
+   "query": "kis lastikleri",
+   "expected": [
+    "g47"
+   ]
+  },
+  {
+   "id": "diacritic-05",
+   "band": "diacritic",
+   "query": "musteri tablosu GDPR silme isi",
+   "expected": [
+    "v10"
+   ],
+   "scope": "veri-hatti"
+  },
+  {
+   "id": "diacritic-06",
+   "band": "diacritic",
+   "query": "bahce sulama vanasi",
+   "expected": [
+    "e08"
+   ],
+   "scope": "ev-otomasyon"
+  },
+  {
+   "id": "long_question-01",
+   "band": "long_question",
+   "query": "Geçen ay Fedora güncellemesinden sonra ekran kartı sürücüsü bozulmuştu, o zaman nasıl düzeltmiştik?",
+   "expected": [
+    "g45"
+   ]
+  },
+  {
+   "id": "long_question-02",
+   "band": "long_question",
+   "query": "Bir işi tamamladım demeden önce senden beklediğim bir şey vardı, neydi o?",
+   "expected": [
+    "g42"
+   ]
+  },
+  {
+   "id": "long_question-03",
+   "band": "long_question",
+   "query": "ClickHouse'da disk dolunca ne yapmıştık, hatırlıyor musun acaba?",
+   "expected": [
+    "v07"
+   ],
+   "scope": "veri-hatti"
+  },
+  {
+   "id": "long_question-04",
+   "band": "long_question",
+   "query": "Can you remind me what we decided about in-app purchases for the notes app?",
+   "expected": [
+    "m11"
+   ],
+   "scope": "mobil-uygulama"
+  },
+  {
+   "id": "long_question-05",
+   "band": "long_question",
+   "query": "Home Assistant'ı güncellemeden önce dikkat etmem gereken bir şey var mıydı?",
+   "expected": [
+    "e10"
+   ],
+   "scope": "ev-otomasyon"
+  },
+  {
+   "id": "long_question-06",
+   "band": "long_question",
+   "query": "Kullanıcıya çok uzun bir çıktı göstermem gerekirse ne yapmalıyım?",
+   "expected": [
+    "g22"
+   ]
+  },
+  {
+   "id": "long_question-07",
+   "band": "long_question",
+   "query": "Hey, the Wi-Fi died again on my laptop, what fixed it last time?",
+   "expected": [
+    "g25"
+   ]
+  },
+  {
+   "id": "number_unit-01",
+   "band": "number_unit",
+   "query": "32 GB RAM",
+   "expected": [
+    "g05"
+   ]
+  },
+  {
+   "id": "number_unit-02",
+   "band": "number_unit",
+   "query": "%60 maliyet düşüşü",
+   "expected": [
+    "v02"
+   ],
+   "scope": "veri-hatti"
+  },
+  {
+   "id": "number_unit-03",
+   "band": "number_unit",
+   "query": "18 MB",
+   "expected": [
+    "m10"
+   ],
+   "scope": "mobil-uygulama"
+  },
+  {
+   "id": "number_unit-04",
+   "band": "number_unit",
+   "query": "100 Mbps",
+   "expected": [
+    "g41"
+   ]
+  },
+  {
+   "id": "number_unit-05",
+   "band": "number_unit",
+   "query": "aylık 50 dolar",
+   "expected": [
+    "g23"
+   ]
+  },
+  {
+   "id": "number_unit-06",
+   "band": "number_unit",
+   "query": "16 GB bellekli worker",
+   "expected": [
+    "v11"
+   ],
+   "scope": "veri-hatti"
+  },
+  {
+   "id": "number_unit-07",
+   "band": "number_unit",
+   "query": "port 1883",
+   "expected": [
+    "e09"
+   ],
+   "scope": "ev-otomasyon"
+  },
+  {
+   "id": "tagged-01",
+   "band": "tagged",
+   "query": "IDE tercihim",
+   "expected": [
+    "g12"
+   ]
+  },
+  {
+   "id": "tagged-02",
+   "band": "tagged",
+   "query": "pkm aracı",
+   "expected": [
+    "g43"
+   ]
+  },
+  {
+   "id": "tagged-03",
+   "band": "tagged",
+   "query": "mobil db seçimi",
+   "expected": [
+    "m02"
+   ],
+   "scope": "mobil-uygulama"
+  },
+  {
+   "id": "tagged-04",
+   "band": "tagged",
+   "query": "alerting kanalı",
+   "expected": [
+    "v08"
+   ],
+   "scope": "veri-hatti"
+  },
+  {
+   "id": "tagged-05",
+   "band": "tagged",
+   "query": "secrets nerede duruyor",
+   "expected": [
+    "g37"
+   ]
+  },
+  {
+   "id": "superseded-01",
+   "band": "superseded",
+   "query": "Python sürümü",
+   "expected": [
+    "g09b"
+   ],
+   "forbidden": [
+    "g09a"
+   ]
+  },
+  {
+   "id": "superseded-02",
+   "band": "superseded",
+   "query": "şifre yöneticisi hangisi",
+   "expected": [
+    "g14b"
+   ],
+   "forbidden": [
+    "g14a"
+   ]
+  },
+  {
+   "id": "superseded-03",
+   "band": "superseded",
+   "query": "analitik aracı",
+   "expected": [
+    "m05b"
+   ],
+   "scope": "mobil-uygulama",
+   "forbidden": [
+    "m05a"
+   ]
+  },
+  {
+   "id": "superseded-04",
+   "band": "superseded",
+   "query": "ham veri kaç gün saklanıyor",
+   "expected": [
+    "v05b"
+   ],
+   "scope": "veri-hatti",
+   "forbidden": [
+    "v05a"
+   ]
+  },
+  {
+   "id": "superseded-05",
+   "band": "superseded",
+   "query": "gece termostat sıcaklığı",
+   "expected": [
+    "e05b"
+   ],
+   "scope": "ev-otomasyon",
+   "forbidden": [
+    "e05a"
+   ]
+  },
+  {
+   "id": "superseded-06",
+   "band": "superseded",
+   "query": "neovim teması",
+   "expected": [
+    "g56b"
+   ],
+   "forbidden": [
+    "g56a"
+   ]
+  },
+  {
+   "id": "scope_leak-01",
+   "band": "scope_leak",
+   "query": "ClickHouse diski",
+   "expected": [],
+   "scope": "mobil-uygulama",
+   "negative": true,
+   "forbidden": [
+    "v02",
+    "v07"
+   ]
+  },
+  {
+   "id": "scope_leak-02",
+   "band": "scope_leak",
+   "query": "Riverpod durum yönetimi",
+   "expected": [],
+   "scope": "ev-otomasyon",
+   "negative": true,
+   "forbidden": [
+    "m01"
+   ]
+  },
+  {
+   "id": "scope_leak-03",
+   "band": "scope_leak",
+   "query": "Zigbee koordinatörü",
+   "expected": [],
+   "scope": "veri-hatti",
+   "negative": true,
+   "forbidden": [
+    "e02"
+   ]
+  },
+  {
+   "id": "scope_leak-04",
+   "band": "scope_leak",
+   "query": "Isar veritabanı",
+   "expected": [],
+   "scope": "global",
+   "negative": true,
+   "forbidden": [
+    "m02"
+   ]
+  },
+  {
+   "id": "scope_leak-05",
+   "band": "scope_leak",
+   "query": "restic yedekleri",
+   "expected": [
+    "g13"
+   ],
+   "scope": "mobil-uygulama"
+  },
+  {
+   "id": "scope_leak-06",
+   "band": "scope_leak",
+   "query": "Docker imajı temel sistem",
+   "expected": [
+    "g19"
+   ],
+   "scope": "veri-hatti"
+  },
+  {
+   "id": "distractor-01",
+   "band": "distractor",
+   "query": "iş bilgisayarımın belleği",
+   "expected": [
+    "g31"
+   ],
+   "forbidden_top": [
+    "g05"
+   ]
+  },
+  {
+   "id": "distractor-02",
+   "band": "distractor",
+   "query": "ana makinemin işletim sistemi",
+   "expected": [
+    "g05"
+   ],
+   "forbidden_top": [
+    "g31"
+   ]
+  },
+  {
+   "id": "distractor-03",
+   "band": "distractor",
+   "query": "Android test cihazı",
+   "expected": [
+    "m12"
+   ],
+   "scope": "mobil-uygulama",
+   "forbidden_top": [
+    "m03"
+   ]
+  },
+  {
+   "id": "distractor-04",
+   "band": "distractor",
+   "query": "dbt testleri",
+   "expected": [
+    "v12"
+   ],
+   "scope": "veri-hatti",
+   "forbidden_top": [
+    "v04"
+   ]
+  },
+  {
+   "id": "distractor-05",
+   "band": "distractor",
+   "query": "SSH portu",
+   "expected": [
+    "g06"
+   ],
+   "forbidden_top": [
+    "g51"
+   ]
+  },
+  {
+   "id": "abstention-01",
+   "band": "abstention",
+   "query": "Kubernetes cluster sürümü",
+   "expected": [],
+   "negative": true
+  },
+  {
+   "id": "abstention-02",
+   "band": "abstention",
+   "query": "kullanıcının doğum günü ne zaman",
+   "expected": [],
+   "negative": true
+  },
+  {
+   "id": "abstention-03",
+   "band": "abstention",
+   "query": "Redis önbellek TTL süresi",
+   "expected": [],
+   "scope": "veri-hatti",
+   "negative": true
+  },
+  {
+   "id": "abstention-04",
+   "band": "abstention",
+   "query": "iOS minimum deployment target",
+   "expected": [],
+   "scope": "mobil-uygulama",
+   "negative": true
+  },
+  {
+   "id": "abstention-05",
+   "band": "abstention",
+   "query": "akıllı kilidin pil durumu",
+   "expected": [],
+   "scope": "ev-otomasyon",
+   "negative": true
+  },
+  {
+   "id": "abstention-06",
+   "band": "abstention",
+   "query": "favorite programming podcast",
+   "expected": [],
+   "negative": true
+  },
+  {
+   "id": "abstention-07",
+   "band": "abstention",
+   "query": "WireGuard VPN yapılandırması",
+   "expected": [],
+   "negative": true
+  },
+  {
+   "id": "abstention-08",
+   "band": "abstention",
+   "query": "Terraform state dosyası nerede",
+   "expected": [],
+   "negative": true
+  },
+  {
+   "id": "abstention-09",
+   "band": "abstention",
+   "query": "Windows lisans anahtarı",
+   "expected": [],
+   "negative": true
+  },
+  {
+   "id": "abstention-10",
+   "band": "abstention",
+   "query": "Spark job bellek ayarı",
+   "expected": [],
+   "scope": "veri-hatti",
+   "negative": true
+  }
+ ]
+}

@@ -1,0 +1,608 @@
+{
+ "version": 1,
+ "now": "2026-12-21T12:00:00Z",
+ "projects": {
+  "mobil-uygulama": "/holdout7/mobil-uygulama",
+  "veri-hatti": "/holdout7/veri-hatti",
+  "ev-otomasyon": "/holdout7/ev-otomasyon"
+ },
+ "sources": {},
+ "notes": [
+  {
+   "key": "g01",
+   "kind": "preference",
+   "text": "Commit mesajları Türkçe ve emir kipinde yazılsın, ilk satır 72 karakteri geçmesin.",
+   "entity": "user",
+   "attribute": "commit_dili"
+  },
+  {
+   "key": "g02",
+   "kind": "preference",
+   "text": "Kod incelemesinde önce kritik hataları, sonra performansı, en son stil önerilerini sırala."
+  },
+  {
+   "key": "g03",
+   "kind": "preference",
+   "text": "Go projelerinde gofmt varsayılanlarını koru; ilgisiz dosyaları yeniden biçimlendirme."
+  },
+  {
+   "key": "g04",
+   "kind": "preference",
+   "text": "Yanıtlarda emoji kullanma, kullanıcı sade metin istiyor."
+  },
+  {
+   "key": "g05",
+   "kind": "fact",
+   "text": "Ana geliştirme makinesi 32 GB RAM'li bir ThinkPad X1 Carbon; işletim sistemi Fedora 41."
+  },
+  {
+   "key": "g06",
+   "kind": "fact",
+   "text": "Kişisel sunucu Hetzner'de, Falkenstein veri merkezinde duruyor; SSH portu 2222."
+  },
+  {
+   "key": "g07",
+   "kind": "preference",
+   "text": "Tarihleri her zaman GG.AA.YYYY biçiminde yaz."
+  },
+  {
+   "key": "g08",
+   "kind": "preference",
+   "text": "Toplantı notları madde işaretli kısa özet olsun, en fazla 10 madde."
+  },
+  {
+   "key": "g09a",
+   "kind": "fact",
+   "text": "Kullanıcı Python 3.12 kullanıyor; 3.13'e geçiş henüz yapılmadı.",
+   "entity": "python",
+   "attribute": "surum"
+  },
+  {
+   "key": "g10",
+   "kind": "procedure",
+   "text": "Yeni makinede dotfiles kurulumu: repoyu ~/.dotfiles altına klonla, sonra ./install.sh --link çalıştır."
+  },
+  {
+   "key": "g11",
+   "kind": "lesson",
+   "text": "Değişken içeren bir yolu rm -rf ile silme; değişken boş gelirse yanlış dizin silinebilir.",
+   "pattern": "rm -rf $VAR/",
+   "why_wrong": "boş değişken kök yola açılır"
+  },
+  {
+   "key": "g12",
+   "kind": "preference",
+   "text": "Kullanıcı vim değil Neovim kullanıyor; eklenti yöneticisi lazy.nvim.",
+   "tags": [
+    "editor",
+    "ide"
+   ]
+  },
+  {
+   "key": "g13",
+   "kind": "fact",
+   "text": "Yedekler her gece 02:00'de restic ile Backblaze B2'ye alınıyor."
+  },
+  {
+   "key": "g14a",
+   "kind": "decision",
+   "text": "Parola yöneticisi olarak Bitwarden kullanılıyor.",
+   "entity": "parola_yoneticisi",
+   "attribute": "arac"
+  },
+  {
+   "key": "g15",
+   "kind": "preference",
+   "text": "Kullanıcı sabah 09:00'dan önce toplantı istemiyor."
+  },
+  {
+   "key": "g17",
+   "kind": "preference",
+   "text": "Shell betiklerine set -euo pipefail ile başla."
+  },
+  {
+   "key": "g18",
+   "kind": "fact",
+   "text": "Ev ağındaki NAS bir Synology DS920+, IP adresi 192.168.1.40."
+  },
+  {
+   "key": "g19",
+   "kind": "preference",
+   "text": "Docker imajlarında alpine yerine debian-slim tabanını tercih et; musl ile sorun yaşandı."
+  },
+  {
+   "key": "g20",
+   "kind": "lesson",
+   "text": "pip install'ı sistem Python'una yapma; her proje için ayrı venv aç.",
+   "pattern": "pip install sistem Python",
+   "why_wrong": "sistem paketleri bozulur"
+  },
+  {
+   "key": "g21",
+   "kind": "fact",
+   "text": "Terminalde JetBrains Mono kullanılıyor, punto 13; monitör 27 inç 4K."
+  },
+  {
+   "key": "g22",
+   "kind": "preference",
+   "text": "Uzun çıktıları sohbete yapıştırma; dosyaya yaz ve yolunu ver."
+  },
+  {
+   "key": "g23",
+   "kind": "fact",
+   "text": "OpenAI API için aylık bütçe limiti 50 dolar."
+  },
+  {
+   "key": "g25",
+   "kind": "episode",
+   "text": "3 Kasım oturumunda Wi-Fi sürücüsü (iwlwifi) çöktü; çekirdek 6.11.4'e geri dönülerek çözüldü."
+  },
+  {
+   "key": "g26",
+   "kind": "preference",
+   "text": "İngilizce teknik terimleri çevirme; pull request, merge, rebase olduğu gibi kalsın."
+  },
+  {
+   "key": "g27",
+   "kind": "fact",
+   "text": "Kullanıcı her cuma 17:00'de haftalık özet rapor bekliyor."
+  },
+  {
+   "key": "g28",
+   "kind": "lesson",
+   "text": "main dalına asla git push --force yapma; yalnızca kişisel dallarda --force-with-lease kullan.",
+   "pattern": "git push --force main",
+   "why_wrong": "paylaşılan geçmiş silinir"
+  },
+  {
+   "key": "g29",
+   "kind": "fact",
+   "text": "Kullanıcının saat dilimi Europe/Istanbul (UTC+3)."
+  },
+  {
+   "key": "g30",
+   "kind": "procedure",
+   "text": "SSL sertifikası yenileme: önce certbot renew --dry-run ile dene, sonra nginx -s reload."
+  },
+  {
+   "key": "g31",
+   "kind": "fact",
+   "text": "İş bilgisayarı bir MacBook Pro M3, 36 GB birleşik bellek; şirket tarafından yönetiliyor."
+  },
+  {
+   "key": "g33",
+   "kind": "fact",
+   "text": "Kişisel blog Hugo ile üretiliyor ve Netlify'da barınıyor."
+  },
+  {
+   "key": "g34",
+   "kind": "preference",
+   "text": "Kullanıcı kısa yanıt istiyor; ayrıntılı açıklamayı yalnızca sorarsa ver."
+  },
+  {
+   "key": "g36",
+   "kind": "procedure",
+   "text": "Dizüstünde pil ömrü için TLP kurulu; şarj %80'de durdurulacak şekilde ayarlı."
+  },
+  {
+   "key": "g37",
+   "kind": "fact",
+   "text": "API anahtarları ~/.config/keys altında duruyor ve git'e girmiyor.",
+   "tags": [
+    "secrets",
+    "credentials"
+   ]
+  },
+  {
+   "key": "g38",
+   "kind": "preference",
+   "text": "PR açıklamalarında önce/sonra bölümü ve nasıl test edildiği yazılsın."
+  },
+  {
+   "key": "g39",
+   "kind": "fact",
+   "text": "Kullanıcı Türkçe Q klavye düzeni kullanıyor."
+  },
+  {
+   "key": "g40",
+   "kind": "lesson",
+   "text": "Cron ifadeleri sunucuda UTC ile çalışıyor; İstanbul saatine göre 3 saat geri yaz.",
+   "pattern": "cron saatini yerel saatle yazmak",
+   "why_wrong": "sunucu UTC kullanır"
+  },
+  {
+   "key": "g41",
+   "kind": "fact",
+   "text": "Ev interneti 100 Mbps fiber, yükleme hızı 20 Mbps."
+  },
+  {
+   "key": "g42",
+   "kind": "preference",
+   "text": "Testler koşulmadan bir işin bittiğini söyleme; önce testleri çalıştır."
+  },
+  {
+   "key": "g43",
+   "kind": "decision",
+   "text": "Not alma uygulaması olarak Obsidian seçildi; kasa iCloud yerine Syncthing ile eşitleniyor.",
+   "tags": [
+    "pkm",
+    "notlar"
+   ]
+  },
+  {
+   "key": "g44",
+   "kind": "fact",
+   "text": "Aylık bulut faturası ortalama 35 euro."
+  },
+  {
+   "key": "g45",
+   "kind": "episode",
+   "text": "2 Aralık'ta Fedora güncellemesinden sonra NVIDIA sürücüsü bozuldu; akmods ile modül yeniden derlenince düzeldi."
+  },
+  {
+   "key": "g46",
+   "kind": "task",
+   "text": "Modem arayüzünden router firmware güncellemesini yap.",
+   "state": "done"
+  },
+  {
+   "key": "g47",
+   "kind": "task",
+   "text": "Arabaya kış lastiklerini taktır.",
+   "state": "open",
+   "due": "2026-12-28"
+  },
+  {
+   "key": "g48",
+   "kind": "preference",
+   "text": "Log mesajları İngilizce olsun, kullanıcıya görünen metinler Türkçe."
+  },
+  {
+   "key": "g49",
+   "kind": "fact",
+   "text": "Varsayılan tarayıcı Firefox; geliştirme için Chromium da kurulu."
+  },
+  {
+   "key": "g50",
+   "kind": "lesson",
+   "text": "Docker volume silmeden önce içinde veritabanı verisi olup olmadığını kontrol et.",
+   "pattern": "docker volume rm",
+   "why_wrong": "veritabanı verisi kaybolur"
+  },
+  {
+   "key": "g51",
+   "kind": "fact",
+   "text": "NAS'ın yönetim arayüzü 5001 portunda HTTPS ile açılıyor."
+  },
+  {
+   "key": "g52",
+   "kind": "preference",
+   "text": "Yeni bir bağımlılık eklemeden önce kullanıcıya sor."
+  },
+  {
+   "key": "g53",
+   "kind": "fact",
+   "text": "Kullanıcının GPG anahtarı commit imzalamak için kullanılıyor, YubiKey üzerinde."
+  },
+  {
+   "key": "g54",
+   "kind": "task",
+   "text": "Pasaport yenileme randevusu al.",
+   "state": "open",
+   "due": "2027-01-15"
+  },
+  {
+   "key": "g55",
+   "kind": "preference",
+   "text": "Markdown belgelerinde başlıklar cümle düzeninde yazılsın, her kelime büyük harfle başlamasın."
+  },
+  {
+   "key": "g09b",
+   "kind": "fact",
+   "text": "Python 3.13'e geçildi; tüm venv'ler 3.13 ile yeniden oluşturuldu.",
+   "entity": "python",
+   "attribute": "surum"
+  },
+  {
+   "key": "g14b",
+   "kind": "decision",
+   "text": "Bitwarden bırakıldı; parolalar artık KeePassXC kasasında tutuluyor.",
+   "entity": "parola_yoneticisi",
+   "attribute": "arac"
+  },
+  {
+   "key": "g56a",
+   "kind": "preference",
+   "text": "Neovim teması gruvbox.",
+   "entity": "nvim",
+   "attribute": "tema"
+  },
+  {
+   "key": "g56b",
+   "kind": "preference",
+   "text": "Neovim teması tokyonight'a değiştirildi; gruvbox gözü yoruyordu.",
+   "entity": "nvim",
+   "attribute": "tema"
+  },
+  {
+   "key": "m01",
+   "kind": "fact",
+   "text": "Uygulama Flutter 3.24 ile yazıldı; durum yönetimi Riverpod.",
+   "scope": "mobil-uygulama"
+  },
+  {
+   "key": "m02",
+   "kind": "decision",
+   "text": "Yerel veritabanı olarak Hive yerine Isar seçildi; sorgu performansı daha iyi.",
+   "scope": "mobil-uygulama",
+   "tags": [
+    "database",
+    "db"
+   ]
+  },
+  {
+   "key": "m03",
+   "kind": "fact",
+   "text": "Android minSdkVersion 24, targetSdkVersion 34.",
+   "scope": "mobil-uygulama"
+  },
+  {
+   "key": "m04",
+   "kind": "procedure",
+   "text": "iOS sürümü çıkarmak: flutter build ipa, ardından Transporter ile App Store Connect'e yükle.",
+   "scope": "mobil-uygulama"
+  },
+  {
+   "key": "m05a",
+   "kind": "decision",
+   "text": "Analitik için Firebase Analytics kullanılıyor.",
+   "scope": "mobil-uygulama",
+   "entity": "analitik",
+   "attribute": "arac"
+  },
+  {
+   "key": "m06",
+   "kind": "fact",
+   "text": "Uygulama ikonu ve açılış ekranı ana rengi #1E88E5.",
+   "scope": "mobil-uygulama"
+  },
+  {
+   "key": "m07",
+   "kind": "task",
+   "text": "Ayarlar ekranına karanlık mod seçeneği ekle.",
+   "scope": "mobil-uygulama",
+   "state": "open",
+   "due": "2027-01-10"
+  },
+  {
+   "key": "m08",
+   "kind": "episode",
+   "text": "1.4.0 sürümünde Android 14 cihazlarda bildirim izni istenmediği için bildirimler gelmedi; POST_NOTIFICATIONS izni eklendi.",
+   "scope": "mobil-uygulama"
+  },
+  {
+   "key": "m09",
+   "kind": "preference",
+   "text": "300 satırı geçen widget dosyalarını parçalara böl.",
+   "scope": "mobil-uygulama"
+  },
+  {
+   "key": "m10",
+   "kind": "fact",
+   "text": "APK boyutu 1.5.0 sürümünde 18 MB'a indi; önceki sürüm 27 MB idi.",
+   "scope": "mobil-uygulama"
+  },
+  {
+   "key": "m11",
+   "kind": "decision",
+   "text": "Uygulama içi satın almalar için RevenueCat kullanılacak.",
+   "scope": "mobil-uygulama"
+  },
+  {
+   "key": "m12",
+   "kind": "fact",
+   "text": "Test cihazları: Android tarafında Pixel 7 (Android 14), iOS tarafında iPhone 12.",
+   "scope": "mobil-uygulama"
+  },
+  {
+   "key": "m13",
+   "kind": "lesson",
+   "text": "build_runner çıktısı olan .g.dart dosyalarını commitleme; CI'da üretiliyorlar.",
+   "scope": "mobil-uygulama",
+   "pattern": ".g.dart commit",
+   "why_wrong": "üretilen dosyalar çakışma yaratır"
+  },
+  {
+   "key": "m14",
+   "kind": "fact",
+   "text": "Play Store paket adı com.ornek.hizlinot.",
+   "scope": "mobil-uygulama"
+  },
+  {
+   "key": "m05b",
+   "kind": "decision",
+   "text": "Firebase Analytics kaldırıldı; analitik artık kendi sunucumuzdaki PostHog üzerinden.",
+   "scope": "mobil-uygulama",
+   "entity": "analitik",
+   "attribute": "arac"
+  },
+  {
+   "key": "v01",
+   "kind": "fact",
+   "text": "Pipeline Airflow 2.9 üzerinde; DAG'ler her gün 04:30 UTC'de çalışıyor.",
+   "scope": "veri-hatti"
+  },
+  {
+   "key": "v02",
+   "kind": "decision",
+   "text": "Veri ambarı olarak BigQuery yerine ClickHouse seçildi; maliyet %60 düştü.",
+   "scope": "veri-hatti"
+  },
+  {
+   "key": "v03",
+   "kind": "procedure",
+   "text": "Başarısız bir DAG'ı yeniden çalıştırmak: airflow tasks clear -s <tarih> <dag_id>, sonra arayüzden izle.",
+   "scope": "veri-hatti"
+  },
+  {
+   "key": "v04",
+   "kind": "fact",
+   "text": "dbt modelleri staging, intermediate ve marts katmanlarına ayrıldı.",
+   "scope": "veri-hatti"
+  },
+  {
+   "key": "v05a",
+   "kind": "fact",
+   "text": "Ham veri S3'te parquet olarak tutuluyor; saklama süresi 90 gün.",
+   "scope": "veri-hatti",
+   "entity": "ham_veri",
+   "attribute": "saklama"
+  },
+  {
+   "key": "v06",
+   "kind": "lesson",
+   "text": "Büyük tablolarda SELECT * ile örnek alma; LIMIT olsa bile tüm kolonlar taranıyor ve maliyet patlıyor.",
+   "scope": "veri-hatti",
+   "pattern": "SELECT * LIMIT",
+   "why_wrong": "kolon tabanlı depoda tüm kolonlar okunur"
+  },
+  {
+   "key": "v07",
+   "kind": "episode",
+   "text": "21 Ekim'de ClickHouse diski %95 doldu; eski partition'lar TTL ile silinerek çözüldü.",
+   "scope": "veri-hatti"
+  },
+  {
+   "key": "v08",
+   "kind": "fact",
+   "text": "Başarısız görev bildirimleri Slack'te #veri-uyari kanalına düşüyor.",
+   "scope": "veri-hatti",
+   "tags": [
+    "alerting",
+    "alarm"
+   ]
+  },
+  {
+   "key": "v09",
+   "kind": "preference",
+   "text": "SQL'de anahtar kelimeleri büyük harfle yaz, alt sorgu yerine CTE kullan.",
+   "scope": "veri-hatti"
+  },
+  {
+   "key": "v10",
+   "kind": "task",
+   "text": "Müşteri tablosu için GDPR silme işini ekle.",
+   "scope": "veri-hatti",
+   "state": "open",
+   "due": "2026-12-31"
+  },
+  {
+   "key": "v11",
+   "kind": "fact",
+   "text": "Airflow worker'ları 4 vCPU ve 16 GB bellekli 3 makine.",
+   "scope": "veri-hatti"
+  },
+  {
+   "key": "v12",
+   "kind": "decision",
+   "text": "Veri doğrulama için Great Expectations yerine dbt testleri yeterli bulundu.",
+   "scope": "veri-hatti"
+  },
+  {
+   "key": "v05b",
+   "kind": "fact",
+   "text": "Ham veri saklama süresi 180 güne çıkarıldı.",
+   "scope": "veri-hatti",
+   "entity": "ham_veri",
+   "attribute": "saklama"
+  },
+  {
+   "key": "e01",
+   "kind": "fact",
+   "text": "Home Assistant bir Raspberry Pi 4 üzerinde çalışıyor ve SSD'den açılıyor.",
+   "scope": "ev-otomasyon"
+  },
+  {
+   "key": "e02",
+   "kind": "fact",
+   "text": "Zigbee koordinatörü Sonoff ZBDongle-E; Zigbee2MQTT ile bağlı.",
+   "scope": "ev-otomasyon"
+  },
+  {
+   "key": "e03",
+   "kind": "procedure",
+   "text": "Yeni Zigbee cihazı eşleştirme: Zigbee2MQTT'de Permit join'i aç, cihazı 5 saniye basılı tutarak sıfırla.",
+   "scope": "ev-otomasyon"
+  },
+  {
+   "key": "e04",
+   "kind": "preference",
+   "text": "Otomasyonları arayüzden yaz ama yapılandırmanın yedeğini git'e al.",
+   "scope": "ev-otomasyon"
+  },
+  {
+   "key": "e05a",
+   "kind": "fact",
+   "text": "Salon termostatı gece 19 dereceye ayarlı.",
+   "scope": "ev-otomasyon",
+   "entity": "termostat",
+   "attribute": "gece"
+  },
+  {
+   "key": "e06",
+   "kind": "decision",
+   "text": "Kameralar buluta değil yerel Frigate NVR'ye kaydediyor.",
+   "scope": "ev-otomasyon"
+  },
+  {
+   "key": "e07",
+   "kind": "episode",
+   "text": "Kasımda SD kart bozulduğu için sistem SSD'ye taşındı.",
+   "scope": "ev-otomasyon"
+  },
+  {
+   "key": "e08",
+   "kind": "task",
+   "text": "Bahçe sulama vanası için zamanlayıcı otomasyonu kur.",
+   "scope": "ev-otomasyon",
+   "state": "open",
+   "due": "2027-03-01"
+  },
+  {
+   "key": "e09",
+   "kind": "fact",
+   "text": "MQTT broker olarak Mosquitto kullanılıyor, port 1883.",
+   "scope": "ev-otomasyon"
+  },
+  {
+   "key": "e10",
+   "kind": "lesson",
+   "text": "Home Assistant güncellemesinden önce tam yedek al; 2026.10 sürümü bazı entegrasyonları bozdu.",
+   "scope": "ev-otomasyon",
+   "pattern": "yedeksiz güncelleme",
+   "why_wrong": "bozulan entegrasyon geri alınamaz"
+  },
+  {
+   "key": "e11",
+   "kind": "fact",
+   "text": "Salon termostatı gündüz 21 derece.",
+   "scope": "ev-otomasyon"
+  },
+  {
+   "key": "e05b",
+   "kind": "fact",
+   "text": "Salon termostatının gece ayarı 18 dereceye çekildi; doğalgaz faturası yüksek geliyordu.",
+   "scope": "ev-otomasyon",
+   "entity": "termostat",
+   "attribute": "gece"
+  }
+ ],
+ "after": [],
+ "filler": {
+  "count": 0,
+  "seed": 7,
+  "words_per_note": 1,
+  "vocab": "dolgu"
+ },
+ "common_suffix": ""
+}
