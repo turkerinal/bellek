@@ -6,6 +6,7 @@ import re
 
 from .. import constants as C
 from .. import textnorm
+from .results import Hit
 
 
 def confidence(source_type: str, source_status: str) -> float:
@@ -90,3 +91,36 @@ def best_block(body: str, text: str, qterms: list[str]) -> tuple[str, str, float
         if score > best[2]:
             best = (heading, _clip(btxt, C.get("block_max_chars")), score)
     return best
+
+
+def narrow_series(hits: list[Hit], query: set[str], evidence: dict[str, set[str]]) -> list[Hit]:
+    """Aynı alanı farklı adlar için bildiren kısa notlarda sorulan adı koru.
+
+    Yalnız daha yukarıdaki bir kayıt aynı arama terimlerinin tümünü ve ayrıca
+    istenen adı içeriyorsa ele. Farklı kaynak durumu, kapsam ve türler ayrı kalır.
+    """
+    groups = {}
+    for hit in hits:
+        if hit.id not in evidence:
+            continue
+        words = textnorm.terms(hit.text)
+        if len(words) < 3 or not words[0].isalpha():
+            continue
+        # Aynı iki sözcükle başlayan bir alan adı. Sayılar ve kimlikler alan adı değildir.
+        field = tuple(words[1:3])
+        if not all(t.isalpha() for t in field) or not query.intersection(field):
+            continue
+        key = (hit.scope, hit.kind, hit.source_status, hit.authored_by, field)
+        groups.setdefault(key, []).append((words[0], hit.id))
+
+    hidden = set()
+    for group in groups.values():
+        if len({name for name, _ in group}) < C.get("series_min_names"):
+            continue
+        named = []
+        for name, nid in group:
+            if name in query:
+                named.append((name, evidence[nid]))
+            elif any(label not in evidence[nid] and evidence[nid] < stronger for label, stronger in named):
+                hidden.add(nid)
+    return [hit for hit in hits if hit.id not in hidden]

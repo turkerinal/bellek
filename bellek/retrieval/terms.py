@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 
-from .. import textnorm
+from .. import textnorm, yakinanlam
 
 
 _IN_CHUNK = 500  # tek IN listesindeki en çok parametre (SQLite < 3.32 varsayılan sınırı 999)
@@ -102,3 +103,78 @@ def matched_units(title: str, units: set[str]) -> set[str]:
     if not units:
         return set()
     return units.intersection(textnorm.stem(w) for w in _MEASURE.findall(textnorm.fold_tr(title)))
+
+
+# Birim adları ancak sayı yanında eşdeğer sayılır. Dönüşüm yapılmaz.
+_UNIT_GROUPS = tuple(
+    frozenset(textnorm.terms(line))
+    for line in (
+        "kilogram kilogramlık kilo kiloluk kg kilograms",
+        "kilometre kilometrelik kilometer kilometers km",
+        "metre metrelik meter meters",
+        "dakika dakikalık minute minutes",
+        "saat saatlik hour hours",
+        "koltuk koltuklu kişilik seat seats",
+    )
+)
+
+
+def unit_alternatives(terms: set[str], units: set[str]) -> dict[str, frozenset[str]]:
+    """Soru birimlerinin başka yazımları. Aynı terim iki ayrı kanıt olamaz."""
+    if not units:
+        return {}
+    out = {}
+    for group in _UNIT_GROUPS:
+        wanted = group & units & terms
+        if len(wanted) == 1:
+            out[next(iter(wanted))] = group - terms
+    return out
+
+
+@dataclass
+class Expansion:
+    terms: list[str]
+    all_terms: list[str]
+    alternatives: dict[str, list[tuple[str, ...]]]
+    phrase: tuple[tuple[str, ...], ...]
+    units: set[str]
+    unit_alts: dict[str, frozenset[str]]
+
+    def matches(self, vocab: set[str], numeric: set[str], weights: dict[str, float]) -> dict[str, tuple[str, ...]]:
+        """Her terim için en güçlü alternatifi seç. Birim karşılıkları sayı yanında olmalı."""
+        if self.phrase:
+            # İlk sözcük kayıtta zaten olabilir ("yazı tipi" / "yazı karakteri").
+            # Karşılığı eksik olan terime bağla. Bütün terimler varsa doğrudan eşleşme önceliklidir.
+            missing = next((t for t in self.terms if t not in vocab), None)
+            if missing is None:
+                return {}
+            choices = [a for a in self.phrase if all(x in vocab for x in a)]
+            if not choices:
+                return {}
+            return {missing: max(choices, key=lambda a: (max(weights[x] for x in a), a))}
+        found = {}
+        for term, alternatives in self.alternatives.items():
+            if term in vocab:
+                continue
+            choices = [a for a in alternatives if all(x in vocab for x in a)]
+            if term in self.unit_alts:
+                choices = [a for a in choices if a[0] not in self.unit_alts[term] or a[0] in numeric]
+            if choices:
+                found[term] = max(choices, key=lambda a: (max(weights[x] for x in a), a))
+        return found
+
+
+def expand_query(conn, query: str, terms: list[str]) -> Expansion:
+    """Önek tahmini bir sözlük ifadesini veya açıkça istenen birimi değiştirmesin."""
+    units = requested_units(query)
+    unit_alts = unit_alternatives(set(terms), units)
+    phrase = yakinanlam.tam_ifade(query, terms)
+    if not phrase:
+        expanded = _expand_unknown(conn, terms)
+        terms = list(dict.fromkeys(t if t in unit_alts else alt for t, alt in zip(terms, expanded, strict=True)))
+    alts = {terms[0]: list(phrase)} if phrase else yakinanlam.alternatifler(terms)
+    for term, forms in unit_alts.items():
+        alts.setdefault(term, []).extend((f,) for f in sorted(forms))
+        units.update(forms)
+    extra = (x for members in alts.values() for member in members for x in member)
+    return Expansion(terms, list(dict.fromkeys([*terms, *extra])), alts, phrase, units, unit_alts)

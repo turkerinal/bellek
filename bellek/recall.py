@@ -18,12 +18,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import constants as C
-from . import index, kisisel, schema, textnorm, vektor, yakinanlam
-from .retrieval.ranking import best_block, confidence, kind_mult, split_blocks as split_blocks, status_mult
+from . import index, kisisel, schema, textnorm, vektor
+from .retrieval.ranking import best_block, confidence, kind_mult, narrow_series, split_blocks as split_blocks, status_mult
 from .retrieval.results import Hit, RecallResult
 from .retrieval.terms import (
-    _GENISLET_TOPLU_ESIK as _GENISLET_TOPLU_ESIK, _chunks, _expand_unknown,
-    _expand_unknown_tekil as _expand_unknown_tekil, matched_units, query_parts, requested_units,
+    _GENISLET_TOPLU_ESIK as _GENISLET_TOPLU_ESIK, _chunks, _expand_unknown as _expand_unknown,
+    _expand_unknown_tekil as _expand_unknown_tekil, expand_query, matched_units, query_parts,
 )
 
 
@@ -187,12 +187,9 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
     if not qterms:
         return _Lex([], [], [], 0, "no_terms")
     subject, topic = query_parts(query)
-    units = requested_units(query)
-    qterms = list(dict.fromkeys(_expand_unknown(conn, qterms)))
-    # S-137: yakın anlam alternatifleri (kapı terim sayısını değiştirmez; eşleşme yoksa yol eskisiyle aynıdır).
-    alts = yakinanlam.alternatifler(qterms)
-    alt_terms = [t for t in dict.fromkeys(x for lst in alts.values() for a in lst for x in a) if t not in qterms]
-    all_terms = qterms + alt_terms
+    original = set(qterms)
+    expansion = expand_query(conn, query, qterms)
+    qterms, all_terms = expansion.terms, expansion.all_terms
     state = index.validity(conn, as_of)
     # Unutulan kayıt korpus sayısına da girmez: terimleri zaten indeksten silinmiştir, ama
     # df/n_docs oranları sızmasın (S-58).
@@ -244,6 +241,7 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
         return _Lex(qterms, [], [r["id"] for r in rows], deduped, "below_threshold")
     need = min(C.get("min_shared_cap"), len(disc))
     passed: list[Hit] = []
+    evidence_by_id: dict[str, set[str]] = {}
     today = now[:10]
     # S-74: aday başına ayrı sorgu yerine tek sorguyla toplu terim kümeleri.
     vsets: dict[str, set] = {r["id"]: set() for r in rows}
@@ -255,24 +253,21 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
         shared = [t for t in qterms if t in vset]
         val = {t: r_idf[t] for t in shared}
         shared_disc = [t for t in shared if t in disc]
-        syn_hit: dict[str, tuple[str, ...]] = {}
-        if alts:
-            for t in qterms:
-                if t in vset or t not in alts:
-                    continue
-                cands = [a for a in alts[t] if all(x in vset for x in a)]
-                if not cands:
-                    continue
-                a = max(cands, key=lambda a: (max(r_idf[x] for x in a), a))
-                syn_hit[t] = a
-                val[t] = syn_w * max(r_idf[x] for x in a)
-                if min(df.get(x, 0) for x in a) <= disc_cap:
-                    shared_disc.append(t)
-            if syn_hit:
-                shared = [t for t in qterms if t in val]
-                shared_disc = [t for t in shared if t in shared_disc]
+        numeric = matched_units(r["text"], expansion.units)
+        syn_hit = expansion.matches(vset, numeric, r_idf)
+        if syn_hit:
+            for term, alt in syn_hit.items():
+                val[term] = syn_w * max(r_idf[x] for x in alt)
+                if min(df.get(x, 0) for x in alt) <= disc_cap:
+                    shared_disc.append(term)
+            shared = [t for t in qterms if t in val]
+            shared_disc = [t for t in shared if t in shared_disc]
         s_r = sum(val[t] for t in shared)
-        if len(qterms) == 1:
+        # Çok sözcüklü ad bir bütün olarak eşleştiyse tek kavramdır. Adın bir parçası yetmez.
+        if expansion.phrase and not syn_hit and not original.issubset(vset):
+            continue
+        phrase_hit = bool(expansion.phrase and syn_hit)
+        if len(qterms) == 1 or phrase_hit:
             ok = bool(shared_disc) and s_r >= C.get("g_single")
         else:
             ok = len(shared_disc) >= need and s_r >= C.get("g_multi")
@@ -280,7 +275,8 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
             ok = any(val[t] >= C.get("explicit_term_r_idf") for t in shared_disc)
         if not ok:
             continue
-        measures = matched_units(r["text"], units).intersection(shared_disc)
+        measures = numeric.intersection(shared_disc)
+        measures.update(t for t in syn_hit if t in expansion.unit_alts and syn_hit[t][0] in numeric)
         if subject and not subject.isdisjoint(shared_disc):
             # Konu etiketi ya da önek tahmini tek başına sorulan içerik için kanıt değildir.
             # Etiket kısmen eşleştiyse olağan kapıyı içerik terimleri kendi başına geçmeli.
@@ -293,7 +289,7 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
         if measures:
             s_title += sum(val[t] for t in shared if t in measures)
         weight = (s_r + C.get("title_weight") * s_title) / math.log(10 + len(vset))
-        subject_hit = bool(subject) and subject <= title_terms
+        subject_hit = bool(subject) and set(textnorm.terms(r["text"])[:len(subject)]) == subject
         if subject_hit:
             weight *= C.get("subject_mult")
         score = weight * status_mult(r["source_status"]) * kind_mult(r["kind"], r["authored_by"])
@@ -317,16 +313,22 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
                   "len_V": len(vset), "weight": round(weight, 4), "status_mult": status_mult(r["source_status"]),
                   "kind_mult": kind_mult(r["kind"], r["authored_by"]),
                   "boost": round(boost, 4), "gate": "single" if len(qterms) == 1 else f"multi(min_shared={need})", "discriminative": sorted(disc)}
+            if phrase_hit:
+                ex["gate"] = "phrase"
             if measures:
                 ex["units"] = sorted(measures)
             if subject_hit:
                 ex["subject_mult"] = C.get("subject_mult")
             if syn_hit:
                 ex["yakin_anlam"] = {t: list(a) for t, a in syn_hit.items()}
+        if mode == "strict" and r["kind"] in ("fact", "decision") and r["body"].strip() == r["text"].strip():
+            evidence_by_id[r["id"]] = set(shared)
         passed.append(Hit(r["id"], r["kind"], r["scope"], r["text"], score,
                           confidence(r["source_type"], r["source_status"]), r["source_status"],
                           r["created"], block, heading, ex, r["authored_by"]))
     passed.sort(key=lambda h: (-h.score, _neg(h.created), h.id))
+    if len(evidence_by_id) >= C.get("series_min_names"):
+        passed = narrow_series(passed, original, evidence_by_id)
     return _Lex(qterms, passed, [r["id"] for r in rows], deduped, "below_threshold")
 
 

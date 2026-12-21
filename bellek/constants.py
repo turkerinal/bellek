@@ -51,6 +51,8 @@ CONSTANTS: dict[str, dict] = {
     # ağırlığa (1 + title_weight) katıyla girer. Çarpımsal olduğu için korpus ölçeğinden
     # bağımsızdır; mutlak boost (0,15) uzunluk cezasını yenemiyordu (title_salience bandı).
     "title_weight": {"value": 1.0, "class": "BASLANGIC", "ref": "fixture:title_salience"},
+    # Aynı alanı taşıyan kısa kayıtlarda ayrı bir seri sayılması için asgari ad sayısı.
+    "series_min_names": {"value": 3, "class": "BASLANGIC", "ref": "test:test_recall_precision"},
     # Sorgunun konusuyla eşleşen başlık etiketi. Yalnız sıralamada kullanılır.
     "subject_mult": {"value": 1.5, "class": "BASLANGIC", "ref": "test:test_recall_context"},
     "boost_unit": {"value": 0.01, "class": "BASLANGIC", "ref": "fixture:boost_scale"},

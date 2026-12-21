@@ -68,7 +68,14 @@ sınama, test, kontrol, check
 abonelik, subscription
 kota, quota
 güvenlik, security
-veritabanı, database
+veritabanı, veri tabanı, database
+yazı tipi, yazı karakteri, font, typeface
+saat dilimi, time zone, timezone
+kullanıcı adı, username
+hata ayıklama, debugging, debug
+yapay zeka, artificial intelligence, AI
+sürücü belgesi, ehliyet
+kış, winter, soğuk mevsim
 grafik, chart
 ajan, agent
 doğum günü, birthday
@@ -114,6 +121,17 @@ def _sozluk() -> tuple[tuple[tuple[str, ...], ...], ...]:
         if len(uyeler) >= 2:
             gruplar.append(tuple(uyeler))
     return tuple(gruplar)
+
+
+def tam_ifade(query: str, terms: list[str]) -> tuple[tuple[str, ...], ...]:
+    """Yalnızca sorgunun tamamını aynı sırayla kapsayan çok sözcüklü adın karşılıkları."""
+    if len(terms) < 2:
+        return ()
+    phrase = tuple(terms)
+    for group in _sozluk():
+        if phrase in group and [textnorm.stem(t) for t in textnorm.raw_tokens(query)] == terms:
+            return tuple(member for member in group if member != phrase)
+    return ()
 
 
 def alternatifler(qterms: list[str]) -> dict[str, list[tuple[str, ...]]]:
