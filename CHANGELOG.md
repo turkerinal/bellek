@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.131.0 — 2026-12-21
+
+- `recall` warns when a vector lookup falls back to lexical search. Use `--explain` or inspect
+  `vector_status` and `vector_fallback` in JSON to distinguish startup, timeout, invalid replies,
+  valid empty replies and matches. Automatic context stays free of warnings.
+- `status --detay` counts fallbacks by recording only the search mode and reason as labels.
+  A disabled lookup, including a forced request without an enabled configuration, leaves the counter unchanged.
+- A single invalid match invalidates the vector response. Lexical results remain available.
+  A timeout no longer triggers another server launch. Startup is still asynchronous.
+- See [vector search](docs/vector-search.md) for the status codes. No new dependency or vault migration is required.
+
 ## 0.130.0 — 2026-12-21
 
 - Lexical search recognizes complete phrases such as “saat dilimi” and “timezone”. It also matches

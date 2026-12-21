@@ -55,6 +55,10 @@ akışına bir uyarı yazar. İlk açılışta `./bellek vektor durum` ile hazı
 | `starting`, `unavailable` | `true` | Sunucu başlatıldı veya kullanılamadı. |
 | `timeout`, `invalid_response` | `true` | Zaman aşımı oldu veya yanıt geçersizdi. |
 
+Python'da `vector=True` kullanılsa bile cihazda veya kasada vektör kapalıysa sonuç `disabled` olur.
+Sunucuya istek gönderilmez ve sayaç artmaz. Tek bir geçersiz eşleşme tüm vektör yanıtını geçersiz
+kılar. Zaman aşımında Bellek ikinci bir sunucu başlatmaz.
+
 Geri düşüşler `./bellek status --detay` çıktısında `vector_fallback` sayacına eklenir. Sayaç yalnızca
 arama modunu ve nedeni kaydeder. Otomatik bağlama uyarı metni eklenmez.
 Ölçümde yalnızca `ok` ve `empty` geçerli vektör yanıtıdır. `fixture.run_cases` bu ayrımı

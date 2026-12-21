@@ -58,6 +58,10 @@ The `--json` output, Python's `RecallResult`, and automatic context statistics e
 | `starting`, `unavailable` | `true` | Bellek started the server or could not reach it. |
 | `timeout`, `invalid_response` | `true` | The request timed out or the response was invalid. |
 
+When the device or vault disables vector search, even Python's `vector=True` returns `disabled`.
+Bellek sends no request and leaves the counter unchanged. A single invalid match invalidates the
+entire vector response. A timeout does not start a second server.
+
 `./bellek status --detay` shows the `vector_fallback` counter after a fallback. Its labels record
 only the search mode and reason. Automatic context contains no warning text. For benchmarks,
 count only `ok` and `empty` as valid vector responses. `fixture.run_cases` reports
