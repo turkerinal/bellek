@@ -13,20 +13,23 @@ SQLite index is a disposable derivative. Zero external dependencies: Python ≥ 
 
 ## Quick example
 
-Open an agent CLI inside your vault (`~/bellek-vault`) and work normally — or use the CLI directly.
+After [installing](#quick-start), save your first record and find it again from the vault folder:
 
 ```bash
-# 1. Record a user preference with its source, and add an open task
-bellek write --kind preference --text "Address the user as buddy." \
-  --source-type user --ref conv:2026-11-12 --quote "call me buddy" --authored-by user \
-  --entity user --attribute address --tag address --tag nickname
-bellek task add "Build holdout v2" --due 2026-11-20
-
-# 2. In a later session, the session card and relevant records are injected automatically.
-#    You can also inspect them directly:
-bellek card
-bellek recall "address" --explain        # why it matched: terms, r_idf, gate, boost
+cd ~/bellek-vault
+./bellek write --kind preference --text "Keep replies short and in plain English."
+./bellek recall "short replies"
+./bellek task add "Renew the domain name"
 ```
+
+`recall` prints the saved record (your short id may differ):
+
+```text
+- [@uk2f] (preference, agent-written, confidence 0.80) Keep replies short and in plain English.
+```
+
+You don't need to search by hand during agent work. When you open an agent CLI in the vault, relevant records and open
+tasks are added to the session automatically. `./bellek card` shows that session card.
 
 Every record is stored as an immutable Markdown file under `notes/` and committed locally to git (never pushed on its
 own). When information changes, old files are not overwritten; new records supersede or dispute them deterministically.
