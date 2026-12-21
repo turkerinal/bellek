@@ -23,7 +23,7 @@ from .retrieval.ranking import best_block, confidence, kind_mult, split_blocks a
 from .retrieval.results import Hit, RecallResult
 from .retrieval.terms import (
     _GENISLET_TOPLU_ESIK as _GENISLET_TOPLU_ESIK, _chunks, _expand_unknown,
-    _expand_unknown_tekil as _expand_unknown_tekil,
+    _expand_unknown_tekil as _expand_unknown_tekil, matched_units, query_parts, requested_units,
 )
 
 
@@ -186,6 +186,8 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
     qterms = list(dict.fromkeys(textnorm.terms(query)))
     if not qterms:
         return _Lex([], [], [], 0, "no_terms")
+    subject, topic = query_parts(query)
+    units = requested_units(query)
     qterms = list(dict.fromkeys(_expand_unknown(conn, qterms)))
     # S-137: yakın anlam alternatifleri (kapı terim sayısını değiştirmez; eşleşme yoksa yol eskisiyle aynıdır).
     alts = yakinanlam.alternatifler(qterms)
@@ -278,9 +280,22 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
             ok = any(val[t] >= C.get("explicit_term_r_idf") for t in shared_disc)
         if not ok:
             continue
+        measures = matched_units(r["text"], units).intersection(shared_disc)
+        if subject and not subject.isdisjoint(shared_disc):
+            # Konu etiketi ya da önek tahmini tek başına sorulan içerik için kanıt değildir.
+            # Etiket kısmen eşleştiyse olağan kapıyı içerik terimleri kendi başına geçmeli.
+            evidence = topic.intersection(shared_disc) | measures
+            if not evidence or (not subject.issubset(shared_disc) and len(evidence) < need):
+                continue
         title_terms = textnorm.term_set(r["text"])
         s_title = sum(val[t] for t in shared if t in title_terms or (t in syn_hit and all(x in title_terms for x in syn_hit[t])))
+        # Birim tek başına yeni aday üretmez. Sayıyla birlikteyse başlıkta ek kanıt sayılır.
+        if measures:
+            s_title += sum(val[t] for t in shared if t in measures)
         weight = (s_r + C.get("title_weight") * s_title) / math.log(10 + len(vset))
+        subject_hit = bool(subject) and subject <= title_terms
+        if subject_hit:
+            weight *= C.get("subject_mult")
         score = weight * status_mult(r["source_status"]) * kind_mult(r["kind"], r["authored_by"])
         # İsim = yapısal ad alanları (entity/attribute/skill). id slug'ı metinden türediği
         # için DAHİL DEĞİL: dahil edilirse her eşleşen kayıt aynı boost'u alır (ölü boost).
@@ -302,6 +317,10 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
                   "len_V": len(vset), "weight": round(weight, 4), "status_mult": status_mult(r["source_status"]),
                   "kind_mult": kind_mult(r["kind"], r["authored_by"]),
                   "boost": round(boost, 4), "gate": "single" if len(qterms) == 1 else f"multi(min_shared={need})", "discriminative": sorted(disc)}
+            if measures:
+                ex["units"] = sorted(measures)
+            if subject_hit:
+                ex["subject_mult"] = C.get("subject_mult")
             if syn_hit:
                 ex["yakin_anlam"] = {t: list(a) for t, a in syn_hit.items()}
         passed.append(Hit(r["id"], r["kind"], r["scope"], r["text"], score,

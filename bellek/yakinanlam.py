@@ -2,8 +2,8 @@
 
 S-78'in 450 gruplu genel sözlüğü kör holdout'ta etkisizdi: kullanıcı çoğu kez başka KAVRAMLA sorar. Kalan dar ama
 gerçek sınıf, aynı kavramın iki yaygın adıdır: Türkçe ve İngilizce ya da yerleşik yabancı karşılığı ("virüs" ↔
-"zararlı yazılım", "internet" ↔ "web", "cevap" ↔ "yanıt"). Bu liste yalnız o sınıfı tutar; gruplar bilgisayar ve
-ajan kullanımı sözcüklerindendir, hiçbir kişinin kasasından alınmamıştır.
+"zararlı yazılım", "internet" ↔ "web", "cevap" ↔ "yanıt"). Bu liste yalnız o sınıfı tutar; gruplar bilgisayar, eğitim ve
+günlük kullanım sözcüklerindendir, hiçbir kişinin kasasından alınmamıştır.
 
 Kurallar (recall._lexical uygular):
 - Eşanlam sorgu teriminin ALTERNATİFİDİR; kapının saydığı terim sayısı değişmez.
@@ -55,6 +55,15 @@ tercüme, translation
 dil, language
 fiyat, ücret, price
 maliyet, cost
+bütçe, budget
+yazdırma, baskı, print, printed, printing
+aydınlatma, ışıklandırma, lighting, illumination, illuminate
+okuma, read, reading
+ödev, assignment, homework
+ders, lesson, class
+tekrar, yineleme, yinelenmek, repeat, repetition
+sınama, test, kontrol, check
+çimlenme, filizlenme, çimlenmek, filizlenmek, germination
 ödeme, payment
 abonelik, subscription
 kota, quota
@@ -67,7 +76,7 @@ adres, address
 görsel, resim, fotoğraf, image, photo
 sohbet, chat
 oturum, session
-bildirim, notification
+bildirim, notification, alert
 zamanlanmış, cron
 arka plan, background
 uzak, remote
