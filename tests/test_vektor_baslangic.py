@@ -152,23 +152,31 @@ class ServerProcessTest(unittest.TestCase):
         for p in self.procs:
             p.kill()
             p.wait()
+            if p.stdout:
+                p.stdout.close()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    # Alt süreç hazır olunca bir satır yazar; komut satırı /proc'ta ancak exec sonrasında görünür. Sabit bekleme yok.
+    _SLEEPER = "import sys, time; print('hazir', flush=True); time.sleep(30)"
+
+    def spawn_ready(self, argv):
+        p = subprocess.Popen(argv, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+        self.procs.append(p)
+        self.assertEqual(p.stdout.readline().strip(), "hazir")
+        return p
+
     def serve(self, vault=None, *extra):
-        argv = [sys.executable, "-c", "import time; time.sleep(30)", "vektor", "serve", *extra]
+        argv = [sys.executable, "-c", self._SLEEPER, "vektor", "serve", *extra]
         if vault is not None:
             argv += ["--vault", str(vault.resolve())]
-        p = subprocess.Popen(argv)
-        self.procs.append(p)
-        return p
+        return self.spawn_ready(argv)
 
     @unittest.skipUnless(LINUX, "komut satırı denetimi /proc ister")
     def test_only_this_vaults_live_serve_process_counts(self):
         mine = self.serve(self.a)
         other_vault = self.serve(self.b)
         no_vault = self.serve()
-        plain = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
-        self.procs.append(plain)
+        plain = self.spawn_ready([sys.executable, "-c", self._SLEEPER])
         self.assertTrue(vektor._sunucu_sureci(mine.pid, self.a))
         self.assertFalse(vektor._sunucu_sureci(other_vault.pid, self.a))  # başka kasanın sunucusu
         self.assertTrue(vektor._sunucu_sureci(other_vault.pid, self.b))
@@ -177,6 +185,14 @@ class ServerProcessTest(unittest.TestCase):
         mine.kill()
         mine.wait()
         self.assertFalse(vektor._sunucu_sureci(mine.pid, self.a))
+
+    @unittest.skipUnless(LINUX, "komut satırı denetimi /proc ister")
+    def test_empty_command_line_is_not_evidence(self):
+        p = self.serve(self.a)
+        real = Path.read_bytes
+        with mock.patch.object(Path, "read_bytes", lambda self_: b"" if self_.name == "cmdline" else real(self_)):
+            self.assertFalse(vektor._sunucu_sureci(p.pid, self.a))
+        self.assertTrue(vektor._sunucu_sureci(p.pid, self.a))
 
     @unittest.skipUnless(LINUX, "komut satırı denetimi /proc ister")
     def test_second_vault_with_first_vaults_pid_is_not_starting(self):
