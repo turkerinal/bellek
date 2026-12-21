@@ -108,8 +108,8 @@ class CompareTest(unittest.TestCase):
         refresh(b)
         with tempfile.TemporaryDirectory() as d:
             pa, pb = Path(d) / "a.json", Path(d) / "b.json"
-            pa.write_text(json.dumps(a), encoding="utf-8")
-            pb.write_text(json.dumps(b), encoding="utf-8")
+            pa.write_text(json.dumps(a), encoding="utf-8", newline="")
+            pb.write_text(json.dumps(b), encoding="utf-8", newline="")
             with redirect_stdout(io.StringIO()):
                 self.assertEqual(K.main(["karsilastir", str(pa), str(pa)]), 0)
                 self.assertEqual(K.main(["karsilastir", str(pa), str(pb)]), 1)

@@ -230,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     if a.cmd == "kos":
         rec = run(vector=a.vektor, wait_s=a.bekle)
-        Path(a.cikti).write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
+        Path(a.cikti).write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8", newline="")
         for mode, s in rec["paths"].items():
             v = s["vector"]
             print(f"{mode:9} Recall@5={s['recall5']} MRR@5={s['mrr5']} yanıtsızda dönen={s['negative_returned']} "
