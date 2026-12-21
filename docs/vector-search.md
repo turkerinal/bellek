@@ -68,8 +68,13 @@ The `--json` output, Python's `RecallResult`, and automatic context statistics e
 | `ok` | `false` | The server returned matches. A match may already rank first in lexical search. |
 | `empty` | `false` | The server replied with no matches meeting the threshold. |
 | `disabled`, `as_of`, `skipped` | `false` | Vector search was off, the query requested a historical view, or the lookup was skipped. |
-| `starting`, `unavailable` | `true` | Bellek started the server or could not reach it. |
+| `starting` | `true` | This query started the server, or a server started moments ago for this vault (for example by the session-start hook) is still loading. |
+| `unavailable` | `true` | No server could be reached and none is starting for this vault. |
 | `timeout`, `invalid_response` | `true` | The request timed out or the response was invalid. |
+
+`starting` needs evidence: a launch record written within the last 60 seconds that names a live `vektor serve`
+process, which on Linux must also be serving this vault. A fresh launch file alone, a dead or foreign process, or an
+older record reports `unavailable`.
 
 When the device or vault disables vector search, even Python's `vector=True` returns `disabled`.
 Bellek sends no request and leaves the counter unchanged. A single invalid match invalidates the

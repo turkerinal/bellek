@@ -324,13 +324,17 @@ def _spawn_lock(root: Path) -> Path:
     return socket_path(root).with_suffix(".spawn")
 
 
+# Başlatma kaydı bu süre boyunca "hazırlanıyor" kanıtı sayılır; `spawn` da aynı süre içinde yeniden denemez.
+STARTING_S = 60
+
+
 def spawn(root: Path, cfg: dict) -> bool:
     """Sunucuyu arka planda başlatır. Son 60 sn içinde başlatma denendiyse tekrar denemez (kanca fırtınası olmasın)."""
     lock = _spawn_lock(root)
     try:
         if not ozel_dizin(lock.parent):
             return False
-        if lock.exists() and time.time() - lock.stat().st_mtime < 60:
+        if lock.exists() and time.time() - lock.stat().st_mtime < STARTING_S:
             return False
         lock.write_text(str(os.getpid()), encoding="utf-8", newline="")
     except OSError:
@@ -346,10 +350,11 @@ def spawn(root: Path, cfg: dict) -> bool:
     try:
         if os.name == "nt":  # çalışma dizini vault dışında: süreç dizini Windows'ta klasör silmeyi engeller
             log_path(root).parent.mkdir(parents=True, exist_ok=True)
-            _popen_detached_windows(cmd, log, env, str(socket_path(root).parent))
+            proc = _popen_detached_windows(cmd, log, env, str(socket_path(root).parent))
         else:
-            subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env, cwd=str(motor),
-                             start_new_session=True, close_fds=True)
+            proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env, cwd=str(motor),
+                                    start_new_session=True, close_fds=True)
+        _spawn_kaydi(lock, getattr(proc, "pid", None))
         return True
     except OSError:
         try:  # başlatılamadıysa kilit kalmasın (yığılan bayat .spawn dosyaları)
@@ -360,6 +365,59 @@ def spawn(root: Path, cfg: dict) -> bool:
     finally:
         if log is not subprocess.DEVNULL:
             log.close()
+
+
+def _spawn_kaydi(lock: Path, pid) -> None:
+    """Başlatma kaydına başlatılan sunucu sürecinin kimliğini ekler: "<başlatan> <sunucu>". Kayıt yazılamazsa
+    başlatma yine geçerlidir; yalnız `starting()` o süreci hazırlanan sunucu olarak tanıyamaz."""
+    if not isinstance(pid, int) or pid <= 0:
+        return
+    try:
+        lock.write_text(f"{os.getpid()} {pid}", encoding="utf-8", newline="")
+    except OSError:
+        pass
+
+
+# Geçerli süreç kimliği aralığı: Linux'ta en çok 2**22, Windows'ta DWORD. Dışındaki değer işletim sistemine sorulmaz.
+_PID_MAX = 2**31 - 1
+
+
+def _sunucu_sureci(pid: int, root: Path) -> bool:
+    """`pid` bu kasanın yaşayan `vektor serve` süreci mi? Linux'ta komut satırında `vektor serve` ve bu kasanın
+    `--vault` yolu da aranır (yeniden kullanılan kimlik ya da başka kasanın sunucusu kanıt sayılmaz)."""
+    if not 0 < pid <= _PID_MAX or pid == os.getpid():
+        return False
+    try:
+        if not pid_alive(pid):
+            return False
+    except (OSError, OverflowError, ValueError):
+        return False
+    try:
+        argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    except OSError:
+        return True  # /proc yok (macOS, Windows): yalnız canlılık denetlenir
+    try:
+        vault = os.fsencode(str(Path(root).resolve()))
+    except (OSError, ValueError):
+        return False
+    return (b"vektor" in argv and b"serve" in argv and b"--vault" in argv
+            and argv.index(b"--vault") + 1 < len(argv) and argv[argv.index(b"--vault") + 1] == vault)
+
+
+def starting(root: Path) -> bool:
+    """Bu kasa için başlatılmış ve hâlâ hazırlanan bir sunucu var mı? Yalnız taze bir başlatma dosyası yetmez:
+    dosyada kayıtlı sunucu süreci de yaşıyor olmalı. Kayıt `STARTING_S` saniyeden eskiyse, süreç ölmüşse, kimlik
+    geçersizse ya da yoksa False (gerçek erişim sorunu). Hiçbir durumda hata fırlatmaz: arama sözcüksel sürer."""
+    try:
+        lock = _spawn_lock(root)
+        age = time.time() - lock.stat().st_mtime
+        parts = lock.read_text(encoding="utf-8").split()
+        if not 0 <= age < STARTING_S or len(parts) != 2 or not parts[1].isdigit() or len(parts[1]) > 10:
+            return False
+        pid = int(parts[1])
+        return 0 < pid <= _PID_MAX and pid != os.getpid() and _sunucu_sureci(pid, root)
+    except Exception:  # noqa: BLE001 — kanca yolunda fail-open: durum kodu yanlışsa bile arama sürmeli
+        return False
 
 
 _DETACHED_PROCESS = 0x00000008
@@ -398,8 +456,10 @@ def search(root: Path, query: str, ids: list[str], tau: float, k: int, timeout: 
     trace.failure = "unavailable"
     resp = request(root, {"op": "search", "query": query, "ids": ids, "tau": tau, "k": k}, timeout, trace=trace)
     if resp is None:
-        # Zaman aşımında meşgul sunucuya ikinci bir süreç ekleme.
-        if trace.failure == "unavailable" and spawn(root, cfg):
+        # Zaman aşımında meşgul sunucuya ikinci bir süreç ekleme. Bağlantı yoksa: ya bu çağrı sunucuyu başlatır
+        # ya da az önce başlatılmış (ör. oturum açılış kancası) ve hâlâ hazırlanan bir süreç vardır; ikisi de
+        # `starting`. İkisi de değilse gerçek erişim sorunu (`unavailable`).
+        if trace.failure == "unavailable" and (spawn(root, cfg) or starting(root)):
             trace.failure = "starting"
         return None
     hits = resp.get("hits")
