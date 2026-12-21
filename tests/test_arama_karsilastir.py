@@ -177,17 +177,32 @@ class ServerCleanupTest(unittest.TestCase):
 
     def test_server_is_stopped_when_measurement_fails(self):
         root = Path(tempfile.gettempdir())
-
-        def started(r, limit, state):
-            state["spawned"] = True
-            return {"records": 1}
-        with mock.patch.object(K, "wait_for_server", side_effect=started), mock.patch.object(K, "stop_server") as stop:
+        with mock.patch.object(K, "start_server") as start, mock.patch.object(K, "wait_ready", return_value={}), \
+                mock.patch.object(K, "stop_server") as stop:
             with self.assertRaises(ValueError):
                 K.with_server(root, True, 1, lambda: (_ for _ in ()).throw(ValueError("ölçüm hatası")))
+            start.assert_called_once_with(root)
             stop.assert_called_once_with(root)
+            start.reset_mock()
             stop.reset_mock()
             self.assertEqual(K.with_server(root, False, 1, lambda: 7), (None, 7))
+            start.assert_not_called()
             stop.assert_not_called()
+
+    def test_failed_spawn_stops_immediately_without_quit(self):
+        clock = FakeClock()
+        with tempfile.TemporaryDirectory() as d:
+            from bellek import vault
+            root = vault.init_vault(Path(d) / "v")
+            with mock.patch.object(vektor, "load_config", return_value={"python": "x"}), \
+                    mock.patch.object(vektor, "enabled", return_value=True), \
+                    mock.patch.object(vektor, "spawn", return_value=False) as spawn, \
+                    mock.patch.object(vektor, "request") as req, mock.patch.object(K, "time", clock):
+                with self.assertRaisesRegex(RuntimeError, "başlatılamadı"):
+                    K.with_server(root, True, 900, lambda: self.fail("ölçüm koşmamalı"))
+        spawn.assert_called_once()
+        req.assert_not_called()  # stat de quit de yok
+        self.assertEqual(clock.now, 0)
 
     def test_timeout_after_real_start_quits_server(self):
         clock = FakeClock()
@@ -233,7 +248,7 @@ class ServerCleanupTest(unittest.TestCase):
     def test_vector_run_refuses_without_install(self):
         with mock.patch.object(vektor, "load_config", return_value=None), mock.patch.object(vektor, "spawn") as sp:
             with self.assertRaisesRegex(RuntimeError, "kurulu"):
-                K.wait_for_server(Path(tempfile.gettempdir()), 1)
+                K.start_server(Path(tempfile.gettempdir()))
         sp.assert_not_called()
 
 

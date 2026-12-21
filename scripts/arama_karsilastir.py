@@ -78,17 +78,22 @@ def path_summary(rows: list[dict]) -> dict:
     return total
 
 
-def wait_for_server(root: Path, limit: float, state: dict | None = None) -> dict:
-    """Vektörlü ölçümden önce sunucuyu başlatır ve tüm etkin kayıtlar gömülene dek bekler. Hazır olmayan
-    sunucuyla yapılan ölçüm sözcüksel kalır; bu yüzden süre dolarsa hata verir."""
+def start_server(root: Path) -> None:
+    """Vektörlü ölçüm için test kasasının sunucusunu başlatır. Kurulum yoksa, vektör kapalıysa ya da başlatma
+    gerçekleşmezse hemen açıklayıcı hata verir; bu durumda kapatılacak bir sunucu da yoktur."""
     cfg = vektor.load_config()
     if cfg is None or not vektor.enabled(root):
         raise RuntimeError("vektör araması kurulu ya da açık değil (bellek vektor kur, BELLEK_VEKTOR=1)")
+    if not vektor.spawn(root, cfg):
+        raise RuntimeError("vektör sunucusu başlatılamadı (süreç açılamadı ya da bu kasa için son 60 sn içinde "
+                           "başka bir başlatma var); ölçüm yapılmadı")
+
+
+def wait_ready(root: Path, limit: float) -> dict:
+    """Başlatılan sunucu bütün etkin kayıtları gömene dek bekler. Hazır olmayan sunucuyla yapılan ölçüm sözcüksel
+    kalır; bu yüzden süre dolarsa hata verir."""
     with closing(index.connect(root)) as conn:
         want = conn.execute("SELECT COUNT(*) FROM notes_meta WHERE action IS NULL AND kind != 'doc'").fetchone()[0]
-    if state is not None:
-        state["spawned"] = True  # bu andan sonra kapatma denenir; öncesinde başlatılmış sunucu yok
-    vektor.spawn(root, cfg)
     t0 = time.monotonic()
     while time.monotonic() - t0 < limit:
         st = vektor.request(root, {"op": "stat"}, 2.0)
@@ -112,16 +117,15 @@ def stop_server(root: Path, wait: float = 10.0) -> bool:
 
 
 def with_server(root: Path, vector: bool, wait_s: float, measure):
-    """Vektörlü ölçümde sunucuyu hazırlar, ölçümü yapar ve hata ya da süre dolması dahil her yolda kapatmayı dener.
-    Sunucu hiç başlatılmadıysa (kurulum yok, vektör kapalı) kapatma denenmez."""
-    server, state = None, {}
+    """Vektörlü ölçümde sunucuyu başlatır, hazır olmasını bekler, ölçer ve başlatılan sunucuyu hata ya da süre
+    dolması dahil her yolda kapatmayı dener. Başlatma olmadıysa kapatma da denenmez."""
+    if not vector:
+        return None, measure()
+    start_server(root)
     try:
-        if vector:
-            server = wait_for_server(root, wait_s, state)
-        return server, measure()
+        return wait_ready(root, wait_s), measure()
     finally:
-        if state.get("spawned"):
-            stop_server(root)
+        stop_server(root)
 
 
 def record(root: Path, notes, cases, vector: bool, wait_s: float = 900) -> dict:
