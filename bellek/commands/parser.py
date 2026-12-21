@@ -64,6 +64,18 @@ class _AnaYardim(argparse.ArgumentParser):
         return _ana_yardim()
 
 
+# Günlük komutların `--help` sonundaki kısa örnekler (ilk kullanım için; kurulu kasada çalışır).
+_ORNEK_WRITE = """örnek:
+  bellek write --kind preference --text "Yanıtlar kısa ve sade olsun."
+  bellek write --kind decision --text "Veritabanı olarak PostgreSQL seçildi." --scope web-sitesi"""
+_ORNEK_RECALL = """örnek:
+  bellek recall "kısa yanıt"
+  bellek recall "veritabanı" --scope web-sitesi --explain"""
+_ORNEK_SHOW = """örnek:
+  bellek show @a1b2              # recall çıktısındaki kısa kimlik
+  bellek show @a1b2 --detay      # kaynak, alıntı ve karar geçmişiyle"""
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = _AnaYardim(prog="bellek", description="Markdown-kanonik, deterministik ajan hafızası",
                     formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -71,9 +83,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--help-all", action=_TumYardim, nargs=0, help="bütün komutlar ve açıklamaları")
     sub = ap.add_subparsers(dest="cmd", required=True, metavar="<komut>", parser_class=argparse.ArgumentParser)
 
-    def p(name, fn, help_):
+    def p(name, fn, help_, ornek=None):
         _KOMUT_YARDIM[name] = help_
-        sp = sub.add_parser(name, description=help_)
+        kw = {"epilog": ornek, "formatter_class": argparse.RawDescriptionHelpFormatter} if ornek else {}
+        sp = sub.add_parser(name, description=help_, **kw)
         sp.add_argument("--vault")
         sp.add_argument("--json", action="store_true")
         sp.set_defaults(fn=fn)
@@ -97,22 +110,25 @@ def _records(p) -> None:
     s.add_argument("path", nargs="?")
     s.add_argument("--default", action="store_true", help="~/.config/bellek/config.json'a varsayılan vault olarak yaz")
 
-    s = p("write", records.cmd_write, "kayıt yaz (tek yazma yolu)")
-    s.add_argument("--kind", required=True, choices=schema.KINDS)
-    s.add_argument("--text", required=True)
-    s.add_argument("--body")
-    s.add_argument("--body-file")
-    s.add_argument("--scope")
+    s = p("write", records.cmd_write, "kayıt yaz (tek yazma yolu)", ornek=_ORNEK_WRITE)
+    s.add_argument("--kind", required=True, choices=schema.KINDS,
+                   help="kayıt türü: preference tercih, fact bilgi, decision karar, task iş, lesson ders, "
+                        "procedure yöntem, episode olay")
+    s.add_argument("--text", required=True, help="tek satırlık kayıt metni; aramada ve kartta görünen budur")
+    s.add_argument("--body", help="uzun ayrıntı (gövde)")
+    s.add_argument("--body-file", help="gövdeyi dosyadan oku")
+    s.add_argument("--scope", help="proje adı; verilmezse çalışma klasörüne uyan kayıtlı proje, uyan yoksa global "
+                                   "(her projede görünür)")
     s.add_argument("--source-type", choices=schema.SOURCE_TYPES,
-                   help="verilmezse: --quote ve --ref varsa file, yoksa tool (S-165)")
-    s.add_argument("--ref", help="verilmezse oturum: session:<id> (S-165)")
-    s.add_argument("--quote")
-    s.add_argument("--entity")
-    s.add_argument("--attribute")
+                   help="kaynak türü; verilmezse --quote ile session: dışı bir --ref varsa file, yoksa tool")
+    s.add_argument("--ref", help="kaynak: dosya yolu, URL ya da oturum; verilmezse bu oturum")
+    s.add_argument("--quote", help="kaynaktan birebir alıntı")
+    s.add_argument("--entity", help="--attribute ile: aynı varlık ve özellik için yeni kayıt eskisinin yerini alır")
+    s.add_argument("--attribute", help="ör. --entity user --attribute hitap")
     s.add_argument("--agent")
     s.add_argument("--supersedes", action="append")
     s.add_argument("--state", choices=schema.TASK_STATES)
-    s.add_argument("--due")
+    s.add_argument("--due", help="son tarih (YYYY-AA-GG)")
     s.add_argument("--pattern")
     s.add_argument("--why-wrong")
     s.add_argument("--applies-to", action="append")
@@ -123,7 +139,7 @@ def _records(p) -> None:
     s.add_argument("--evidence", action="append", help="kanıt yolu/URL")
     s.add_argument("--skill-json")
     s.add_argument("--session")
-    s.add_argument("--authored-by", choices=("agent", "user"))
+    s.add_argument("--authored-by", choices=("agent", "user"), help="kaydı kim yazdı: user (kullanıcı) ya da agent")
     s.add_argument("--user-quote", help="kullanıcının kendi sözleri; oturumu ve kaynağı belirleyip alıntıyı doğrular")
 
     for name, action in (("dispute", "dispute"), ("archive", "archive"), ("restore", "restore")):
@@ -179,18 +195,19 @@ def _tasks(p) -> None:
 
 
 def _queries(p) -> None:
-    s = p("recall", query.cmd_recall, "kayıtlarda ara")
-    s.add_argument("query")
-    s.add_argument("--scope")
+    s = p("recall", query.cmd_recall, "kayıtlarda ara", ornek=_ORNEK_RECALL)
+    s.add_argument("query", help="aranacak sözcükler")
+    s.add_argument("--scope", help="bu projede ara, global kayıtlar da gelir; verilmezse çalışma klasörüne uyan proje, "
+                                   "uyan yoksa global")
     s.add_argument("--agent")
     s.add_argument("--isolate", action="store_true", help="yalnız bu ajanın kayıtları (mühürlü oy)")
-    s.add_argument("--kinds")
-    s.add_argument("--limit", type=int)
+    s.add_argument("--kinds", help="yalnız bu türler, virgülle (ör. preference,decision)")
+    s.add_argument("--limit", type=int, help="en çok kaç sonuç")
     s.add_argument("--as-of", help="ISO-8601 UTC: o andaki geçerli hafıza")
-    s.add_argument("--explain", action="store_true")
+    s.add_argument("--explain", action="store_true", help="her sonucun neden döndüğünü göster")
     s.add_argument("--strict", action="store_true", help="kancanın kullandığı sıkı kapı (varsayılan: açık sorgu modu)")
-    s.add_argument("--include-private", action="store_true")
-    s.add_argument("--no-vector", action="store_true", help="isteğe bağlı vektör katmanını bu sorguda kapat (S-79)")
+    s.add_argument("--include-private", action="store_true", help="--private ile yazılmış kayıtları da ara")
+    s.add_argument("--no-vector", action="store_true", help="isteğe bağlı vektör aramasını bu sorguda kapat")
 
     s = p("vektor", vectors.cmd_vektor, "isteğe bağlı vektör (gömme) araması: kur / durum / serve / kapat / kaldir (S-79)")
     s.add_argument("op", choices=("kur", "durum", "serve", "kapat", "kaldir"))
@@ -198,8 +215,9 @@ def _queries(p) -> None:
     s.add_argument("--gpu", action="store_true", help="kur: NVIDIA GPU ile (CUDA 13; açılmazsa CPU). Yalnız `kur`: CPU'ya döner")
     s.add_argument("--vcredist", action="store_true", help="kur (Windows): eksikse Microsoft Visual C++ çalışma kitaplığını sormadan kur (yönetici onayı)")
 
-    s = p("show", query.cmd_show, "kaydı ve türetilmiş durumunu göster; birden çok kimlik (tam ya da @kısa, en çok 10) tek çağrıda")
-    s.add_argument("id", nargs="+")
+    s = p("show", query.cmd_show, "kaydı ve türetilmiş durumunu göster; birden çok kimlik (tam ya da @kısa, en çok 10) tek çağrıda",
+          ornek=_ORNEK_SHOW)
+    s.add_argument("id", nargs="+", help="kayıt kimliği: tam ad ya da recall çıktısındaki kısa kimlik (@xxxx)")
     s.add_argument("--detay", action="store_true", help="tüm üst bilgileri, alıntı ve karar geçmişini göster")
     s = p("card", query.cmd_card, "oturum kartını üret")
     s.add_argument("--breakdown", action="store_true", help="kartın karakter dökümü (önek/kimlik/metin payı; metin basılmaz)")

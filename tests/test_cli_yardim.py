@@ -2,7 +2,11 @@
 import argparse
 import contextlib
 import io
+import os
+import re
+import shlex
 import unittest
+from unittest import mock
 
 from bellek import cli
 
@@ -74,6 +78,101 @@ class Yardim(unittest.TestCase):
         with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
             cli.main(["recal", "x"])
         self.assertIn("recall", err.getvalue())
+
+
+GUNLUK = ("write", "recall", "show")
+
+
+def _ornekler(komut: str) -> list[list[str]]:
+    """Komut yardımının sonundaki örnek satırları: `bellek ...` (yorum kısmı atılır)."""
+    _, metin = _cikti(komut, "--help")
+    blok = metin.split("örnek:", 1)[1]
+    return [shlex.split(satir.split("  #")[0])[1:] for satir in blok.splitlines() if satir.strip().startswith("bellek ")]
+
+
+class GunlukYardim(unittest.TestCase):
+    """write, recall ve show yardımında ilk kullanım için örnek ve açıklamalar; iç görev numarası yok."""
+
+    def test_ornek_var_ve_ayristirilabilir(self):
+        ap = cli.build_parser()
+        for komut in GUNLUK:
+            with self.subTest(komut=komut):
+                ornekler = _ornekler(komut)
+                self.assertGreaterEqual(len(ornekler), 2)
+                for argv in ornekler:
+                    self.assertEqual(argv[0], komut)
+                    self.assertEqual(ap.parse_args(argv).cmd, komut)
+
+    def test_temel_secenekler_aciklamali_ic_numara_yok(self):
+        temel = {"write": ("--kind", "--text", "--scope", "--body", "--ref", "--quote", "--due", "--authored-by"),
+                 "recall": ("query", "--scope", "--kinds", "--limit", "--explain", "--include-private", "--no-vector"),
+                 "show": ("id", "--detay")}
+        komutlar = _komutlar()
+        for komut, secenekler in temel.items():
+            yardim = {(a.option_strings[0] if a.option_strings else a.dest): a.help for a in komutlar[komut]._actions}
+            for secenek in secenekler:
+                with self.subTest(komut=komut, secenek=secenek):
+                    self.assertTrue(yardim.get(secenek), f"{komut} {secenek} açıklamasız")
+            _, metin = _cikti(komut, "--help")
+            self.assertIsNone(re.search(r"\bS-\d+", metin), f"{komut} yardımında iç görev numarası")
+
+    def test_ana_yardim_satirlari_degismedi(self):
+        _, metin = _cikti("--help")
+        for komut, satir in (("write", "kayıt yaz"), ("recall", "kayıtlarda ara"),
+                             ("show", "kaydı ve türetilmiş durumunu göster")):
+            self.assertRegex(metin, rf"  {komut}\s+{satir}\n")
+
+    def test_kapsam_varsayilani_calisma_klasorunden(self):
+        """Yardımdaki varsayılan: --scope verilmezse çalışma klasörüne uyan proje, yoksa global."""
+        import tempfile
+        from bellek import projects, vault
+        _, metin = _cikti("write", "--help")
+        self.assertIn("çalışma klasörüne uyan kayıtlı proje", " ".join(metin.split()))
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"BELLEK_VEKTOR": "0"}):
+            root = vault.init_vault(os.path.join(d, "v"))
+            klasor = os.path.join(d, "fener", "alt")
+            os.makedirs(klasor)
+            projects.add(root, "fener", [os.path.join(d, "fener")], "Fener", "2026-12-22T00:00:00Z")
+            eski = os.getcwd()
+            try:
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    os.chdir(klasor)
+                    self.assertEqual(cli.main(["write", "--kind", "fact", "--text", "Fener deposu yarın taşınıyor.",
+                                               "--vault", str(root)]), 0)
+                    os.chdir(d)
+                    self.assertEqual(cli.main(["write", "--kind", "fact", "--text", "Genel depo kuralı aynı.",
+                                               "--vault", str(root)]), 0)
+            finally:
+                os.chdir(eski)
+            from bellek import recall
+            kapsam = {h.text: h.scope for h in recall.search(root, "depo", scope="fener", now="2026-12-22T00:00:00Z",
+                                                            log=False, vector=False).hits}
+        self.assertEqual(kapsam, {"Fener deposu yarın taşınıyor.": "fener", "Genel depo kuralı aynı.": "global"})
+
+    def test_kaynak_turu_aciklamasi_session_istisnasini_soyler(self):
+        _, metin = _cikti("write", "--help")
+        self.assertIn("session: dışı bir --ref", " ".join(metin.split()))
+
+    def test_ornekler_kasada_calisir(self):
+        import tempfile
+        from bellek import vault
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"BELLEK_VEKTOR": "0"}):
+            root = str(vault.init_vault(os.path.join(d, "v")))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                for argv in _ornekler("write"):
+                    self.assertEqual(cli.main([*argv, "--vault", root]), 0)
+                for argv in _ornekler("recall"):
+                    self.assertEqual(cli.main([*argv, "--vault", root]), 0)
+            self.assertIn("Yanıtlar kısa ve sade olsun.", out.getvalue())
+            self.assertIn("PostgreSQL", out.getvalue())
+            kisa = re.search(r"\[(@[a-z0-9]+)\]", out.getvalue()).group(1)
+            for argv in _ornekler("show"):
+                argv = [kisa if a.startswith("@") else a for a in argv]
+                goster = io.StringIO()
+                with contextlib.redirect_stdout(goster):
+                    self.assertEqual(cli.main([*argv, "--vault", root]), 0)
+                self.assertIn("Yanıtlar kısa ve sade olsun.", goster.getvalue())
 
 
 if __name__ == "__main__":
