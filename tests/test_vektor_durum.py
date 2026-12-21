@@ -68,11 +68,30 @@ class VectorStatusTest(VaultCase):
         self.spawn.assert_not_called()
 
     def test_invalid_response_does_not_count_as_empty(self):
-        for data in (b"bad", b"[]", b'{"error":"server"}', b'{"hits":[null]}', b'{"hits":[["other",0.8]]}'):
+        mixed = json.dumps({"hits": [[self.nid, 0.9], None]}).encode()
+        for data in (b"bad", b"[]", b'{"error":"server"}', b'{"hits":[null]}', b'{"hits":[["other",0.8]]}', mixed):
             self.reply(data + b"\n")
             res = self.search()
             self.assertEqual((res.vector_status, res.vector_fallback), ("invalid_response", True))
             self.assertEqual([h.id for h in res.hits], [self.nid])
+        self.spawn.assert_not_called()
+
+    def test_forced_vector_without_config_is_not_a_server_failure(self):
+        with mock.patch.object(vektor, "load_config", return_value=None):
+            res = recall.search(self.root, self.query, scope="global", now=NOW, vector=True)
+        self.assertEqual((res.vector_status, res.vector_fallback), ("disabled", False))
+        self.assertEqual([hit.id for hit in res.hits], [self.nid])
+        self.assertEqual(self.counters(), [])
+        self.connect.assert_not_called()
+        self.spawn.assert_not_called()
+
+    def test_forced_vector_respects_temporary_vault_opt_in(self):
+        cases = [{"id": "i", "query": self.query, "expected": ["ice"], "band": "a"}]
+        with mock.patch.dict(os.environ, {"BELLEK_VEKTOR": ""}):
+            report = fixture.run_cases(self.root, cases, {"ice": self.nid}, NOW, vector=True)
+        self.assertEqual(report["vector_status_counts"], {"disabled": 1})
+        self.assertEqual(report["vector_fallbacks"], 0)
+        self.connect.assert_not_called()
         self.spawn.assert_not_called()
 
     def test_intentional_skips_never_warn(self):

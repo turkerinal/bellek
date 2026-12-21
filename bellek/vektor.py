@@ -386,10 +386,16 @@ def venv_python(venv: Path) -> Path:
 def search(root: Path, query: str, ids: list[str], tau: float, k: int, timeout: float, *,
            trace: SearchTrace | None = None) -> list[tuple[str, float]] | None:
     """`ids` içinden sorguya benzerliği ≥ tau olan en çok k kayıt, benzerliğe göre azalan. Kullanılamazsa None."""
-    cfg = load_config()
-    if cfg is None or not ids or k <= 0 or not enabled(root):
-        return None
     trace = trace or SearchTrace()
+    if not ids or k <= 0:
+        trace.failure = "skipped"
+        return None
+    cfg = load_config()
+    if cfg is None or not enabled(root):
+        # vector=True istense bile cihaz/kasa ayarı kapalıysa sunucuya hiç istek gitmez.
+        trace.failure = "disabled"
+        return None
+    trace.failure = "unavailable"
     resp = request(root, {"op": "search", "query": query, "ids": ids, "tau": tau, "k": k}, timeout, trace=trace)
     if resp is None:
         # Zaman aşımında meşgul sunucuya ikinci bir süreç ekleme.
