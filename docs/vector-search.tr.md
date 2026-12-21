@@ -15,6 +15,19 @@ ayrıca doğrudan da yönetilebilir:
 
 - **Model:** [embeddinggemma-300m](https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX) q4 (ONNX), Google'ın
   [Gemma lisansıyla](https://ai.google.dev/gemma/terms). bellek modeli dağıtmaz; kurulum adımında sen indirirsin.
+- **Kurulumda ağ:** ağı yalnız `vektor kur` (ve `setup`) kullanır. pip için `pypi.org` ve `files.pythonhosted.org`
+  gerekir. Model `huggingface.co`'dan gelir; büyük dosyalar bir CDN adresine yönlendirilir (gözlenen:
+  `us.aws.cdn.hf.co`; adres değişebilir). Kurulan `huggingface_hub`, mümkünse Xet aktarım protokolünü kullanır ve
+  `cas-server.xethub.hf.co` adresine bağlanır. Güvenlik duvarı ya da vekil sunucu bu adresi engelliyorsa indirme hızlıca
+  hata vermez, yeniden denemeye devam eder. Düz HTTPS ile indirmek için kurulumda Xet'i kapat:
+
+  ```bash
+  HF_HUB_DISABLE_XET=1 ./bellek vektor kur      # Windows: Git Bash'te aynı komut
+  ```
+
+  21.12.2026'da huggingface_hub 1.33.0 ve hf-xet 1.8.2 ile denendi: ayar açıkken model indirmesi yalnız `huggingface.co`
+  ve `us.aws.cdn.hf.co` adreslerini kullandı; ayar yokken `cas-server.xethub.hf.co` adresine gitmeye çalıştı. Sunucu ağ
+  kullanmadığı için ayar kurulumdan sonra hiçbir şeyi değiştirmez.
 - **Neden her zaman CPU varsayılan (GPU kurulumda önerilmez):** GPU yalnız kazanç büyükse kurulumda önerilmeye değer.
   265 kayıtlı vault'ta ölçüm (RTX 3050 Laptop, 12 çekirdek, S-83):
 
