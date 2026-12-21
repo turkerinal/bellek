@@ -122,6 +122,37 @@ class GunlukYardim(unittest.TestCase):
                              ("show", "kaydı ve türetilmiş durumunu göster")):
             self.assertRegex(metin, rf"  {komut}\s+{satir}\n")
 
+    def test_kapsam_varsayilani_calisma_klasorunden(self):
+        """Yardımdaki varsayılan: --scope verilmezse çalışma klasörüne uyan proje, yoksa global."""
+        import tempfile
+        from bellek import projects, vault
+        _, metin = _cikti("write", "--help")
+        self.assertIn("çalışma klasörüne uyan kayıtlı proje", " ".join(metin.split()))
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"BELLEK_VEKTOR": "0"}):
+            root = vault.init_vault(os.path.join(d, "v"))
+            klasor = os.path.join(d, "fener", "alt")
+            os.makedirs(klasor)
+            projects.add(root, "fener", [os.path.join(d, "fener")], "Fener", "2026-12-22T00:00:00Z")
+            eski = os.getcwd()
+            try:
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    os.chdir(klasor)
+                    self.assertEqual(cli.main(["write", "--kind", "fact", "--text", "Fener deposu yarın taşınıyor.",
+                                               "--vault", str(root)]), 0)
+                    os.chdir(d)
+                    self.assertEqual(cli.main(["write", "--kind", "fact", "--text", "Genel depo kuralı aynı.",
+                                               "--vault", str(root)]), 0)
+            finally:
+                os.chdir(eski)
+            from bellek import recall
+            kapsam = {h.text: h.scope for h in recall.search(root, "depo", scope="fener", now="2026-12-22T00:00:00Z",
+                                                            log=False, vector=False).hits}
+        self.assertEqual(kapsam, {"Fener deposu yarın taşınıyor.": "fener", "Genel depo kuralı aynı.": "global"})
+
+    def test_kaynak_turu_aciklamasi_session_istisnasini_soyler(self):
+        _, metin = _cikti("write", "--help")
+        self.assertIn("session: dışı bir --ref", " ".join(metin.split()))
+
     def test_ornekler_kasada_calisir(self):
         import tempfile
         from bellek import vault

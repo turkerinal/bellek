@@ -117,9 +117,10 @@ def _records(p) -> None:
     s.add_argument("--text", required=True, help="tek satırlık kayıt metni; aramada ve kartta görünen budur")
     s.add_argument("--body", help="uzun ayrıntı (gövde)")
     s.add_argument("--body-file", help="gövdeyi dosyadan oku")
-    s.add_argument("--scope", help="proje adı; verilmezse kayıt her projede görünür (global)")
+    s.add_argument("--scope", help="proje adı; verilmezse çalışma klasörüne uyan kayıtlı proje, uyan yoksa global "
+                                   "(her projede görünür)")
     s.add_argument("--source-type", choices=schema.SOURCE_TYPES,
-                   help="kaynak türü; verilmezse --quote ve --ref varsa file, yoksa tool")
+                   help="kaynak türü; verilmezse --quote ile session: dışı bir --ref varsa file, yoksa tool")
     s.add_argument("--ref", help="kaynak: dosya yolu, URL ya da oturum; verilmezse bu oturum")
     s.add_argument("--quote", help="kaynaktan birebir alıntı")
     s.add_argument("--entity", help="--attribute ile: aynı varlık ve özellik için yeni kayıt eskisinin yerini alır")
@@ -196,7 +197,8 @@ def _tasks(p) -> None:
 def _queries(p) -> None:
     s = p("recall", query.cmd_recall, "kayıtlarda ara", ornek=_ORNEK_RECALL)
     s.add_argument("query", help="aranacak sözcükler")
-    s.add_argument("--scope", help="bu projede ara; global kayıtlar da gelir")
+    s.add_argument("--scope", help="bu projede ara, global kayıtlar da gelir; verilmezse çalışma klasörüne uyan proje, "
+                                   "uyan yoksa global")
     s.add_argument("--agent")
     s.add_argument("--isolate", action="store_true", help="yalnız bu ajanın kayıtları (mühürlü oy)")
     s.add_argument("--kinds", help="yalnız bu türler, virgülle (ör. preference,decision)")
