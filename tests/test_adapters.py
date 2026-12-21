@@ -199,7 +199,7 @@ class NodeAdapters(AdapterCase):
             // Sabit bekleme yerine: boşta kalınca yazılan oturum özetini süre sınırıyla kısa aralıklarla bekle.
             const fs = await import("node:fs")
             const notes = {json.dumps(str(self.root / "notes"))}
-            const ozet = () => fs.readdirSync(notes, {{ recursive: true }}).filter((f) => /oturum[^/]*\.md$/.test(String(f)))
+            const ozet = () => fs.readdirSync(notes, {{ recursive: true }}).filter((f) => /oturum[^/]*[.]md$/.test(String(f)))
             const sinir = Date.now() + 20000
             while (!ozet().length && Date.now() < sinir) await sleep(50)
             console.log(JSON.stringify({{ turn, turn2 }}))
