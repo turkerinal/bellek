@@ -110,3 +110,34 @@ en yüksek fiziksel bellek kullanımıdır. Desteklenmeyen sistemlerde bu alan b
 Token ortalaması üretilen metnin `cl100k_base` ile uzunluğudur. Her satırdaki on boş
 yanıt ortalamaya dahildir. Tam bir model çağrısının maliyeti bu ölçümden çıkarılamaz.
 Süreler donanıma ve sistem yüküne bağlıdır. Birim testleri süre eşiği uygulamaz.
+
+## S-180 arama denemesi
+
+Aşağıdaki değerler v0.128.0 ile sonraki geliştirme dalındaki `5864294` kaydını karşılaştırıyor.
+Yayımlanan v0.128.0 yukarıdaki başlangıç davranışını içerir. İki kaynak ağacında da aynı sabit dosyalar
+ve ölçüm betiği kullanıldı. Geliştirme sırasında v1 ve v6 örnekleri görüldüğü için bu tabloyu bağımsız
+bir başarı tahmini olarak kullanmayın.
+
+| Ölçüm | v0.128.0 | S-180 |
+|---|---:|---:|
+| Arama Recall@5 | %86,00 | %95,43 |
+| Arama MRR@5 | 0,8657 | 0,9543 |
+| Aramada yanlış ilk sonuç | 56/352 (%15,91) | 6/340 (%1,76) |
+| Farklı ifadelerle arama Recall@5 | %20 | %68 |
+| İki hedefli sorgularda Recall@5 | %82 | %100 |
+| Kasada olmayan bilgide boş dönme | 20/50 | 50/50 |
+| İstem Recall@5 | %83,67 | %94,67 |
+| İstem MRR@5 | 0,8433 | 0,9467 |
+| İstemde yanlış ilk sonuç | 56/302 (%18,54) | 6/290 (%2,07) |
+| Özel, kapsam dışı veya yasak kayıt | 0 | 0 |
+
+İki arama kipinde de aynı puanlar elde edildi. Her birinde 42 sorguda Recall@5 yükseldi.
+Güncel ve geçmiş kararların tamamında ilk sonuç doğru kaldı. 100 olumlu erişim kontrolünün tümü geçti.
+Önceki v1–v5 kümelerinde her iki kipte toplam 930 karşılaştırmanın hiçbirinde sorgu başına Recall@5 veya
+ilk doğru kaydın ters sırası gerilemedi. v1 için `strict` Recall@5 %89,23'ten %90,77'ye çıktı.
+
+**Kalan hatalar** farklı ifadelerle sorulan 50 sorunun 16'sında doğru kaydın ilk beşe girmemesinden
+kaynaklanıyor. Bunların 10'unda sonuç yok, 6'sında ilk kayıt hatalı. İlk sonuçtan sonraki ek bağlamda
+da gürültü var. Aramada dönen toplam 1.517 kaydın 1.133'ü cevap anahtarında yer almıyor. Bu sayı
+kullanıcının tüm ek kayıtları yararsız bulacağı anlamına gelmez. İstem Recall@5 değeri %95 hedefine
+henüz ulaşmadı. Ölçümler yalnızca vektörler kapalıyken geçerlidir.

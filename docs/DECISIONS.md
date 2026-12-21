@@ -1712,3 +1712,25 @@ davranış (tek süre) korunur. RESIDUAL-RISK: sağlayıcı akış başlıkları
 erken gelir ve bekleme tavana kadar uzar; tavanın 2 saat olması gece turunun 10 saatlik sınırına sığar ama birden çok
 takılan çağrı turu kısaltabilir. *Öldürücü:* `test_ilk_yanit`, `test_llm_night.CLIBackend` (`test_s179_*`).
 
+
+**S-180 — Sorguda konu etiketi, içerik ve ölçü ayrımı (2026-12-21)**
+
+İki ortak terimin birden yalnızca parantez içindeki proje adından gelmesi, kasada yanıtı olmayan sorulara
+ilgisiz notların dönmesine yol açıyordu. Ayrıca birden fazla bilgi istendiğinde başka başlıkların benzer
+kayıtları ikinci hedefi ilk beşin dışına itebiliyordu. Sorgunun başında geçen başlık etiketlerine her durumda öncelik
+veren denemeyi eledik. Güncel ve geçmiş kararlarda MRR@5 değerini 1,00'dan 0,75'e düşürdü.
+
+- Sorguda tek sözcüklü bir adın ardından iki nokta ya da “için” geliyorsa veya sonda ayrı bir parantez varsa
+  etiket ile içeriği ayır. En az iki farklı içerik terimi kalmadığında olağan arama kuralları geçerli.
+  Etiket eşleştiğinde ayrıca içerik kanıtı ara. Etiketin yalnız bir kısmı eşleşmişse içeriğin kendisi
+  olağan ayırt edici terim sayısına ulaşmalı. Etiketin tümü başlıkta yer alırsa sıralama ağırlığını
+  `subject_mult` ile çarp. Etiket, kasa kapsamını veya özel kayıt izinlerini değiştirmez.
+- “Kaç” veya “how many” ile sorulan birim, kayıttaki bir sayının hemen ardından geliyorsa
+  başlık puanına ek kanıt sağlar. “Saat” ile “12 saatlik” gibi eşleşmelerde önek tahmini bu sayısal
+  kanıtla kabul edilebilir. Birim kendi başına yeni aday oluşturmaz.
+- S-137'deki küçük sözlüğe Türkçe ve İngilizce karşılıklar ekle. Örneğin “budget” ile “bütçe”
+  aynı kavramı arar. Alternatif ağırlığı, tek terim eşiği, yazma yolu ve indeks biçimi korunur.
+
+Ölçüm sırasında v1 ve v6 hatalarına bakıldı. Sonuçlar bu veri kümeleri üzerindeki değişimi gösterir.
+Sınırlı sözlük, farklı kelimelerle anlatılan her ilişkiyi çözemez. Örnekler ve ters durumlar
+`tests/test_recall_context.py` içinde, karşılaştırma [Holdout6 raporunda](../tests/holdout6/README.md).
