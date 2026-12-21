@@ -106,19 +106,20 @@ with its own echo). `bellek` ties both to a **machine gate** instead of leaving 
 | Set | Written by | n | recall@5 | MRR |
 |---|---|---|---|---|
 | `tests/fixtures` (19 bands, frozen + SHA-256) | engine author | 57 | 1.000 | 1.000 |
-| `tests/holdout` v1 (9 bands) | a separate agent that never saw the engine | 65 | 0.908 | 0.908 |
+| `tests/holdout` v1 (9 bands) | a separate agent that never saw the engine | 65 | 0.923 | 0.923 |
 
 A 1.0 on its own set is not proof by itself; every threshold has a **killer test** (breaking the threshold must turn the
-corresponding band red) and a blind holdout was run. In pure lexical mode, the synonym (`paraphrase`) band is **0.33** —
+corresponding band red) and a blind holdout was run. In pure lexical mode, the synonym (`paraphrase`) band is **0.44** —
 a structural limit of lexical search. `--tag` synonyms at write time and default local CPU vector search (`bellek vektor`,
 blind test hook recall@5 0.58 → 0.75) address this; CPU is always the default (optional manual GPU:
 `./bellek vektor kur --gpu`). Details: [`tests/holdout/README.md`](tests/holdout/README.md) and
 [docs/vector-search.md](docs/vector-search.md).
 
 [Holdout6](tests/holdout6/README.md) adds 500 synthetic queries over 1,000 records. With vectors off,
-v0.129.0 reached **95.43% Recall@5** and **0.9543 MRR@5** on 350 queries with known answers. All 150
-negative queries returned no records. The examples were used during development. The report also
-covers prompt context and the v0.128.0 scale benchmark up to 100,000 records.
+v0.130.0 reached **96.57% Recall@5** and **0.9657 MRR@5** on 350 queries with known answers. All 150
+negative queries returned no records. Across 450 prompts, the added context used 45.53% fewer tokens
+than in v0.129.0 with cl100k_base encoding. The examples were used during development. The report also
+covers the v0.128.0 scale benchmark up to 100,000 records.
 
 Live host canary (Claude Code, tools disabled, single turn): a word written to the vault that could not be in the
 training data appeared in the model's answer — confirming injection reaches the system side.
@@ -352,7 +353,7 @@ python3 scripts/kurulum_sinama.py                  # clean-HOME install check (n
   Vietnamese). Light suffix stemming exists only for Turkish; scripts without spaces use character pairs. CLI status
   messages themselves are Turkish for now.
 - **Lexical vs. vector search:** pure lexical search (`--no-vektor` or offline) is weak on synonyms and cross-language
-  queries (holdout `paraphrase` 0.33). Local CPU vector search largely closes this gap, but returns results more often
+  queries (holdout `paraphrase` 0.44). Local CPU vector search largely closes this gap, but returns results more often
   on queries that should return nothing (blind v3: 4 of 10 cases).
 - **Write gate boundary:** `PreToolUse` blocks file tools on vault paths, but cannot prevent arbitrary `bash` writes
   (`doctor` flags them as orphan/invalid notes); the real boundary is OS permissions.

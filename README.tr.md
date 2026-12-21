@@ -109,19 +109,20 @@ yankısıyla dolar). `bellek` ikisini de modele bırakmak yerine **makine kapıs
 | Set | Kim yazdı | n | recall@5 | MRR |
 |---|---|---|---|---|
 | `tests/fixtures` (19 bant, donmuş + SHA-256) | motor yazarı | 57 | 1,000 | 1,000 |
-| `tests/holdout` v1 (9 bant) | motoru görmeyen ayrı ajan | 65 | 0,908 | 0,908 |
+| `tests/holdout` v1 (9 bant) | motoru görmeyen ayrı ajan | 65 | 0,923 | 0,923 |
 
 Kendi setindeki 1,0 tek başına kanıt değildir; her eşik için **öldürücü test** vardır (eşiği bozunca ilgili bant
 kırmızıya dönmek zorunda) ve kör bir holdout koşulmuştur. Salt sözcüksel modda eşanlamlı (`paraphrase`) bandı
-**0,33**'tür — sözcüksel aramanın yapısal sınırı. Yazma anında `--tag` eşanlamlıları ve varsayılan yerel CPU vektör
+**0,44**'tür — sözcüksel aramanın yapısal sınırı. Yazma anında `--tag` eşanlamlıları ve varsayılan yerel CPU vektör
 araması (`bellek vektor`, kör testte kanca recall@5 0,58 → 0,75) bu açığı kapatır; CPU her zaman varsayılandır (isteğe
 bağlı elle GPU: `./bellek vektor kur --gpu`). Ayrıntı: [`tests/holdout/README.md`](tests/holdout/README.md) ve
 [docs/vector-search.tr.md](docs/vector-search.tr.md).
 
 [Holdout6](tests/holdout6/README.md), 1.000 sentetik kayıt üzerinde 500 sorgu içeriyor. Vektörler kapalıyken
-v0.129.0, yanıtı bilinen 350 sorguda **%95,43 Recall@5** ve **0,9543 MRR@5** elde etti. Yanıt beklenmeyen
-150 sorgunun tamamında boş döndü. Örnekler geliştirme sırasında incelendi. Raporda istem bağlamı
-ve v0.128.0 ile 100.000 kayda kadar yapılan ölçek ölçümleri de yer alıyor.
+v0.130.0, yanıtı bilinen 350 sorguda **%96,57 Recall@5** ve **0,9657 MRR@5** elde etti. Yanıt beklenmeyen
+150 sorgunun tamamında boş döndü. Bellek'in 450 isteme eklediği bağlam, cl100k_base ile ölçüldüğünde
+v0.129.0'a göre %45,53 daha az token kullandı. Örnekler geliştirme sırasında incelendi. Raporda
+v0.128.0 ile 100.000 kayda kadar yapılan ölçek ölçümleri de yer alıyor.
 
 Canlı host kanaryası (Claude Code, araçlar kapalı, tek tur): vault'a yazılan, eğitim verisinde olamayacak bir kelime
 modelin cevabında göründü — enjeksiyonun gerçekten sistem tarafına ulaştığını doğruluyor.
@@ -356,7 +357,7 @@ python3 scripts/kurulum_sinama.py                  # temiz HOME uçtan uca kurul
   Bengalce, Tamilce, Tayca, Khmerce, Birmanca, Çince, Japonca, Korece ve Vietnamcada uçtan uca denendi). Hafif ek budama
   yalnız Türkçe içindir; boşluksuz yazılar karakter ikililerine bölünür. CLI'nin kendi iletileri şimdilik Türkçe.
 - **Sözcüksel ve vektör arama:** salt sözcüksel arama (`--no-vektor` ya da çevrimdışı) eşanlamlı ve çapraz dil
-  sorgularda zayıftır (holdout `paraphrase` 0,33). Yerel CPU vektör araması bu açığı büyük ölçüde kapatır, ancak boş
+  sorgularda zayıftır (holdout `paraphrase` 0,44). Yerel CPU vektör araması bu açığı büyük ölçüde kapatır, ancak boş
   dönmesi gereken sorgularda daha sık sonuç döndürür (kör v3: 10 vakadan 4'ü).
 - **Yazma kapısı sınırı:** `PreToolUse` vault yollarında dosya araçlarını durdurur, ancak `bash` üzerinden keyfi yazmayı
   önleyemez (`doctor` yetim/geçersiz not olarak işaretler); gerçek sınır işletim sistemi izinleridir.

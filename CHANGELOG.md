@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.130.0 — 2026-12-21
+
+- Lexical search recognizes complete phrases such as “saat dilimi” and “timezone”. It also matches
+  units such as “kilometre” and “km” next to a number. No unit conversion is performed.
+- Automatic retrieval filters repeated entries for other subjects when a higher-ranked note covers
+  the same query terms and the requested name. Explicit search keeps the broader list.
+- In [Holdout6](tests/holdout6/README.md), search Recall@5 rose from 95.43% to 96.57%. Across 450
+  synthetic prompts, the added context used 45.53% fewer tokens with vectors off and cl100k_base
+  encoding. These examples were used during development. No new dependency or vault migration is required.
+
 ## 0.129.0 — 2026-12-21
 
 - Lexical search now distinguishes a subject label from the rest of the question. A matching label

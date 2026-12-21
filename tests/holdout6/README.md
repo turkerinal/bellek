@@ -142,13 +142,13 @@ da gürültü var. Aramada dönen toplam 1.517 kaydın 1.133'ü cevap anahtarın
 kullanıcının tüm ek kayıtları yararsız bulacağı anlamına gelmez. İstem Recall@5 değeri %95 hedefine
 henüz ulaşmadı. Ölçümler yalnızca vektörler kapalıyken geçerlidir.
 
-## S-181 geliştirme dalı karşılaştırması
+## v0.130.0 arama ve bağlam sonuçları (S-181)
 
-Aynı sabit sorgular v0.129.0 ve `eb85630` üzerinden ayrı geçici kasalarda çalıştırıldı. Vektörler
+Aynı sabit sorgular v0.129.0 ve v0.130.0 sürümlerinde ayrı geçici kasalarda çalıştırıldı. Vektörler
 kapalıydı. Geliştirme sırasında v1 ve v6 hataları incelendi. Sonuçlar bu örneklerdeki değişimi ölçüyor.
 Özellikle tekrarlanan başlıkların sıklığı gerçek bir kasada farklı olabilir.
 
-| Ölçüm | v0.129.0 | S-181 |
+| Ölçüm | v0.129.0 | v0.130.0 |
 |---|---:|---:|
 | İki arama kipinde de Recall@5 | %95,43 | %96,57 |
 | Farklı ifadelerle sorulan 50 soruda doğru kayıt ilk beşte | 34 | 38 |
