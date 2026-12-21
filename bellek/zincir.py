@@ -130,7 +130,7 @@ def chains(conn: sqlite3.Connection, threshold: int | None = None) -> dict:
             "length_dist": dict(sorted(dist.items())), "edges": sum(len(v) for v in back.values())}
 
 
-def latest(conn: sqlite3.Connection, nid: str) -> list[dict]:
+def latest(conn: sqlite3.Connection, nid: str, *, states: dict[str, str] | None = None) -> list[dict]:
     """Okuma sırasında sona çözme: kaydı geçersiz kılan halkaları (bütün kenarlar, otomatik dahil) izleyip
     kendisini kimsenin geçersiz kılmadığı uç kayıtları döndürür. Kayıt hiç geçersiz kılınmamışsa boş.
     Döngüde kalan uç yoksa döngüdeki düğümler döner (sessizce kaybolmaz)."""
@@ -154,8 +154,9 @@ def latest(conn: sqlite3.Connection, nid: str) -> list[dict]:
             ends.add(x)
     if not ends:
         ends = seen - {nid}
-    st = index.validity(conn)
-    return [{"id": e, "state": st.get(e)} for e in sorted(ends)]
+    if states is None:
+        states = index.validity(conn)
+    return [{"id": e, "state": states.get(e)} for e in sorted(ends)]
 
 
 def plan(conn: sqlite3.Connection, head: str) -> dict:
@@ -171,7 +172,7 @@ def plan(conn: sqlite3.Connection, head: str) -> dict:
     back = graph(conn)
     superseded = {d for v in back.values() for d in v}
     if head in superseded:
-        ends = [e["id"] for e in latest(conn, head)]
+        ends = [e["id"] for e in latest(conn, head, states=st)]
         return {"error": f"{head} zincirin başı değil; baş: {', '.join(ends) or '?'}"}
     dep = depths(back).get(head, 1)
     if dep >= CYCLE:
