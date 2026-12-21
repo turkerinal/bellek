@@ -378,35 +378,46 @@ def _spawn_kaydi(lock: Path, pid) -> None:
         pass
 
 
-def _sunucu_sureci(pid: int) -> bool:
-    """`pid` yaşayan bir `vektor serve` süreci mi? Linux'ta komut satırı da denetlenir (yeniden kullanılan kimlik)."""
-    if not pid_alive(pid):
+# Geçerli süreç kimliği aralığı: Linux'ta en çok 2**22, Windows'ta DWORD. Dışındaki değer işletim sistemine sorulmaz.
+_PID_MAX = 2**31 - 1
+
+
+def _sunucu_sureci(pid: int, root: Path) -> bool:
+    """`pid` bu kasanın yaşayan `vektor serve` süreci mi? Linux'ta komut satırında `vektor serve` ve bu kasanın
+    `--vault` yolu da aranır (yeniden kullanılan kimlik ya da başka kasanın sunucusu kanıt sayılmaz)."""
+    if not 0 < pid <= _PID_MAX or pid == os.getpid():
         return False
-    cmdline = Path(f"/proc/{pid}/cmdline")
     try:
-        argv = cmdline.read_bytes().split(b"\0")
+        if not pid_alive(pid):
+            return False
+    except (OSError, OverflowError, ValueError):
+        return False
+    try:
+        argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
     except OSError:
         return True  # /proc yok (macOS, Windows): yalnız canlılık denetlenir
-    return b"vektor" in argv and b"serve" in argv
+    try:
+        vault = os.fsencode(str(Path(root).resolve()))
+    except (OSError, ValueError):
+        return False
+    return (b"vektor" in argv and b"serve" in argv and b"--vault" in argv
+            and argv.index(b"--vault") + 1 < len(argv) and argv[argv.index(b"--vault") + 1] == vault)
 
 
 def starting(root: Path) -> bool:
     """Bu kasa için başlatılmış ve hâlâ hazırlanan bir sunucu var mı? Yalnız taze bir başlatma dosyası yetmez:
-    dosyada kayıtlı sunucu süreci de yaşıyor olmalı. Kayıt `STARTING_S` saniyeden eskiyse, süreç ölmüşse ya da
-    kimlik yoksa False (gerçek erişim sorunu)."""
-    lock = _spawn_lock(root)
+    dosyada kayıtlı sunucu süreci de yaşıyor olmalı. Kayıt `STARTING_S` saniyeden eskiyse, süreç ölmüşse, kimlik
+    geçersizse ya da yoksa False (gerçek erişim sorunu). Hiçbir durumda hata fırlatmaz: arama sözcüksel sürer."""
     try:
+        lock = _spawn_lock(root)
         age = time.time() - lock.stat().st_mtime
         parts = lock.read_text(encoding="utf-8").split()
-    except (OSError, ValueError):
-        return False
-    if not 0 <= age < STARTING_S or len(parts) != 2:
-        return False
-    try:
+        if not 0 <= age < STARTING_S or len(parts) != 2 or not parts[1].isdigit() or len(parts[1]) > 10:
+            return False
         pid = int(parts[1])
-    except ValueError:
+        return 0 < pid <= _PID_MAX and pid != os.getpid() and _sunucu_sureci(pid, root)
+    except Exception:  # noqa: BLE001 — kanca yolunda fail-open: durum kodu yanlışsa bile arama sürmeli
         return False
-    return pid > 0 and pid != os.getpid() and _sunucu_sureci(pid)
 
 
 _DETACHED_PROCESS = 0x00000008

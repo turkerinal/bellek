@@ -61,7 +61,7 @@ class StartingStatusTest(VaultCase):
         with mock.patch.object(vektor, "_sunucu_sureci", return_value=True) as alive:
             res = self.search()
         self.assertEqual((res.vector_status, res.vector_fallback), ("starting", True))
-        alive.assert_called_once_with(4242)
+        alive.assert_called_once_with(4242, self.root)
         self.popen.assert_not_called()  # ikinci sunucu açılmaz
 
     def test_fresh_spawn_file_alone_is_not_evidence(self):
@@ -70,6 +70,18 @@ class StartingStatusTest(VaultCase):
             with mock.patch.object(vektor, "_sunucu_sureci", return_value=True):
                 self.assertEqual(self.search().vector_status, "unavailable", content)
         self.popen.assert_not_called()
+
+    def test_out_of_range_pid_keeps_lexical_result(self):
+        for content in ("123 99999999999999999", "123 4294967296", "123 -5", "123 ٣٤"):
+            self.record(content)
+            res = self.search()
+            self.assertEqual((res.vector_status, res.vector_fallback), ("unavailable", True), content)
+            self.assertEqual([h.id for h in res.hits], [self.nid])
+        self.assertFalse(vektor._sunucu_sureci(99999999999999999, self.root))
+        with mock.patch.object(vektor, "pid_alive", side_effect=OverflowError):
+            self.assertFalse(vektor._sunucu_sureci(4242, self.root))
+        with mock.patch.object(vektor, "_spawn_lock", side_effect=RuntimeError("x")):
+            self.assertFalse(vektor.starting(self.root))
 
     def test_failed_start_dead_process(self):
         self.record("111 4242")
@@ -128,19 +140,56 @@ class StartingStatusTest(VaultCase):
 
 
 class ServerProcessTest(unittest.TestCase):
-    @unittest.skipUnless(LINUX, "komut satırı denetimi /proc ister")
-    def test_only_live_serve_process_counts(self):
-        serve = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "vektor", "serve"])
-        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
-        try:
-            self.assertTrue(vektor._sunucu_sureci(serve.pid))
-            self.assertFalse(vektor._sunucu_sureci(other.pid))  # yeniden kullanılmış kimlik: başka bir süreç
-        finally:
-            for p in (serve, other):
-                p.kill()
-                p.wait()
-        self.assertFalse(vektor._sunucu_sureci(serve.pid))
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="bellek-iki-kasa-"))
+        self.a, self.b = self.tmp / "a", self.tmp / "b"
+        self.a.mkdir()
+        self.b.mkdir()
+        self.procs = []
 
+    def tearDown(self):
+        import shutil
+        for p in self.procs:
+            p.kill()
+            p.wait()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def serve(self, vault=None, *extra):
+        argv = [sys.executable, "-c", "import time; time.sleep(30)", "vektor", "serve", *extra]
+        if vault is not None:
+            argv += ["--vault", str(vault.resolve())]
+        p = subprocess.Popen(argv)
+        self.procs.append(p)
+        return p
+
+    @unittest.skipUnless(LINUX, "komut satırı denetimi /proc ister")
+    def test_only_this_vaults_live_serve_process_counts(self):
+        mine = self.serve(self.a)
+        other_vault = self.serve(self.b)
+        no_vault = self.serve()
+        plain = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        self.procs.append(plain)
+        self.assertTrue(vektor._sunucu_sureci(mine.pid, self.a))
+        self.assertFalse(vektor._sunucu_sureci(other_vault.pid, self.a))  # başka kasanın sunucusu
+        self.assertTrue(vektor._sunucu_sureci(other_vault.pid, self.b))
+        self.assertFalse(vektor._sunucu_sureci(no_vault.pid, self.a))
+        self.assertFalse(vektor._sunucu_sureci(plain.pid, self.a))  # yeniden kullanılmış kimlik: başka bir süreç
+        mine.kill()
+        mine.wait()
+        self.assertFalse(vektor._sunucu_sureci(mine.pid, self.a))
+
+    @unittest.skipUnless(LINUX, "komut satırı denetimi /proc ister")
+    def test_second_vault_with_first_vaults_pid_is_not_starting(self):
+        first = self.serve(self.a)
+        run = self.tmp / "run"
+        run.mkdir(mode=0o700)
+        with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": str(run)}):
+            lock = vektor._spawn_lock(self.b)
+            lock.write_text(f"1 {first.pid}", encoding="utf-8", newline="")
+            self.assertFalse(vektor.starting(self.b))
+            lock_a = vektor._spawn_lock(self.a)
+            lock_a.write_text(f"1 {first.pid}", encoding="utf-8", newline="")
+            self.assertTrue(vektor.starting(self.a))
 
 if __name__ == "__main__":
     unittest.main()

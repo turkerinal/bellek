@@ -65,8 +65,13 @@ akışına bir uyarı yazar. İlk açılışta `./bellek vektor durum` ile hazı
 | `ok` | `false` | Sunucu eşleşme döndürdü. Kayıt zaten ilk sıralarda olabilir. |
 | `empty` | `false` | Sunucu yanıt verdi ve eşik üstünde eşleşme bulamadı. |
 | `disabled`, `as_of`, `skipped` | `false` | Vektör kapalı, geçmiş görünüm istendi veya arama atlandı. |
-| `starting`, `unavailable` | `true` | Sunucu başlatıldı veya kullanılamadı. |
+| `starting` | `true` | Sunucuyu bu sorgu başlattı ya da bu kasa için az önce başlatılan bir sunucu (ör. oturum açılış kancasının başlattığı) hâlâ hazırlanıyor. |
+| `unavailable` | `true` | Sunucuya ulaşılamadı ve bu kasa için hazırlanan bir sunucu da yok. |
 | `timeout`, `invalid_response` | `true` | Zaman aşımı oldu veya yanıt geçersizdi. |
+
+`starting` için kanıt gerekir: son 60 saniyede yazılmış ve yaşayan bir `vektor serve` sürecini gösteren başlatma
+kaydı; Linux'ta bu sürecin aynı kasaya hizmet ettiği de denetlenir. Tek başına yeni bir başlatma dosyası, ölmüş ya da
+başka bir süreç veya daha eski bir kayıt `unavailable` verir.
 
 Python'da `vector=True` kullanılsa bile cihazda veya kasada vektör kapalıysa sonuç `disabled` olur.
 Sunucuya istek gönderilmez ve sayaç artmaz. Tek bir geçersiz eşleşme tüm vektör yanıtını geçersiz
