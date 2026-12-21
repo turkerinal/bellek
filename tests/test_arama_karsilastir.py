@@ -13,8 +13,9 @@ from bellek import vektor
 from scripts import arama_karsilastir as K
 
 
-def case(got, recall5=1.0, rr=1.0, status="disabled", **leaks):
-    row = {"got": list(got), "recall5": recall5, "rr": rr, "wrong_first": False, "vector_status": status}
+def case(got, recall5=1.0, rr=1.0, status="disabled", as_of=False, **leaks):
+    row = {"got": list(got), "recall5": recall5, "rr": rr, "wrong_first": False, "vector_status": status,
+           "as_of": as_of}
     row.update({k: leaks.get(k, []) for k in K.LEAKS})
     return row
 
@@ -92,8 +93,47 @@ class CompareTest(unittest.TestCase):
         refresh(fell)
         res = K.compare(ok, fell)
         self.assertEqual(res["code"], 2)
-        self.assertIn("sonra kaydında 1 sözcüksel geri düşüş", " ".join(res["invalid"]))
+        self.assertIn("sonra kaydında strict: 1/3 vakada sözcüksel geri düşüş", " ".join(res["invalid"]))
         self.assertEqual(K.compare(ok, copy.deepcopy(ok))["code"], 0)
+
+    def test_missing_vector_requests_are_invalid(self):
+        ok = synthetic(vector=True, status="ok")
+        partial = copy.deepcopy(ok)  # bir yolda bir vakanın isteği kayboldu, özetler yeniden hesaplandı
+        partial["cases"]["explicit"]["p2"]["vector_status"] = "disabled"
+        res = K.compare(ok, refresh(partial))
+        self.assertEqual(res["code"], 2)
+        self.assertIn("sonra kaydında explicit: 1/3 vakada vektör isteği yok (disabled 1), ölçüm eksik", res["invalid"])
+        full = copy.deepcopy(ok)  # vektör açık görünüyor ama hiçbir istek yapılmamış: 3/3 → 0/0
+        for mode in K.PATHS:
+            for c in full["cases"][mode].values():
+                c["vector_status"] = "disabled"
+        res = K.compare(ok, refresh(full))
+        self.assertEqual(res["code"], 2)
+        self.assertEqual(len([p for p in res["invalid"] if "vektör isteği yok" in p]), 3)
+        self.assertIn("KARŞILAŞTIRMA GEÇERSİZ", K.render(res))
+        skipped = copy.deepcopy(ok)
+        skipped["cases"]["prompt"]["n1"]["vector_status"] = "skipped"
+        self.assertEqual(K.compare(refresh(skipped), ok)["code"], 2)
+
+    def test_historical_view_is_a_legitimate_exception(self):
+        a = synthetic(vector=True, status="ok")
+        for rec in (a,):
+            for mode in ("strict", "explicit"):
+                rec["cases"][mode]["h1"] = case(["c"], status="as_of", as_of=True)
+            refresh(rec)
+        self.assertEqual(K.coverage(a), [])
+        self.assertEqual(K.compare(a, copy.deepcopy(a))["code"], 0)
+        b = copy.deepcopy(a)
+        b["cases"]["strict"]["h1"]["vector_status"] = "ok"
+        self.assertIn("strict: 1 geçmiş görünüm vakasında beklenmeyen vektör durumu", K.coverage(refresh(b)))
+
+    def test_vector_off_record_must_not_use_vector(self):
+        a = synthetic()
+        b = copy.deepcopy(a)
+        b["cases"]["strict"]["p1"]["vector_status"] = "ok"
+        res = K.compare(a, refresh(b))
+        self.assertEqual(res["code"], 2)
+        self.assertIn("sonra kaydında strict: vektör kapalı kayıtta 1 vakada vektör durumu (ok 1)", res["invalid"])
 
     def test_vector_summary_separates_valid_responses(self):
         rows = [{"vector_status": s} for s in ("ok", "ok", "empty", "starting", "unavailable", "timeout", "disabled",
@@ -145,6 +185,39 @@ class RealEngineTest(unittest.TestCase):
         res = K.compare(self.rec, refresh(bad))
         self.assertEqual(res["code"], 1)
         self.assertEqual(res["worse"], [{"path": "strict", "id": cid, "reason": "Recall@5 düştü"}])
+
+    def test_server_is_stopped_when_wait_times_out(self):
+        root = Path(tempfile.gettempdir())
+        calls = []
+        with mock.patch.object(K, "wait_for_server", side_effect=RuntimeError("süre doldu")), \
+                mock.patch.object(K, "stop_server", side_effect=lambda r: calls.append(r)) as stop:
+            with self.assertRaisesRegex(RuntimeError, "süre doldu"):
+                K.with_server(root, True, 1, lambda: self.fail("ölçüm koşmamalı"))
+        stop.assert_called_once_with(root)
+        with mock.patch.object(K, "wait_for_server", return_value={"records": 1}), \
+                mock.patch.object(K, "stop_server") as stop:
+            with self.assertRaises(ValueError):
+                K.with_server(root, True, 1, lambda: (_ for _ in ()).throw(ValueError("ölçüm hatası")))
+            stop.assert_called_once_with(root)
+            stop.reset_mock()
+            self.assertEqual(K.with_server(root, False, 1, lambda: 7), (None, 7))
+            stop.assert_not_called()
+
+    def test_real_timeout_path_tries_to_quit_server(self):
+        with tempfile.TemporaryDirectory() as d:
+            from bellek import vault
+            root = vault.init_vault(Path(d) / "v")
+            requests = []
+            with mock.patch.object(vektor, "load_config", return_value={"python": "x"}), \
+                    mock.patch.object(vektor, "enabled", return_value=True), \
+                    mock.patch.object(vektor, "spawn", return_value=True), \
+                    mock.patch.object(vektor, "request", side_effect=lambda r, q, t: requests.append(q["op"])), \
+                    mock.patch.object(K.time, "sleep"):
+                with self.assertRaisesRegex(RuntimeError, "gömmedi"):
+                    K.with_server(root, True, 0.01, lambda: None)
+                self.assertTrue(K.stop_server(root, wait=0) is False)
+        self.assertIn("stat", requests)
+        self.assertIn("quit", requests)
 
     def test_vector_run_refuses_without_install(self):
         with mock.patch.object(vektor, "load_config", return_value=None), mock.patch.object(vektor, "spawn") as sp:

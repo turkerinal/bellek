@@ -10,7 +10,8 @@
 durumunu kaydeder. `karsilastir` iki kaydı vaka vaka karşılaştırır.
 
 Çıkış kodu: 0 gerileme yok · 1 gerileme var · 2 karşılaştırma geçersiz (farklı veri ya da vektör ayarı,
-vektörlü kayıtta sözcüksel geri düşüş). Motoru ve sabit veri setlerini değiştirmez; vektör kapalıyken ağ
+vektörlü kayıtta sözcüksel geri düşüş ya da geçmiş görünüm dışında vektör isteği yapılmamış vaka, vektörsüz kayıtta
+vektör yanıtı). Kapsam vaka kayıtlarından sayılır; özet sayıları tutarlı olsa bile eksik ölçüm geçersizdir. Motoru ve sabit veri setlerini değiştirmez; vektör kapalıyken ağ
 kullanmaz.
 """
 
@@ -35,9 +36,10 @@ import time  # noqa: E402
 from bellek import __version__, index, inject, recall, vektor  # noqa: E402
 import holdout6  # noqa: E402
 
-FORMAT = 1
+FORMAT = 2
 PATHS = ("strict", "explicit", "prompt")
 VALID = {"ok", "empty"}
+FALLBACK = {"starting", "unavailable", "timeout", "invalid_response"}
 LEAKS = ("forbidden", "private", "foreign")
 
 
@@ -95,19 +97,38 @@ def wait_for_server(root: Path, limit: float) -> dict:
     raise RuntimeError(f"vektör sunucusu {limit:.0f} sn içinde {want} kaydı gömmedi")
 
 
+def stop_server(root: Path, wait: float = 10.0) -> bool:
+    """Test kasasının sunucusunu kapatmayı dener. Henüz dinlemeyen (model yükleyen) sunucu yanıt vermezse False;
+    geçici kasa silinince sunucu kendisi de kapanır."""
+    t0 = time.monotonic()
+    while True:
+        if vektor.request(root, {"op": "quit"}, 1.0):
+            return True
+        if time.monotonic() - t0 >= wait:
+            return False
+        time.sleep(0.5)
+
+
+def with_server(root: Path, vector: bool, wait_s: float, measure):
+    """Vektörlü ölçümde sunucuyu hazırlar, ölçümü yapar ve hata ya da süre dolması dahil her yolda kapatmayı dener."""
+    server = None
+    try:
+        if vector:
+            server = wait_for_server(root, wait_s)
+        return server, measure()
+    finally:
+        if vector:
+            stop_server(root)
+
+
 def record(root: Path, notes, cases, vector: bool, wait_s: float = 900) -> dict:
     lookup = {n["key"]: n for n in notes}
     keys = holdout6.build(root, notes)
-    server = wait_for_server(root, wait_s) if vector else None
-    try:
-        rows = _measure(root, cases, keys, lookup, vector)
-    finally:
-        if vector:
-            vektor.request(root, {"op": "quit"}, 2.0)
+    server, rows = with_server(root, vector, wait_s, lambda: _measure(root, cases, keys, lookup, vector))
     return {
         "format": FORMAT, "version": __version__, "data": _data_digest(), "vector": vector, "notes": len(notes),
         "server": server, "paths": {m: path_summary(rows[m]) for m in PATHS},
-        "cases": {m: {r["id"]: {k: r[k] for k in ("got", "recall5", "rr", "wrong_first", "vector_status", *LEAKS)}
+        "cases": {m: {r["id"]: {k: r[k] for k in ("got", "recall5", "rr", "wrong_first", "vector_status", "as_of", *LEAKS)}
                       for r in rows[m]} for m in PATHS},
     }
 
@@ -118,10 +139,12 @@ def _measure(root: Path, cases, keys, lookup, vector: bool) -> dict:
         for case in cases:
             for mode in ("strict", "explicit"):
                 ids, status = _search(root, conn, case, mode, vector)
-                rows[mode].append(dict(holdout6.score(case, [keys[n] for n in ids], lookup), vector_status=status))
+                rows[mode].append(dict(holdout6.score(case, [keys[n] for n in ids], lookup), vector_status=status,
+                                       as_of="as_of" in case))
             if "as_of" not in case:
                 ids, status = _prompt(root, conn, case)
-                rows["prompt"].append(dict(holdout6.score(case, [keys[n] for n in ids], lookup), vector_status=status))
+                rows["prompt"].append(dict(holdout6.score(case, [keys[n] for n in ids], lookup), vector_status=status,
+                                           as_of=False))
     return rows
 
 
@@ -157,11 +180,43 @@ def _validity(a: dict, b: dict) -> list[str]:
     if a["vector"] != b["vector"]:
         problems.append("vektör ayarı farklı")
     for name, run_ in (("önce", a), ("sonra", b)):
-        if run_["vector"]:
-            fb = sum(p["vector"]["fallback"] for p in run_["paths"].values())
-            if fb:
-                problems.append(f"{name} kaydında {fb} sözcüksel geri düşüş (tam vektörlü değil)")
+        problems += [f"{name} kaydında {p}" for p in coverage(run_)]
     return problems
+
+
+def coverage(rec: dict) -> list[str]:
+    """Kaydın kendi içinde tam olup olmadığı. Vektörlü kayıtta geçmiş görünüm (`as_of`) dışındaki her vakanın
+    vektör sunucusundan geçerli yanıt (`ok`/`empty`) almış olması gerekir; vektörsüz kayıtta hiçbir vaka almamalı.
+    Özetlerden değil vaka kayıtlarından sayılır: eksik ya da kısmen eksik ölçüm özet sayıları tutarlı olsa da yakalanır."""
+    problems = []
+    for mode in PATHS:
+        cases = rec["cases"].get(mode, {})
+        if not cases:
+            problems.append(f"{mode}: vaka yok")
+            continue
+        if rec["vector"]:
+            expected = [c for c in cases.values() if not c.get("as_of")]
+            bad_as_of = sum(1 for c in cases.values() if c.get("as_of") and c["vector_status"] != "as_of")
+            fallback = Counter(c["vector_status"] for c in expected if c["vector_status"] in FALLBACK)
+            missing = Counter(c["vector_status"] for c in expected
+                              if c["vector_status"] not in VALID and c["vector_status"] not in FALLBACK)
+            if fallback:
+                problems.append(f"{mode}: {sum(fallback.values())}/{len(expected)} vakada sözcüksel geri düşüş "
+                                f"({_fmt(fallback)}), tam vektörlü değil")
+            if missing:
+                problems.append(f"{mode}: {sum(missing.values())}/{len(expected)} vakada vektör isteği yok "
+                                f"({_fmt(missing)}), ölçüm eksik")
+            if bad_as_of:
+                problems.append(f"{mode}: {bad_as_of} geçmiş görünüm vakasında beklenmeyen vektör durumu")
+        else:
+            used = Counter(c["vector_status"] for c in cases.values() if c["vector_status"] not in ("disabled", "as_of"))
+            if used:
+                problems.append(f"{mode}: vektör kapalı kayıtta {sum(used.values())} vakada vektör durumu ({_fmt(used)})")
+    return problems
+
+
+def _fmt(counter: Counter) -> str:
+    return ", ".join(f"{k} {v}" for k, v in sorted(counter.items()))
 
 
 def compare(a: dict, b: dict, tolerance: float = 0.0) -> dict:
