@@ -18,6 +18,7 @@ import socket
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from . import _io
 
@@ -243,6 +244,12 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
+@dataclass
+class SearchTrace:
+    """Tek çağrıya özel. Arama yapılamazsa nedeni taşır, sorgu veya sunucu metni içermez."""
+    failure: str = "unavailable"
+
+
 def connect(root: Path, timeout: float) -> tuple[socket.socket, str | None] | None:
     """Sunucuya bağlı soket ve (TCP'de) istek anahtarı; sunucu yoksa hızlıca None (kanca bütçesi)."""
     if tcp_mode():
@@ -253,8 +260,10 @@ def connect(root: Path, timeout: float) -> tuple[socket.socket, str | None] | No
         s.settimeout(min(timeout, CONNECT_TIMEOUT))
         try:
             s.connect((LOOPBACK, ep["port"]))
-        except OSError:
+        except OSError as exc:
             s.close()
+            if isinstance(exc, TimeoutError):
+                raise
             return None
         s.settimeout(timeout)
         return s, ep["token"]
@@ -264,27 +273,27 @@ def connect(root: Path, timeout: float) -> tuple[socket.socket, str | None] | No
     s.settimeout(timeout)
     try:
         s.connect(str(socket_path(root)))
-    except OSError:
+    except OSError as exc:
         s.close()
+        if isinstance(exc, TimeoutError):
+            raise
         return None
     return s, None
 
 
-def request(root: Path, req: dict, timeout: float) -> dict | None:
+def request(root: Path, req: dict, timeout: float, *, trace: SearchTrace | None = None) -> dict | None:
     """Sunucuya tek istek. Bağlanamazsa, zaman aşarsa, yanıt bozuksa ya da platform desteklemiyorsa None."""
     if not supported():
         return None
+    s = None
     try:
         got = connect(root, timeout)
-    except (OSError, AttributeError):  # AttributeError: AF_UNIX'siz platform (eski davranışla uyum)
-        return None
-    if got is None:
-        return None
-    s, token = got
-    msg = {"v": PROTOCOL, **req}
-    if token is not None:
-        msg["t"] = token
-    try:
+        if got is None:
+            return None
+        s, token = got
+        msg = {"v": PROTOCOL, **req}
+        if token is not None:
+            msg["t"] = token
         s.sendall((json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8"))
         buf = b""
         while not buf.endswith(b"\n"):
@@ -293,11 +302,22 @@ def request(root: Path, req: dict, timeout: float) -> dict | None:
                 return None
             buf += chunk
         resp = json.loads(buf)
-        return resp if isinstance(resp, dict) else None
-    except (OSError, ValueError):
+        if isinstance(resp, dict):
+            return resp
+        if trace is not None:
+            trace.failure = "invalid_response"
+    except TimeoutError:
+        if trace is not None:
+            trace.failure = "timeout"
+    except ValueError:
+        if trace is not None:
+            trace.failure = "invalid_response"
+    except (OSError, AttributeError):
         return None
     finally:
-        s.close()
+        if s is not None:
+            s.close()
+    return None
 
 
 def _spawn_lock(root: Path) -> Path:
@@ -363,24 +383,31 @@ def venv_python(venv: Path) -> Path:
     return venv / "Scripts" / "python.exe" if os.name == "nt" else venv / "bin" / "python"
 
 
-def search(root: Path, query: str, ids: list[str], tau: float, k: int, timeout: float) -> list[tuple[str, float]] | None:
+def search(root: Path, query: str, ids: list[str], tau: float, k: int, timeout: float, *,
+           trace: SearchTrace | None = None) -> list[tuple[str, float]] | None:
     """`ids` içinden sorguya benzerliği ≥ tau olan en çok k kayıt, benzerliğe göre azalan. Kullanılamazsa None."""
     cfg = load_config()
     if cfg is None or not ids or k <= 0 or not enabled(root):
         return None
-    resp = request(root, {"op": "search", "query": query, "ids": ids, "tau": tau, "k": k}, timeout)
+    trace = trace or SearchTrace()
+    resp = request(root, {"op": "search", "query": query, "ids": ids, "tau": tau, "k": k}, timeout, trace=trace)
     if resp is None:
-        # Sunucu yok, çökmüş (bayat soket) ya da meşgul: başlatma denenir (60 sn'de bir); canlı eşi olan yeni
-        # sunucu kendini kapatır. Bu tur sözcüksel kalır.
-        spawn(root, cfg)
+        # Zaman aşımında meşgul sunucuya ikinci bir süreç ekleme.
+        if trace.failure == "unavailable" and spawn(root, cfg):
+            trace.failure = "starting"
         return None
     hits = resp.get("hits")
-    if not isinstance(hits, list):
+    if "error" in resp or not isinstance(hits, list) or len(hits) > k:
+        trace.failure = "invalid_response"
         return None
     out = []
+    # Sunucu kosinüs benzerliğini altı ondalığa yuvarlar. Geçersiz bir satırı boş yanıt gibi sayma.
     for h in hits:
-        if isinstance(h, list) and len(h) == 2 and isinstance(h[0], str) and isinstance(h[1], (int, float)):
-            out.append((h[0], float(h[1])))
+        if not (isinstance(h, list) and len(h) == 2 and isinstance(h[0], str) and h[0] in ids
+                and type(h[1]) in (int, float) and tau - 1e-6 <= h[1] <= 1.000001):
+            trace.failure = "invalid_response"
+            return None
+        out.append((h[0], float(h[1])))
     return out
 
 

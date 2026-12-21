@@ -70,7 +70,10 @@ def cmd_recall(args) -> int:
             conn.close()
     txt = "\n".join(h.render(labels.get(h.id)) for h in res.hits) or f"(boş: {res.reason})"
     txt += f"\n\naday {res.candidates} · dönen {res.returned} · bütçe dışı {res.omitted_budget} · eşik altı {res.omitted_threshold}"
+    if res.vector_fallback and not args.json:
+        print(f"bellek: {res.vector_warning}. Bu sorguda yalnızca sözcüksel arama kullanıldı.", file=sys.stderr)
     if args.explain:
+        txt += f" · vektör {res.vector_status}"
         txt += "\n" + json.dumps([h.explain | {"id": h.id} for h in res.hits], ensure_ascii=False, indent=2)
     ctx._out(args, d, txt)
     return 0

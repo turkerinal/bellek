@@ -1227,7 +1227,8 @@ def prompt_context(root: Path, prompt: str, scope: str, *, now: str, session: st
     # S-92: salt onay/devam mesajı konu adlandırmaz; ilgisiz kayıt enjekte etmek yerine hiçbir şey eklenmez.
     # Elle `bellek recall` bu kapıdan geçmez (kullanıcı açıkça arıyor).
     if textnorm.is_ack_only(prompt):
-        return "", {"query": "", "reason": "ack_only", "returned": 0, "chars": 0}
+        return "", {"query": "", "reason": "ack_only", "returned": 0, "chars": 0,
+                    "vector_status": "skipped", "vector_fallback": False}
     # S-116: ek paket keşfi — yalnız yerel katalog notu okunur (ağ YOK), her hata yutulur.
     try:
         etext, enames = extra.hint(root, prompt, session)

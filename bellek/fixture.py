@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+from collections import Counter
 from pathlib import Path
 
 from . import index, inject, projects, recall, vault
@@ -170,7 +171,9 @@ def run_cases(root: Path, cases: list[dict], keymap: dict[str, str], now: str, v
         if fails:
             r5 = rr = 0.0
         bands.setdefault(c["band"], []).append((r5, rr))
-        details.append({"id": c["id"], "band": c["band"], "query": c["query"], "got": got, "recall5": r5, "rr": rr, "fails": fails})
+        details.append({"id": c["id"], "band": c["band"], "query": c["query"], "got": got,
+                        "recall5": r5, "rr": rr, "fails": fails, "vector_status": res.vector_status,
+                        "vector_fallback": res.vector_fallback})
     out_b = {}
     for b, vals in sorted(bands.items()):
         if not vals:
@@ -180,6 +183,8 @@ def run_cases(root: Path, cases: list[dict], keymap: dict[str, str], now: str, v
     n = len(details)
     return {"n": n, "recall5": round(sum(d["recall5"] for d in details) / n, 4),
             "mrr": round(sum(d["rr"] for d in details) / n, 4), "bands": out_b,
+            "vector_status_counts": dict(Counter(d["vector_status"] for d in details)),
+            "vector_fallbacks": sum(d["vector_fallback"] for d in details),
             "failed": [d for d in details if d["fails"] or d["recall5"] < 1.0], "details": details}
 
 

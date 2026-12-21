@@ -19,6 +19,7 @@ COUNTERS = {
     "stale_oran": "doctor kaynak taraması; stale+missing / file-kaynaklı",
     "omitted_total": "bütçeye sığmayan öğe",
     "failopen_total": "turu durdurmayan her arıza",
+    "vector_fallback": "vektör yanıtı alınamadığı için yalnız sözcüksel aramayla tamamlanan sorgu",
     "inject_fail": "enjeksiyon adaptörü hatası",
     "lock_conflict": "kilit yarışını kaybeden yazma",
     "lock_recovered": "ölü sahibin kilidi devralındı",

@@ -39,6 +39,27 @@ ayrıca doğrudan da yönetilebilir:
 - Sunucu yoksa ya da geç kalırsa arama sözcüksel sonuçla devam eder. Kapatmak (ve `setup`'ı çevrimdışı tutmak) için
   `BELLEK_VEKTOR=0`.
 
+## Bu sorguda vektör sunucusu yanıt verdi mi?
+
+`./bellek recall "toplantı saati" --explain` çıktısındaki vektör durumuna bakın.
+Sunucu hazır değilse Bellek aynı sorguyu bekletmeden sözcüksel sonuçları gösterir ve standart hata
+akışına bir uyarı yazar. İlk açılışta `./bellek vektor durum` ile hazır olduğunu kontrol edip sorguyu tekrarlayın.
+
+`--json` çıktısı, Python'daki `RecallResult` ve otomatik bağlam istatistikleri iki alan sunar.
+
+| `vector_status` | `vector_fallback` | Anlamı |
+| --- | --- | --- |
+| `ok` | `false` | Sunucu eşleşme döndürdü. Kayıt zaten ilk sıralarda olabilir. |
+| `empty` | `false` | Sunucu yanıt verdi ve eşik üstünde eşleşme bulamadı. |
+| `disabled`, `as_of`, `skipped` | `false` | Vektör kapalı, geçmiş görünüm istendi veya arama atlandı. |
+| `starting`, `unavailable` | `true` | Sunucu başlatıldı veya kullanılamadı. |
+| `timeout`, `invalid_response` | `true` | Zaman aşımı oldu veya yanıt geçersizdi. |
+
+Geri düşüşler `./bellek status --detay` çıktısında `vector_fallback` sayacına eklenir. Sayaç yalnızca
+arama modunu ve nedeni kaydeder. Otomatik bağlama uyarı metni eklenmez.
+Ölçümde yalnızca `ok` ve `empty` geçerli vektör yanıtıdır. `fixture.run_cases` bu ayrımı
+`vector_status_counts` ve `vector_fallbacks` ile raporlar.
+
 ## GPU kullanmalı mıyım?
 
 Varsayılan her zaman CPU'dur; hiçbir şey kendiliğinden GPU önermez.

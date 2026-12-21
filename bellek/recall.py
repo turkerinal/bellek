@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import constants as C
-from . import index, kisisel, schema, textnorm, vektor
+from . import audit, index, kisisel, schema, textnorm, vektor
 from .retrieval.ranking import best_block, confidence, kind_mult, narrow_series, split_blocks as split_blocks, status_mult
 from .retrieval.results import Hit, RecallResult
 from .retrieval.terms import (
@@ -73,16 +73,18 @@ def search(root: Path, query: str, *, scope: str, now: str, agent: str | None = 
                       ozel_kapali=ozel_kapali)
         order = list(lx.passed)
         cand = list(lx.cand_ids)
-        use_vec = vector is not False and not as_of and (vector is True or vektor.enabled(root))
-        if use_vec:
-            order, cand = _merge_vector(root, conn, query, lx, order, cand, scope=scope, agent=agent, isolate=isolate,
-                                        kinds=kinds, exclude_ids=exclude_ids, explain=explain, mode=mode,
-                                        include_private=include_private, ozel_kapali=ozel_kapali)
+        vector_status = "as_of" if as_of else "disabled"
+        if vector is not False and not as_of and (vector is True or vektor.enabled(root)):
+            order, cand, vector_status = _merge_vector(
+                root, conn, query, lx, order, cand, scope=scope, agent=agent, isolate=isolate, kinds=kinds,
+                exclude_ids=exclude_ids, explain=explain, mode=mode, include_private=include_private,
+                ozel_kapali=ozel_kapali)
         hits, used, omitted_budget = _pack(order, limit, budget)
         omitted_threshold = len(cand) - len(order)
         reason = "ok" if hits else ("budget" if omitted_budget else lx.reason)
         return _finish(conn, log, now, session, query, lx.qterms, hits, len(cand), omitted_budget,
-                       omitted_threshold, lx.deduped, reason, t0, used, root=root, scope=scope, mode=mode)
+                       omitted_threshold, lx.deduped, reason, t0, used, root=root, scope=scope, mode=mode,
+                       vector_status=vector_status)
     finally:
         if own:
             conn.close()
@@ -110,7 +112,7 @@ def _eligible_sql(scope: str, *, agent, isolate, kinds, include_private, ozel_ka
 
 
 def _merge_vector(root, conn, query, lx: _Lex, order: list[Hit], cand: list[str], *, scope, agent, isolate, kinds,
-                  exclude_ids, explain, mode, include_private, ozel_kapali=False) -> tuple[list[Hit], list[str]]:
+                  exclude_ids, explain, mode, include_private, ozel_kapali=False) -> tuple[list[Hit], list[str], str]:
     state = index.validity(conn)
     fsql, fargs = _eligible_sql(scope, agent=agent, isolate=isolate, kinds=kinds, include_private=include_private,
                                 ozel_kapali=ozel_kapali)
@@ -118,15 +120,20 @@ def _merge_vector(root, conn, query, lx: _Lex, order: list[Hit], cand: list[str]
                                          "ORDER BY m.id", fargs)
            if state.get(r["id"]) == "active" and r["id"] not in exclude_ids]
     keep, fill = C.get("vektor_lex_keep"), C.get("vektor_fill")
+    if not ids or fill <= 0:
+        return order, cand, "skipped"
     strict = mode == "strict"
     tau = C.get("vektor_tau_strict") if strict else C.get("vektor_tau_explicit")
     timeout = (C.get("vektor_timeout_strict_ms") if strict else C.get("vektor_timeout_explicit_ms")) / 1000
     # Deney 5 (2026-12-03): CLI'da proje kapsamlı sorgu proje adıyla gömülür ("<kapsam>: <sorgu>", dil bağımsız);
     # ayar kümelerinde alakasız 521→449, kör v5'te recall@5 aynı. Kancada alakasızı 2 katına çıkardığı için yalnız CLI.
     vquery = f"{scope}: {query}" if not strict and scope and scope != "global" else query
-    vhits = vektor.search(root, vquery, ids, tau, fill, timeout)
+    trace = vektor.SearchTrace()
+    vhits = vektor.search(root, vquery, ids, tau, fill, timeout, trace=trace)
+    if vhits is None:
+        return order, cand, trace.failure
     if not vhits:
-        return order, cand
+        return order, cand, "empty"
     head = order[:keep]
     have = {h.id for h in head}
     by_id = {h.id: h for h in order}
@@ -155,7 +162,7 @@ def _merge_vector(root, conn, query, lx: _Lex, order: list[Hit], cand: list[str]
     out += [h for h in order if h.id not in have] + late
     cset = set(cand)
     cand = cand + [h.id for h in out if h.id not in cset]
-    return out, cand
+    return out, cand, "ok"
 
 
 def _pack(order: list[Hit], limit: int, budget: int) -> tuple[list[Hit], int, int]:
@@ -338,10 +345,10 @@ def _neg(created: str) -> tuple:
 
 
 def _finish(conn, log, now, session, query, qterms, hits, candidates, ob, ot, deduped, reason, t0, chars=0, *,
-            root=None, scope="", mode="") -> RecallResult:
+            root=None, scope="", mode="", vector_status="disabled") -> RecallResult:
     assert candidates == len(hits) + ob + ot, "muhasebe değişmezi bozuldu"
     dur = (time.perf_counter() - t0) * 1000
-    res = RecallResult(query, qterms, hits, candidates, ob, ot, deduped, reason, chars, dur)
+    res = RecallResult(query, qterms, hits, candidates, ob, ot, deduped, reason, chars, dur, vector_status)
     if log:
         # reason: her karar (teslim ya da susma) nedeniyle gözlenebilir — no_terms / no_candidates /
         # below_threshold / budget / ok. `bellek status` boş sonuçları nedene göre döker.
@@ -354,4 +361,6 @@ def _finish(conn, log, now, session, query, qterms, hits, candidates, ob, ot, de
         cap = C.get("recall_log_max_rows")
         conn.execute("DELETE FROM recall_log WHERE rowid <= (SELECT MAX(rowid) FROM recall_log) - ?", (cap,))
         conn.commit()
+        if res.vector_fallback:
+            audit.count(root, now, "vector_fallback", mode=mode, reason=vector_status)
     return res

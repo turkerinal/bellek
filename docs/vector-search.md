@@ -42,6 +42,27 @@ can also manage it directly:
 - If the server is absent or late, search continues with the lexical result. To turn it off (and keep `setup` offline),
   set `BELLEK_VEKTOR=0`.
 
+## Did the vector server answer this query?
+
+Run `./bellek recall "meeting time" --explain` to see the vector status. If the server is still
+starting, Bellek returns lexical results immediately and writes a warning to stderr. Check
+`./bellek vektor durum` and repeat the query once the server is ready.
+
+The `--json` output, Python's `RecallResult`, and automatic context statistics expose two fields.
+
+| `vector_status` | `vector_fallback` | Meaning |
+| --- | --- | --- |
+| `ok` | `false` | The server returned matches. A match may already rank first in lexical search. |
+| `empty` | `false` | The server replied with no matches meeting the threshold. |
+| `disabled`, `as_of`, `skipped` | `false` | Vector search was off, the query requested a historical view, or the lookup was skipped. |
+| `starting`, `unavailable` | `true` | Bellek started the server or could not reach it. |
+| `timeout`, `invalid_response` | `true` | The request timed out or the response was invalid. |
+
+`./bellek status --detay` shows the `vector_fallback` counter after a fallback. Its labels record
+only the search mode and reason. Automatic context contains no warning text. For benchmarks,
+count only `ok` and `empty` as valid vector responses. `fixture.run_cases` reports
+`vector_status_counts` and `vector_fallbacks`.
+
 ## Should I use the GPU?
 
 CPU stays the default; nothing proposes a GPU by itself.

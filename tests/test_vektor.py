@@ -93,6 +93,9 @@ class SocketTest(VaultCase):
         res = recall.search(self.root, "evcil hayvanımızın ismi", scope="global", now=NOW, log=False, explain=True)
         self.assertEqual([h.id for h in res.hits], [a])
         self.assertIn("vector", res.hits[0].explain)
+        self.assertEqual((res.vector_status, res.vector_fallback), ("ok", False))
+        empty = recall.search(self.root, "zeplin", scope="global", now=NOW, log=False)
+        self.assertEqual((empty.vector_status, empty.vector_fallback), ("empty", False))
         self.assertEqual(res.candidates, res.returned + res.omitted_budget + res.omitted_threshold)
         # Kayıt eklenince sunucu eşitler
         c = self.w(draft("En sevdiğim roman Tutunamayanlar."))[0].id

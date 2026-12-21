@@ -51,6 +51,14 @@ def _covers(block: str, text: str) -> bool:
     return bool(t) and t[: max(20, len(t) - 12)] in norm(block)
 
 
+_VECTOR_WARNINGS = {
+    "starting": "Vektör sunucusu başlatılıyor",
+    "timeout": "Vektör araması zaman aşımına uğradı",
+    "unavailable": "Vektör sunucusuna ulaşılamadı",
+    "invalid_response": "Vektör sunucusundan geçerli yanıt alınamadı",
+}
+
+
 @dataclass
 class RecallResult:
     query: str
@@ -63,6 +71,15 @@ class RecallResult:
     reason: str  # ok | no_terms | no_candidates | below_threshold
     chars: int
     duration_ms: float
+    vector_status: str = "disabled"
+
+    @property
+    def vector_fallback(self) -> bool:
+        return self.vector_status in _VECTOR_WARNINGS
+
+    @property
+    def vector_warning(self) -> str | None:
+        return _VECTOR_WARNINGS.get(self.vector_status)
 
     @property
     def returned(self) -> int:
@@ -71,6 +88,7 @@ class RecallResult:
     def as_dict(self) -> dict:
         return {
             "query": self.query, "terms": self.terms, "reason": self.reason,
+            "vector_status": self.vector_status, "vector_fallback": self.vector_fallback,
             "candidates": self.candidates, "returned": self.returned,
             "omitted_budget": self.omitted_budget, "omitted_threshold": self.omitted_threshold,
             "omitted": self.omitted_budget + self.omitted_threshold, "deduped": self.deduped,
