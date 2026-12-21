@@ -196,7 +196,12 @@ class NodeAdapters(AdapterCase):
             await reg.prompt({{ sessionID: "p1", prompt: {{ text: "devam" }} }})
             const turn2 = puts.filter((p) => p.key === "bellek-tur").map((p) => p.value || "").pop() || ""
             emit({{ type: "session.execution.succeeded", data: {{ sessionID: "p1" }} }})
-            await sleep(2600)
+            // Sabit bekleme yerine: boşta kalınca yazılan oturum özetini süre sınırıyla kısa aralıklarla bekle.
+            const fs = await import("node:fs")
+            const notes = {json.dumps(str(self.root / "notes"))}
+            const ozet = () => fs.readdirSync(notes, {{ recursive: true }}).filter((f) => /oturum[^/]*[.]md$/.test(String(f)))
+            const sinir = Date.now() + 20000
+            while (!ozet().length && Date.now() < sinir) await sleep(50)
             console.log(JSON.stringify({{ turn, turn2 }}))
             process.exit(0)
         """)
