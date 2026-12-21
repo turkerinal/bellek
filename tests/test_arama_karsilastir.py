@@ -41,6 +41,19 @@ def refresh(rec):
     return rec
 
 
+class FakeClock:
+    """Gerçek beklemesiz saat: `sleep` saati ilerletir."""
+
+    def __init__(self):
+        self.now = 0.0
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, s):
+        self.now += s
+
+
 class CompareTest(unittest.TestCase):
     def test_identical_runs_pass(self):
         a = synthetic()
@@ -159,6 +172,71 @@ class CompareTest(unittest.TestCase):
             self.assertEqual(json.loads(out.getvalue())["worse"][0]["id"], "n1")
 
 
+class ServerCleanupTest(unittest.TestCase):
+    """Vektörlü kaydın sunucu yaşam döngüsü; gerçek bekleme ve ağ yok."""
+
+    def test_server_is_stopped_when_measurement_fails(self):
+        root = Path(tempfile.gettempdir())
+
+        def started(r, limit, state):
+            state["spawned"] = True
+            return {"records": 1}
+        with mock.patch.object(K, "wait_for_server", side_effect=started), mock.patch.object(K, "stop_server") as stop:
+            with self.assertRaises(ValueError):
+                K.with_server(root, True, 1, lambda: (_ for _ in ()).throw(ValueError("ölçüm hatası")))
+            stop.assert_called_once_with(root)
+            stop.reset_mock()
+            self.assertEqual(K.with_server(root, False, 1, lambda: 7), (None, 7))
+            stop.assert_not_called()
+
+    def test_timeout_after_real_start_quits_server(self):
+        clock = FakeClock()
+        requests = []
+
+        def request(r, q, t):
+            requests.append(q["op"])
+            if q["op"] == "quit" and requests.count("quit") == 2:
+                return {"ok": True}  # ikinci kapatma denemesinde sunucu dinliyor
+            return None
+        with tempfile.TemporaryDirectory() as d:
+            from bellek import vault
+            root = vault.init_vault(Path(d) / "v")
+            with mock.patch.object(vektor, "load_config", return_value={"python": "x"}), \
+                    mock.patch.object(vektor, "enabled", return_value=True), \
+                    mock.patch.object(vektor, "spawn", return_value=True) as spawn, \
+                    mock.patch.object(vektor, "request", side_effect=request), mock.patch.object(K, "time", clock):
+                with self.assertRaisesRegex(RuntimeError, "2 sn içinde 0 kaydı gömmedi"):
+                    K.with_server(root, True, 2, lambda: self.fail("ölçüm koşmamalı"))
+        spawn.assert_called_once()
+        self.assertEqual(requests.count("stat"), 4)  # 2 sn, 0,5 sn arayla
+        self.assertEqual(requests.count("quit"), 2)
+        self.assertLess(clock.now, 10)
+
+    def test_no_quit_loop_when_server_never_started(self):
+        clock = FakeClock()
+        with mock.patch.object(vektor, "load_config", return_value=None), \
+                mock.patch.object(vektor, "request") as req, mock.patch.object(vektor, "spawn") as spawn, \
+                mock.patch.object(K, "time", clock):
+            with self.assertRaisesRegex(RuntimeError, "kurulu"):
+                K.with_server(Path(tempfile.gettempdir()), True, 900, lambda: None)
+        req.assert_not_called()
+        spawn.assert_not_called()
+        self.assertEqual(clock.now, 0)
+
+    def test_stop_server_gives_up_after_wait(self):
+        clock = FakeClock()
+        with mock.patch.object(vektor, "request", return_value=None) as req, mock.patch.object(K, "time", clock):
+            self.assertFalse(K.stop_server(Path(tempfile.gettempdir()), wait=3))
+        self.assertEqual(req.call_count, 7)  # 0; 0,5; ... 3,0 sn
+        self.assertEqual(clock.now, 3.0)
+
+    def test_vector_run_refuses_without_install(self):
+        with mock.patch.object(vektor, "load_config", return_value=None), mock.patch.object(vektor, "spawn") as sp:
+            with self.assertRaisesRegex(RuntimeError, "kurulu"):
+                K.wait_for_server(Path(tempfile.gettempdir()), 1)
+        sp.assert_not_called()
+
+
 class RealEngineTest(unittest.TestCase):
     """Gerçek motorla Holdout6, vektör kapalı: ağ ya da sunucu kullanılmaz."""
 
@@ -185,45 +263,6 @@ class RealEngineTest(unittest.TestCase):
         res = K.compare(self.rec, refresh(bad))
         self.assertEqual(res["code"], 1)
         self.assertEqual(res["worse"], [{"path": "strict", "id": cid, "reason": "Recall@5 düştü"}])
-
-    def test_server_is_stopped_when_wait_times_out(self):
-        root = Path(tempfile.gettempdir())
-        calls = []
-        with mock.patch.object(K, "wait_for_server", side_effect=RuntimeError("süre doldu")), \
-                mock.patch.object(K, "stop_server", side_effect=lambda r: calls.append(r)) as stop:
-            with self.assertRaisesRegex(RuntimeError, "süre doldu"):
-                K.with_server(root, True, 1, lambda: self.fail("ölçüm koşmamalı"))
-        stop.assert_called_once_with(root)
-        with mock.patch.object(K, "wait_for_server", return_value={"records": 1}), \
-                mock.patch.object(K, "stop_server") as stop:
-            with self.assertRaises(ValueError):
-                K.with_server(root, True, 1, lambda: (_ for _ in ()).throw(ValueError("ölçüm hatası")))
-            stop.assert_called_once_with(root)
-            stop.reset_mock()
-            self.assertEqual(K.with_server(root, False, 1, lambda: 7), (None, 7))
-            stop.assert_not_called()
-
-    def test_real_timeout_path_tries_to_quit_server(self):
-        with tempfile.TemporaryDirectory() as d:
-            from bellek import vault
-            root = vault.init_vault(Path(d) / "v")
-            requests = []
-            with mock.patch.object(vektor, "load_config", return_value={"python": "x"}), \
-                    mock.patch.object(vektor, "enabled", return_value=True), \
-                    mock.patch.object(vektor, "spawn", return_value=True), \
-                    mock.patch.object(vektor, "request", side_effect=lambda r, q, t: requests.append(q["op"])), \
-                    mock.patch.object(K.time, "sleep"):
-                with self.assertRaisesRegex(RuntimeError, "gömmedi"):
-                    K.with_server(root, True, 0.01, lambda: None)
-                self.assertTrue(K.stop_server(root, wait=0) is False)
-        self.assertIn("stat", requests)
-        self.assertIn("quit", requests)
-
-    def test_vector_run_refuses_without_install(self):
-        with mock.patch.object(vektor, "load_config", return_value=None), mock.patch.object(vektor, "spawn") as sp:
-            with self.assertRaisesRegex(RuntimeError, "kurulu"):
-                K.wait_for_server(Path(tempfile.gettempdir()), 1)
-        sp.assert_not_called()
 
     def test_counts_follow_holdout6_rules(self):
         for mode in K.PATHS:

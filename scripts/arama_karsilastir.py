@@ -78,7 +78,7 @@ def path_summary(rows: list[dict]) -> dict:
     return total
 
 
-def wait_for_server(root: Path, limit: float) -> dict:
+def wait_for_server(root: Path, limit: float, state: dict | None = None) -> dict:
     """Vektörlü ölçümden önce sunucuyu başlatır ve tüm etkin kayıtlar gömülene dek bekler. Hazır olmayan
     sunucuyla yapılan ölçüm sözcüksel kalır; bu yüzden süre dolarsa hata verir."""
     cfg = vektor.load_config()
@@ -86,6 +86,8 @@ def wait_for_server(root: Path, limit: float) -> dict:
         raise RuntimeError("vektör araması kurulu ya da açık değil (bellek vektor kur, BELLEK_VEKTOR=1)")
     with closing(index.connect(root)) as conn:
         want = conn.execute("SELECT COUNT(*) FROM notes_meta WHERE action IS NULL AND kind != 'doc'").fetchone()[0]
+    if state is not None:
+        state["spawned"] = True  # bu andan sonra kapatma denenir; öncesinde başlatılmış sunucu yok
     vektor.spawn(root, cfg)
     t0 = time.monotonic()
     while time.monotonic() - t0 < limit:
@@ -110,14 +112,15 @@ def stop_server(root: Path, wait: float = 10.0) -> bool:
 
 
 def with_server(root: Path, vector: bool, wait_s: float, measure):
-    """Vektörlü ölçümde sunucuyu hazırlar, ölçümü yapar ve hata ya da süre dolması dahil her yolda kapatmayı dener."""
-    server = None
+    """Vektörlü ölçümde sunucuyu hazırlar, ölçümü yapar ve hata ya da süre dolması dahil her yolda kapatmayı dener.
+    Sunucu hiç başlatılmadıysa (kurulum yok, vektör kapalı) kapatma denenmez."""
+    server, state = None, {}
     try:
         if vector:
-            server = wait_for_server(root, wait_s)
+            server = wait_for_server(root, wait_s, state)
         return server, measure()
     finally:
-        if vector:
+        if state.get("spawned"):
             stop_server(root)
 
 
