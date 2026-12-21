@@ -108,6 +108,12 @@ with its own echo). `bellek` ties both to a **machine gate** instead of leaving 
 | `tests/fixtures` (19 bands, frozen + SHA-256) | engine author | 57 | 1.000 | 1.000 |
 | `tests/holdout` v1 (9 bands) | a separate agent that never saw the engine | 65 | 0.923 | 0.923 |
 
+Holdout v1 is no longer blind. Its failed queries were examined during development, and the rises from 0.892
+(v0.128.0) to 0.908 (v0.129.0) and 0.923 (v0.130.0) came from two synonym groups that match two of its previously
+failing queries ("bütçe, budget" and "yazı tipi, font, typeface"). Read 0.923 as a development score that shows
+regressions on known cases, not as an estimate for new queries. Blind sets written after a version is frozen are the
+measure of generalisation.
+
 A 1.0 on its own set is not proof by itself; every threshold has a **killer test** (breaking the threshold must turn the
 corresponding band red) and a blind holdout was run. In pure lexical mode, the synonym (`paraphrase`) band is **0.44** —
 a structural limit of lexical search. `--tag` synonyms at write time and default local CPU vector search (`bellek vektor`,

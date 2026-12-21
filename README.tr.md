@@ -111,6 +111,11 @@ yankısıyla dolar). `bellek` ikisini de modele bırakmak yerine **makine kapıs
 | `tests/fixtures` (19 bant, donmuş + SHA-256) | motor yazarı | 57 | 1,000 | 1,000 |
 | `tests/holdout` v1 (9 bant) | motoru görmeyen ayrı ajan | 65 | 0,923 | 0,923 |
 
+Holdout v1 artık kör değil. Başarısız sorguları geliştirme sırasında incelendi. 0,892 (v0.128.0) → 0,908 (v0.129.0) →
+0,923 (v0.130.0) artışı, daha önce başarısız olan iki sorgusuna karşılık gelen iki eşanlam grubundan geldi ("bütçe,
+budget" ve "yazı tipi, font, typeface"). 0,923'ü yeni sorgular için bir tahmin olarak değil, bilinen vakalardaki
+gerilemeyi gösteren bir geliştirme puanı olarak oku. Genellemeyi, sürüm dondurulduktan sonra yazılan kör setler ölçer.
+
 Kendi setindeki 1,0 tek başına kanıt değildir; her eşik için **öldürücü test** vardır (eşiği bozunca ilgili bant
 kırmızıya dönmek zorunda) ve kör bir holdout koşulmuştur. Salt sözcüksel modda eşanlamlı (`paraphrase`) bandı
 **0,44**'tür — sözcüksel aramanın yapısal sınırı. Yazma anında `--tag` eşanlamlıları ve varsayılan yerel CPU vektör

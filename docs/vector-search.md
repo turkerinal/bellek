@@ -15,6 +15,19 @@ can also manage it directly:
 
 - **Model:** [embeddinggemma-300m](https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX) q4 (ONNX), under Google's
   [Gemma license](https://ai.google.dev/gemma/terms). bellek does not distribute the model; you download it at install time.
+- **Network during install:** only `vektor kur` (and `setup`) uses the network. pip needs `pypi.org` and
+  `files.pythonhosted.org`. The model comes from `huggingface.co`, which redirects the large files to a CDN host
+  (observed: `us.aws.cdn.hf.co`; the host can vary). The installed `huggingface_hub` uses the Xet transfer protocol when
+  available, which contacts `cas-server.xethub.hf.co`. If a firewall or proxy blocks that host, the download keeps
+  retrying instead of failing quickly. To download over plain HTTPS instead, turn Xet off for the install:
+
+  ```bash
+  HF_HUB_DISABLE_XET=1 ./bellek vektor kur      # Windows: same command in Git Bash
+  ```
+
+  Checked on 21.12.2026 with huggingface_hub 1.33.0 and hf-xet 1.8.2: with the setting, the model download used only
+  `huggingface.co` and `us.aws.cdn.hf.co`; without it, it tried `cas-server.xethub.hf.co`. The setting changes nothing
+  after install, because the server never uses the network.
 - **Why CPU is always the default (GPU is NOT proposed at install):** GPU is only worth proposing at install if the gain
   is large. Measured on a 265-record vault (RTX 3050 Laptop, 12 cores, S-83):
 
