@@ -111,14 +111,14 @@ Token ortalaması üretilen metnin `cl100k_base` ile uzunluğudur. Her satırdak
 yanıt ortalamaya dahildir. Tam bir model çağrısının maliyeti bu ölçümden çıkarılamaz.
 Süreler donanıma ve sistem yüküne bağlıdır. Birim testleri süre eşiği uygulamaz.
 
-## S-180 arama denemesi
+## v0.129.0 arama sonuçları (S-180)
 
-Aşağıdaki değerler v0.128.0 ile sonraki geliştirme dalındaki `5864294` kaydını karşılaştırıyor.
+Aşağıdaki değerler v0.128.0 ile v0.129.0 sürümlerini karşılaştırıyor.
 Yayımlanan v0.128.0 yukarıdaki başlangıç davranışını içerir. İki kaynak ağacında da aynı sabit dosyalar
 ve ölçüm betiği kullanıldı. Geliştirme sırasında v1 ve v6 örnekleri görüldüğü için bu tabloyu bağımsız
 bir başarı tahmini olarak kullanmayın.
 
-| Ölçüm | v0.128.0 | S-180 |
+| Ölçüm | v0.128.0 | v0.129.0 |
 |---|---:|---:|
 | Arama Recall@5 | %86,00 | %95,43 |
 | Arama MRR@5 | 0,8657 | 0,9543 |

@@ -109,7 +109,7 @@ yankısıyla dolar). `bellek` ikisini de modele bırakmak yerine **makine kapıs
 | Set | Kim yazdı | n | recall@5 | MRR |
 |---|---|---|---|---|
 | `tests/fixtures` (19 bant, donmuş + SHA-256) | motor yazarı | 57 | 1,000 | 1,000 |
-| `tests/holdout` v1 (9 bant) | motoru görmeyen ayrı ajan | 65 | 0,892 | 0,892 |
+| `tests/holdout` v1 (9 bant) | motoru görmeyen ayrı ajan | 65 | 0,908 | 0,908 |
 
 Kendi setindeki 1,0 tek başına kanıt değildir; her eşik için **öldürücü test** vardır (eşiği bozunca ilgili bant
 kırmızıya dönmek zorunda) ve kör bir holdout koşulmuştur. Salt sözcüksel modda eşanlamlı (`paraphrase`) bandı
@@ -119,9 +119,9 @@ bağlı elle GPU: `./bellek vektor kur --gpu`). Ayrıntı: [`tests/holdout/READM
 [docs/vector-search.tr.md](docs/vector-search.tr.md).
 
 [Holdout6](tests/holdout6/README.md), 1.000 sentetik kayıt üzerinde 500 sorgu içeriyor. Vektörler kapalıyken
-arama, yanıtı bilinen 350 sorguda **%86 Recall@5** ve **0,8657 MRR@5** elde etti. Yanıt beklenmeyen
-150 sorgunun 120’sinde sonuç dönmedi. Özel kayıt veya başka projeye ait kayıt görülmedi. Rapor, istem
-bağlamını ve 100.000 kayda kadar gecikme, CPU, bellek ve çıktı token sayılarını da kapsıyor.
+v0.129.0, yanıtı bilinen 350 sorguda **%95,43 Recall@5** ve **0,9543 MRR@5** elde etti. Yanıt beklenmeyen
+150 sorgunun tamamında boş döndü. Örnekler geliştirme sırasında incelendi. Raporda istem bağlamı
+ve v0.128.0 ile 100.000 kayda kadar yapılan ölçek ölçümleri de yer alıyor.
 
 Canlı host kanaryası (Claude Code, araçlar kapalı, tek tur): vault'a yazılan, eğitim verisinde olamayacak bir kelime
 modelin cevabında göründü — enjeksiyonun gerçekten sistem tarafına ulaştığını doğruluyor.

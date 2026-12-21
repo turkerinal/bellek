@@ -106,7 +106,7 @@ with its own echo). `bellek` ties both to a **machine gate** instead of leaving 
 | Set | Written by | n | recall@5 | MRR |
 |---|---|---|---|---|
 | `tests/fixtures` (19 bands, frozen + SHA-256) | engine author | 57 | 1.000 | 1.000 |
-| `tests/holdout` v1 (9 bands) | a separate agent that never saw the engine | 65 | 0.892 | 0.892 |
+| `tests/holdout` v1 (9 bands) | a separate agent that never saw the engine | 65 | 0.908 | 0.908 |
 
 A 1.0 on its own set is not proof by itself; every threshold has a **killer test** (breaking the threshold must turn the
 corresponding band red) and a blind holdout was run. In pure lexical mode, the synonym (`paraphrase`) band is **0.33** —
@@ -116,9 +116,9 @@ blind test hook recall@5 0.58 → 0.75) address this; CPU is always the default 
 [docs/vector-search.md](docs/vector-search.md).
 
 [Holdout6](tests/holdout6/README.md) adds 500 synthetic queries over 1,000 records. With vectors off,
-search reached **86% Recall@5** and **0.8657 MRR@5** on 350 queries with known answers. It returned
-no results on 120 of 150 negative queries. No private or cross-project records appeared. The report
-also covers prompt context and latency, CPU, memory and output token counts up to 100,000 records.
+v0.129.0 reached **95.43% Recall@5** and **0.9543 MRR@5** on 350 queries with known answers. All 150
+negative queries returned no records. The examples were used during development. The report also
+covers prompt context and the v0.128.0 scale benchmark up to 100,000 records.
 
 Live host canary (Claude Code, tools disabled, single turn): a word written to the vault that could not be in the
 training data appeared in the model's answer — confirming injection reaches the system side.

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.129.0 — 2026-12-21
+
+- Lexical search now distinguishes a subject label from the rest of the question. A matching label
+  alone no longer qualifies a note when the question contains multiple content terms.
+- Prioritize answers with the requested quantity and unit. Expand Turkish and English equivalents
+  for terms such as budget and assignment. No vault migration or new dependency is required.
+- On [Holdout6](tests/holdout6/README.md), search Recall@5 rose from 86% to 95.43% with vectors off.
+  The synthetic examples were used during development. See the report for limits and remaining errors.
+
 ## 0.128.0 — 2026-12-20
 
 - Added [Holdout6](tests/holdout6/README.md) with 1,000 synthetic records and 500 queries covering
