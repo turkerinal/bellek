@@ -40,7 +40,7 @@ class StartingStatusTest(VaultCase):
         return recall.search(self.root, "buzul kalınlığı", scope="global", now=NOW, log=False, **kw)
 
     def record(self, content, age=0.0):
-        self.lock.write_text(content, encoding="utf-8")
+        self.lock.write_text(content, encoding="utf-8", newline="")
         t = time.time() - age
         os.utime(self.lock, (t, t))
 
