@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from contextlib import closing
 from pathlib import Path
 
 from . import context as ctx
@@ -94,38 +95,30 @@ def cmd_recall(args) -> int:
 def _show_payload(root: Path, nid: str, *, detail: bool = False) -> tuple[dict, str]:
     """Tek kaydın `show` çıktısı (json nesnesi, metin). Unutulan kaydın metni/gövdesi/alıntısı GÖSTERİLMEZ.
     Kayıt yoksa KeyError (vault.read_note). Tek ve çoklu `show` bunu kullanır (S-89)."""
-    conn = index.connect(root)
-    try:
-        st = index.validity(conn).get(nid)
+    from .. import zincir
+    with closing(index.connect(root)) as conn:
+        states = index.validity(conn)
+        st = states.get(nid)
         row = conn.execute("SELECT source_status, source_type, path FROM notes_meta WHERE id=?", (nid,)).fetchone()
+        decisions = [dict(r) for r in conn.execute(
+            "SELECT id, action, reason_code, created FROM notes_meta WHERE target=? ORDER BY created, id", (nid,))]
         # Tamamen silinmiş (S-58) kaydın notes_meta satırı yoktur: unutma tombstone'undan tanınır.
         tomb = conn.execute("SELECT 1 FROM notes_meta WHERE action='forget' AND target=? LIMIT 1", (nid,)).fetchone()
         if st == "forgotten" or (row is None and tomb is not None):
             # Unutulan kaydın metni, gövdesi ve kaynak alıntısı GÖSTERİLMEZ; yalnız kimlik ve karar geçmişi.
-            decisions = [dict(r) for r in conn.execute(
-                "SELECT id, action, reason_code, created FROM notes_meta WHERE target=? ORDER BY created, id", (nid,))]
             derived = {"state": "forgotten", "path": row["path"] if row else None, "decisions": decisions}
             text = f"{nid}: unutulmuş — metin gösterilmez (`bellek unut` ile gizlendi)"
             if detail:
                 text += f"\n— türetilmiş —\n{json.dumps(derived, ensure_ascii=False, indent=2)}"
             return {"id": nid, "forgotten": True, "derived": derived}, text
         by = [r["src"] for r in conn.execute("SELECT src FROM supersedes WHERE dst=?", (nid,))]
-        decisions = [dict(r) for r in conn.execute("SELECT id, action, reason_code, created FROM notes_meta WHERE target=? ORDER BY created, id", (nid,))]
-    finally:
-        conn.close()
+        latest = zincir.latest(conn, nid, states=states) if by else None
     meta, body, p = vault.read_note(root, nid)
     rel = p.relative_to(root).as_posix()
     derived = {"state": st, "source_status": row["source_status"], "confidence": recall.confidence(row["source_type"], row["source_status"]),
                "superseded_by": by, "decisions": decisions, "path": rel}
-    if by:
-        # S-138: okuma sırasında sona çözme — uzun zincirde doğrudan halefin de geçersiz kılınmış olabileceği
-        # için zincirin ucundaki (kimsenin geçersiz kılmadığı) kayıt(lar) ayrıca gösterilir.
-        from .. import zincir
-        conn = index.connect(root)
-        try:
-            derived["latest"] = zincir.latest(conn, nid)
-        finally:
-            conn.close()
+    if latest is not None:
+        derived["latest"] = latest
     obj = {"meta": meta, "body": body, "derived": derived}
     if detail:
         return obj, (f"{rel}\n{json.dumps(meta, ensure_ascii=False, indent=2)}\n\n{body}\n\n"
@@ -139,11 +132,8 @@ def _resolve_one(root: Path, q: str) -> str:
     from .. import kisaid
     if not kisaid.is_short(q):
         return q
-    conn = index.connect(root)
-    try:
+    with closing(index.connect(root)) as conn:
         return kisaid.resolve(conn, q)
-    finally:
-        conn.close()
 
 
 def cmd_show(args) -> int:

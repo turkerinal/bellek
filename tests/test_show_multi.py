@@ -34,6 +34,18 @@ class Base(VaultCase):
 
 
 class Single(Base):
+    def test_superseded_note_uses_one_state_lookup(self):
+        (later,) = self.w(draft("İkinci sürüm.", supersedes=[self.b.id]))
+        (current,) = self.w(draft("Güncel sürüm.", supersedes=[later.id]))
+        with mock.patch.object(index, "validity", wraps=index.validity) as states:
+            rc, out, _ = self.cli("show", self.b.id, "--json")
+        self.assertEqual(rc, 0)
+        info = json.loads(out)["derived"]
+        self.assertEqual(info["state"], "superseded")
+        self.assertEqual(info["superseded_by"], [later.id])
+        self.assertEqual(info["latest"], [{"id": current.id, "state": "active"}])
+        self.assertEqual(states.call_count, 1)
+
     def test_short_text_keeps_content_and_provenance(self):
         _, out, _ = self.cli("show", self.label(self.a.id))
         self.assertEqual(out.count("Çoklu getirme bir."), 1)
