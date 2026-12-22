@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -228,6 +229,104 @@ class DevirCap(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(vcs.available(), "git kurulu değil")
+class TekTekOkuma(GitCase):
+    """Nesneler tek tek okunur: yüzlerce günlük sürümü aynı anda belleğe alınmaz, eksik okuma temiz sayılmaz."""
+
+    def gunluk_gecmisi(self, surum, boy):
+        """`log/counters.jsonl`'i `surum` kez büyütür (`fast-import`: yüzlerce ayrı commit'ten hızlı)."""
+        satir = b'{"labels": {}, "name": "stale_oran", "ts": "2026-12-19T00:00:00Z", "value": 0.0}\n'
+        parca = satir * (boy // surum // len(satir))
+        girdi = []
+        for i in range(1, surum + 1):
+            veri = parca * i
+            girdi.append(b"commit refs/heads/gunluk\ncommitter t <t@example.invalid> %d +0000\ndata 1\nx\n"
+                         b"M 100644 inline log/counters.jsonl\ndata %d\n%s\n" % (1700000000 + i, len(veri), veri))
+        r = subprocess.run(["git", "-C", str(self.root), "fast-import", "--quiet"], input=b"".join(girdi), capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return len(parca) * surum
+
+    def nesne(self, rel):
+        oid = git(self.root, "rev-parse", f"HEAD:{rel}")
+        return self.root / ".git" / "objects" / oid[:2] / oid[2:]
+
+    def test_tepe_bellek_surum_sayisiyla_buyumez(self):
+        import tracemalloc
+        boy = self.gunluk_gecmisi(120, 2 << 20)  # toplam ~120 MiB, en büyük sürüm 2 MiB
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        rep = gizlilik.push_check(self.root)
+        tepe = tracemalloc.get_traced_memory()[1]
+        self.assertFalse(rep["scanned"]["truncated"], rep["scanned"])
+        self.assertTrue(rep["ok"])
+        self.assertLess(tepe, boy * 8, "sürümler tek tek bırakılmıyor")
+
+    def test_kayip_nesne_kismi_sayilir(self):
+        self.put("a.txt", "bir\n")
+        self.put("b.txt", "iki\n")
+        self.commit_all("x")
+        gercek = gizlilik._blob_sizes
+        yok = "1" * 40
+
+        def ekli(root, oids):
+            return {**gercek(root, oids), yok: 4}
+        nesneler = gizlilik._tracked_objects
+
+        def nesne_ekli(root, remote=None):
+            o, k = nesneler(root, remote)
+            return {**o, yok: {"kayip.txt"}}, k
+        with mock.patch.object(gizlilik, "_blob_sizes", ekli), mock.patch.object(gizlilik, "_tracked_objects", nesne_ekli):
+            rep = gizlilik.push_check(self.root)
+        self.assertFalse(rep["ok"])
+        self.assertTrue(rep["scanned"]["truncated"])
+
+    def test_bozuk_nesne_kismi_sayilir(self):
+        self.put("a.txt", "bir\n" * 500)
+        self.commit_all("x")
+        p = self.nesne("a.txt")
+        ham = p.read_bytes()
+        p.chmod(0o644)
+        p.write_bytes(ham[:-12] + b"\0" * 12)
+        rep = gizlilik.push_check(self.root)
+        self.assertFalse(rep["ok"])
+        self.assertTrue(rep["scanned"]["truncated"])
+
+    def test_gunluk_okunamazsa_eski_surum_kapsanmaz(self):
+        self.gunluk_gecmisi(5, 1 << 16)
+
+        def yarim(root, oids):
+            for o in oids[:3]:
+                yield o, b""
+            raise gizlilik._OkumaHatasi
+        objects, _ = gizlilik._tracked_objects(self.root)
+        with mock.patch.object(gizlilik, "_blob_akisi", yarim):
+            kapsanan, buyuk = gizlilik._gunluk_onekleri(self.root, objects, gizlilik._blob_sizes(self.root, list(objects)))
+        self.assertEqual((kapsanan, len(buyuk)), (set(), 1))
+
+    def test_yanitsiz_git_suresi_dolunca_kesilir(self):
+        asil = subprocess.Popen
+
+        def takili(cmd, **k):
+            return asil([sys.executable, "-c", "import time; time.sleep(60)"], **k)
+        with mock.patch.object(gizlilik.vcs, "TIMEOUT", 0.1), mock.patch.object(gizlilik.subprocess, "Popen", takili):
+            bas = time.monotonic()
+            with self.assertRaises(gizlilik._OkumaHatasi):
+                list(gizlilik._blob_akisi(self.root, ["1" * 40]))
+            self.assertLess(time.monotonic() - bas, 20)
+
+    def test_tarama_suresi_git_suresine_sayilmaz(self):
+        for i in range(3):
+            self.put(f"s{i}.txt", f"{i}\n" * 60000)
+        self.commit_all("x")
+        oids = [git(self.root, "rev-parse", f"HEAD:s{i}.txt") for i in range(3)]
+        with mock.patch.object(gizlilik.vcs, "TIMEOUT", 0.7):
+            okunan = []
+            for oid, _ in gizlilik._blob_akisi(self.root, oids):
+                okunan.append(oid)
+                time.sleep(1.2)
+        self.assertEqual(okunan, oids)
 
 
 @unittest.skipUnless(vcs.available(), "git kurulu değil")

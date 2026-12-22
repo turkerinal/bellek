@@ -19,6 +19,8 @@ import json
 import re
 import subprocess
 import tempfile
+import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -200,23 +202,67 @@ def _blob_sizes(root: Path, oids: list[str]) -> dict[str, int]:
     return out
 
 
-def _blobs(root: Path, oids: list[str]) -> dict[str, bytes]:
-    """Tek `cat-file --batch`; sıra girdi sırasıdır (git sözleşmesi)."""
+class _OkumaHatasi(RuntimeError):
+    """`cat-file --batch` başlayamadı, hatayla bitti ya da süresi doldu: o ana dek okunanlar da sayılmaz."""
+
+
+def _blob_akisi(root: Path, oids: list[str]):
+    """(oid, içerik) çiftlerini girdi sırasıyla TEK TEK verir (tek `cat-file --batch`); bütün çıktı belleğe alınmaz.
+    Bulunamayan nesnede akış biter (eksik kalanı çağıran sayar), git hatasında ve zaman aşımında `_OkumaHatasi`.
+    Süre sınırı yalnız git beklenirken işler: çağıranın nesneyi taradığı süre sayılmaz."""
     if not oids:
+        return
+    with tempfile.TemporaryFile() as girdi:  # boru değil: uzun liste yazılırken git de çıktıda bekleyip kilitlenmesin
+        girdi.write("".join(o + "\n" for o in oids).encode())
+        girdi.seek(0)
+        try:
+            p = subprocess.Popen(["git", *vcs.SAFE_CFG, "-C", str(root), "cat-file", "--batch"], stdin=girdi,
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=vcs._env())
+        except OSError:
+            raise _OkumaHatasi from None
+        kalan, bas = vcs.TIMEOUT * 3, time.monotonic()  # `bas` None: git beklenmiyor
+        bitti = threading.Event()
+
+        def bekci() -> None:
+            while not bitti.wait(0.2):
+                b = bas
+                if b is not None and time.monotonic() - b > kalan:
+                    p.kill()
+                    return
+
+        threading.Thread(target=bekci, daemon=True).start()
+        try:
+            for oid in oids:
+                head = p.stdout.readline().split()
+                if len(head) != 3 or head[1] != b"blob" or not head[2].isdigit():
+                    break
+                size = int(head[2])
+                veri = p.stdout.read(size)
+                if len(veri) != size or p.stdout.read(1) != b"\n":
+                    break
+                gecen, bas = time.monotonic() - bas, None
+                kalan -= gecen
+                yield oid, veri
+                del veri
+                bas = time.monotonic()
+            while p.stdout.read(1 << 16):  # git'in çıkış kodu için kalanı boşalt
+                pass
+            if p.wait() != 0:
+                raise _OkumaHatasi
+        finally:
+            bitti.set()
+            if p.poll() is None:
+                p.kill()
+            p.stdout.close()
+            p.wait()
+
+
+def _blobs(root: Path, oids: list[str]) -> dict[str, bytes]:
+    """Hepsi birden bellekte: yalnız toplamı tavanla sınırlı listeler için. Git hatasında boş."""
+    try:
+        return dict(_blob_akisi(root, oids))
+    except _OkumaHatasi:
         return {}
-    r = _git(root, "cat-file", "--batch", data="".join(o + "\n" for o in oids).encode())
-    buf, pos, out = r.stdout, 0, {}
-    if r.returncode != 0:
-        return out
-    for oid in oids:
-        end = buf.find(b"\n", pos)
-        head = buf[pos:end].split()
-        if end < 0 or len(head) != 3 or head[1] != b"blob" or not head[2].isdigit():
-            break
-        size = int(head[2])
-        out[oid] = buf[end + 1:end + 1 + size]
-        pos = end + 1 + size + 1
-    return out
 
 
 def _line(text: str, pos: int) -> int:
@@ -297,47 +343,49 @@ def push_check(root: Path, remote: str | None = None, *, kisisel: bool = True) -
             continue
         accepted.append(oid)
         total += size
-    data = _blobs(root, accepted)
-    if len(data) < len(accepted):
-        truncated = True  # eksik/okunamayan nesne: tarama tam değil
     examples = C.get("gizlilik_examples")
     seen_secret: set[tuple[str, str, int]] = set()
     abs_seen: set[tuple[str, int]] = set()
     mail_seen: set[tuple[str, int]] = set()
-    for oid in accepted:
-        raw = data.get(oid)
-        if raw is None:
-            continue
-        paths = objects[oid]
-        rel = _path_of(paths)
-        if not filescan.is_binary(raw):
-            text = raw.decode("utf-8", "replace")
-            # Aynı içerik birden çok yolda olabilir: EN SIKI düzey uygulanır (elle yazılan/tehlikeli adlı yol varsa "tam").
-            level = "tam" if any(filescan.level_for(p) == "tam" for p in paths) else "kesin"
-            for name in secretscan.scan(text, level=level):
-                key = (rel, name, _secret_line(text, name))
-                if key not in seen_secret:
-                    seen_secret.add(key)
-                    rep["secrets"].append({"path": rel, "line": key[2], "pattern": name})
-            if kisisel:  # S-125: private-doğrulanmış vault'ta atlanır; sır ve tehlikeli ad denetimi kalır
-                for m in ABS_HOME.finditer(text):
-                    rep["abs_paths"] += 1
-                    key = (rel, _line(text, m.start()))
-                    if key not in abs_seen:
-                        abs_seen.add(key)
-                        if len(rep["abs_examples"]) < examples:
-                            rep["abs_examples"].append({"path": rel, "line": key[1]})
-                for m in EMAIL.finditer(text):
-                    rep["emails"] += 1
-                    key = (rel, _line(text, m.start()))
-                    if key not in mail_seen:
-                        mail_seen.add(key)
-                        if len(rep["email_examples"]) < examples:
-                            rep["email_examples"].append({"path": rel, "line": key[1]})
-        for prel in sorted(paths):  # tehlikeli ad HERHANGİ bir yolda olabilir
-            if filescan.dangerous_name(prel) and (prel, DANGEROUS, 0) not in seen_secret:
-                seen_secret.add((prel, DANGEROUS, 0))
-                rep["secrets"].append({"path": prel, "line": 0, "pattern": DANGEROUS})
+    okunan = 0
+    try:
+        for oid, raw in _blob_akisi(root, accepted):
+            okunan += 1
+            paths = objects[oid]
+            rel = _path_of(paths)
+            if not filescan.is_binary(raw):
+                text = raw.decode("utf-8", "replace")
+                # Aynı içerik birden çok yolda olabilir: EN SIKI düzey uygulanır (elle yazılan/tehlikeli adlı yol varsa "tam").
+                level = "tam" if any(filescan.level_for(p) == "tam" for p in paths) else "kesin"
+                for name in secretscan.scan(text, level=level):
+                    key = (rel, name, _secret_line(text, name))
+                    if key not in seen_secret:
+                        seen_secret.add(key)
+                        rep["secrets"].append({"path": rel, "line": key[2], "pattern": name})
+                if kisisel:  # S-125: private-doğrulanmış vault'ta atlanır; sır ve tehlikeli ad denetimi kalır
+                    for m in ABS_HOME.finditer(text):
+                        rep["abs_paths"] += 1
+                        key = (rel, _line(text, m.start()))
+                        if key not in abs_seen:
+                            abs_seen.add(key)
+                            if len(rep["abs_examples"]) < examples:
+                                rep["abs_examples"].append({"path": rel, "line": key[1]})
+                    for m in EMAIL.finditer(text):
+                        rep["emails"] += 1
+                        key = (rel, _line(text, m.start()))
+                        if key not in mail_seen:
+                            mail_seen.add(key)
+                            if len(rep["email_examples"]) < examples:
+                                rep["email_examples"].append({"path": rel, "line": key[1]})
+            for prel in sorted(paths):  # tehlikeli ad HERHANGİ bir yolda olabilir
+                if filescan.dangerous_name(prel) and (prel, DANGEROUS, 0) not in seen_secret:
+                    seen_secret.add((prel, DANGEROUS, 0))
+                    rep["secrets"].append({"path": prel, "line": 0, "pattern": DANGEROUS})
+    except _OkumaHatasi:
+        okunan = 0
+        rep.update(secrets=[], abs_paths=0, emails=0, abs_examples=[], email_examples=[])
+    if okunan < len(accepted):
+        truncated = True  # eksik/okunamayan nesne: tarama tam değil
     rep["secrets"].sort(key=lambda s: (s["path"], s["line"], s["pattern"]))
     rep["scanned"] = {"objects": len(sizes) or len(objects), "blobs": len(accepted), "bytes": total, "truncated": truncated}
     rep["ok"] = not rep["secrets"] and not truncated
@@ -423,14 +471,17 @@ def _gunluk_onekleri(root: Path, objects: dict, sizes: dict) -> tuple[set, set]:
         buyuk.add(enbuyuk)
         if len(oids) == 1:
             continue
-        veri = _blobs(root, oids)
-        ana = veri.get(enbuyuk)
-        if ana is None:
+        # En büyük sürüm ilk gelir ve bellekte kalır; eskiler tek tek karşılaştırılıp bırakılır (yüzlerce sürüm olabilir).
+        ana, onekler = None, set()
+        try:
+            for o, b in _blob_akisi(root, oids):
+                if ana is None:
+                    ana = b
+                elif ana.startswith(b):
+                    onekler.add(o)
+        except _OkumaHatasi:
             continue
-        for o in oids[1:]:
-            b = veri.get(o)
-            if b is not None and ana.startswith(b):
-                kapsanan.add(o)
+        kapsanan |= onekler
     return kapsanan, buyuk
 
 
