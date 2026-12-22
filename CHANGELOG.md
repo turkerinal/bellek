@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.133.5 — 2026-12-22
+
+- Summary pages in `current/` are prepared faster at the end of each turn: only the fields they use are read. With 2,000 records this step
+  took about 30 ms instead of 61-69 ms in our measurement on Linux. Page contents and `recap` output are unchanged.
+- Damaged or deleted pages are still repaired at the end of the turn, and forgotten records still disappear from every page.
+- No new dependency or vault migration is required.
+
 ## 0.133.4 — 2026-12-22
 
 - Hooks load only the code each event needs. The check before each agent command takes about half as long as before (268 ms to
