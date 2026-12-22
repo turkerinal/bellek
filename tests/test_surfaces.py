@@ -22,7 +22,7 @@ from pathlib import Path
 from unittest import mock
 
 from bellek import cli, doctor, gate, skill, vcs
-from bellek.hosts import hook, install, skills_builtin
+from bellek.hosts import hook, install, kanca, skills_builtin
 
 from .helpers import NOW, VaultCase, draft, tamper_warned
 from .test_guard import head, loosened, run_cli, stop, write_policy
@@ -351,7 +351,7 @@ class FailClosed(VaultCase):
             self.assertEqual(json.loads(self.run_pre("Bash", {"command": "ls"}, "codex")), {})
 
     def test_undeterminable_target_denied(self):
-        with mock.patch.object(hook, "edit_targets", self.boom):
+        with mock.patch.object(hook, "edit_targets", self.boom), mock.patch.object(kanca, "edit_targets", self.boom):
             self.assertTrue(denied(self.run_pre("Edit", {"file_path": str(self.tmp / "dis.py")})),
                             "hedef belirlenemezse düzenleme aracı RET")
             self.assertEqual(json.loads(self.run_pre("Read", {"file_path": "x"})), {})

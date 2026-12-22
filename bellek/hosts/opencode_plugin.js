@@ -2,6 +2,9 @@
 // Fail-open: her taşıma hatası "bağlam yok" demektir, asla bozuk tur değil; hata
 // Python tarafında sayılır (failopen_total). 1.x (server) ve 2.x (setup) API'lerini karşılar.
 import { execFile } from "node:child_process"
+import { realpathSync } from "node:fs"
+import * as nodePath from "node:path"
+import * as nodeUrl from "node:url"
 
 const PYTHON = process.env.BELLEK_PYTHON || "__PYTHON__"
 const LAUNCHER = "__LAUNCHER__"
@@ -54,8 +57,8 @@ async function cardOf(payload) {
 
 // Kapı (0.7.3): araç çalışmadan önce bellek'in PreToolUse kararı. Yalnız yazabilen araçlar sorulur (kabuk,
 // düzenleme araçları, yazma adlı araçlar); RET'te hata fırlatılır: OpenCode aracı çalıştırmaz, model gerekçeyi görür.
-// Python kapısı karar üretemezse kendisi fail-closed karar verir; süreç hiç başlatılamazsa çağrı geçer (fail-open,
-// tur sonu kurcalama tespiti S-43 güvencedir).
+// Python kapısı karar üretemezse kendisi fail-closed karar verir; süreç başlatılamaz, düşer ya da zaman aşımına uğrarsa
+// aynı kural burada uygulanır (S-188): vault içine düzenleme RET, kabuk ve vault dışı düzenleme geçer.
 const GATE_TOOLS = new Set(["shell", "bash", "execute", ...EDIT_TOOLS])
 const GATE_NAME = /(write|edit|patch|delete|remove|move|rename|create|append|replace)/i
 
@@ -68,22 +71,67 @@ function gate(payload) {
           env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONDONTWRITEBYTECODE: "1" } },
         (error, stdout) => {
           try {
-            const d = error ? null : JSON.parse(String(stdout || "{}"))?.hookSpecificOutput
+            if (error) return resolve(null)
+            const d = JSON.parse(String(stdout || "{}"))?.hookSpecificOutput
             resolve(d?.permissionDecision === "deny" ? String(d.permissionDecisionReason || "bellek gate: blocked") : "")
-          } catch { resolve("") }
+          } catch { resolve(null) }
         })
-      child.on("error", () => resolve(""))
+      child.on("error", () => resolve(null))
       child.stdin.on("error", () => {})
       child.stdin.end(JSON.stringify(payload))
-    } catch { resolve("") }
+    } catch { resolve(null) } // null: karar alınamadı
   })
+}
+
+// Karar alınamadığında (D7). Alan adları bellek/hosts/kanca.py PATH_KEYS ile aynıdır (tests/test_kanca_hizli.py denetler).
+const PATH_KEYS = ["file_path", "notebook_path", "path", "filePath", "filename", "filepath", "target", "target_path",
+  "target_file", "destination", "dest", "new_path", "old_path", "source", "source_path", "uri", "destination_path", "absolute_path"]
+const LIST_KEYS = ["paths", "files", "edits", "target_files", "file_paths"]
+const PATCH_KEYS = ["patchText", "patch_text", "patch", "input", "command"]
+const PATCH_HEAD = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm
+
+function editTargets(input) {
+  const out = []
+  const add = (o) => { for (const k of PATH_KEYS) if (typeof o?.[k] === "string" && o[k]) out.push(o[k]) }
+  add(input)
+  for (const k of LIST_KEYS) for (const x of Array.isArray(input[k]) ? input[k] : []) {
+    if (typeof x === "string") { if (x && k !== "edits") out.push(x) } else add(x)
+  }
+  for (const k of PATCH_KEYS) for (const m of str(input[k]).matchAll(PATCH_HEAD)) out.push(m[1].trim())
+  return out
+}
+
+function realPath(p) { // henüz olmayan dosyada var olan en yakın üst dizin çözülür
+  try { return realpathSync(p) } catch {
+    const up = nodePath.dirname(p)
+    return up === p ? p : nodePath.join(realPath(up), nodePath.basename(p))
+  }
+}
+
+function insideVault(target, cwd) {
+  try {
+    const p = /^file:/i.test(target) ? nodeUrl.fileURLToPath(target) : target
+    const rel = nodePath.relative(realPath(VAULT).toLowerCase(), realPath(nodePath.resolve(cwd || VAULT, p)).toLowerCase())
+    return rel !== ".." && !rel.startsWith(".." + nodePath.sep) && !nodePath.isAbsolute(rel)
+  } catch { return true }
+}
+
+function failClosed(name, input, cwd) {
+  const targets = editTargets(input)
+  const edits = EDIT_TOOLS.has(name.toLowerCase())
+  if (!edits && !(name.includes("_") && GATE_NAME.test(name) && targets.length)) return ""
+  if (targets.length && !targets.some((t) => insideVault(t, cwd))) return ""
+  return "bellek gate: could not reach a decision (the gate process failed); blocked to be safe (fail-closed). Files outside the " +
+    "vault are not affected. Do instead: run `./bellek doctor` and tell the user what it reports. Do NOT try to bypass the gate; " +
+    "only the user can remove the hook."
 }
 
 async function preTool(id, tool, input, cwd) {
   const name = String(tool || "")
   if (!GATE_TOOLS.has(name.toLowerCase()) && !GATE_NAME.test(name)) return
-  const reason = await gate({ hook_event_name: "PreToolUse", session_id: id || "anon", cwd, tool_name: name,
-                              tool_input: input && typeof input === "object" ? input : {} })
+  const args = input && typeof input === "object" ? input : {}
+  const reason = await gate({ hook_event_name: "PreToolUse", session_id: id || "anon", cwd, tool_name: name, tool_input: args })
+    ?? failClosed(name, args, cwd)
   if (reason) throw new Error(reason)
 }
 

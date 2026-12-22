@@ -6,78 +6,61 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import os
 import sys
 
-from . import _io, index
-from .locking import LockBusy
+# Eski Python çağıranları için ortak girişler ve komut işleyicileri burada da erişilebilir. Hepsi ilk kullanımda yüklenir:
+# kanca bu dosyadan girer ve komut kodunu beklemez (S-188). En üste motor modülü ekleyen `import` EKLEME.
+_KOMUT_ADLARI = {
+    "commands.context": ("AGENT_ENV AGENT_PROCS DEFAULT_VAULT_NAME EXIT_LOCK EXIT_REJECTED LEGACY_VAULT_NAME "
+        "PROJECTS_DIR_NAME _insan_onayi _agent_env RUN_AGENT_ENV RUN_PTY TTY_AGENT_PROCS "
+        "_agent_ancestor _interactive_human _opencode_user_shell _proc_info find_vault "
+        "projects_dir utcnow"),
+    "commands.commit": "cmd_commit",
+    "commands.delegation": "_devret_review cmd_devret cmd_zamanla",
+    "commands.devices": "_cihaz_onay _cihaz_yedek_oto cmd_cihaz",
+    "commands.extensions": "_mcp_yardimci cmd_extra cmd_openchamber cmd_ortak cmd_skill",
+    "commands.health": "cmd_ders cmd_doctor cmd_hata cmd_karar",
+    "commands.jobs": "cmd_is",
+    "commands.nightly": "_night_llm cmd_gece cmd_night doktorbakim_kalan",
+    "commands.parser": "KOMUT_GRUPLARI _KOMUT_YARDIM _tum_yardim build_parser",
+    "commands.permission": "_uzak_onay_sohbet_sec cmd_gate cmd_iste cmd_otonom cmd_uzak_onay cmd_yetki",
+    "commands.privacy": "cmd_gizlilik",
+    "commands.proposals": "cmd_proposals",
+    "commands.query": "cmd_card cmd_index cmd_prefs cmd_recall cmd_recap cmd_show",
+    "commands.records": "_similar_note cmd_forget cmd_init cmd_konu cmd_write",
+    "commands.setup": "_setup_otonom _setup_projects _setup_sihirbaz cmd_install cmd_setup",
+    "commands.status": "cmd_backup cmd_canary cmd_istatistik cmd_status",
+    "commands.sync": ("_onay_al _onay_metin cmd_git cmd_github cmd_guncelleme cmd_senkron cmd_sync "
+        "senkron_durum"),
+    "commands.tasks": "cmd_projects cmd_task",
+    "commands.update": "_katalog_oto_tazele _update_openchamber cmd_rollback cmd_update",
+    "commands.vectors": "cmd_vektor",
+}
+_NEREDE = {ad: (modul, ad) for modul, adlar in _KOMUT_ADLARI.items() for ad in adlar.split()}
+_NEREDE |= {"LockBusy": ("locking", "LockBusy"), "context": ("commands.context", None), "index": ("index", None),
+            "_io": ("_io", None)}
 
-# Eski Python çağıranları için ortak girişler ve komut işleyicileri burada da erişilebilir.
-from .commands import context
-from .commands.context import (
-    AGENT_ENV as AGENT_ENV, AGENT_PROCS as AGENT_PROCS, DEFAULT_VAULT_NAME as DEFAULT_VAULT_NAME, EXIT_LOCK,
-    EXIT_REJECTED as EXIT_REJECTED, LEGACY_VAULT_NAME as LEGACY_VAULT_NAME,
-    PROJECTS_DIR_NAME as PROJECTS_DIR_NAME, _insan_onayi as _insan_onayi, _agent_env as _agent_env,
-    RUN_AGENT_ENV as RUN_AGENT_ENV, RUN_PTY as RUN_PTY, TTY_AGENT_PROCS as TTY_AGENT_PROCS,
-    _agent_ancestor as _agent_ancestor, _interactive_human as _interactive_human,
-    _opencode_user_shell as _opencode_user_shell, _proc_info as _proc_info, find_vault as find_vault,
-    projects_dir as projects_dir, utcnow as utcnow,
-)
-from .commands.commit import cmd_commit as cmd_commit
-from .commands.delegation import (
-    _devret_review as _devret_review, cmd_devret as cmd_devret, cmd_zamanla as cmd_zamanla,
-)
-from .commands.devices import (
-    _cihaz_onay as _cihaz_onay, _cihaz_yedek_oto as _cihaz_yedek_oto, cmd_cihaz as cmd_cihaz,
-)
-from .commands.extensions import (
-    _mcp_yardimci, cmd_extra as cmd_extra, cmd_openchamber as cmd_openchamber, cmd_ortak as cmd_ortak,
-    cmd_skill as cmd_skill,
-)
-from .commands.health import (
-    cmd_ders as cmd_ders, cmd_doctor as cmd_doctor, cmd_hata as cmd_hata, cmd_karar as cmd_karar,
-)
-from .commands.jobs import cmd_is as cmd_is
-from .commands.nightly import (
-    _night_llm as _night_llm, cmd_gece as cmd_gece, cmd_night as cmd_night,
-    doktorbakim_kalan as doktorbakim_kalan,
-)
-from .commands.parser import (
-    KOMUT_GRUPLARI as KOMUT_GRUPLARI, _KOMUT_YARDIM as _KOMUT_YARDIM, _tum_yardim as _tum_yardim, build_parser,
-)
-from .commands.permission import (
-    _uzak_onay_sohbet_sec as _uzak_onay_sohbet_sec, cmd_gate as cmd_gate, cmd_iste as cmd_iste,
-    cmd_otonom as cmd_otonom, cmd_uzak_onay as cmd_uzak_onay, cmd_yetki as cmd_yetki,
-)
-from .commands.privacy import cmd_gizlilik as cmd_gizlilik
-from .commands.proposals import cmd_proposals as cmd_proposals
-from .commands.query import (
-    cmd_card as cmd_card, cmd_index as cmd_index, cmd_prefs as cmd_prefs, cmd_recall as cmd_recall,
-    cmd_recap as cmd_recap, cmd_show as cmd_show,
-)
-from .commands.records import (
-    _similar_note as _similar_note, cmd_forget as cmd_forget, cmd_init as cmd_init, cmd_konu as cmd_konu,
-    cmd_write as cmd_write,
-)
-from .commands.setup import (
-    _setup_otonom as _setup_otonom, _setup_projects as _setup_projects, _setup_sihirbaz as _setup_sihirbaz,
-    cmd_install as cmd_install, cmd_setup as cmd_setup,
-)
-from .commands.status import (
-    cmd_backup as cmd_backup, cmd_canary as cmd_canary, cmd_istatistik as cmd_istatistik,
-    cmd_status as cmd_status,
-)
-from .commands.sync import (
-    _onay_al as _onay_al, _onay_metin as _onay_metin, cmd_git as cmd_git, cmd_github as cmd_github,
-    cmd_guncelleme as cmd_guncelleme, cmd_senkron as cmd_senkron, cmd_sync as cmd_sync,
-    senkron_durum as senkron_durum,
-)
-from .commands.tasks import cmd_projects as cmd_projects, cmd_task as cmd_task
-from .commands.update import (
-    _katalog_oto_tazele as _katalog_oto_tazele, _update_openchamber as _update_openchamber,
-    cmd_rollback as cmd_rollback, cmd_update as cmd_update,
-)
-from .commands.vectors import cmd_vektor as cmd_vektor
+
+def __getattr__(ad: str):
+    try:
+        modul, oz = _NEREDE[ad]
+    except KeyError:
+        raise AttributeError(f"module {__name__!r} has no attribute {ad!r}") from None
+    m = importlib.import_module(f".{modul}", __package__)
+    return m if oz is None else getattr(m, oz)
+
+
+def __dir__() -> list[str]:
+    return sorted({*globals(), *_NEREDE})
+
+
+def _hazirla() -> None:
+    """Komut yolunun kullandığı adları modüle bağlar; testte ya da çağıranda değiştirilmiş ad ezilmez."""
+    for ad in _NEREDE:
+        if ad not in globals():
+            globals()[ad] = __getattr__(ad)
 
 
 # `show` burada değil: çoklu getirmede her kimlik kendi içinde çözülür, biri belirsizse ötekiler yine gelir (S-89).
@@ -201,14 +184,18 @@ def _komut_oner(argv: list[str], parser: argparse.ArgumentParser) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    _io.utf8_stdio()
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "hook":
+        from .hosts import kanca
+        kanca.akislari_kur()
+    else:
+        _hazirla()
+        _io.utf8_stdio()
     argv, rc = _kaldirilan(argv)
     if rc is not None:
         return rc
     if argv and argv[0] == "hook":
-        from .hosts import hook  # BELLEK_KANCA=0 denetimi hook.handle'da: PreToolUse kapısı onunla kapanmaz (G-03)
-        return hook.main(argv[1:])
+        return kanca.main(argv[1:])  # BELLEK_KANCA=0 denetimi hook.handle'da: PreToolUse kapısı onunla kapanmaz (G-03)
     if argv and argv[0] in ("mcp-kopru", "mcp-baslik"):
         return _mcp_yardimci(argv[0], argv[1:])
     parser = build_parser()
