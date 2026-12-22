@@ -5,6 +5,7 @@ import io
 import os
 import re
 import shlex
+import sys
 import unittest
 from unittest import mock
 
@@ -83,11 +84,22 @@ class Yardim(unittest.TestCase):
 GUNLUK = ("write", "recall", "show")
 
 
-def _ornekler(komut: str) -> list[list[str]]:
-    """Komut yardımının sonundaki örnek satırları: `bellek ...` (yorum kısmı atılır)."""
+def _ornek_satirlari(komut: str) -> list[str]:
+    """Komut yardımının sonundaki örnek satırları, yazıldığı gibi (yalnız baştaki girinti atılır)."""
     _, metin = _cikti(komut, "--help")
-    blok = metin.split("örnek:", 1)[1]
-    return [shlex.split(satir.split("  #")[0])[1:] for satir in blok.splitlines() if satir.strip().startswith("bellek ")]
+    blok = re.split(r"^örnek\b.*$", metin, maxsplit=1, flags=re.M)[1]
+    return [satir.strip() for satir in blok.splitlines() if satir.strip()]
+
+
+def _ornekler(komut: str) -> list[list[str]]:
+    """Örneklerin argümanları (yorum atılır). Başlatıcı atılmadan önce adı doğrulanır."""
+    sonuc = []
+    for satir in _ornek_satirlari(komut):
+        baslatici, *argv = shlex.split(satir, comments=True)
+        if baslatici != "./bellek":
+            raise AssertionError(f"kasa içi örnek ./bellek ile başlamalı: {satir}")
+        sonuc.append(argv)
+    return sonuc
 
 
 class GunlukYardim(unittest.TestCase):
@@ -173,6 +185,50 @@ class GunlukYardim(unittest.TestCase):
                 with contextlib.redirect_stdout(goster):
                     self.assertEqual(cli.main([*argv, "--vault", root]), 0)
                 self.assertIn("Yanıtlar kısa ve sade olsun.", goster.getvalue())
+
+    def test_ornek_basligi_kasa_dizinini_soyler(self):
+        for komut in GUNLUK:
+            with self.subTest(komut=komut):
+                _, metin = _cikti(komut, "--help")
+                self.assertRegex(metin, r"(?m)^örnek \(kasa dizininde")
+
+    @unittest.skipIf(sys.platform == "win32", "örnekler POSIX kabuğunda olduğu gibi çalıştırılır")
+    def test_ornekler_path_kurulumu_olmadan_oldugu_gibi_calisir(self):
+        """Temiz ev, PATH'te `bellek` yok: altı satır kasa dizininde kabuğa aynen verilir."""
+        import shutil
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        from bellek.hosts import install
+        from .test_kurulum_uctan_uca import _clean_env, _hermetic_bin
+        with tempfile.TemporaryDirectory() as d:
+            ev = Path(d) / "ev"
+            ev.mkdir()
+            kasa = ev / "kasa"
+            env = _clean_env(ev, _hermetic_bin(Path(d) / "bin"))
+            self.assertIsNone(shutil.which("bellek", path=env["PATH"]))
+            install.setup(kasa, hosts=())
+
+            def kos(satir: str) -> str:
+                r = subprocess.run(["sh", "-c", satir], cwd=kasa, env=env, capture_output=True, text=True,
+                                   encoding="utf-8", timeout=120)
+                self.assertEqual(r.returncode, 0, f"{satir}\n{r.stderr}")
+                return r.stdout
+
+            satirlar = {komut: _ornek_satirlari(komut) for komut in GUNLUK}
+            self.assertEqual({k: len(v) for k, v in satirlar.items()}, {"write": 2, "recall": 2, "show": 2})
+            kisa = "@a1b2"
+            for komut in GUNLUK:
+                for satir in satirlar[komut]:
+                    with self.subTest(ornek=satir):
+                        cikti = kos(satir.replace("@a1b2", kisa))
+                        if komut == "recall":
+                            beklenen = "PostgreSQL" if "veritabanı" in satir else "Yanıtlar kısa ve sade olsun."
+                            self.assertIn(beklenen, cikti)
+                            if "veritabanı" not in satir:
+                                kisa = re.search(r"\[(@[a-z0-9]+)\]", cikti).group(1)
+                        elif komut == "show":
+                            self.assertIn("Yanıtlar kısa ve sade olsun.", cikti)
 
 
 if __name__ == "__main__":

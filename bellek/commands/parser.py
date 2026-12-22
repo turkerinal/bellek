@@ -64,16 +64,16 @@ class _AnaYardim(argparse.ArgumentParser):
         return _ana_yardim()
 
 
-# Günlük komutların `--help` sonundaki kısa örnekler (ilk kullanım için; kurulu kasada çalışır).
-_ORNEK_WRITE = """örnek:
-  bellek write --kind preference --text "Yanıtlar kısa ve sade olsun."
-  bellek write --kind decision --text "Veritabanı olarak PostgreSQL seçildi." --scope web-sitesi"""
-_ORNEK_RECALL = """örnek:
-  bellek recall "kısa yanıt"
-  bellek recall "veritabanı" --scope web-sitesi --explain"""
-_ORNEK_SHOW = """örnek:
-  bellek show @a1b2              # recall çıktısındaki kısa kimlik
-  bellek show @a1b2 --detay      # kaynak, alıntı ve karar geçmişiyle"""
+# Günlük komutların `--help` sonundaki kısa örnekler (ilk kullanım için; kasa kökündeki başlatıcıyla, PATH kurulumu gerekmez).
+_ORNEK_WRITE = """örnek (kasa dizininde; PATH'te kuruluysa yalnız bellek de olur):
+  ./bellek write --kind preference --text "Yanıtlar kısa ve sade olsun."
+  ./bellek write --kind decision --text "Veritabanı olarak PostgreSQL seçildi." --scope web-sitesi"""
+_ORNEK_RECALL = """örnek (kasa dizininde; PATH'te kuruluysa yalnız bellek de olur):
+  ./bellek recall "kısa yanıt"
+  ./bellek recall "veritabanı" --scope web-sitesi --explain"""
+_ORNEK_SHOW = """örnek (kasa dizininde; PATH'te kuruluysa yalnız bellek de olur):
+  ./bellek show @a1b2              # recall çıktısındaki kısa kimlik
+  ./bellek show @a1b2 --detay      # kaynak, alıntı ve karar geçmişiyle"""
 
 
 def build_parser() -> argparse.ArgumentParser:
