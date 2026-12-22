@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.133.1 — 2026-12-22
+
+- The privacy scan used by `doctor` and `bellek gizlilik` reads objects one at a time instead of loading every old version of a
+  growing log together. On a vault with about 650 versions of one log, peak memory of `doctor` fell from about 1.5 GB to
+  under 100 MB, and it runs slightly faster.
+- What is scanned, the size limits and the report are unchanged. An unreadable object or a timeout is still reported as a partial scan.
+- No new dependency or vault migration is required.
+
 ## 0.133.0 — 2026-12-22
 
 - **bellek now updates itself without asking.** When a new version is published, a background check installs it with the
