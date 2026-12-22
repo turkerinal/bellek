@@ -143,6 +143,8 @@ def _merge_vector(root, conn, query, lx: _Lex, order: list[Hit], cand: list[str]
     out = list(head)
     late: list[Hit] = []  # dolum sırasına sığmayan vektör sonuçları: en sona (limit büyükse görünür)
     for i, sim in vhits:
+        if i in by_id:
+            by_id[i].origin = "both"
         if i in have:
             continue
         if i in by_id:
@@ -154,7 +156,7 @@ def _merge_vector(root, conn, query, lx: _Lex, order: list[Hit], cand: list[str]
             heading, block, _ = best_block(r["body"], r["text"], lx.qterms)
             h = Hit(r["id"], r["kind"], r["scope"], r["text"], round(sim, 6),
                     confidence(r["source_type"], r["source_status"]), r["source_status"], r["created"], block, heading,
-                    {"vector": round(sim, 4), "tau": tau} if explain else {}, r["authored_by"])
+                    {"vector": round(sim, 4), "tau": tau} if explain else {}, r["authored_by"], origin="vector")
         else:
             continue
         (out if len(out) < fill else late).append(h)
@@ -357,7 +359,8 @@ def _finish(conn, log, now, session, query, qterms, hits, candidates, ob, ot, de
         raw = query[:500] if index.recall_text_allowed(root) else ""
         conn.execute(f"INSERT INTO recall_log({','.join(index.RECALL_LOG_COLS)}) VALUES({','.join('?' * len(index.RECALL_LOG_COLS))})",
                      (now, session, raw, candidates, len(hits), ob, ot, hits[0].score if hits else None, dur, reason,
-                      index.query_hash(query), index.safe_terms(query), scope, mode, ",".join(h.id for h in hits)))
+                      index.query_hash(query), index.safe_terms(query), scope, mode, ",".join(h.id for h in hits),
+                      ",".join(h.origin for h in hits)))
         cap = C.get("recall_log_max_rows")
         conn.execute("DELETE FROM recall_log WHERE rowid <= (SELECT MAX(rowid) FROM recall_log) - ?", (cap,))
         conn.commit()

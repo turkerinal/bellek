@@ -21,6 +21,7 @@ class Hit:
     block_heading: str = ""
     explain: dict = field(default_factory=dict)
     authored_by: str = ""  # G-01: doğrulanmamış (ajan/hook/gece) tercih/ders satırı işaretlenir
+    origin: str = "lexical"  # lexical | vector | both; yalnız günlüğe yazılır (recall_log.hit_sources), çıktıya girmez
 
     def render(self, label: str | None = None) -> str:
         # Her alan tek satır basılır (diskteki kayıt satır sonu taşısa bile); tek satır kırılımı

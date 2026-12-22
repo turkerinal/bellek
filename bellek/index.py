@@ -59,7 +59,7 @@ CREATE INDEX IF NOT EXISTS ix_inj_hash ON injections(text_hash);
 CREATE INDEX IF NOT EXISTS ix_inj_session ON injections(session);
 CREATE TABLE IF NOT EXISTS recall_log(ts TEXT, session TEXT, query TEXT, candidates INTEGER, returned INTEGER,
   omitted_budget INTEGER, omitted_threshold INTEGER, top_score REAL, duration_ms REAL, reason TEXT,
-  query_hash TEXT, terms TEXT, scope TEXT, mode TEXT, hit_ids TEXT);
+  query_hash TEXT, terms TEXT, scope TEXT, mode TEXT, hit_ids TEXT, hit_sources TEXT);
 CREATE TABLE IF NOT EXISTS provenance(path TEXT PRIMARY KEY, id TEXT, file_sha256 TEXT, content_hash TEXT, src TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_prov_src ON provenance(src);
 CREATE TABLE IF NOT EXISTS log_cursor(file TEXT PRIMARY KEY, offset INTEGER NOT NULL, prefix_sha256 TEXT);
@@ -76,9 +76,10 @@ CREATE TABLE IF NOT EXISTS future_schema(path TEXT PRIMARY KEY, id TEXT, schema 
 # 11: terim üretiminin parmak izi sürüme girer (textnorm.terim_parmak_izi): ek tablosu ya da tokenizer değişince
 #     indeks kendiliğinden yeniden kurulur (0.75.0 tabloyu değiştirip sürümü 10'da bırakmıştı).
 # 12: notes_meta.tags (`cihaz:<ad>` gibi etiket kuralları için; satır sonuyla ayrılır).
-INDEX_VERSION = "12." + textnorm.terim_parmak_izi()
+# 13: recall_log.hit_sources (S-190): `hit_ids` ile aynı sırada lexical / vector / both. NULL: kaynağı bilinmiyor (eski satır).
+INDEX_VERSION = "13." + textnorm.terim_parmak_izi()
 RECALL_LOG_COLS = ("ts", "session", "query", "candidates", "returned", "omitted_budget", "omitted_threshold",
-                   "top_score", "duration_ms", "reason", "query_hash", "terms", "scope", "mode", "hit_ids")
+                   "top_score", "duration_ms", "reason", "query_hash", "terms", "scope", "mode", "hit_ids", "hit_sources")
 # "Bir `rebuild` tamamlandı" işareti (meta anahtarı). 0.7.0'a kadar adı `built_at` idi ve o motorların
 # `is_built`'i indeks SÜRÜMÜNE bakmıyordu: başka sürümün kurduğu indeksi "kurulmuş" sayıp `connect`'te atıyor,
 # BOŞ indekse karşı yazıyordu (anahtar sahibi bulunamadığından yeni kayıt eskisini geçersiz kılmıyor, çelişki

@@ -47,6 +47,9 @@ SYNTHETIC_PREFIXES = ("<task-notification>", "<agent-message", "<system-reminder
 # telegram-yonlendirici botunun asistana ilettiği iş sonucunun ilk satırı: bu iletiye tur başı kayıt eki konmaz.
 # Yalnız iletinin başında ve birebir sayılır (kullanıcının anması ya da alıntılaması eki kapatmaz); oturuma yazılır.
 BOT_SONUC_ONEKI = "[İŞ SONUCU — bunu bot iletti, kullanıcı yazmadı]\n"
+# Aynı bot, izin düğmesine basılınca işi "Kaldığın yerden devam et" iletisiyle sürdürür; sorulan bir şey yoktur (S-190).
+BOT_IZIN_ONEKI = "[İZİN YANITI — bunu bot iletti]\n"
+BOT_ONEKLERI = (BOT_SONUC_ONEKI, BOT_IZIN_ONEKI)
 OPT_OUT = "[kaydetme]"
 
 
@@ -369,7 +372,7 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
         gunc = _guncelleme_bildirimi(root, now, st)  # S-121: oturum başına bir kez, tur bağlamının EN BAŞINDA
         session.save(root, st)
         text = ""
-        if prefs["auto"] and not prompt.startswith(BOT_SONUC_ONEKI):
+        if prefs["auto"] and not prompt.startswith(BOT_ONEKLERI):
             text, _ = inject.prompt_context(root, prompt, scope, now=now, session=key, turn_id=turn_id,
                                             budget=prefs["recall_chars"])
             if (host == "opencode" and st.get("work_step") and not st.get("opt_out")
