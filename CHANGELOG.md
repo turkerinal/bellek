@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.132.0 — 2026-12-22
+
+- `sync` and `update` are now the main commands for their settings: `bellek sync durum|otomatik|hedef` and
+  `bellek update durum|kontrol|ac|kapat|uygula`. The older `senkron` and `guncelleme` spellings still work and
+  ask for the same approvals. Run on their own, `sync` and `update` behave as before.
+- An empty `recall` prints one short explanation and what to try next. `--json` and `--explain` keep the full details.
+- `write`, `recall` and `show` have clearer help, with examples that run from the vault folder without a `PATH` setup.
+- A vector server that is still loading after session start is reported as `starting`, not `unavailable`.
+  This changes the reported status only; startup is not faster, and lexical results are returned meanwhile.
+- `show` computes record states once when it displays a superseded record. Its output is unchanged.
+- Shortened both READMEs and moved the details to `docs`. The vector guide lists the hosts used during install and
+  how to download without Xet.
+- For development: `scripts/arama_karsilastir.py` compares two Holdout6 search runs and reports regressions.
+- No new dependency or vault migration is required.
+
 ## 0.131.0 — 2026-12-21
 
 - `recall` warns when a vector lookup falls back to lexical search. Use `--explain` or inspect
