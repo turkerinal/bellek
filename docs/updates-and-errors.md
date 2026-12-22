@@ -2,21 +2,26 @@
 
 > Back to the [README](../README.md). Türkçesi: aynı adın `.tr.md` dosyası.
 
-## Updates and new-version notice
+## Automatic updates
 
-When a new version is released, the agent tells you **as the first line of its reply** in every new chat, once per
-chat, until you update (the notice leads the first turn's context and is marked IMPORTANT, so it is neither cut from
-the card nor mentioned last); if you're up to date, nothing is added to the context. The notice is based on version tags (`vX.Y.Z`).
+bellek updates itself. When a new version tag (`vX.Y.Z`) is published, a background process installs it **without asking**.
+For one day afterwards the agent mentions it once per chat, in one line, with the command that turns it off.
 
-- **Recommends before your request, never installs without approval.** When a new version exists, the agent recommends
-  updating and insists before doing what you asked. Once you agree it runs `./bellek update uygula`: `git fetch --tags`,
-  moves the clone to the highest `vX.Y.Z` tag (never the branch tip: `git merge --ff-only <tag>`; a signed tag must pass `git verify-tag`, an unsigned one is
-  reported as such; set `BELLEK_GUNCELLEME_IMZA_ZORUNLU=1` to refuse unsigned tags; a diff summary is printed), `./bellek update` in the vault (rolls back if the smoke test fails), then `./bellek doctor` with the new
-  engine; then it returns to your request. If a step fails the rest do not run and nothing is reset; the agent shows you
-  the output. To do it by hand: `cd <bellek clone> && git fetch --tags && git merge --ff-only <vX.Y.Z> && cd <vault> && ./bellek update` (look first with `--check`).
-- **Network behavior:** at most once every 6 hours, in a detached process, `git ls-remote --tags` (only tag names in the public repository).
+- **What it runs:** the same steps as `./bellek update uygula`: `git fetch --tags`, then move the clone to the highest `vX.Y.Z`
+  tag (never the branch tip: `git merge --ff-only <tag>`), `./bellek update` in the vault (rolls back if the smoke test
+  fails), then `./bellek doctor` with the new engine.
+- **Signatures:** a signed tag must pass `git verify-tag`. An unsigned tag is accepted, so whoever controls the source repository
+  can run code on your computer. Set `BELLEK_GUNCELLEME_IMZA_ZORUNLU=1` to refuse unsigned tags, or turn automatic updates off.
+- **When it does not install:** the clone has uncommitted changes, is on a branch other than `main`/`master`, cannot be
+  fast-forwarded, or cannot be fetched. The clone is left as it is. A version that failed is not tried again until a newer one
+  appears.
+- **If it could not install,** the agent says so as the first line of its reply in every new chat and offers to try by hand; once
+  you agree it runs `./bellek update uygula` and shows you the output. If a step fails the rest do not run and nothing is reset.
+- **By hand:** `cd <bellek clone> && git fetch --tags && git merge --ff-only <vX.Y.Z> && cd <vault> && ./bellek update` (look first with `--check`).
+- **Network behavior:** at most once every 6 hours, in a detached process, `git ls-remote --tags` (only tag names in the public repository);
+  the new version is fetched only when there is one.
   Hooks don't go to the network. No vault content, paths or user information are sent; no credentials are used.
-- **To turn it off:** `bellek update kapat` (or the environment variable `BELLEK_GUNCELLEME=0`); to turn it on, `bellek update ac`;
+- **To turn it off** (both the check and automatic updates): `bellek update kapat` (or the environment variable `BELLEK_GUNCELLEME=0`); to turn it on, `bellek update ac`;
   status, `bellek update durum`. The setting is per device/user (`~/.config/bellek/guncelleme.json`), not written to the vault.
 - **Fork/your own repository:** `bellek update ac --depo https://sunucu/sahip/depo` (plain https address only).
 

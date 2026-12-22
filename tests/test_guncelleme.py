@@ -113,7 +113,7 @@ class Kontrol(Iso):
         vault = self.tmp
         self.assertTrue(guncelleme.spawn_kontrol(vault, NOW, popen=popen)["tetiklendi"])
         cmd, kw = calls[0]
-        self.assertEqual(cmd[-4:-1], ["guncelleme", "kontrol", "--vault"])
+        self.assertEqual(cmd[-5:-1], ["guncelleme", "kontrol", "--oto", "--vault"])
         self.assertTrue(kw["start_new_session"])
         self.assertFalse(guncelleme.spawn_kontrol(vault, "2026-11-12T12:05:00Z", popen=popen)["tetiklendi"])  # 10 dk
         guncelleme.ayar_yaz(kontrol=False)
@@ -317,6 +317,153 @@ class Uygula(unittest.TestCase):
             kod = cli.main(["guncelleme", "uygula", "--vault", str(self.root)])
         self.assertEqual(kod, 1)
         self.assertIn("YARIDA KALDI", out.getvalue())
+
+
+class Otomatik(Iso):
+    """S-183: yeni sürüm sormadan kurulur. Git gerçek, motorun update/doctor adımı sahte."""
+
+    def setUp(self):
+        super().setUp()
+        import shutil
+        if not shutil.which("git"):
+            self.skipTest("git yok")
+        self.genv = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                     "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        self.pub, self.src, self.root = self.tmp / "pub", self.tmp / "src", self.tmp / "vault"
+        self.pub.mkdir()
+        self.git("init", "-q", "-b", "main", cwd=self.pub)
+        self.surum("1.0.0")
+        self.git("clone", "-q", str(self.pub), str(self.src), cwd=self.tmp)
+        self.motor = self.root / ".bellek" / "motor"
+        self.motor.mkdir(parents=True)
+        (self.motor / "SOURCE").write_text(f"{self.src}\n", encoding="utf-8", newline="")
+        (self.motor / "VERSION").write_text("1.0.0\n", encoding="utf-8", newline="")
+        self.surum("1.1.0")
+        self.yeni_var("1.1.0")
+        self.motor_adimlari, self.update_kod, self.doctor_kod = [], 0, 0
+
+    def git(self, *a, cwd):
+        return subprocess.run(["git", *a], cwd=cwd, env=self.genv, check=True, capture_output=True, text=True).stdout.strip()
+
+    def surum(self, v):
+        (self.pub / "VERSION").write_text(v, encoding="utf-8", newline="")
+        self.git("add", "VERSION", cwd=self.pub)
+        self.git("commit", "-qm", v, cwd=self.pub)
+        self.git("tag", f"v{v}", cwd=self.pub)
+
+    def run_(self, cmd, **kw):
+        if cmd[0] == "git":
+            return subprocess.run(cmd, **{**kw, "env": {**kw.get("env", {}), **self.genv}})
+        op = cmd[2]
+        self.motor_adimlari.append(op)
+        if op == "update":
+            self.assertEqual(kw["env"]["BELLEK_OTO_GUNCELLEME"], "1")
+            self.assertEqual(guncelleme.bildirim(NOW, kurulu="1.0.0"), "")  # sürerken ajan ayrıca önermez
+            if self.update_kod == 0:
+                (self.motor / "VERSION").write_text((self.src / "VERSION").read_text(encoding="utf-8"),
+                                                    encoding="utf-8", newline="")
+        return subprocess.CompletedProcess(cmd, self.update_kod if op == "update" else self.doctor_kod, stdout="çıktı", stderr="")
+
+    def oto(self, now=NOW):
+        return guncelleme.otomatik(self.root, now, run=self.run_)
+
+    def bas(self):
+        return self.git("rev-parse", "HEAD", cwd=self.src)
+
+    def test_installs_without_asking_and_reports_once_per_chat(self):
+        self.assertEqual(self.oto()["durum"], "tamam")
+        self.assertEqual(self.motor_adimlari, ["update", "doctor"])
+        self.assertEqual((self.motor / "VERSION").read_text(encoding="utf-8"), "1.1.0")
+        haber = guncelleme.bildirim(NOW, kurulu="1.1.0")
+        self.assertIn("from 1.0.0 to 1.1.0", haber)
+        self.assertIn("./bellek update kapat", haber)
+        self.assertLessEqual(len(haber), C.get("guncelleme_bildirim_max_chars"))
+        self.assertEqual(guncelleme.bildirim(NOW, kurulu="1.1.0", gosterilen="1.1.0"), "")
+        self.assertEqual(guncelleme.bildirim("2026-11-20T12:00:00Z", kurulu="1.1.0"), "")
+        self.assertEqual(self.oto()["durum"], "guncel")
+
+    def test_off_switches_stop_it(self):
+        guncelleme.ayar_yaz(kontrol=False)
+        self.assertEqual(self.oto()["durum"], "guncel")
+        guncelleme.ayar_yaz(kontrol=True)
+        with mock.patch.dict(os.environ, {"BELLEK_GUNCELLEME": "0"}):
+            self.assertEqual(self.oto()["durum"], "guncel")
+        self.assertEqual(self.motor_adimlari, [])
+
+    def test_failed_version_is_not_retried_and_agent_then_recommends(self):
+        self.update_kod = 1
+        self.assertEqual(self.oto()["durum"], "basarisiz")
+        self.assertEqual(self.oto(LATER)["durum"], "basarisiz")
+        self.assertEqual(self.motor_adimlari, ["update"])
+        haber = guncelleme.bildirim(NOW, kurulu="1.0.0")
+        self.assertIn("automatic update to 1.1.0 failed", haber)
+        self.assertIn("when they agree", haber)
+        self.assertLessEqual(len(haber), C.get("guncelleme_bildirim_max_chars"))
+        self.update_kod = 0
+        self.surum("1.2.0")
+        self.yeni_var_koru("1.2.0")
+        self.assertEqual(self.oto(LATER)["durum"], "tamam")  # daha yeni sürüm yeniden denenir
+
+    def yeni_var_koru(self, v):
+        guncelleme.durum_yaz({**guncelleme.durum_oku(), "en_yeni": v})
+
+    def test_doctor_problem_is_reported_but_engine_stays(self):
+        self.doctor_kod = 1
+        self.assertEqual(self.oto()["durum"], "tamam")
+        self.assertIn("health check", guncelleme.bildirim(NOW, kurulu="1.1.0"))
+
+    def test_interrupted_run_is_a_failure(self):
+        guncelleme.durum_yaz({**guncelleme.durum_oku(), "oto": {"surum": "1.1.0", "durum": "deniyor", "ts": NOW}})
+        self.assertEqual(self.oto()["durum"], "suruyor")
+        self.assertEqual(self.oto(LATER)["durum"], "basarisiz")
+        self.assertEqual(self.motor_adimlari, [])
+
+    def test_unsuitable_clone_is_never_touched(self):
+        def kirli():
+            (self.src / "VERSION").write_text("yerel", encoding="utf-8", newline="")
+
+        def dal():
+            self.git("checkout", "-q", "--", "VERSION", cwd=self.src)
+            self.git("checkout", "-qb", "ozellik", cwd=self.src)
+
+        def ayrisik():
+            self.git("checkout", "-q", "main", cwd=self.src)
+            self.git("commit", "-q", "--allow-empty", "-m", "yerel", cwd=self.src)
+
+        def cevrimdisi():
+            self.git("reset", "-q", "--hard", "v1.0.0", cwd=self.src)
+            self.git("remote", "set-url", "origin", str(self.tmp / "yok"), cwd=self.src)
+
+        for hazirla in (kirli, dal, ayrisik, cevrimdisi):
+            with self.subTest(hazirla.__name__):
+                hazirla()
+                once = self.bas()
+                r = self.oto()
+                self.assertEqual(r["durum"], "ertelendi", r)
+                self.assertEqual(self.bas(), once)
+                self.assertIn("when they agree", guncelleme.bildirim(NOW, kurulu="1.0.0"))
+        self.assertEqual(self.motor_adimlari, [])
+        self.git("remote", "set-url", "origin", str(self.pub), cwd=self.src)
+        self.git("checkout", "-q", "v1.0.0", cwd=self.src)  # etikette duran (dalsız) klon uygundur
+        self.assertEqual(self.oto()["durum"], "tamam")
+
+    def test_only_one_update_at_a_time(self):
+        from bellek import locking
+        with locking.WaitLock(guncelleme._durum_yolu().with_name("guncelleme.kilit")):
+            self.assertEqual(self.oto()["durum"], "suruyor")
+        self.assertNotIn("oto", guncelleme.durum_oku())
+        self.assertEqual(self.oto()["durum"], "tamam")
+
+    def test_plain_check_never_installs(self):
+        with mock.patch.object(guncelleme, "_ls_remote", return_value=ls("v99.0.0")), \
+                mock.patch.object(guncelleme, "otomatik", return_value={"durum": "tamam"}) as oto, \
+                mock.patch.dict(os.environ, {"BELLEK_EXTRA": "0"}), contextlib.redirect_stdout(io.StringIO()):
+            (self.root / "policy.json").write_text("{}", encoding="utf-8", newline="")
+            with mock.patch("bellek.commands.context.find_vault", return_value=self.root):
+                cli.main(["update", "kontrol"])
+                self.assertFalse(oto.called)
+                cli.main(["guncelleme", "kontrol", "--oto"])
+                self.assertTrue(oto.called)
 
 
 class Kanca(Iso, VaultCase):

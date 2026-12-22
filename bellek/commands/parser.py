@@ -460,6 +460,7 @@ def _sync(p) -> None:
           "`update` alt işlemlerinin eski adı: durum | kontrol | ac | kapat [--depo URL] | uygula (onaydan sonra pull + update + doctor)")
     s.add_argument("op", nargs="?", default="durum", choices=_SURUM_OP)
     _surum_secenek(s)
+    s.add_argument("--oto", action="store_true", help="kontrol: yeni sürümü sormadan kur (arka plan süreci için)")
     s = p("senkron", sync.cmd_senkron, "`sync` alt işlemlerinin eski adı: durum | otomatik --ac (insan onayı) | --kapat | hedef [--sabitle]")
     s.add_argument("op", choices=_SENKRON_OP)
     _senkron_secenek(s)

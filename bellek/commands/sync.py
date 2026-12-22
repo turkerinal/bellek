@@ -289,12 +289,12 @@ def cmd_github(args) -> int:
 
 
 def cmd_guncelleme(args) -> int:
-    """`bellek update durum|kontrol|ac|kapat|uygula`, eski adı `guncelleme` (S-71): yeni sürüm bildirimi. Cihaz düzeyi ayar; vault'a yazmaz."""
+    """`bellek update durum|kontrol|ac|kapat|uygula`, eski adı `guncelleme` (S-71): yeni sürüm kontrolü ve kendiliğinden güncelleme (S-183). Cihaz düzeyi ayar; vault'a yazmaz."""
     from .. import guncelleme
     now = ctx.utcnow()
     if args.op == "kapat":
         a = guncelleme.ayar_yaz(kontrol=False)
-        ctx._out(args, a, "güncelleme kontrolü KAPATILDI (bu kullanıcı için; `bellek update ac` ile açılır)")
+        ctx._out(args, a, "güncelleme kontrolü ve kendiliğinden güncelleme KAPATILDI (bu kullanıcı için; `bellek update ac` ile açılır)")
         return 0
     if args.op == "ac" or args.depo:
         try:
@@ -302,10 +302,11 @@ def cmd_guncelleme(args) -> int:
         except ValueError as e:
             print(f"bellek update: {e}", file=sys.stderr)
             return 1
-        ctx._out(args, a, f"güncelleme kontrolü AÇIK · depo {a['depo']}")
+        ctx._out(args, a, f"güncelleme kontrolü ve kendiliğinden güncelleme AÇIK · depo {a['depo']}" if a["kontrol"]
+                 else f"güncelleme kontrolü KAPALI · depo {a['depo']}")
         return 0
     if args.op == "uygula":
-        res = guncelleme.uygula(ctx.find_vault(args.vault))
+        res = guncelleme.uygula_kilitli(ctx.find_vault(args.vault))
         lines = [f"{a['adim']}: {'ATLANDI' if a.get('uyari') else 'TAMAM' if a['kod'] == 0 else 'HATA'}" + (f"\n{a['cikti']}" if a["cikti"] else "")
                  for a in res["adimlar"]]
         lines.append("güncelleme TAMAM" if res["tamam"]
@@ -314,6 +315,15 @@ def cmd_guncelleme(args) -> int:
         return 0 if res["tamam"] else 1
     if args.op == "kontrol":
         res = guncelleme.kontrol(now)
+        if getattr(args, "oto", False) and res.get("en_yeni"):
+            try:
+                oto = guncelleme.otomatik(ctx.find_vault(args.vault), now)
+            except (Exception, SystemExit) as e:  # noqa: BLE001 — arka plan işi; kontrol sonucu yine yazılır
+                oto = {"durum": f"hata: {type(e).__name__}"}
+            res = {**res, "oto": oto}
+            if oto["durum"] == "tamam":  # ek paket işlerini yeni motorun `update`i yaptı; bu süreç eski motordur
+                ctx._out(args, res, f"kontrol: {res}")
+                return 0
         if guncelleme.ayar()["kontrol"] and os.environ.get("BELLEK_EXTRA", "").strip() != "0":
             # S-116: ek paket katalog notu günde en çok bir kez tazelenir; ayrık süreçte, en iyi çaba.
             try:
@@ -333,6 +343,11 @@ def cmd_guncelleme(args) -> int:
              f"kurulu {d['kurulu']} · bilinen en yeni {d['en_yeni'] or 'henüz kontrol edilmedi'}"
              + (" · YENİ SÜRÜM VAR" if d["yeni_var"] else ""),
              f"son kontrol: {d['son_kontrol'] or '-'}" + (f" · hata: {d['hata']}" if d["hata"] else "")]
+    o = d.get("oto")
+    if isinstance(o, dict):
+        ad = {"tamam": "kuruldu", "basarisiz": "BAŞARISIZ", "ertelendi": "ertelendi", "deniyor": "sürüyor"}
+        lines.append(f"kendiliğinden güncelleme: {o.get('onceki')} → {o.get('surum')} {ad.get(o.get('durum'), '?')}"
+                     + (f" · {o['neden']}" if o.get("neden") else ""))
     ctx._out(args, d, "\n".join(lines))
     return 0
 

@@ -2,20 +2,27 @@
 
 > [README](../README.tr.md)'ye dön. English: the `.md` file with the same name.
 
-## Güncelleme ve yeni sürüm bildirimi
+## Kendiliğinden güncelleme
 
-Yeni bir sürüm yayınlandığında ajan bunu, sen güncelleyene dek her yeni sohbette bir kez, **yanıtının ilk satırında**
-söyler (bildirim ilk turun bağlamının başında ve ÖNEMLİ işaretiyle gelir; karttan kesilmez, sona not diye eklenmez);
-güncelse bağlama hiçbir şey eklenmez. Bildirim sürüm etiketlerine (`vX.Y.Z`) dayanır.
+bellek kendini günceller. Yeni bir sürüm etiketi (`vX.Y.Z`) yayımlanınca arka plandaki bir süreç onu **sormadan** kurar.
+Ajan bunu bir gün boyunca her sohbette bir kez, kapatma komutuyla birlikte tek satırda söyler.
 
-- **İsteğinden önce önerir, onaysız kurmaz.** Yeni sürüm varsa ajan isteğini yerine getirmeden önce güncellemeyi önerir
-  ve ısrar eder. Onay verirsen `./bellek update uygula` çalıştırır: klonda `git fetch --tags`, en yüksek `vX.Y.Z` etiketine ilerletme (dalın ucuna asla: `git merge --ff-only <etiket>`; imzalı etiket `git verify-tag` geçmeli, imzasız etiket öyle bildirilir, `BELLEK_GUNCELLEME_IMZA_ZORUNLU=1` imzasızı reddeder; fark özeti yazdırılır), vault'ta
-  `./bellek update` (duman testi başarısızsa geri alır), ardından yeni motorla `./bellek doctor`; sonra isteğine döner.
-  Bir adım başarısız olursa sonrakiler koşmaz, hiçbir şey sıfırlanmaz; ajan çıktıyı sana gösterir. Elle yapmak istersen:
-  `cd <bellek klonu> && git fetch --tags && git merge --ff-only <vX.Y.Z> && cd <vault> && ./bellek update` (`--check` ile önce bakabilirsin).
-- **Ağ davranışı:** en çok 6 saatte bir, ayrık bir süreçte `git ls-remote --tags` (yalnız genel depodaki etiket adları).
+- **Ne çalışır:** `./bellek update uygula` ile aynı adımlar: `git fetch --tags`, klonu en yüksek `vX.Y.Z` etiketine ilerletme
+  (dalın ucuna asla: `git merge --ff-only <etiket>`), vault'ta `./bellek update` (duman testi başarısızsa geri alır),
+  ardından yeni motorla `./bellek doctor`.
+- **İmza:** imzalı etiket `git verify-tag` geçmelidir. İmzasız etiket kabul edilir; yani kaynak depoyu yöneten kişi
+  bilgisayarınızda kod çalıştırabilir. İmzasızı reddetmek için `BELLEK_GUNCELLEME_IMZA_ZORUNLU=1` verin ya da
+  kendiliğinden güncellemeyi kapatın.
+- **Ne zaman kurmaz:** klonda kaydedilmemiş değişiklik varsa, klon `main`/`master` dışında bir daldaysa, etikete ileri
+  sarılamıyorsa ya da etiketler çekilemiyorsa. Klon olduğu gibi kalır. Başarısız olan sürüm, daha yenisi çıkana dek yeniden
+  denenmez.
+- **Kuramazsa** ajan bunu her yeni sohbette yanıtının ilk satırında söyler ve elle denemeyi önerir; onay verirseniz
+  `./bellek update uygula` çalıştırıp çıktıyı gösterir. Bir adım başarısız olursa sonrakiler koşmaz, hiçbir şey sıfırlanmaz.
+- **Elle:** `cd <bellek klonu> && git fetch --tags && git merge --ff-only <vX.Y.Z> && cd <vault> && ./bellek update` (`--check` ile önce bakabilirsiniz).
+- **Ağ davranışı:** en çok 6 saatte bir, ayrık bir süreçte `git ls-remote --tags` (yalnız genel depodaki etiket adları);
+  yeni sürüm yalnız varsa indirilir.
   Kancalar ağa çıkmaz. Vault içeriği, yol ya da kullanıcı bilgisi gönderilmez; kimlik bilgisi kullanılmaz.
-- **Kapatmak:** `bellek update kapat` (ya da ortam değişkeni `BELLEK_GUNCELLEME=0`); açmak `bellek update ac`;
+- **Kapatmak** (kontrolü ve kendiliğinden güncellemeyi birlikte): `bellek update kapat` (ya da ortam değişkeni `BELLEK_GUNCELLEME=0`); açmak `bellek update ac`;
   durum `bellek update durum`. Ayar cihaza/kullanıcıya özeldir (`~/.config/bellek/guncelleme.json`), vault'a yazılmaz.
 - **Fork/kendi depon:** `bellek update ac --depo https://sunucu/sahip/depo` (yalnız düz https adresi).
 

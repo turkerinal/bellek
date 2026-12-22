@@ -6,8 +6,8 @@ Tasarım:
   önbelleğine yazılır, kanca yalnız onu OKUR.
 - Güncelse bağlama HİÇBİR ŞEY eklenmez (sıfır token). Yeni sürüm varsa her sohbetin ilk tur bağlamının EN BAŞINA
   kısa bir blok girer (S-121: oturum başına bir kez; kullanıcı güncelleyene dek her yeni sohbette).
-- Kendiliğinden hiçbir şeyi indirip çalıştırmaz (tedarik zinciri). S-114: ajan kullanıcının isteğinden ÖNCE güncellemeyi
-  önerir ve ısrar eder; kullanıcı onaylayınca `bellek update uygula` (etikete ilerlet + update + doctor) çalıştırır.
+- S-183: aynı ayrık süreç yeni sürümü SORMADAN kurar (`otomatik`, `bellek update uygula` ile aynı yol: etikete ilerlet +
+  update + doctor). Kurulamazsa (kirli/ayrışmış klon, düşen duman testi) S-114 bildirimi devreye girer: ajan önerir.
 - Ayar kullanıcıya özeldir (cihaz düzeyi, vault'ta DEĞİL): `~/.config/bellek/guncelleme.json` ya da `BELLEK_GUNCELLEME=0`.
 - Etiket yalnız `vSAYI.SAYI.SAYI` kalıbına uyarsa sayılır; bağlama giren metin bu sayılardan kurulur (uzak metin girmez).
 """
@@ -212,7 +212,7 @@ def spawn_kontrol(root: Path, now: str, popen=None) -> dict:
     if _age_s(now, st.get("son_tetik")) < 600 or not zamani_geldi(now):
         return {"tetiklendi": False, "neden": "aralık"}
     from .senkron import _launcher
-    cmd = [*_launcher(), "guncelleme", "kontrol", "--vault", str(root)]
+    cmd = [*_launcher(), "guncelleme", "kontrol", "--oto", "--vault", str(root)]
     try:
         p = (popen or subprocess.Popen)(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                         stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True,
@@ -238,14 +238,33 @@ def yeni_surum(kurulu: str | None = None) -> str | None:
     return ".".join(map(str, yeni))
 
 
+def _oto_haberi(now: str, kurulu: str, gosterilen: str | None) -> str:
+    """Kendiliğinden kurulan sürümü bir gün boyunca her sohbette bir kez, kapatma yoluyla haber verir (S-183)."""
+    o = durum_oku().get("oto")
+    if (not isinstance(o, dict) or o.get("durum") != "tamam" or o.get("surum") != kurulu or gosterilen == kurulu
+            or not ayar()["kontrol"] or _age_s(now, o.get("ts")) > 86400):
+        return ""
+    onceki = surum_tuple(o.get("onceki") or "")
+    if not onceki or not surum_tuple(kurulu):
+        return ""
+    return (f"bellek update: bellek updated itself from {'.'.join(map(str, onceki))} to {kurulu} (automatic updates are on). "
+            "Tell the user in one short line, in their language; to turn it off: `./bellek update kapat`."
+            + (" The health check reported a problem: run `./bellek doctor` and tell the user." if o.get("neden") else ""))
+
+
 def bildirim(now: str, kurulu: str | None = None, gosterilen: str | None = None) -> str:
     """Bağlama girecek metin ("" = güncel ya da bu oturumda zaten gösterildi).
     S-121: kısıtlama OTURUM başınadır (`gosterilen` = bu oturumda gösterilen sürüm): önceki küresel 7 günlük susturma,
     bildirimi ilk gören oturum (gece işi, devir, alt ajan) kullanıcının sohbetinden çalıyordu. Kullanıcı
     güncelleyene dek her yeni sohbette bir kez gelir. Metin yalnız doğrulanmış sürüm sayılarından kurulur."""
     yeni_s = yeni_surum(kurulu)
-    if not yeni_s or gosterilen == yeni_s:
+    if not yeni_s:
+        return _oto_haberi(now, kurulu or __version__, gosterilen)
+    if gosterilen == yeni_s:
         return ""
+    o = _oto_kaydi(yeni_s)
+    if o.get("durum") == "deniyor" and _age_s(now, o.get("ts")) < OTO_SURE:
+        return ""  # S-183: şu an kendiliğinden kuruluyor
     if durum_oku().get("uydu"):
         # Çok cihazlı kasa (P3): uyduda motoru yönetici günceller, yeni motor senkronla gelir; ajan burada
         # güncellemeyi önermez (`guncelleme uygula` uyduda zaten atlanır).
@@ -257,8 +276,12 @@ def bildirim(now: str, kurulu: str | None = None, gosterilen: str | None = None)
     except OSError:
         pass
     cur_s = ".".join(map(str, surum_tuple(kurulu or __version__) or ()))
-    # S-114/S-121: ≤ guncelleme_bildirim_max_chars. Kullanıcı onayı şart kalır: ajan önerir ve ısrar eder, kendiliğinden
-    # kurmaz. Bildirim yanıtın İLK satırı olmalı: ajanlar onu yanıtın sonuna önemsiz bir not gibi ekliyordu.
+    # S-114/S-121: ≤ guncelleme_bildirim_max_chars. Buraya kendiliğinden kurulamayan sürüm düşer (S-183): ajan önerir,
+    # kullanıcı onaylayınca kurar. Bildirim yanıtın İLK satırı olmalı: ajanlar onu yanıtın sonuna önemsiz bir not gibi ekliyordu.
+    if o.get("durum") in ("basarisiz", "deniyor"):  # düşmüş sürümde ısrar edilmez; "deniyor" burada yarıda kalmıştır
+        return (f"IMPORTANT - bellek update: the automatic update to {yeni_s} failed; {cur_s} is still installed. Open your "
+                "reply with this as its FIRST line, in the user's language. Do not insist: when they agree run "
+                "`./bellek update uygula` and show them the output, otherwise wait for the next version.")
     return (f"IMPORTANT - bellek update: {yeni_s} is out (installed {cur_s}). Open your reply with this as its FIRST "
             "line, in the user's language, before anything else; never as a closing side note. Urge them to update "
             "BEFORE the user's request and insist; when they agree run `./bellek update uygula` "
@@ -286,13 +309,84 @@ def _en_yuksek_surum_etiketi(tag_listesi: str) -> str | None:
     return best[1] if best else None
 
 
-def uygula(root: Path, run=None) -> dict:
+def _gomulu_surum(root: Path) -> str:
+    try:
+        return (root / ".bellek" / "motor" / "VERSION").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def uygula_kilitli(root: Path, **kw) -> dict:
+    """`uygula`, aynı anda tek süreçte: arka plan, servis ve kullanıcı aynı klonu birlikte ilerletmesin."""
+    from . import locking
+    try:
+        with locking.WaitLock(_durum_yolu().with_name("guncelleme.kilit"), timeout=0):
+            return uygula(root, **kw)
+    except locking.LockTimeout:
+        return {"tamam": False, "suruyor": True,
+                "adimlar": [{"adim": "kilit", "kod": 1, "cikti": "başka bir güncelleme sürüyor"}]}
+
+
+OTO_SURE = 3600  # bu süreden eski "deniyor" yarıda kalmış sayılır
+
+
+def _oto_kaydi(yeni: str, st: dict | None = None) -> dict:
+    """Son otomatik denemenin kaydı, `yeni` ya da daha yenisi içinse; değilse {}."""
+    o = (durum_oku() if st is None else st).get("oto")
+    s, y = (surum_tuple(o.get("surum") or "") if isinstance(o, dict) else None), surum_tuple(yeni)
+    return o if s and y and s >= y else {}
+
+
+def otomatik(root: Path, now: str, **kw) -> dict:
+    """S-183: yeni sürümü sormadan kurar. Yalnız ayrık `update kontrol --oto` sürecinde; kancada ASLA. `ayar` kapalıysa hiçbir
+    şey yapmaz. Düşen sürüm yeniden denenmez (daha yenisi çıkana dek); kurulamayan (`ertelendi`) sonraki kontrolde denenir."""
+    onceki = _gomulu_surum(root)
+    yeni = yeni_surum(onceki) if surum_tuple(onceki) else None
+    if not yeni:
+        return {"durum": "guncel"}
+    o = _oto_kaydi(yeni)
+    if o.get("durum") == "deniyor":
+        if _age_s(now, o.get("ts")) < OTO_SURE:
+            return {"durum": "suruyor"}
+        o = {**o, "durum": "basarisiz", "neden": "yarıda kaldı"}
+        durum_yaz({**durum_oku(), "oto": o})
+    if o.get("durum") == "basarisiz":
+        return {"durum": "basarisiz"}
+
+    def yaz(durum: str, neden: str = "") -> dict:
+        k = {"surum": yeni, "onceki": onceki, "durum": durum, "neden": neden[-300:], "ts": now}
+        durum_yaz({**durum_oku(), "oto": k})
+        return k
+
+    yaz("deniyor")
+    try:
+        res = uygula_kilitli(root, oto=True, **kw)
+    except Exception as e:  # noqa: BLE001 — "deniyor" kaydı asılı kalmasın
+        return yaz("basarisiz", f"{type(e).__name__}: {e}")
+    if res.get("suruyor") or res.get("rol"):  # başka süreç kuruyor ya da uydu cihaz: motoru yönetici günceller
+        st = durum_oku()
+        st.pop("oto", None)
+        durum_yaz(st)
+        return {"durum": "suruyor" if res.get("suruyor") else "uydu"}
+    son = res["adimlar"][-1] if res.get("adimlar") else {}
+    neden = "" if res["tamam"] else f"{son.get('adim')}: {son.get('cikti')}"
+    kurulu = surum_tuple(_gomulu_surum(root))
+    if kurulu and kurulu >= surum_tuple(yeni):  # doctor uyarısı kurulumu geri almaz; neden kayıtta kalır
+        yeni = ".".join(map(str, kurulu))
+        return yaz("tamam", neden)
+    return yaz("ertelendi" if res.get("ertelendi") else "basarisiz", neden)
+
+
+def uygula(root: Path, run=None, oto: bool = False) -> dict:
     """S-114 + G-05: kullanıcı onayladıktan sonra tek komutla güncelle. Kaynak klon dalın ucuna DEĞİL, en yüksek
     `vX.Y.Z` etiketine ilerletilir (`git fetch --tags` → etiket seç → imza varsa `git verify-tag` → fark özeti →
     `git merge --ff-only <etiket>`); sonra vault'ta `bellek update` (duman testi başarısızsa kendisi geri alır) ve
     yeni motorla `bellek doctor`. Bir adım başarısızsa sonrakiler koşmaz; hiçbir şey sıfırlanmaz ya da silinmez
     (yerel değişiklikli ya da ayrışmış klon = dur). Etiket imzasızsa sonuç `imza: "imzasız"` taşır;
-    `BELLEK_GUNCELLEME_IMZA_ZORUNLU=1` imzasız etiketi de reddeder."""
+    `BELLEK_GUNCELLEME_IMZA_ZORUNLU=1` imzasız etiketi de reddeder.
+
+    `oto` (S-183, kullanıcı başında değil): yalnız ana dalda ya da etikette duran, değişiklik taşımayan ve etikete ileri
+    sarılabilen klon kullanılır; fetch düşerse de durur. Aksi `ertelendi` taşır, motor değişmez."""
     import sys
     from . import tekil
     tk = tekil.karar(root, "update")
@@ -335,16 +429,34 @@ def uygula(root: Path, run=None) -> dict:
         uyarilar.append(ileti)
         adimlar.append({"adim": ad, "kod": 0, "cikti": f"UYARI: {ileti}", "uyari": True})
 
+    def ertele(ileti: str) -> dict:
+        return {**hata("otomatik", ileti), "ertelendi": True}
+
+    if oto:
+        # `symbolic-ref` bağlantısız HEAD'de (etikete geçilmiş klon) boş çıktı ve kod 1 verir; bu uygundur.
+        adim("dal", [*g, "symbolic-ref", "-q", "--short", "HEAD"], env=env, timeout=30)
+        dal = son["cikti"].strip()
+        adimlar.clear()
+        if dal not in ("", "main", "master"):
+            return ertele("kaynak klon başka bir dalda; dokunulmadı")
+        if not adim("durum", [*g, "status", "--porcelain", "--untracked-files=no"], env=env, timeout=60) or son["cikti"]:
+            return ertele("kaynak klonda kaydedilmemiş değişiklik var; dokunulmadı")
+        adimlar.clear()
+
     # Uzak yoksa ya da fetch düşerse (çevrimdışı, açık depoda yeniden yazılmış etiket "var olan etiketi değiştirir")
     # güncelleme durmaz: yerel klondaki etiketlerle sürer. Yerel klon zaten `bellek update`'in kaynağıdır.
     if not adim("uzaklar", [*g, "remote"], env=env, timeout=30):
         return {"tamam": False, "kaynak": str(src), "adimlar": adimlar}
     adimlar.pop()
+    if oto and not son["cikti"].strip():
+        return ertele("kaynak klonda uzak depo tanımlı değil")
     if not son["cikti"].strip():
         uyar("git fetch", "kaynak klonda uzak depo tanımlı değil; fetch atlandı, yerel etiketlerle devam")
     elif not adim("git fetch", [*g, "fetch", "--tags", "--quiet"], env=env, timeout=120):
         neden = son["cikti"].strip().splitlines()[-1:] or ["?"]
         adimlar.pop()
+        if oto:
+            return ertele(f"fetch başarısız ({neden[0][:200]})")
         uyar("git fetch", f"fetch başarısız ({neden[0][:300]}); uzaktan bir şey alınmadı, yerel etiketlerle devam")
     if not adim("etiketler", [*g, "tag", "--list", "v*"], env=env, timeout=30):
         return {"tamam": False, "kaynak": str(src), "adimlar": adimlar}
@@ -378,6 +490,8 @@ def uygula(root: Path, run=None) -> dict:
              env=env, timeout=60)
         if not adim("git merge", [*g, "merge", "--ff-only", sha], env=env, timeout=120):
             return {"tamam": False, "kaynak": str(src), "etiket": etiket, "imza": imza, "adimlar": adimlar}
+    elif oto:
+        return ertele(f"kaynak klon {etiket} etiketine ileri sarılamıyor; dokunulmadı")
     else:
         adimlar.pop()
         if adim("etiket geçmişte mi", [*g, "merge-base", "--is-ancestor", sha, "HEAD"], env=env, timeout=30):
@@ -388,7 +502,8 @@ def uygula(root: Path, run=None) -> dict:
             adimlar.pop()
             uyar("ileri sarma", f"yerel klon {etiket} ile ayrışmış (ff mümkün değil); hiçbir şey birleştirilmedi "
                                 "ya da sıfırlanmadı, güncelleme yerel HEAD'den yapılıyor")
-    upd_ok = adim("update", [*launcher, "update", "--vault", str(root)], cwd=str(root), timeout=600)
+    ek = {"env": {**os.environ, "BELLEK_OTO_GUNCELLEME": "1"}} if oto else {}
+    upd_ok = adim("update", [*launcher, "update", "--vault", str(root)], cwd=str(root), timeout=600, **ek)
     tamam = upd_ok and adim("doctor", [*launcher, "doctor", "--vault", str(root)], cwd=str(root), timeout=300)
     out = {"tamam": tamam, "kaynak": str(src), "etiket": etiket, "imza": imza, "adimlar": adimlar,
            "uyarilar": uyarilar}
@@ -409,4 +524,4 @@ def durum(now: str) -> dict:
     yeni, cur = surum_tuple(st.get("en_yeni") or ""), surum_tuple(__version__)
     return {"kontrol": a["kontrol"], "depo": a["depo"], "kurulu": __version__, "en_yeni": st.get("en_yeni"),
             "yeni_var": bool(yeni and cur and yeni > cur), "son_kontrol": st.get("son_kontrol"),
-            "hata": st.get("hata") or "", "bildirilen": st.get("bildirilen"), "uydu": bool(st.get("uydu"))}
+            "hata": st.get("hata") or "", "oto": st.get("oto"), "bildirilen": st.get("bildirilen"), "uydu": bool(st.get("uydu"))}

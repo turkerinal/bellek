@@ -1768,8 +1768,8 @@ Karşı örnekler `tests/test_recall_precision.py` içinde yer alır.
 Proje sahibinin kararı: kasayı denetleyen ve yedekleyen servis motorun içine girmez, ek paket olarak kalır; yine de belleği kuran
 herkese, Telegram olsun olmasın, sormadan kurulur. Bu karar, motorda
 paket adı bulunmaması ve paketin yalnız kullanıcı isteyince kurulması kuralına (S-116), ayrıca kendiliğinden yalnız `kur`
-ile kurulmuş paketlerin güncellenmesi kuralına (S-148) tek istisnadır; diğer paketlerde ikisi de geçerlidir. Motorun onayla
-güncellenmesi (S-114) değişmez.
+ile kurulmuş paketlerin güncellenmesi kuralına (S-148) tek istisnadır; diğer paketlerde ikisi de geçerlidir. Motorun
+kendiliğinden güncellenmesi ayrı karardır (S-183).
 
 - Paketin sürümü, commit'i ve içerik özeti motorda sabittir (`bellek/servis_paketi.py`). Özet tutmazsa hiçbir şey kurulmaz ve
   çalıştırılmaz. Paket yalnız motor güncellemesiyle yenilenir; `extra otomatik` ona dokunmaz.
@@ -1777,5 +1777,20 @@ güncellenmesi (S-114) değişmez.
   içeren tek satır var. Hata çağıranı düşürmez; yarım kurulum geri alınır, sonra yeniden denenir.
 - `extra kapat bellek-servis` kalıcıdır; birimi elle silmek de kapatma sayılır. `BELLEK_SERVIS=0` ve `BELLEK_EXTRA=0` kurulumu engeller.
 - systemd kullanıcı oturumu olmayan yer, misafir cihaz, varsayılan olmayan kasa ve elle kurulmuş kopya sessizce atlanır.
-- Pakette yapay zekâ teşhisi ve motoru kendiliğinden güncelleme varsayılan kapalıdır.
+- Pakette yapay zekâ teşhisi ve paketin kendi motor güncelleyicisi varsayılan kapalıdır.
 - Sıra: önce ek paket commit'i GitHub'da olur, sonra onu sabitleyen motor yayımlanır.
+
+**S-183 — Motor yeni sürüme sormadan geçer (2026-12-22)**
+
+Proje sahibinin kararı: bellek kuran herkeste motorun kendisi de yeni sürüme sormadan güncellenir. Bu karar S-71 ve
+S-114'teki “kullanıcı onaylayınca kurulur” şartını kaldırır. Bildirim yalnız kendiliğinden kurulamayan sürüm için kalır.
+
+- Tetik, kancanın başlattığı ayrık `guncelleme kontrol --oto` sürecidir; servis paketi olmayan sistemlerde de çalışır. Elle
+  verilen `update kontrol` yalnız denetler.
+- Yol aynıdır: `uygula` (etikete ileri sarma, `update`, duman testi, geri alma, `doctor`). Aynı anda tek güncelleme çalışır.
+- Kullanıcı başında olmadığı için kural daha sıkıdır: kirli, başka dalda, ayrışmış ya da çekilemeyen klona dokunulmaz.
+  Düşen sürüm yeniden denenmez; ikisinde de ajan durumu bildirir ve onayla kurmayı önerir.
+- Kurulan sürüm bir gün boyunca her sohbette tek satırla, kapatma komutuyla haber verilir. Motor commit'i `(kendiliğinden)` yazar.
+- `update kapat` ve `BELLEK_GUNCELLEME=0` kontrolü ve kurulumu birlikte kapatır. Eskiden kapatmış olan kapalı kalır.
+- Kabul edilen risk: sürüm etiketleri imzasızdır. Kaynak deponun hesabını ele geçiren, bütün kurulumlarda kod
+  çalıştırabilir. `BELLEK_GUNCELLEME_IMZA_ZORUNLU=1` imzasız etiketi reddeder.

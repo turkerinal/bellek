@@ -194,10 +194,10 @@ the new-version notice:
    GitHub repository.
    - If **yes**: run `./bellek github kur` (requires human approval; refuses a public repo).
    - If **no** or no answer: leave OFF.
-3. **New-version notice (ON by default):** tell the user plainly that at most every 6 hours an agent session
-   checks this repository's tag names on GitHub; when a newer release exists, the agent recommends updating before their
-   request and, once they agree, runs `./bellek update uygula` (pull, update, health check) — no user data is sent and
-   nothing installs without their approval. Ask whether they want it turned off (`./bellek update kapat`).
+3. **Automatic updates (ON by default):** tell the user plainly that at most every 6 hours an agent session checks this
+   repository's tag names on GitHub and, when a newer release exists, installs it in the background **without asking**
+   (pull, update with rollback if the smoke test fails, health check); no user data is sent. Ask whether they want it turned
+   off (`./bellek update kapat`).
    Tell the user that autonomous mode is on in a new vault: one-tap jobs (releases, new repositories, device settings) run
    without asking; irreversible jobs still ask. To be asked for everything: `./bellek otonom kapat`.
    On Linux, setup also installs `bellek-servis` without asking: it checks the vault every 15 minutes and keeps 7 daily

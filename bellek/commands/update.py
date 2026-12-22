@@ -132,7 +132,8 @@ def cmd_update(args) -> int:
         # Kaynak (`SOURCE`, bu vault'ta `.bellek/kaynak`) kapıda korunmaz: geliştirme dizinidir. Ajan oturumundan
         # çalışan güncelleme engellenmez (geliştirme akışı budur) ama commit iletisinde görünür: `git log`
         # motoru kimin değiştirdiğini ayırt eder.
-        who = "" if ctx._interactive_human() else " (ajan oturumundan)"
+        who = (" (kendiliğinden)" if os.environ.get("BELLEK_OTO_GUNCELLEME") == "1" else
+               "" if ctx._interactive_human() else " (ajan oturumundan)")
         ctx._engine_commit(root, ctx.utcnow(), f"bellek: motor {res['current']} → {res['available']}{who}", pre,
                        vcs.ENGINE_WRITES)  # 0.55.1'den beri vault kökü başlatıcısı da tazelenir
         res["policy"] = _policy_report(root)

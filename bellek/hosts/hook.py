@@ -1484,7 +1484,7 @@ def _guncelleme_bildirimi(root: Path, now: str, st: dict) -> str:
         from .. import guncelleme
         s = guncelleme.bildirim(now, gosterilen=st.get("guncelleme_gosterilen"))
         if s:
-            st["guncelleme_gosterilen"] = guncelleme.yeni_surum()
+            st["guncelleme_gosterilen"] = guncelleme.yeni_surum() or guncelleme.__version__
         return s
     except Exception as e:  # noqa: BLE001 — fail-open
         print(f"bellek: güncelleme bildirimi atlandı: {type(e).__name__}: {e}", file=sys.stderr)
