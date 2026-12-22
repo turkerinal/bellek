@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.133.3 — 2026-12-22
+
+- Counters are now written to one file per day, `log/counters-YYYY-MM-DD.jsonl`, instead of a single file that kept growing and would
+  eventually have stopped sync. The existing `log/counters.jsonl` is not moved or changed and is still read.
+- `doctor` no longer warns about uncommitted changes when only counter files are waiting; the next commit includes them.
+- A device that stays on an older version keeps writing to the old file, and newer devices still count those lines. The older device
+  carries the daily files in sync but does not show their counters until it is updated.
+- No new dependency or vault migration is required.
+
 ## 0.133.2 — 2026-12-22
 
 - The privacy scan no longer reports a clean result when an object is missing from the Git history. It still scans everything it can
