@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.133.4 — 2026-12-22
+
+- Hooks load only the code each event needs. The check before each agent command takes about half as long as before (268 ms to
+  120 ms in our measurement on Linux). Decisions and output are unchanged.
+- If an engine file is damaged and cannot be loaded, edits inside the vault are now blocked instead of passing unchecked. Shell commands
+  and edits outside the vault stay available so the engine can be repaired. The OpenCode plugin follows the same rule when the check
+  fails or times out.
+- Known limit: if one of the few files that start the hook is itself damaged, Claude Code, Codex and agy still let the edit through.
+- An older internal error may be reported once more under a new number.
+- No new dependency or vault migration is required.
+
 ## 0.133.3 — 2026-12-22
 
 - Counters are now written to one file per day, `log/counters-YYYY-MM-DD.jsonl`, instead of a single file that kept growing and would
