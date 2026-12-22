@@ -1762,3 +1762,20 @@ bilemeden bilgi kaybına yol açabilirdi.
 
 Sınırları ve sonuçları [Holdout6 raporunda](../tests/holdout6/README.md) bulabilirsiniz.
 Karşı örnekler `tests/test_recall_precision.py` içinde yer alır.
+
+**S-182 — `bellek-servis` sormadan kurulan tek ek paket (2026-12-22)**
+
+Proje sahibinin kararı: kasayı denetleyen ve yedekleyen servis motorun içine girmez, ek paket olarak kalır; yine de belleği kuran
+herkese, Telegram olsun olmasın, sormadan kurulur. Bu karar, motorda
+paket adı bulunmaması ve paketin yalnız kullanıcı isteyince kurulması kuralına (S-116), ayrıca kendiliğinden yalnız `kur`
+ile kurulmuş paketlerin güncellenmesi kuralına (S-148) tek istisnadır; diğer paketlerde ikisi de geçerlidir. Motorun onayla
+güncellenmesi (S-114) değişmez.
+
+- Paketin sürümü, commit'i ve içerik özeti motorda sabittir (`bellek/servis_paketi.py`). Özet tutmazsa hiçbir şey kurulmaz ve
+  çalıştırılmaz. Paket yalnız motor güncellemesiyle yenilenir; `extra otomatik` ona dokunmaz.
+- `setup` kurar; `update` ve ayrık `update kontrol` eksikse tamamlar. Kancalar ağa çıkmaz. Soru yok, kapatma komutunu
+  içeren tek satır var. Hata çağıranı düşürmez; yarım kurulum geri alınır, sonra yeniden denenir.
+- `extra kapat bellek-servis` kalıcıdır; birimi elle silmek de kapatma sayılır. `BELLEK_SERVIS=0` ve `BELLEK_EXTRA=0` kurulumu engeller.
+- systemd kullanıcı oturumu olmayan yer, misafir cihaz, varsayılan olmayan kasa ve elle kurulmuş kopya sessizce atlanır.
+- Pakette yapay zekâ teşhisi ve motoru kendiliğinden güncelleme varsayılan kapalıdır.
+- Sıra: önce ek paket commit'i GitHub'da olur, sonra onu sabitleyen motor yayımlanır.

@@ -200,6 +200,8 @@ the new-version notice:
    nothing installs without their approval. Ask whether they want it turned off (`./bellek update kapat`).
    Tell the user that autonomous mode is on in a new vault: one-tap jobs (releases, new repositories, device settings) run
    without asking; irreversible jobs still ask. To be asked for everything: `./bellek otonom kapat`.
+   On Linux, setup also installs `bellek-servis` without asking: it checks the vault every 15 minutes and keeps 7 daily
+   backups on this computer. If setup printed its line, tell the user, and that `./bellek extra kapat bellek-servis` removes it.
 
 ## 6. Never do
 

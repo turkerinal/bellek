@@ -1,17 +1,33 @@
 # Ek paketler (`bellek extra`)
 
 Bazı isteğe bağlı özellikler motorun dışında, ayrı bir katalog deposunda yaşar (varsayılan:
-`https://github.com/turkerinal/bellek-extra.git`). bellek kaynağında hiçbir paket adı ya da katalog içeriği
-yoktur; motor yalnız katalog biçimini bilir. Katalog **senin** vault'una çekilir ve orada kalır.
+`https://github.com/turkerinal/bellek-extra.git`). Aşağıdaki `bellek-servis` dışında bellek
+kaynağında hiçbir paket adı ya da katalog içeriği yoktur; motor yalnız katalog biçimini bilir. Katalog **senin** vault'una çekilir ve orada kalır.
 
 ## Ek paket nedir?
 
 Ek paket, bir ajanın senin için kurabileceği küçük bir klasördür (örneğin OpenChamber için bir arayüz
-uzantısı). Kendiliğinden **kurulmaz**. `bellek extra kur` paket klasörünü projeler klasörüne kopyalar;
-paketten hiçbir şeyi çalıştırmaz.
+uzantısı). Tek istisna olan `bellek-servis` dışında kendiliğinden **kurulmaz**. `bellek extra kur` paket
+klasörünü projeler klasörüne kopyalar; paketten hiçbir şeyi çalıştırmaz.
 
 Katalog (depo kökündeki `katalog.json`) paketleri ad, sürüm, yol, Türkçe ve İngilizce kısa özet ve uzun
 açıklama, tetik sözcükleri, gerekenler ve kurulum dosyasıyla (genellikle `AGENTS.md`) listeler.
+
+## Kendiliğinden kurulan tek paket: `bellek-servis`
+
+`bellek-servis` arka planda çalışan küçük bir servistir: kasayı 15 dakikada bir denetler, açılıp doğrulanmış son 7 günlük
+yedeği `~/.local/state/bellek-servis/yedek` altında tutar ve `extra kur` ile kurduğunuz paketleri günceller. Telegram
+asistanı kuruluysa sorunları oraya bildirir, değilse sistem günlüğüne yazar. Varsayılan olarak hiçbir yapay zekâ modeline sormaz.
+
+- **Sormadan kurulur:** `setup` kurar; eksikse `bellek update` ya da arka plandaki güncelleme denetimi tamamlar. Kurulum,
+  kapatma komutunu da içeren tek satır yazar. Ağ yoksa ya da kurulum başarısızsa `setup` ve `update` bozulmaz; sonra
+  yeniden denenir.
+- **Kapatmak:** `./bellek extra kapat bellek-servis` servisi durdurur ve kaldırır, bir daha kurulmaz. Yedekler kalır.
+  Yeniden açmak: `./bellek extra ac bellek-servis`. `BELLEK_SERVIS=0` ya da `BELLEK_EXTRA=0` da kurulumu engeller.
+- **Yalnız incelenmiş içerik kurulur:** her motor sürümü paketin tam sürümünü ve SHA-256 özetini sabitler. İnen içerik
+  farklıysa hiçbir şey kurulmaz ve çalıştırılmaz. Paket yalnız motor güncellenince değişir.
+- **Sessizce atlanır:** systemd kullanıcı oturumu olan Linux dışında, misafir cihazda, varsayılan yerde olmayan kasada ve
+  servisin kendi kopyanızı zaten çalıştırdığınız durumda.
 
 ## Komutlar
 
@@ -22,12 +38,14 @@ Bütün komutlar `--vault <dir>` ve `--json` kabul eder.
 | `bellek extra guncelle` | Katalog deposunu klonlar/günceller, katalogu doğrular ve `<vault>/.bellek/extra/katalog.json` dosyasına yazar. Ağa çıkan tek komut grubu budur. |
 | `bellek extra liste` | Paketleri `ad (sürüm) — özet` biçiminde listeler. Özet, `LANG` `tr` ile başlıyorsa Türkçe, değilse İngilizce (hangisi varsa ona düşer). `liste`, `ara` ve `goster` katalog notu yoksa ya da 1 saatten eskiyse kataloğu kendiliğinden tazeler (0.95.0): bayat önbellek eski sürümü göstermez; ağ yoksa önbellekten çalışır ve bunu stderr'e yazar. Kurulum ve `bellek update`/`update uygula` da katalogu çeker. `BELLEK_EXTRA=0` hepsini kapatır. |
 | `bellek extra otomatik` | Yüklü paketleri kendiliğinden günceller (0.96.0, varsayılan açık): `kur` ile kurulan paket, katalogda daha yüksek kararlı `X.Y.Z` çıkınca güncellenir; dosyalar yedeklenir, doğrulanır, hatada geri alınır; paketten çalışan kullanıcı servisi yeniden başlatılıp doğrulanır. Geliştirme kopyalarına (`.git`) dokunulmaz. bellek-servis zamanlayıcısı çalıştırır; `guncelleme.json`da `"extra_otomatik": false` ya da `BELLEK_EXTRA=0` kapatır. OpenChamber eklentileri için OpenChamber yeniden başlatması gerekir; bu adım sizde kalır. |
+| `bellek extra kapat bellek-servis` | Kendiliğinden kurulan servisi durdurur ve kaldırır; bir daha kurulmaz. |
+| `bellek extra ac bellek-servis` | Kapatılmış servisi yeniden kurar. |
 | `bellek extra ara <sözcük...>` | Ad, tetik sözcükleri, özetler ve açıklamalarda arar (Türkçe katlamalı, büyük/küçük harf duyarsız). Eşleşmeleri `liste` gibi basar; eşleşmemek hata değildir. |
 | `bellek extra goster <ad>` | Ayrıntıların tamamını gösterir: özet, açıklama, gerekenler, kurulum dosyası ve kaynak depo. |
 | `bellek extra kur <ad> [--hedef DIR]` | Katalogu günceller, sonra paketi `DIR`'e (varsayılan: projeler klasörü + paket adı) kopyalar. Hedef varsa `--guncelle` verilmeden reddeder; verilince yalnız paketten gelen dosyaların üzerine yazar, senin dosyaların kalır. `.git` asla kopyalanmaz. Nereye kopyalandığını ve ajanın sonraki adımını basar. |
 
 `kur` sonrası ajana (Türkçe) `<hedef>/<kurulum dosyası>`nı okuması ve adımlarını **senin onayınla**
-uygulaması, istemediğin bir kurulum adımını çalıştırmaması söylenir. Paketin kendisi hiç çalıştırılmaz.
+uygulaması, istemediğin bir kurulum adımını çalıştırmaması söylenir. `kur` paketin kendisini hiç çalıştırmaz.
 
 Kaynak değiştirme: `BELLEK_EXTRA_KAYNAK` bir git URL'si ya da yerel klasör alır. Sınama ve özel katalog
 için kullanışlıdır:
@@ -66,8 +84,8 @@ bir gün içinde kendiliğinden oluşur, terminal açmak gerekmez — kancalar y
 
 - Keşif **ağa hiç çıkmaz**. Yalnız daha önce açık bir `bellek extra` komutunun yazdığı yerel katalog notunu
   okur.
-- Katalog deposu yalnız açık `extra` komutlarıyla (ve not yokken `liste` ile) çekilir; 60 saniye zaman
-  aşımı vardır ve etkileşimli kimlik sormaz.
+- Katalog deposu `extra` komutlarıyla, kurulum ve güncellemede, bir de arka plandaki güncelleme denetiminde
+  (`bellek-servis` kurulumu dahil) çekilir; 60 saniye zaman aşımı vardır ve etkileşimli kimlik sormaz.
 - Klon ve bütün notlar `<vault>/.bellek/extra/` altındadır; vault'un git'i bunları izlemez.
 - Üçüncü taraf katalogu güvenilmez metin say: `kur` yalnız dosya kopyalar. Adımlarını onaylamadan önce
   kurulum dosyasını oku.

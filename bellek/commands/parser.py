@@ -166,8 +166,9 @@ def _records(p) -> None:
 
 
 def _tasks(p) -> None:
-    s = p("extra", extensions.cmd_extra, "isteğe bağlı ek paketler: guncelle | liste | ara <sözcük...> | goster <ad> | kur <ad> | otomatik")
-    s.add_argument("op", choices=("guncelle", "liste", "ara", "goster", "kur", "otomatik"))
+    s = p("extra", extensions.cmd_extra, "isteğe bağlı ek paketler: guncelle | liste | ara <sözcük...> | goster <ad> | kur <ad> | otomatik | "
+          "kapat / ac bellek-servis (kendiliğinden kurulan denetim servisi) | tamamla (eksikse kurar; iç adım)")
+    s.add_argument("op", choices=("guncelle", "liste", "ara", "goster", "kur", "otomatik", "kapat", "ac", "tamamla"))
     s.add_argument("ad", nargs="?")
     s.add_argument("words", nargs="*")
     s.add_argument("--hedef", help="kur: kopyalanacak klasör (varsayılan: projeler klasörü/<ad>)")

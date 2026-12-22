@@ -92,6 +92,19 @@ def _katalog_oto_tazele(root: Path) -> str:
     return "ek paket kataloğu: " + (extra.onbellek_notu(d) or "ağ yok, katalog çekilemedi")
 
 
+def _servis_tamamla(root: Path) -> str:
+    """Kendiliğinden kurulan servis paketi (S-182). YENİ gömülü motorla çalışır: sabit sürüm ondadır."""
+    import subprocess
+    from ..hosts import install
+    try:
+        r = subprocess.run([sys.executable, str(root / install.EMBED_DIR / "bin" / "bellek"), "extra", "tamamla", "--json",
+                            "--vault", str(root)], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=300, stdin=subprocess.DEVNULL)
+        return str(json.loads(r.stdout).get("satir") or "")
+    except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
+        return ""  # eski motora dönülmüş olabilir ya da süre doldu; sonraki `update kontrol` yeniden dener
+
+
 def cmd_update(args) -> int:
     from ..hosts import install
     from .. import vcs
@@ -126,6 +139,7 @@ def cmd_update(args) -> int:
         res["openchamber"] = _update_openchamber(root)
         res["ortak"] = _update_ortak(root)
         res["katalog"] = _katalog_oto_tazele(root)
+        res["servis"] = _servis_tamamla(root)
     hosts_line = ""
     if res.get("refreshed") is not None:
         n = len(res["refreshed"])
@@ -140,6 +154,8 @@ def cmd_update(args) -> int:
         hosts_line += f"\n  {res['ortak']}"
     if res.get("katalog"):
         hosts_line += f"\n  {res['katalog']}"
+    if res.get("servis"):
+        hosts_line += f"\n  {res['servis']}"
     ctx._out(args, res, f"{res['status']}: {res['current']} → {res['available']} ({res['source']})" + hosts_line + (f"\n{res['error']}" if res.get("error") else ""))
     return 0 if res["status"] in ("updated", "up_to_date", "available") else 1
 

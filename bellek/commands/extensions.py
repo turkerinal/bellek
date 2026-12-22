@@ -75,6 +75,23 @@ def cmd_extra(args) -> int:
             satir += [f"- atlandı {a['ad']}: {a['neden']}" for a in res["atlanan"]]
             ctx._out(args, res, "\n".join(satir))
             return 1 if res["basarisiz"] else 0
+        if args.op in ("kapat", "ac", "tamamla"):
+            from .. import servis_paketi
+            if args.op != "tamamla" and args.ad != servis_paketi.AD:
+                print(f"bellek: kullanım: bellek extra {args.op} {servis_paketi.AD}", file=sys.stderr)
+                return 2
+            if args.op == "kapat":
+                try:
+                    satir = servis_paketi.kapat()
+                except (OSError, servis_paketi.ServisError) as e:
+                    print(f"bellek extra: {e}", file=sys.stderr)
+                    return 1
+                ctx._out(args, {"durum": "kapali", "satir": satir}, satir)
+                return 0
+            res = servis_paketi.ac(root) if args.op == "ac" else servis_paketi.tamamla(root)
+            if res["satir"] or args.json:
+                ctx._out(args, res, res["satir"])
+            return 1 if res["durum"] == "kurulamadi" else 0
         # kur
         if not args.ad:
             print("bellek: kullanım: bellek extra kur <ad> [--hedef DIR]", file=sys.stderr)

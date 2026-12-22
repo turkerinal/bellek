@@ -1,18 +1,34 @@
 # Extra packages (`bellek extra`)
 
 Some optional features live outside the engine, in a separate catalog repository
-(default `https://github.com/turkerinal/bellek-extra.git`). bellek does not contain any package names or
-catalog content: it only knows the catalog format. The catalog is fetched into **your** vault and stays there.
+(default `https://github.com/turkerinal/bellek-extra.git`). Apart from `bellek-servis`
+(below), bellek does not contain any package names or catalog content: it only knows the catalog format. The catalog is fetched into **your** vault and stays there.
 
 ## What an extra package is
 
 An extra is a small folder with instructions and files an agent can set up for you (for example a UI
-extension for OpenChamber). It is **not** installed automatically. `bellek extra kur` copies the package
-folder into your projects directory; it never runs anything from it.
+extension for OpenChamber). With one exception, `bellek-servis`, it is **not** installed automatically.
+`bellek extra kur` copies the package folder into your projects directory; it never runs anything from it.
 
 The catalog (`katalog.json` at the repository root) lists packages with a name, version, path, a short
 summary and a longer description in Turkish and English, trigger words, requirements, and the setup file
 (usually `AGENTS.md`).
+
+## The one automatic package: `bellek-servis`
+
+`bellek-servis` is a small background service that checks the vault every 15 minutes, keeps the last 7 verified daily
+backups in `~/.local/state/bellek-servis/yedek` and updates packages installed with `extra kur`. If the Telegram
+assistant is set up it reports problems there; otherwise it writes them to the system log. It asks no AI model by default.
+
+- **Installed without asking** by `setup`, and completed by `bellek update` or the background update check when missing.
+  Setup prints one line with the command that turns it off. A failed or offline install never breaks setup or update; it is
+  retried later.
+- **Turn it off:** `./bellek extra kapat bellek-servis` stops and removes it, and it does not come back. Backups stay.
+  Turn it on again with `./bellek extra ac bellek-servis`. `BELLEK_SERVIS=0` or `BELLEK_EXTRA=0` also prevents the install.
+- **Only the reviewed content is installed:** each engine release pins the exact version and a SHA-256 digest of the
+  package. If the download differs, nothing is installed or run. The package changes only when the engine is updated.
+- **Skipped silently** outside Linux with a systemd user session, on guest devices, for a vault outside the default
+  location, and when you already run your own copy of the service.
 
 ## Commands
 
@@ -23,12 +39,14 @@ All commands accept `--vault <dir>` and `--json`.
 | `bellek extra guncelle` | Clones or updates the catalog repository, validates the catalog and writes `<vault>/.bellek/extra/katalog.json`. This is the only group of commands that uses the network. |
 | `bellek extra liste` | Lists packages as `name (version) — summary`. The summary is Turkish when `LANG` starts with `tr`, English otherwise (falls back to whichever exists). `liste`, `ara` and `goster` refresh the catalog by themselves when the note is missing or older than 1 hour (0.95.0), so a stale cache never shows an old version; with no network they use the cache and say so on stderr. Setup and `bellek update`/`update uygula` also pull the catalog. `BELLEK_EXTRA=0` turns all of this off. |
 | `bellek extra otomatik` | Updates installed packages by itself (0.96.0, on by default): a package installed with `kur` is updated when the catalog has a higher stable `X.Y.Z`; files are backed up, verified and rolled back on any failure; a user service running from the package is restarted and checked. Development copies (`.git`) are never touched. Run by the bellek-servis timer; off with `"extra_otomatik": false` in `~/.config/bellek/guncelleme.json` or `BELLEK_EXTRA=0`. OpenChamber plug-ins need an OpenChamber restart, which is left to you. |
+| `bellek extra kapat bellek-servis` | Stops and removes the automatic service; it is not installed again. |
+| `bellek extra ac bellek-servis` | Installs the service again after it was turned off. |
 | `bellek extra ara <words...>` | Searches names, trigger words, summaries and descriptions (Turkish-folded, case-insensitive). Prints matches like `liste`; no match is not an error. |
 | `bellek extra goster <name>` | Shows the full details: summary, description, requirements, setup file and source repository. |
 | `bellek extra kur <name> [--hedef DIR]` | Updates the catalog, then copies the package to `DIR` (default: the projects folder plus the package name). Refuses an existing target unless `--guncelle` is given; with it, only files that come from the package are overwritten and your own files stay. `.git` is never copied. Prints where it was copied and the next step for the agent. |
 
 After `kur`, the agent is told (in Turkish) to read `<target>/<setup file>` and apply its steps **with your
-approval**, and never to run a setup step you did not ask for. The package itself is never executed.
+approval**, and never to run a setup step you did not ask for. `kur` never executes the package itself.
 
 Source override: `BELLEK_EXTRA_KAYNAK` accepts a git URL or a local directory. It is useful for testing and
 for a private catalog:
@@ -67,8 +85,8 @@ note appears by itself within a day, without opening a terminal — and hooks st
 
 - Discovery **never touches the network**. It reads only the local catalog note that an explicit
   `bellek extra` command wrote earlier.
-- The catalog repository is fetched only by the explicit `extra` commands (and by `liste` when no note
-  exists yet), with a 60-second timeout and no interactive credential prompt.
+- The catalog repository is fetched by the `extra` commands, by setup and update, and by the background update check
+  (also to install `bellek-servis`), with a 60-second timeout and no interactive credential prompt.
 - The clone and all notes live in `<vault>/.bellek/extra/`, which is not tracked by the vault's git.
 - Treat a third-party catalog as untrusted text: `kur` only copies files. Read the setup file before
   approving its steps.

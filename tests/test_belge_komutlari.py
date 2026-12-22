@@ -47,6 +47,7 @@ _BELGESIZ_IZINLI = {
     "archive": "kart/ajan kimlikle kullanır; kısa kimlik notunda adı geçer",
     "restore": "archive'ın tersi",
     "unut": "çıktısı kendi kullanımını anlatır",
+    "extra tamamla": "setup/update ve arka plan denetiminin iç adımı; kullanıcı `extra ac` kullanır",
     "is liste": "varsayılan eylem; `bellek is` ile belgelenmiş",
     "cihaz durum": "varsayılan eylem; `bellek cihaz` ile belgelenmiş",
     "hata liste": "varsayılan eylem; `bellek hata` ile belgelenmiş",

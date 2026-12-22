@@ -320,6 +320,12 @@ def cmd_guncelleme(args) -> int:
                 res = {**res, "extra": extra.tazele_gerekirse(ctx.find_vault(args.vault), now, max_yas_saat=1)}
             except Exception:  # noqa: BLE001 — arka plan işi komutun çıkışını değiştirmez
                 pass
+            # S-182: eski motordan yeni geçmiş ya da kurulumda ağı olmayan cihazda servis paketi burada tamamlanır.
+            from .. import servis_paketi
+            try:
+                res = {**res, "servis": servis_paketi.tamamla(ctx.find_vault(args.vault))["durum"]}
+            except (Exception, SystemExit):  # noqa: BLE001 — kasa bulunamasa da kontrol sonucu yazılır
+                pass
         ctx._out(args, res, f"kontrol: {res}")
         return 0
     d = guncelleme.durum(now)

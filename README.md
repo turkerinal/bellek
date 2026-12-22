@@ -95,7 +95,8 @@ Run these in the vault folder:
   ([backup and devices](docs/github-backup.md)).
 - **Usage statistics:** a local, anonymous summary of models, tokens, and quotas ([details](docs/usage-stats.md)).
 - **Extra packages:** a Telegram assistant, Turkish read-aloud, and more from
-  [bellek-extra](https://github.com/turkerinal/bellek-extra), installed only if you ask ([extras](docs/extra.md)).
+  [bellek-extra](https://github.com/turkerinal/bellek-extra), installed only if you ask. The one exception is the
+  `bellek-servis` health and backup service, installed automatically on Linux ([extras](docs/extra.md)).
 
 ## Measurement
 

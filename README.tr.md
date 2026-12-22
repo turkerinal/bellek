@@ -95,8 +95,8 @@ Kasa klasöründe çalıştırın:
   ([yedek ve cihazlar](docs/github-backup.tr.md)).
 - **Kullanım istatistiği:** model, token ve kotaların yerel ve anonim özeti ([ayrıntı](docs/usage-stats.tr.md)).
 - **Ek paketler:** Telegram asistanı, Türkçe sesli okuma ve başkaları
-  [bellek-extra](https://github.com/turkerinal/bellek-extra) deposundadır; yalnız siz isterseniz kurulur
-  ([ekler](docs/extra.tr.md)).
+  [bellek-extra](https://github.com/turkerinal/bellek-extra) deposundadır; yalnız siz isterseniz kurulur.
+  Tek istisna, Linux'ta kendiliğinden kurulan `bellek-servis` denetim ve yedek servisidir ([ekler](docs/extra.tr.md)).
 
 ## Ölçüm
 

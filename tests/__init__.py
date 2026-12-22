@@ -16,6 +16,8 @@ _os.environ["BELLEK_OZET_MODEL"] = "0"
 # Windows/macOS: `gece kur` gerçek Görev Zamanlayıcısı/launchd kaydı yapmasın (araçlar mutlak yolla çağrılır, sahte
 # PATH ikilisi yakalamaz). Zamanlayıcı dalları tests/test_zamanlayici.py'de taklitle sınanır.
 _os.environ["BELLEK_GECE_ZAMANLAYICI"] = "0"
+# S-182: `setup`/`update`/`kontrol` testte servis paketi indirmesin; tests/test_servis_paketi.py kendisi açar.
+_os.environ["BELLEK_SERVIS"] = "0"
 # S-165: genel köprü yok; `setup` eski köprü girdilerini temizler. HOME'u yalıtmayan test gerçek ayarlara dokunmasın.
 _os.environ["BELLEK_KOPRU_TEMIZLE"] = "0"
 # `night`/`update` ortak MCP/skill eşitlemesi gerçek ~/.claude.json, ~/.gemini ve opencode.json'a yazmasın;

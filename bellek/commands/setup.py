@@ -256,6 +256,10 @@ def cmd_setup(args) -> int:
                 metin = openchamber.oto_metin(ores)
                 if metin:
                     print("  " + metin + (f" (yedek: {', '.join(ores['yedekler'])})" if ores.get("yedekler") else ""))
+    from .. import servis_paketi
+    _sp = servis_paketi.tamamla(root)
+    if _sp["satir"]:
+        print("  " + _sp["satir"])
     # S-158: yeni kasada otonom mod varsayılan açık (tek dokunuşluk işler); var olan kasanın seçimi değişmez.
     oto = getattr(args, "otonom", None) or (None if was_existing_vault else "dugme")
     if oto and oto != "kapali":

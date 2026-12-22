@@ -5,9 +5,10 @@ Tasarım:
 - Klon önbelleği `<vault>/.bellek/extra/depo`; katalog notu `<vault>/.bellek/extra/katalog.json`
   (`guncellendi` alanıyla). İkisi de `.bellek/` altındadır: oturum kartına, recall indeksine ve vault
   git'ine girmez.
-- Ağa YALNIZ açık `bellek extra` komutları çıkar. Tur başı keşif (`hint`) yalnız yerel katalog notunu
+- Ağa `bellek extra` komutları, setup/update ve ayrık `update kontrol` çıkar. Tur başı keşif (`hint`) yalnız yerel katalog notunu
   okur; ağ yok.
 - Paketten hiçbir şey çalıştırılmaz: `kur` yalnız dosyaları kopyalar ve ajanın sonraki adımını yazar.
+- Tek istisna kendiliğinden kurulan `bellek-servis`tir: `servis_paketi.py` (S-182).
 """
 
 from __future__ import annotations
@@ -83,7 +84,10 @@ def kurulu(root: Path) -> dict:
 def _kurulu_mu(root: Path, ad: str, kayit: dict) -> bool:
     """Keşif ipucu kurulu pakete çıkmaz: `kur` kaydı (hedef hâlâ varsa) ya da varsayılan projeler
     klasöründe aynı adlı klasör (paket elle kurulmuş olabilir)."""
+    from . import servis_paketi
     from .projects import projects_dir
+    if ad == servis_paketi.AD:
+        return True  # kendiliğinden kurulur (S-182); önerilmez
     h = kayit.get(ad)
     if isinstance(h, str) and Path(h).exists():
         return True
