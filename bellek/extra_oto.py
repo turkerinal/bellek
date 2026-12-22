@@ -13,6 +13,7 @@ Kurallar:
 - Hedefi çalışma klasörü olan etkin systemd kullanıcı servisi yeniden başlatılır ve doğrulanır; açılmazsa dosyalar
   ve servis önceki sürüme döner. Telegram yönlendiricide süren işlerin izleme durumu (`durum.json`) okunabilir
   değilse güncelleme ertelenir.
+- Yalnız resmi katalogdan (S-184); başka geliştiricinin paketi haber verilir, kurulması onay ister.
 - Ağ yoksa sessizce atlanır. Başarı ve başarısızlık sürüm başına bir kez haber verilir (`mesajlar`).
 - Kapatma: `guncelleme.json` içinde `"extra_otomatik": false`, `BELLEK_EXTRA=0` ya da `BELLEK_GUNCELLEME=0`.
 """
@@ -232,6 +233,14 @@ def _paket(root, ad, kayit, k, durum, out, birim_dizini, calis, bekle, saat) -> 
         return
     yeni, eski = p.get("surum"), kayit["surum"]
     if _sayilar(yeni) is None or _sayilar(yeni) <= _sayilar(eski):
+        return
+    if not extra.resmi() or kayit.get("kaynak"):
+        # S-184: başka geliştiricinin deposundan gelen paket onaysız yenilenmez; sürüm başına bir kez haber verilir.
+        out["atlanan"].append({"ad": ad, "neden": "kaynak resmi bellek-extra değil; onayınız gerekir"})
+        if durum.setdefault("bildirilen", {}).get(ad) != yeni:
+            durum["bildirilen"][ad] = yeni
+            out["mesajlar"].append(f"Ek paketin yeni sürümü var: {ad} {eski} → {yeni}. Kaynağı resmi değil; kendiliğinden "
+                                   f"kurulmadı. Onaylarsanız: ./bellek extra kur {ad} --guncelle")
         return
     hedef = Path(kayit["hedef"])
     if (hedef / ".git").exists():

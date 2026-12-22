@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from bellek import cli, extra, guncelleme, inject, index
-from .helpers import NOW, VaultCase, draft
+from .helpers import KANAL_YOK, NOW, VaultCase, draft, onay_taklidi
 BIN = Path(__file__).resolve().parents[1] / "bin" / "bellek"
 
 KATALOG = {
@@ -71,6 +71,20 @@ class ExtraCase(VaultCase):
                            stdin=subprocess.DEVNULL, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
         self.assertEqual(r.returncode, 0, r.stderr)
 
+    def resmi_say(self):
+        """Yerel test deposu resmi katalog yerine geçer; komut bu süreçte koşar."""
+        p = mock.patch.object(extra, "resmi", return_value=True)
+        p.start()
+        self.addCleanup(p.stop)
+        self.cli = self.surec_ici
+
+    def surec_ici(self, *args, code=0):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            kod = cli.main([*args, "--vault", str(self.root)])
+        self.assertEqual(kod, code, f"{args}: {out.getvalue()} {err.getvalue()}")
+        return out.getvalue()
+
     def cli(self, *args, code=0, json_out=False):
         env = {**os.environ, "BELLEK_VAULT": str(self.root)}
         env.pop("CLAUDECODE", None)
@@ -123,6 +137,7 @@ class Komutlar(ExtraCase):
 
     def test_kur_refuses_existing_and_updates_without_deleting(self):
         hedef = Path(self.tmp) / "hedef"
+        self.resmi_say()
         out = self.cli("extra", "kur", "demo-paket", "--hedef", str(hedef))
         self.assertIn(str(hedef), out)
         self.assertIn("Sonraki adım (ajan)", out)
@@ -137,6 +152,39 @@ class Komutlar(ExtraCase):
         self.assertEqual((hedef / "kullanici.txt").read_text(encoding="utf-8"), "bana ait\n")
         self.assertIn("Demo kurulum", (hedef / "AGENTS.md").read_text(encoding="utf-8"))
         self.cli("extra", "kur", "yok-boyle", "--hedef", str(hedef), "--guncelle", code=2)
+
+
+class BaskaGelistirici(ExtraCase):
+    """S-184: resmi olmayan kaynaktan kurulum her zaman kullanıcıya sorulur."""
+
+    def kur(self, onay, code):
+        hedef = Path(self.tmp) / "yabanci"
+        with mock.patch("bellek.yetki.ask_consent", **onay_taklidi(onay)) as sor:
+            self.surec_ici("extra", "kur", "demo-paket", "--hedef", str(hedef), code=code)
+        return hedef, sor
+
+    def test_onaysiz_kurulmaz(self):
+        for onay in (False, KANAL_YOK):
+            hedef, sor = self.kur(onay, 1)
+            self.assertTrue(sor.called)
+            self.assertFalse(hedef.exists())
+        self.assertEqual(extra.kurulu_kayitlar(self.root), {})
+        with self.assertRaises(extra.ExtraError):
+            extra.kur(self.root, "demo-paket", hedef, now=NOW)
+
+    def test_onayla_kurulur_soru_kaynagi_gosterir_ve_otonom_modda_da_sorulur(self):
+        from bellek import duzey
+        hedef, sor = self.kur(True, 0)
+        self.assertTrue((hedef / "AGENTS.md").is_file())
+        self.assertIn(str(self.repo), sor.call_args.args[1])
+        self.assertIn("1.2.3", sor.call_args.args[1])
+        self.assertEqual(duzey.baglam_duzeyi(sor.call_args.kwargs["baglam"]), duzey.PIN)
+        self.assertEqual(extra.kurulu_kayitlar(self.root)["demo-paket"]["kaynak"], str(self.repo))
+
+    def test_resmi_katalog_sormaz(self):
+        self.resmi_say()
+        self.assertEqual(self.kur(False, 0)[1].called, False)
+        self.assertNotIn("kaynak", extra.kurulu_kayitlar(self.root)["demo-paket"])
 
 
 class Kesif(ExtraCase):
@@ -180,7 +228,7 @@ class Kesif(ExtraCase):
 
     def test_no_hint_for_installed_package(self):
         hedef = Path(self.tmp) / "kurulu-hedef"
-        extra.kur(self.root, "demo-paket", hedef, now=NOW)
+        extra.kur(self.root, "demo-paket", hedef, now=NOW, onay=lambda b: True)
         txt, st = self._goster("demo paket kotası", session="k1")
         self.assertNotIn("bellek extra:", txt)
         # hedef silinince yeniden önerilir

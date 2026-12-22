@@ -48,8 +48,13 @@ All commands accept `--vault <dir>` and `--json`.
 After `kur`, the agent is told (in Turkish) to read `<target>/<setup file>` and apply its steps **with your
 approval**, and never to run a setup step you did not ask for. `kur` never executes the package itself.
 
+**Packages from other developers ask first.** The official catalog is `turkerinal/bellek-extra`. When the source is anything
+else, `kur` shows you the source, version and commit and copies nothing until you approve; the approval is PIN level, so it is
+asked in autonomous mode too unless you opened that level yourself. Such a package is never updated by itself: bellek tells you once
+per version, and `kur <name> --guncelle` asks again.
+
 Source override: `BELLEK_EXTRA_KAYNAK` accepts a git URL or a local directory. It is useful for testing and
-for a private catalog:
+for another developer's or a private catalog:
 
 ```bash
 BELLEK_EXTRA_KAYNAK=/path/to/bellek-extra ./bellek extra liste

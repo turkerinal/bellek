@@ -1792,10 +1792,21 @@ S-114'teki “kullanıcı onaylayınca kurulur” şartını kaldırır. Bildiri
   Düşen sürüm yeniden denenmez; ikisinde de ajan durumu bildirir ve onayla kurmayı önerir.
 - Kurulan sürüm bir gün boyunca her sohbette tek satırla, kapatma komutuyla haber verilir. Motor commit'i `(kendiliğinden)` yazar.
 - `update kapat` ve `BELLEK_GUNCELLEME=0` kontrolü ve kurulumu birlikte kapatır. Eskiden kapatmış olan kapalı kalır.
-- Yalnız proje sahibinin imzaladığı sürüm kendiliğinden kurulur (kendi kararı). Açık anahtar `bellek/imza_anahtarlari`
-  dosyasındadır ve kurulu motordan okunur; dosya boşken hiçbir şey kurulmaz. İmzasız sürüm `ertelendi` sayılır: ajan
-  doğrulanmadığını söyleyerek önerir, kullanıcı onaylarsa elle kurulur.
-- İmza etiket iletisinde `bellek-imza:` satırıdır; etiket adını ve commit'i kapsar, `ssh-keygen -Y` ile doğrulanır.
-  `git tag -s` reddedildi: 0.132.0 ve öncesi, imzalı etikette `git verify-tag` ister; ayarı olmayan kullanıcıda elle
-  güncelleme de düşerdi (denendi, çıkış 1).
-- Paketteki güncelleyici `uygula` çağırmaz, `guncelleme kontrol --oto` ister; imza kuralı orada da geçerlidir.
+- Yalnız resmi depodan (`turkerinal/bellek`) kurulur. Klonun `origin`i ya da `update ac --depo` adresi başkaysa ve etiket resmi
+  depodakiyle aynı değilse `ertelendi`: ajan önerir, kullanıcı onaylarsa elle kurulur.
+- Paketteki güncelleyici `uygula` çağırmaz, `guncelleme kontrol --oto` ister; aynı kurallar orada da geçerlidir.
+- Denenip bırakıldı: yalnız proje sahibinin imzaladığı sürümü kurmak. Proje sahibi aynı gün vazgeçti; işi karmaşıklaştırıyor
+  ve güvenlik yazılımlarına takılabilir. Yerine kaynak ayrımı geldi (S-184).
+- Kabul edilen risk: sürüm etiketleri imzasızdır. Resmi deponun hesabını ele geçiren, bütün kurulumlarda kod
+  çalıştırabilir. `BELLEK_GUNCELLEME_IMZA_ZORUNLU=1` imzasız etiketi reddeder.
+
+**S-184 — Başka geliştiricinin paketi kurulumda onay ister (2026-12-22)**
+
+Proje sahibinin kararı: sormadan kurma yalnız resmi bellek-extra kataloğundakiler içindir; başka geliştiricilerin yaptıkları
+kurulumda kullanıcıdan onay ister.
+
+- Ayrım kaynağa göredir: etkin katalog adresi `turkerinal/bellek-extra` değilse (çatal, başka sunucu, yerel klasör) `extra kur` onaysız
+  kopyalamaz. Soru kaynağı, sürümü ve commit'i gösterir.
+- Düzey PIN'dir: tek dokunuş işleri yeni kasada sorulmadan geçer (S-150), bu iş geçmemelidir.
+- `kurulu.json` yabancı kaynağı saklar. `extra otomatik` (S-148) böyle paketi yenilemez, sürüm başına bir kez haber verir.
+- Resmi katalogda bugün sormadan kurulan tek paket `bellek-servis`tir (S-182); ötekiler kullanıcı isteyince kurulur.

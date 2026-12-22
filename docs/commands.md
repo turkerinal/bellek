@@ -42,7 +42,7 @@ bellek backup && bellek canary <archive>                     # backup + unpack/v
 - **`sync` and `update`:** on their own they sync the vault and refresh the engine; with an action they show or change
   the settings. The older spellings `bellek senkron durum|otomatik|hedef` and
   `bellek guncelleme durum|kontrol|ac|kapat|uygula` still work and ask for the same approvals.
-- **Updates and errors:** a newer `vX.Y.Z` tag signed by the project owner is installed in the background without asking, and rolled back if its smoke test
+- **Updates and errors:** a newer `vX.Y.Z` tag in the official repository is installed in the background without asking, and rolled back if its smoke test
   fails (turn off with `bellek update kapat`; by hand: `./bellek update uygula`). Internal errors
   are logged locally; `bellek hata bildir <id>` prints a personal-data-free issue draft. Details:
   [docs/updates-and-errors.md](updates-and-errors.md).

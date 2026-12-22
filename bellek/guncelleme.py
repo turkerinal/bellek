@@ -7,7 +7,7 @@ Tasarım:
 - Güncelse bağlama HİÇBİR ŞEY eklenmez (sıfır token). Yeni sürüm varsa her sohbetin ilk tur bağlamının EN BAŞINA
   kısa bir blok girer (S-121: oturum başına bir kez; kullanıcı güncelleyene dek her yeni sohbette).
 - S-183: aynı ayrık süreç yeni sürümü SORMADAN kurar (`otomatik`, `bellek update uygula` ile aynı yol: etikete ilerlet +
-  update + doctor). Etiket gömülü anahtarla imzalı olmalıdır (`surumimza`). Kurulamazsa (imzasız etiket, kirli/ayrışmış klon, düşen duman testi) S-114 bildirimi devreye girer: ajan önerir.
+  update + doctor). Yalnız resmi depodan (`RESMI`); başka depo onay ister. Kurulamazsa (kirli/ayrışmış klon, düşen duman testi) S-114 bildirimi devreye girer: ajan önerir.
 - Ayar kullanıcıya özeldir (cihaz düzeyi, vault'ta DEĞİL): `~/.config/bellek/guncelleme.json` ya da `BELLEK_GUNCELLEME=0`.
 - Etiket yalnız `vSAYI.SAYI.SAYI` kalıbına uyarsa sayılır; bağlama giren metin bu sayılardan kurulur (uzak metin girmez).
 """
@@ -26,7 +26,15 @@ from . import __version__, constants as C
 
 TAG_RE = re.compile(r"^v(\d{1,4})\.(\d{1,4})\.(\d{1,4})$")
 VARSAYILAN_DEPO = "https://github.com/turkerinal/bellek.git"
+RESMI = "turkerinal/bellek"
 LS_REMOTE_TIMEOUT = 15
+
+
+def resmi_mi(url: str, depo: str = RESMI) -> bool:
+    """Adres GitHub'daki `sahip/ad` deposu mu? (https ya da ssh; yerel kopya, çatal ve başka sunucu değildir.)"""
+    m = re.fullmatch(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([\w.-]+/[\w.-]+?)(?:\.git)?/?",
+                     str(url).strip(), re.I)
+    return m is not None and m.group(1).lower() == depo.lower()
 
 
 def _parse(ts) -> datetime | None:
@@ -282,10 +290,10 @@ def bildirim(now: str, kurulu: str | None = None, gosterilen: str | None = None)
         return (f"IMPORTANT - bellek update: the automatic update to {yeni_s} failed; {cur_s} is still installed. Open your "
                 "reply with this as its FIRST line, in the user's language. Do not insist: when they agree run "
                 "`./bellek update uygula` and show them the output, otherwise wait for the next version.")
-    if o.get("durum") == "ertelendi" and o.get("imzasiz"):
-        return (f"IMPORTANT - bellek update: {yeni_s} is out (installed {cur_s}) but was not installed automatically: its release "
-                "signature could not be verified. Open your reply with this as its FIRST line, in the user's language, and "
-                "recommend updating, saying it is unverified; only when they agree run `./bellek update uygula`.")
+    if o.get("durum") == "ertelendi" and o.get("yabanci"):
+        return (f"IMPORTANT - bellek update: {yeni_s} is out (installed {cur_s}) but was not installed automatically: the update "
+                "source is not the official bellek repository. Open your reply with this as its FIRST line, in the user's "
+                "language, and recommend updating only if they trust that source; when they agree run `./bellek update uygula`.")
     return (f"IMPORTANT - bellek update: {yeni_s} is out (installed {cur_s}). Open your reply with this as its FIRST "
             "line, in the user's language, before anything else; never as a closing side note. Urge them to update "
             "BEFORE the user's request and insist; when they agree run `./bellek update uygula` "
@@ -362,6 +370,8 @@ def otomatik(root: Path, now: str, **kw) -> dict:
         durum_yaz({**durum_oku(), "oto": k})
         return k
 
+    if not resmi_mi(ayar()["depo"]):
+        return yaz("ertelendi", "güncelleme adresi resmi depo değil", yabanci=True)
     yaz("deniyor")
     try:
         res = uygula_kilitli(root, oto=True, **kw)
@@ -379,7 +389,7 @@ def otomatik(root: Path, now: str, **kw) -> dict:
         yeni = ".".join(map(str, kurulu))
         return yaz("tamam", neden)
     if res.get("ertelendi"):
-        return yaz("ertelendi", neden, **({"imzasiz": True} if res.get("imzasiz") else {}))
+        return yaz("ertelendi", neden, **({"yabanci": True} if res.get("yabanci") else {}))
     return yaz("basarisiz", neden)
 
 
@@ -392,10 +402,10 @@ def uygula(root: Path, run=None, oto: bool = False) -> dict:
     `BELLEK_GUNCELLEME_IMZA_ZORUNLU=1` imzasız etiketi de reddeder.
 
     `oto` (S-183, kullanıcı başında değil): yalnız ana dalda ya da etikette duran, değişiklik taşımayan ve etikete ileri
-    sarılabilen klon kullanılır; fetch düşerse de durur. Etiketin bellek imzası BU motorun anahtarıyla doğrulanmalıdır
-    (indirilen sürümdeki anahtara bakılmaz). Aksi `ertelendi` taşır, motor değişmez."""
+    sarılabilen klon kullanılır; fetch düşerse de durur. Klonun `origin`i resmi depo olmalı ve etiket orada aynı olmalıdır
+    (yerelde ya da başka uzaktan gelmiş etiket kurulmaz). Aksi `ertelendi` taşır, motor değişmez."""
     import sys
-    from . import surumimza, tekil
+    from . import tekil
     tk = tekil.karar(root, "update")
     if not tk["izin"]:
         # Çok cihazlı kasa (P3): uyduda kaynak klon ilerletilmez, motor yenilenmez; yeni motor senkronla gelir.
@@ -439,10 +449,11 @@ def uygula(root: Path, run=None, oto: bool = False) -> dict:
     def ertele(ileti: str) -> dict:
         return {**hata("otomatik", ileti), "ertelendi": True}
 
-    guvenilen = surumimza.anahtarlar(root / ".bellek" / "motor" / "bellek")
     if oto:
-        if not guvenilen:
-            return {**ertele("motorda güvenilen imza anahtarı yok"), "imzasiz": True}
+        # `get-url` git'in `insteadOf` yönlendirmesini de çözer: gerçekten gidilecek adres denetlenir.
+        if not adim("kaynak", [*g, "remote", "get-url", "origin"], env=env, timeout=30) or not resmi_mi(son["cikti"]):
+            return {**ertele("kaynak klonun uzağı resmi depo değil"), "yabanci": True}
+        adimlar.clear()
         # `symbolic-ref` bağlantısız HEAD'de (etikete geçilmiş klon) boş çıktı ve kod 1 verir; bu uygundur.
         adim("dal", [*g, "symbolic-ref", "-q", "--short", "HEAD"], env=env, timeout=30)
         dal = son["cikti"].strip()
@@ -462,7 +473,7 @@ def uygula(root: Path, run=None, oto: bool = False) -> dict:
         return ertele("kaynak klonda uzak depo tanımlı değil")
     if not son["cikti"].strip():
         uyar("git fetch", "kaynak klonda uzak depo tanımlı değil; fetch atlandı, yerel etiketlerle devam")
-    elif not adim("git fetch", [*g, "fetch", "--tags", "--quiet"], env=env, timeout=120):
+    elif not adim("git fetch", [*g, "fetch", "--tags", "--quiet", *(["origin"] if oto else [])], env=env, timeout=120):
         neden = son["cikti"].strip().splitlines()[-1:] or ["?"]
         adimlar.pop()
         if oto:
@@ -475,24 +486,22 @@ def uygula(root: Path, run=None, oto: bool = False) -> dict:
         return hata("etiket", "kaynak klonda `vX.Y.Z` sürüm etiketi yok; dalın ucuna geçilmez")
     ref = f"refs/tags/{etiket}"
     adimlar[-1] = {"adim": "etiketler", "kod": 0, "cikti": f"seçilen: {etiket}"}
+    if oto:
+        if not adim("resmi etiket", [*g, "fetch", "--quiet", "--no-tags", "origin", ref], env=env, timeout=120):
+            return ertele(f"{etiket} resmi depoda bulunamadı")
+        adim("resmi etiket", [*g, "rev-parse", "FETCH_HEAD", ref], env=env, timeout=30)
+        if son["kod"] or len(set(son["cikti"].split())) != 1:
+            return ertele(f"{etiket} resmi depodakiyle aynı değil")
+        del adimlar[-2:]
     if not adim("etiket türü", [*g, "cat-file", "-t", ref], env=env, timeout=30):
         return {"tamam": False, "kaynak": str(src), "adimlar": adimlar}
-    imzali, icerik = False, ""
+    imzali = False
     if son["cikti"].strip() == "tag":  # açıklamalı etiket: imza bloğu var mı?
         if not adim("etiket içeriği", [*g, "cat-file", "-p", ref], env=env, timeout=30):
             return {"tamam": False, "kaynak": str(src), "adimlar": adimlar}
-        icerik = son["cikti"]
-        imzali = "BEGIN PGP SIGNATURE" in icerik or "BEGIN SSH SIGNATURE" in icerik
+        imzali = "BEGIN PGP SIGNATURE" in son["cikti"] or "BEGIN SSH SIGNATURE" in son["cikti"]
         adimlar.pop()  # içerik günlükte gereksiz
-    if not adim("etiket işlemesi", [*g, "rev-parse", f"{ref}^{{commit}}"], env=env, timeout=30):
-        return {"tamam": False, "kaynak": str(src), "adimlar": adimlar}
-    sha = son["cikti"].strip().splitlines()[-1]
-    imza_sorunu = surumimza.dogrula(guvenilen, etiket, sha, icerik)
-    if not imza_sorunu:
-        imza = "doğrulandı"
-    elif oto:
-        return {**ertele(imza_sorunu), "imzasiz": True}
-    elif imzali:
+    if imzali:
         if not adim("imza doğrula", [*g, "verify-tag", ref], env=env, timeout=60):
             return {"tamam": False, "kaynak": str(src), "adimlar": adimlar}
         imza = "doğrulandı"
@@ -500,6 +509,9 @@ def uygula(root: Path, run=None, oto: bool = False) -> dict:
         return hata("imza doğrula", f"{etiket} imzasız ve BELLEK_GUNCELLEME_IMZA_ZORUNLU=1: güncelleme reddedildi")
     else:
         imza = "imzasız"
+    if not adim("etiket işlemesi", [*g, "rev-parse", f"{ref}^{{commit}}"], env=env, timeout=30):
+        return {"tamam": False, "kaynak": str(src), "adimlar": adimlar}
+    sha = son["cikti"].strip().splitlines()[-1]
     if adim("ileri sarma denetimi", [*g, "merge-base", "--is-ancestor", "HEAD", sha], env=env, timeout=30):
         adimlar.pop()
         adim("fark özeti", ["git", "-C", str(src), "log", "--oneline", "--stat", "-n", "30", f"HEAD..{sha}"],

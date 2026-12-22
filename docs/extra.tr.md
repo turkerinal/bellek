@@ -47,7 +47,12 @@ Bütün komutlar `--vault <dir>` ve `--json` kabul eder.
 `kur` sonrası ajana (Türkçe) `<hedef>/<kurulum dosyası>`nı okuması ve adımlarını **senin onayınla**
 uygulaması, istemediğin bir kurulum adımını çalıştırmaması söylenir. `kur` paketin kendisini hiç çalıştırmaz.
 
-Kaynak değiştirme: `BELLEK_EXTRA_KAYNAK` bir git URL'si ya da yerel klasör alır. Sınama ve özel katalog
+**Başka geliştiricilerin paketi önce sorar.** Resmi katalog `turkerinal/bellek-extra`dır. Kaynak bunun dışındaysa `kur` size
+kaynağı, sürümü ve commit'i gösterir, onaylamadan hiçbir şey kopyalamaz. Onay PIN düzeyindedir: o düzeyi kendiniz açmadıysanız
+otonom modda da sorulur. Böyle bir paket kendiliğinden güncellenmez: bellek sürüm başına bir kez haber verir,
+`kur <ad> --guncelle` yeniden sorar.
+
+Kaynak değiştirme: `BELLEK_EXTRA_KAYNAK` bir git URL'si ya da yerel klasör alır. Sınama, başka geliştiricinin kataloğu ve özel katalog
 için kullanışlıdır:
 
 ```bash

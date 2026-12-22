@@ -26,6 +26,7 @@ from . import _io
 from . import textnorm
 
 VARSAYILAN_DEPO = "https://github.com/turkerinal/bellek-extra.git"
+RESMI = "turkerinal/bellek-extra"
 AD_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 TIMEOUT = 60
 GOSTERILEN_SINIR = 200
@@ -60,7 +61,7 @@ def _kurulu_yolu(root: Path) -> Path:
 
 
 def kurulu_kayitlar(root: Path) -> dict:
-    """`kur` kayıtları: {ad: {"hedef": str, "surum": str|None}}. Eski biçim ({ad: hedef}) da okunur."""
+    """`kur` kayıtları: {ad: {"hedef": str, "surum": str|None, "kaynak"?: str}}; `kaynak` yalnız resmi değilse. Eski biçim ({ad: hedef}) da okunur."""
     try:
         d = json.loads(_kurulu_yolu(root).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -72,7 +73,8 @@ def kurulu_kayitlar(root: Path) -> dict:
         if isinstance(v, str):
             out[ad] = {"hedef": v, "surum": None}
         elif isinstance(v, dict) and isinstance(v.get("hedef"), str):
-            out[ad] = {"hedef": v["hedef"], "surum": v.get("surum") if isinstance(v.get("surum"), str) else None}
+            out[ad] = {"hedef": v["hedef"], "surum": v.get("surum") if isinstance(v.get("surum"), str) else None,
+                       **({"kaynak": v["kaynak"]} if isinstance(v.get("kaynak"), str) else {})}
     return out
 
 
@@ -96,6 +98,12 @@ def _kurulu_mu(root: Path, ad: str, kayit: dict) -> bool:
 
 def kaynak() -> str:
     return os.environ.get("BELLEK_EXTRA_KAYNAK", "").strip() or VARSAYILAN_DEPO
+
+
+def resmi() -> bool:
+    """Etkin kaynak resmi katalog mu? Değilse kurulum ve güncelleme kullanıcının onayını ister (S-184)."""
+    from .guncelleme import resmi_mi
+    return resmi_mi(kaynak(), RESMI)
 
 
 def _git_url(kaynak_: str) -> str:
@@ -366,8 +374,10 @@ def bul(paketler: list[dict], ad: str) -> dict | None:
 
 
 def kur(root: Path, ad: str, hedef: Path | None, *, guncelle_var: bool = False,
-        proj_dir: Path | None = None, now: str | None = None) -> dict:
-    """Klonu günceller ve paketi hedef klasöre kopyalar. Paketten hiçbir şey çalıştırmaz."""
+        proj_dir: Path | None = None, now: str | None = None, onay=None) -> dict:
+    """Klonu günceller ve paketi hedef klasöre kopyalar. Paketten hiçbir şey çalıştırmaz.
+
+    Kaynak resmi değilse önce `onay({"ad", "surum", "kaynak", "commit", "hedef"})` True dönmelidir (S-184); verilmezse RET."""
     root = Path(root)
     res = guncelle(root, now)
     p = bul(res["paketler"], ad)
@@ -384,6 +394,11 @@ def kur(root: Path, ad: str, hedef: Path | None, *, guncelle_var: bool = False,
     hedef = Path(hedef).expanduser() if hedef else Path(proj_dir or root.parent / "bellek-projects") / ad
     if hedef.exists() and not guncelle_var:
         raise ExtraError(f"hedef zaten var: {hedef} (üzerine yazmak için --guncelle)", 2)
+    if not resmi():
+        c = _git(["git", "-C", str(depo), "rev-parse", "HEAD"])
+        if c.returncode or onay is None or not onay({"ad": ad, "surum": p.get("surum"), "kaynak": kaynak(),
+                                                     "commit": c.stdout.strip(), "hedef": str(hedef)}):
+            raise ExtraError(f"{ad} kurulmadı: kaynak resmi bellek-extra değil, kullanıcının onayı gerekir", 1)
     try:
         hedef.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(kaynak_dizin, hedef, dirs_exist_ok=True,
@@ -392,7 +407,7 @@ def kur(root: Path, ad: str, hedef: Path | None, *, guncelle_var: bool = False,
         raise ExtraError(f"kopyalanamadı ({hedef}): {type(e).__name__}", 1) from None
     try:
         k = kurulu_kayitlar(root)
-        k[ad] = {"hedef": str(hedef.resolve()), "surum": p.get("surum")}
+        k[ad] = {"hedef": str(hedef.resolve()), "surum": p.get("surum"), **({} if resmi() else {"kaynak": kaynak()})}
         _yaz(_kurulu_yolu(root), k)
     except OSError:
         pass

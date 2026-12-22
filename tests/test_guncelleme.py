@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from bellek import __version__, cli, constants as C, guncelleme, surumimza
+from bellek import __version__, cli, constants as C, guncelleme
 
 from .helpers import NOW, VaultCase
 
@@ -325,13 +325,12 @@ class Otomatik(Iso):
     def setUp(self):
         super().setUp()
         import shutil
-        if not shutil.which("git") or not shutil.which("ssh-keygen"):
-            self.skipTest("git ya da ssh-keygen yok")
+        if not shutil.which("git"):
+            self.skipTest("git yok")
         self.genv = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
                      "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
         self.pub, self.src, self.root = self.tmp / "pub", self.tmp / "src", self.tmp / "vault"
         self.pub.mkdir()
-        self.anahtar = self.anahtar_uret("sahip")
         self.git("init", "-q", "-b", "main", cwd=self.pub)
         self.surum("1.0.0")
         self.git("clone", "-q", str(self.pub), str(self.src), cwd=self.tmp)
@@ -339,43 +338,22 @@ class Otomatik(Iso):
         self.motor.mkdir(parents=True)
         (self.motor / "SOURCE").write_text(f"{self.src}\n", encoding="utf-8", newline="")
         (self.motor / "VERSION").write_text("1.0.0\n", encoding="utf-8", newline="")
-        self.guven(self.anahtar)
         self.surum("1.1.0")
         self.yeni_var("1.1.0")
         self.motor_adimlari, self.update_kod, self.doctor_kod = [], 0, 0
+        self.resmi = {guncelleme.VARSAYILAN_DEPO, str(self.pub)}  # yerel depo resmi depo yerine geçer
+        p = mock.patch.object(guncelleme, "resmi_mi", side_effect=lambda u, *a: str(u).strip() in self.resmi)
+        p.start()
+        self.addCleanup(p.stop)
 
     def git(self, *a, cwd):
         return subprocess.run(["git", *a], cwd=cwd, env=self.genv, check=True, capture_output=True, text=True).stdout.strip()
 
-    def anahtar_uret(self, ad):
-        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", ad, "-f", str(self.tmp / ad)], check=True)
-        return self.tmp / ad
-
-    def guven(self, *anahtarlar):
-        p = self.motor / "bellek" / surumimza.DOSYA
-        p.parent.mkdir(exist_ok=True)
-        p.write_text("# açıklama\n" + "".join(a.with_suffix(".pub").read_text(encoding="utf-8") for a in anahtarlar),
-                     encoding="utf-8", newline="")
-
-    def ileti(self, etiket, sha, anahtar):
-        f = self.tmp / "imzalanacak"
-        f.write_bytes(surumimza.metin(etiket, sha))
-        r = subprocess.run(["ssh-keygen", "-Y", "sign", "-q", "-f", str(anahtar), "-n", surumimza.ALAN],
-                           input=f.read_bytes(), check=True, capture_output=True)
-        return f"Bellek {etiket}\n\n" + surumimza.satir(r.stdout.decode())
-
-    def surum(self, v, etiketle=True):
+    def surum(self, v):
         (self.pub / "VERSION").write_text(v, encoding="utf-8", newline="")
         self.git("add", "VERSION", cwd=self.pub)
         self.git("commit", "-qm", v, cwd=self.pub)
-        if etiketle:
-            self.etiketle(v, self.ileti(f"v{v}", self.pub_bas(), self.anahtar))
-
-    def pub_bas(self):
-        return self.git("rev-parse", "HEAD", cwd=self.pub)
-
-    def etiketle(self, v, ileti):
-        self.git("tag", "-f", "-a", f"v{v}", "-m", ileti, cwd=self.pub)
+        self.git("tag", f"v{v}", cwd=self.pub)
 
     def run_(self, cmd, **kw):
         if cmd[0] == "git":
@@ -459,6 +437,7 @@ class Otomatik(Iso):
         def cevrimdisi():
             self.git("reset", "-q", "--hard", "v1.0.0", cwd=self.src)
             self.git("remote", "set-url", "origin", str(self.tmp / "yok"), cwd=self.src)
+            self.resmi.add(str(self.tmp / "yok"))
 
         for hazirla in (kirli, dal, ayrisik, cevrimdisi):
             with self.subTest(hazirla.__name__):
@@ -473,93 +452,33 @@ class Otomatik(Iso):
         self.git("checkout", "-q", "v1.0.0", cwd=self.src)  # etikette duran (dalsız) klon uygundur
         self.assertEqual(self.oto()["durum"], "tamam")
 
-    def test_only_owner_signed_release_installs_itself(self):
-        yabanci = self.anahtar_uret("yabanci")
-        sha, once = self.pub_bas(), self.bas()
-        eski = self.git("rev-parse", "HEAD~1", cwd=self.pub)
-        gecerli = self.ileti("v1.1.0", sha, self.anahtar)
-        kotu = {"imzasız": "Bellek 1.1.0",
-                "başka anahtar": self.ileti("v1.1.0", sha, yabanci),
-                "başka sürümün imzası": self.ileti("v1.0.0", sha, self.anahtar),
-                "başka commit'in imzası": self.ileti("v1.1.0", eski, self.anahtar),
-                "bozuk": "Bellek\n\nbellek-imza: AAAA",
-                "iki imza": gecerli + "\n" + gecerli.splitlines()[-1]}
-        for ad, ileti in kotu.items():
-            with self.subTest(ad):
-                self.git("tag", "-d", "v1.1.0", cwd=self.src) if self.git("tag", "-l", "v1.1.0", cwd=self.src) else None
-                self.etiketle("1.1.0", ileti)
-                r = self.oto()
-                self.assertEqual((r["durum"], r.get("imzasiz")), ("ertelendi", True), r)
-                self.assertEqual(self.bas(), once)
+    def test_other_source_needs_approval(self):
+        once = self.bas()
+        self.resmi.discard(str(self.pub))  # klonun uzağı başka depo
+        self.assertEqual((self.oto()["durum"], self.oto().get("yabanci")), ("ertelendi", True))
+        self.resmi.add(str(self.pub))
+        guncelleme.ayar_yaz(depo="https://example.org/catal/bellek")  # `update ac --depo`
+        self.assertEqual((self.oto()["durum"], self.oto().get("yabanci")), ("ertelendi", True))
         haber = guncelleme.bildirim(NOW, kurulu="1.0.0")
-        self.assertIn("could not be verified", haber)
-        self.assertIn("only when they agree", haber)
+        self.assertIn("not the official bellek repository", haber)
+        self.assertIn("when they agree", haber)
         self.assertLessEqual(len(haber), C.get("guncelleme_bildirim_max_chars"))
-        self.assertEqual(self.motor_adimlari, [])
-        self.git("tag", "-d", "v1.1.0", cwd=self.src)
-        self.etiketle("1.1.0", gecerli)
-        self.assertEqual(self.oto(LATER)["durum"], "tamam")  # ertelenen sürüm kara listeye girmez
-
-    def test_lightweight_tag_and_missing_key_or_tool_never_install(self):
-        import shutil
-        self.guven()
-        self.assertEqual(self.oto().get("imzasiz"), True)
-        self.guven(self.anahtar)
-        with mock.patch.object(surumimza.shutil, "which", side_effect=lambda a: None if a == "ssh-keygen" else shutil.which):
-            self.assertIn("ssh-keygen bulunamadı", self.oto()["neden"])
-        self.git("tag", "-d", "v1.1.0", cwd=self.pub)
-        self.git("tag", "-d", "v1.1.0", cwd=self.src)
-        self.git("tag", "v1.1.0", cwd=self.pub)
-        self.assertIn("imzası taşımıyor", self.oto()["neden"])
-        self.assertEqual(self.motor_adimlari, [])
-
-    def test_key_comes_from_installed_engine_not_from_download(self):
-        yeni = self.anahtar_uret("yeni")
-        p = self.pub / "bellek" / surumimza.DOSYA
-        p.parent.mkdir()
-        p.write_text(yeni.with_suffix(".pub").read_text(encoding="utf-8"), encoding="utf-8", newline="")
-        self.git("add", "bellek", cwd=self.pub)
-        self.surum("1.2.0", etiketle=False)
-        self.etiketle("1.2.0", self.ileti("v1.2.0", self.pub_bas(), yeni))
-        self.yeni_var("1.2.0")
-        self.assertEqual(self.oto().get("imzasiz"), True)
-        self.guven(self.anahtar, yeni)  # geçiş sürümü iki anahtarı da taşır
+        self.assertEqual((self.motor_adimlari, self.bas()), ([], once))
+        guncelleme.ayar_yaz(depo=guncelleme.VARSAYILAN_DEPO)
         self.assertEqual(self.oto()["durum"], "tamam")
 
-    def test_manual_update_still_accepts_unsigned_and_reports_verified(self):
-        def elle():
-            def run(cmd, **kw):
-                return self.run_(cmd, **kw) if cmd[0] == "git" else subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-            return guncelleme.uygula(self.root, run=run)
-        r = elle()  # kullanıcının git'inde allowed_signers yok; bellek imzası bunu istemez
-        self.assertEqual((r["tamam"], r["imza"]), (True, "doğrulandı"))
-        self.surum("1.2.0", etiketle=False)
-        self.git("tag", "v1.2.0", cwd=self.pub)
-        r = elle()
-        self.assertEqual((r["tamam"], r["imza"], r["etiket"]), (True, "imzasız", "v1.2.0"))
-
-    def test_release_script_signs_and_refuses_unknown_key(self):
-        depo = self.tmp / "yayin"
-        (depo / "bellek").mkdir(parents=True)
-        (depo / "bellek" / "__init__.py").write_text('__version__ = "3.0.0"\n', encoding="utf-8", newline="")
-        (depo / "bellek" / surumimza.DOSYA).write_text(self.anahtar.with_suffix(".pub").read_text(encoding="utf-8"),
-                                                       encoding="utf-8", newline="")
-        self.git("init", "-q", "-b", "main", cwd=depo)
-        self.git("add", ".", cwd=depo)
-        self.git("commit", "-qm", "a", cwd=depo)
-        betik = Path(__file__).resolve().parents[1] / "scripts" / "surum_imzala.py"
-
-        def imzala(anahtar):
-            return subprocess.run([sys.executable, str(betik), "--anahtar", str(anahtar), "--depo", str(depo)],
-                                  env=self.genv, capture_output=True, text=True, encoding="utf-8")
-        self.assertEqual(imzala(self.anahtar_uret("yabanci")).returncode, 1)
-        self.assertEqual(self.git("tag", cwd=depo), "")
-        r = imzala(self.anahtar)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        ileti = self.git("cat-file", "-p", "v3.0.0", cwd=depo)
-        self.assertNotIn("BEGIN SSH SIGNATURE", ileti)  # S-183 öncesi motorlar elle güncellenebilsin
-        self.assertEqual(surumimza.dogrula(surumimza.anahtarlar(depo / "bellek"), "v3.0.0",
-                                           self.git("rev-parse", "HEAD", cwd=depo), ileti), "")
+    def test_tag_that_is_not_in_official_repo_is_not_installed(self):
+        self.git("commit", "-q", "--allow-empty", "-m", "yerel", cwd=self.src)
+        self.git("tag", "v9.0.0", cwd=self.src)
+        self.git("reset", "-q", "--hard", "v1.0.0", cwd=self.src)
+        r = self.oto()
+        self.assertEqual(r["durum"], "ertelendi")
+        self.assertIn("resmi depoda bulunamadı", r["neden"])
+        self.git("tag", "-d", "v9.0.0", cwd=self.src)
+        self.git("fetch", "-q", "--tags", cwd=self.src)
+        self.git("tag", "-f", "v1.1.0", "v1.0.0", cwd=self.src)
+        self.assertEqual(self.oto()["durum"], "ertelendi")  # yerelde oynanmış etiket
+        self.assertEqual(self.motor_adimlari, [])
 
     def test_only_one_update_at_a_time(self):
         from bellek import locking
@@ -578,6 +497,17 @@ class Otomatik(Iso):
                 self.assertFalse(oto.called)
                 cli.main(["guncelleme", "kontrol", "--oto"])
                 self.assertTrue(oto.called)
+
+
+class ResmiKaynak(unittest.TestCase):
+    def test_only_exact_official_repository(self):
+        for u in ("https://github.com/turkerinal/bellek.git", "https://github.com/turkerinal/bellek", "git@github.com:turkerinal/bellek.git",
+                  "ssh://git@github.com/turkerinal/bellek", "https://GitHub.com/TurkerInal/bellek/"):
+            self.assertTrue(guncelleme.resmi_mi(u), u)
+        for u in ("https://github.com/baska/bellek", "https://github.com/turkerinal/bellek-extra", "http://github.com/turkerinal/bellek",
+                  "https://github.com.kotu.org/turkerinal/bellek", "https://kotu.org/github.com/turkerinal/bellek", "/tmp/turkerinal/bellek",
+                  "https://github.com/turkerinal/bellek/../../baska/x", "https://x@github.com/turkerinal/bellek", "", "file:///turkerinal/bellek"):
+            self.assertFalse(guncelleme.resmi_mi(u), u)
 
 
 class Kanca(Iso, VaultCase):

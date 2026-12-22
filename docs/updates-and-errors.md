@@ -4,21 +4,20 @@
 
 ## Automatic updates
 
-bellek updates itself. When a new version tag (`vX.Y.Z`) signed by the project owner is
-published, a background process installs it **without asking**.
+bellek updates itself. When a new version tag (`vX.Y.Z`) is published, a background process installs it **without asking**.
 For one day afterwards the agent mentions it once per chat, in one line, with the command that turns it off.
 
 - **What it runs:** the same steps as `./bellek update uygula`: `git fetch --tags`, then move the clone to the highest `vX.Y.Z`
   tag (never the branch tip: `git merge --ff-only <tag>`), `./bellek update` in the vault (rolls back if the smoke test
   fails), then `./bellek doctor` with the new engine.
-- **Signatures:** the release signature is checked with the public key inside the engine already installed on your computer, not
-  with one from the download. Your git, gpg and ssh settings are not used; `ssh-keygen` must be available. An engine
-  without a key installs nothing by itself.
-- **By hand it is looser:** `./bellek update uygula` also accepts an unsigned tag, after you agree, and reports it as such. Set
-  `BELLEK_GUNCELLEME_IMZA_ZORUNLU=1` to refuse unsigned tags there too. A tag signed with git must pass `git verify-tag`.
+- **Signatures:** a signed tag must pass `git verify-tag`. An unsigned tag is accepted, so whoever controls the source repository
+  can run code on your computer. Set `BELLEK_GUNCELLEME_IMZA_ZORUNLU=1` to refuse unsigned tags, or turn automatic updates off.
+- **Only from the official repository:** `turkerinal/bellek` on GitHub. If your clone's `origin` or the address set with
+  `bellek update ac --depo <https://...>` is another repository, nothing is installed by itself: the agent recommends it and installs only
+  after you agree.
 - **When it does not install:** the clone has uncommitted changes, is on a branch other than `main`/`master`, cannot be
   fast-forwarded, or cannot be fetched. The clone is left as it is. A version that failed is not tried again until a newer one
-  appears. An unsigned or unverified version is not installed by itself either.
+  appears.
 - **If it could not install,** the agent says so as the first line of its reply in every new chat and offers to try by hand; once
   you agree it runs `./bellek update uygula` and shows you the output. If a step fails the rest do not run and nothing is reset.
 - **By hand:** `cd <bellek clone> && git fetch --tags && git merge --ff-only <vX.Y.Z> && cd <vault> && ./bellek update` (look first with `--check`).
@@ -27,7 +26,7 @@ For one day afterwards the agent mentions it once per chat, in one line, with th
   Hooks don't go to the network. No vault content, paths or user information are sent; no credentials are used.
 - **To turn it off** (both the check and automatic updates): `bellek update kapat` (or the environment variable `BELLEK_GUNCELLEME=0`); to turn it on, `bellek update ac`;
   status, `bellek update durum`. The setting is per device/user (`~/.config/bellek/guncelleme.json`), not written to the vault.
-- **Fork/your own repository:** `bellek update ac --depo https://sunucu/sahip/depo` (plain https address only).
+- **Fork/your own repository:** `bellek update ac --depo https://sunucu/sahip/depo` (plain https address only). Updates from there always ask for your approval.
 
 ### One-time lossless migration for pre-`0.126.2` clones
 
@@ -45,17 +44,6 @@ cd ~/bellek-vault && ./bellek update && ./bellek doctor
 ```
 
 If you have local commits or uncommitted edits, keep them on your branch and rebase/cherry-pick after inspecting.
-
-### Release signing key (maintainer)
-
-- **Create once,** in your own terminal, with a passphrase: `ssh-keygen -t ed25519 -C bellek-surum -f ~/.ssh/bellek-surum`.
-  Add the single line in `~/.ssh/bellek-surum.pub` to `bellek/imza_anahtarlari` and commit it. Never share the file without `.pub`.
-- **Sign each release** on the release commit: `python3 scripts/surum_imzala.py --anahtar ~/.ssh/bellek-surum`. It creates the
-  tag and does not push it. Do not use `git tag -s`: engines before S-183 cannot verify it and could no longer update.
-- **Replace the key:** publish a release signed with the old key whose `bellek/imza_anahtarlari` lists both keys. Sign later
-  releases with the new key and remove the old one. Anyone who skipped that release updates once by hand.
-- **If the key leaks or is lost,** publish a release without it and with a new key. Computers that still trust only the old
-  key do not install it by themselves; each user updates once by hand. Until then a leaked key still works on them.
 
 ## Error reporting (`bellek hata`)
 

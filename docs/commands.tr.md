@@ -41,7 +41,7 @@ bellek backup && bellek canary <arşiv>                       # yedek + aç/doğ
 - **`sync` ve `update`:** tek başına kasayı senkronlar ve motoru yeniler; bir işlem adıyla ayarları gösterir ya da
   değiştirir. Eski yazımlar `bellek senkron durum|otomatik|hedef` ve
   `bellek guncelleme durum|kontrol|ac|kapat|uygula` çalışmaya devam eder ve aynı onayları ister.
-- **Güncelleme ve hatalar:** proje sahibinin imzaladığı yeni `vX.Y.Z` etiketi arka planda sormadan kurulur, duman testi başarısızsa geri alınır
+- **Güncelleme ve hatalar:** resmi depodaki yeni `vX.Y.Z` etiketi arka planda sormadan kurulur, duman testi başarısızsa geri alınır
   (kapatmak: `bellek update kapat`; elle: `./bellek update uygula`). İç hatalar yerelde kaydedilir;
   `bellek hata bildir <id>` kişisel bilgisiz bir issue taslağı basar. Ayrıntı:
   [docs/updates-and-errors.tr.md](updates-and-errors.tr.md).

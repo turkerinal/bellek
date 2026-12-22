@@ -41,6 +41,8 @@ class OtoCase(VaultCase):
                                            "XDG_STATE_HOME": str(self.tmp2 / "state"),
                                            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
         env.start()
+        self.resmi = mock.patch.object(extra, "resmi", return_value=True).start()  # yerel depo resmi katalog yerine geçer
+        self.addCleanup(mock.patch.stopall)
         self.addCleanup(env.stop)
         os.environ.pop("BELLEK_EXTRA", None)
         os.environ.pop("BELLEK_GUNCELLEME", None)
@@ -102,6 +104,21 @@ class Guncelleme(OtoCase):
             self.assertEqual(r["guncellenen"], [], s)
             self.assertEqual(r["mesajlar"], [], s)
             self.assertEqual(self.oku("a.txt"), "bir", s)
+
+    def test_baska_gelistiricinin_paketi_onaysiz_guncellenmez(self):
+        self.resmi.return_value = False
+        extra.kur(self.root, AD, self.proj / AD, proj_dir=self.proj, now=NOW, onay=lambda b: True)
+        self.hedef = self.proj / AD
+        self.yayinla("1.1.0", {"a.txt": "yeni"})
+        for resmi in (False, True):  # kaynak sonradan resmi yapılsa da yabancı kurulum üzerine yazılmaz
+            self.resmi.return_value = resmi
+            r = self.calistir()
+            self.assertEqual((r["guncellenen"], self.oku("a.txt")), ([], "bir"))
+            self.assertEqual(len(r["atlanan"]), 1)
+            self.assertEqual(len(r["mesajlar"]), 0 if resmi else 1)  # sürüm başına bir kez
+        self.resmi.return_value = False
+        extra.kur(self.root, AD, self.hedef, guncelle_var=True, now=NOW, onay=lambda b: True)
+        self.assertEqual(self.oku("a.txt"), "yeni")
 
     def test_gelistirme_kopyasi_ezilmez(self):
         self.kur()
@@ -240,16 +257,14 @@ class Servis(OtoCase):
 
 class Komut(OtoCase):
     def test_komut_json_ve_cikis_kodu(self):
-        import sys
+        import contextlib
+        import io
+        from bellek import cli
         self.kur()
         self.yayinla("1.1.0", {"a.txt": "yeni"})
-        bin_ = Path(__file__).resolve().parents[1] / "bin" / "bellek"
-        env = {**os.environ, "BELLEK_VAULT": str(self.root), "BELLEK_GUNCELLEME": "", "PYTHONDONTWRITEBYTECODE": "1"}
-        env.pop("BELLEK_GUNCELLEME")
-        r = subprocess.run([sys.executable, str(bin_), "extra", "otomatik", "--json"], capture_output=True, text=True, encoding="utf-8",
-                           env=env, stdin=subprocess.DEVNULL, timeout=120)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        v = json.loads(r.stdout)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main(["extra", "otomatik", "--json", "--vault", str(self.root)]), 0)
+        v = json.loads(out.getvalue())
         self.assertEqual(v["guncellenen"][0]["yeni"], "1.1.0")
         self.assertEqual(self.oku("a.txt"), "yeni")
 

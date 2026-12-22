@@ -98,7 +98,7 @@ def cmd_extra(args) -> int:
             return 2
         hedef = Path(args.hedef).expanduser() if args.hedef else None
         res = extra.kur(root, args.ad, hedef, guncelle_var=args.guncelle,
-                        proj_dir=ctx.projects_dir(root), now=now)
+                        proj_dir=ctx.projects_dir(root), now=now, onay=lambda b: _yabanci_onay(root, now, b))
         lines = [f"paket kuruldu: {res['hedef']}"]
         if res["kurulum"]:
             lines.append(f"Sonraki adım (ajan): {res['hedef']}/{res['kurulum']} dosyasını oku ve kullanıcının "
@@ -108,6 +108,23 @@ def cmd_extra(args) -> int:
     except extra.ExtraError as e:
         print(f"bellek extra: {e}", file=sys.stderr)
         return e.code
+
+
+def _yabanci_onay(root: Path, now: str, b: dict) -> bool:
+    """S-184: başka geliştiricinin paketi. PIN düzeyi: tek dokunuş işleri yeni kasada sorulmadan geçer, bu iş geçmemeli."""
+    metin = (f"Başka bir geliştiricinin ek paketi kurulacak:\n\nPaket: {b['ad']} {b['surum'] or ''}\nKaynak: {b['kaynak']}\n"
+             f"Commit: {b['commit']}\nHedef: {b['hedef']}\n\nBu paket resmi bellek-extra kataloğunda değil; bellek onu "
+             "denetlemedi. Yalnız kaynağa güveniyorsanız onaylayın.\n\nOnaylıyor musunuz?")
+    baslik = "bellek — başka geliştiricinin paketi"
+    if ctx._interactive_human():
+        from .. import yetki
+        try:
+            return yetki.ask_consent(baslik, metin, timeout=yetki.ONAY_TIMEOUT)
+        except yetki.YetkiError as e:
+            print(f"bellek: {e}", file=sys.stderr)
+            return False
+    return ctx._insan_onayi(root, now, baslik, metin, {"tur": "extra", "duzey": "pin"},
+                            "onay gerekir; kendi terminalinde çalıştır", "onay_kanal_yok")
 
 
 def cmd_openchamber(args) -> int:
