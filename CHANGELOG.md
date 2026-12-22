@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.133.2 — 2026-12-22
+
+- The privacy scan no longer reports a clean result when an object is missing from the Git history. It still scans everything it can
+  read, reports the scan as partial, and shows the reason and how to repair the repository.
+- `sync` stops only when the missing object is in the part about to be pushed. If it is in history that was already pushed, sync
+  continues, and `doctor` and `bellek gizlilik` report it. If the last commit known from the remote is itself missing, sync stops.
+- Results are unchanged for healthy repositories, shallow clones, submodules and new repositories without commits.
+- No new dependency or vault migration is required.
+
 ## 0.133.1 — 2026-12-22
 
 - The privacy scan used by `doctor` and `bellek gizlilik` reads objects one at a time instead of loading every old version of a
