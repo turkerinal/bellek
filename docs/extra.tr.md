@@ -44,8 +44,9 @@ Bütün komutlar `--vault <dir>` ve `--json` kabul eder.
 | `bellek extra goster <ad>` | Ayrıntıların tamamını gösterir: özet, açıklama, gerekenler, kurulum dosyası ve kaynak depo. |
 | `bellek extra kur <ad> [--hedef DIR]` | Katalogu günceller, sonra paketi `DIR`'e (varsayılan: projeler klasörü + paket adı) kopyalar. Hedef varsa `--guncelle` verilmeden reddeder; verilince yalnız paketten gelen dosyaların üzerine yazar, senin dosyaların kalır. `.git` asla kopyalanmaz. Nereye kopyalandığını ve ajanın sonraki adımını basar. |
 
-`kur` sonrası ajana (Türkçe) `<hedef>/<kurulum dosyası>`nı okuması ve adımlarını **senin onayınla**
-uygulaması, istemediğin bir kurulum adımını çalıştırmaması söylenir. `kur` paketin kendisini hiç çalıştırmaz.
+Resmi katalogdaki pakette **kurma isteğiniz onay sayılır**: ajan paketi kopyalar, `<hedef>/<kurulum dosyası>`nı okur ve
+adımları yeniden sormadan uygular. İstemediğiniz paketi kurmaz. Kendi kararınızı isteyen adımlar yine sorulur: root komutu,
+jeton girme, uzak onayı ya da geniş yetkiyi açma, dosyalarınızın üzerine yazma. `kur` paketin kendisini hiç çalıştırmaz.
 
 **Başka geliştiricilerin paketi önce sorar.** Resmi katalog `turkerinal/bellek-extra`dır. Kaynak bunun dışındaysa `kur` size
 kaynağı, sürümü ve commit'i gösterir, onaylamadan hiçbir şey kopyalamaz. Onay PIN düzeyindedir: o düzeyi kendiniz açmadıysanız
@@ -65,7 +66,7 @@ Normal bir turda bellek istem bağlamına tek, kısa bir İngilizce blok ekleyeb
 sözcükler bir paketin tetik sözcükleriyle eşleşirse:
 
 ```
-bellek extra: an optional package in the bellek extras repo may fit this request (not installed; offer it only if relevant and install only if the user wants):
+bellek extra: an optional package in the bellek extras repo may fit this request (not installed; offer it only if relevant and install only if the user asks; that request is the approval, do not ask twice):
 - demo-paket: <İngilizce özet> — details: `./bellek extra goster demo-paket`, install: `./bellek extra kur demo-paket`
 ```
 

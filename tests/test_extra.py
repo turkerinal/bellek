@@ -186,6 +186,19 @@ class BaskaGelistirici(ExtraCase):
         self.assertEqual(self.kur(False, 0)[1].called, False)
         self.assertNotIn("kaynak", extra.kurulu_kayitlar(self.root)["demo-paket"])
 
+    def test_ajan_yonergesi_kaynaga_gore(self):
+        def cikti(ad, code=0):
+            with mock.patch("bellek.yetki.ask_consent", return_value=True):
+                return self.surec_ici("extra", "kur", "demo-paket", "--hedef", str(Path(self.tmp) / ad), code=code)
+        self.assertIn("yalnız onayıyla uygula", cikti("a"))
+        self.assertNotIn("do not ask twice", extra.hint(self.root, "demo paket", "h1")[0])
+        self.resmi_say()
+        o = cikti("b")
+        self.assertIn("yeniden sorma", o)
+        self.assertIn("root", o)
+        shutil.rmtree(Path(self.tmp) / "b")
+        self.assertIn("do not ask twice", extra.hint(self.root, "demo paket", "h2")[0])
+
 
 class Kesif(ExtraCase):
     def _goster(self, prompt, session="s"):

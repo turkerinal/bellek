@@ -1809,4 +1809,6 @@ kurulumda kullanıcıdan onay ister.
   kopyalamaz. Soru kaynağı, sürümü ve commit'i gösterir.
 - Düzey PIN'dir: tek dokunuş işleri yeni kasada sorulmadan geçer (S-150), bu iş geçmemelidir.
 - `kurulu.json` yabancı kaynağı saklar. `extra otomatik` (S-148) böyle paketi yenilemez, sürüm başına bir kez haber verir.
-- Resmi katalogda bugün sormadan kurulan tek paket `bellek-servis`tir (S-182); ötekiler kullanıcı isteyince kurulur.
+- Resmi katalogda sormadan kurulan tek paket `bellek-servis`tir (S-182). Ötekiler yalnız kullanıcı isteyince kurulur (kendi
+  kararı); istek onay sayılır, ajan ikinci kez sormaz. Root, jeton, uzak onay, geniş yetki ve dosyanın üzerine yazma yine sorulur.
+  Bu, S-116'daki “kurulum adımlarını kullanıcı onayıyla ajan uygular” kuralını resmi paketlerde değiştirir.

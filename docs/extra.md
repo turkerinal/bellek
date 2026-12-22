@@ -45,8 +45,10 @@ All commands accept `--vault <dir>` and `--json`.
 | `bellek extra goster <name>` | Shows the full details: summary, description, requirements, setup file and source repository. |
 | `bellek extra kur <name> [--hedef DIR]` | Updates the catalog, then copies the package to `DIR` (default: the projects folder plus the package name). Refuses an existing target unless `--guncelle` is given; with it, only files that come from the package are overwritten and your own files stay. `.git` is never copied. Prints where it was copied and the next step for the agent. |
 
-After `kur`, the agent is told (in Turkish) to read `<target>/<setup file>` and apply its steps **with your
-approval**, and never to run a setup step you did not ask for. `kur` never executes the package itself.
+For a package in the official catalog, **your request to install is the approval**: the agent copies it, reads
+`<target>/<setup file>` and applies the steps without asking again. It never installs one you did not ask for. Steps that need their
+own decision are still asked: root commands, entering a token, opening remote approval or wider permissions, overwriting
+your files. `kur` never executes the package itself.
 
 **Packages from other developers ask first.** The official catalog is `turkerinal/bellek-extra`. When the source is anything
 else, `kur` shows you the source, version and commit and copies nothing until you approve; the approval is PIN level, so it is
@@ -66,7 +68,7 @@ During a normal turn, bellek may add one short English block to the prompt conte
 you wrote match a package's trigger words:
 
 ```
-bellek extra: an optional package in the bellek extras repo may fit this request (not installed; offer it only if relevant and install only if the user wants):
+bellek extra: an optional package in the bellek extras repo may fit this request (not installed; offer it only if relevant and install only if the user asks; that request is the approval, do not ask twice):
 - demo-paket: <English summary> — details: `./bellek extra goster demo-paket`, install: `./bellek extra kur demo-paket`
 ```
 

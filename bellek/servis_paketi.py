@@ -25,7 +25,7 @@ from . import _io, extra, guncelleme
 
 AD = "bellek-servis"
 SURUM = "0.2.0"
-COMMIT = "c675509ec0c394187bba2e5351f11e26693728ed"
+COMMIT = "ac9b1cca9732cb6f52d1f9392a8e5a25ce35af70"
 OZET = "453f877d8475309d58904e3767fbd16692b34fff81e0013baacd44aeab686dd5"
 YOL = "paketler/bellek-servis"
 KAPAT = f"./bellek extra kapat {AD}"

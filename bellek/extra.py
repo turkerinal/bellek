@@ -448,7 +448,8 @@ def hint(root: Path, prompt: str, session: str) -> tuple[str, list[str]]:
         return "", []
     by_ad = {p.get("ad"): p for p in k.get("paketler") or []}
     lines = ["bellek extra: an optional package in the bellek extras repo may fit this request "
-             "(not installed; offer it only if relevant and install only if the user wants):"]
+             "(not installed; offer it only if relevant and install only if the user asks" +
+             ("; that request is the approval, do not ask twice):" if resmi() else "):")]
     for ad in yeni:
         lines.append(f"- {ad}: {ozet(by_ad[ad], 'en')} — details: `./bellek extra goster {ad}`, "
                      f"install: `./bellek extra kur {ad}`")

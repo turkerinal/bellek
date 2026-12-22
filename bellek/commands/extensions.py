@@ -101,8 +101,10 @@ def cmd_extra(args) -> int:
                         proj_dir=ctx.projects_dir(root), now=now, onay=lambda b: _yabanci_onay(root, now, b))
         lines = [f"paket kuruldu: {res['hedef']}"]
         if res["kurulum"]:
-            lines.append(f"Sonraki adım (ajan): {res['hedef']}/{res['kurulum']} dosyasını oku ve kullanıcının "
-                         "onayıyla adımlarını uygula; kullanıcı istemeden kurulum adımı çalıştırma.")
+            lines.append(f"Sonraki adım (ajan): {res['hedef']}/{res['kurulum']} dosyasını oku ve " + (
+                "adımlarını uygula. Kullanıcının kurma isteği onaydır; yeniden sorma. Kendi onayını isteyen adımları (root, "
+                "jeton, uzak onay ya da geniş yetki, var olan dosyanın üzerine yazma) yine sor." if extra.resmi() else
+                "çalıştırılacak adımları kullanıcıya göster; yalnız onayıyla uygula (başka geliştiricinin paketi)."))
         ctx._out(args, res, "\n".join(lines))
         return 0
     except extra.ExtraError as e:
