@@ -17,7 +17,7 @@ from .transport import SyncError, _config_hazards, _net_env, _slug_of, is_networ
 # ve pushInsteadOf uygulanmış, gönderimle aynı ortamda) bu sabitle karşılaştırılır; farklıysa gönderim soru sormadan
 # REDDEDİLİR ve nedeni yazılır. Sabit `.git/` altındadır: korumalı yol (ajan yazamaz, düzeyi PIN değil yasak),
 # commit'lenmez (geçmiş geri alınarak eskiye dönmez), `git clean` silmez. Değiştirmek yalnız kullanıcının kendi
-# terminalinden: `bellek senkron hedef --sabitle` ya da `bellek git remote <adres>` (eski sabiti siler).
+# terminalinden: `bellek sync hedef --sabitle` ya da `bellek git remote <adres>` (eski sabiti siler).
 HEDEF_DOSYA = "bellek-senkron-hedef.json"
 _YONLENDIREN_CFG = re.compile(r"^core\.(sshcommand|gitproxy)$", re.I)
 
@@ -97,7 +97,7 @@ def etkin_hedef(root: Path, rem: str) -> dict:
 
 
 def _hedef_ipucu() -> str:
-    return ("hedefi sen değiştirdiysen kendi terminalinde `./bellek senkron hedef --sabitle` çalıştır "
+    return ("hedefi sen değiştirdiysen kendi terminalinde `./bellek sync hedef --sabitle` çalıştır "
             "(ajan oturumundan çalışmaz)")
 
 
@@ -136,7 +136,7 @@ def hedef_denetimi(root: Path, rem: str, now: str) -> dict:
 
 
 def hedef_sabitle(root: Path, rem: str, now: str) -> dict:
-    """`bellek senkron hedef --sabitle` (yalnız insan): şimdiki hedefi sabitler. Yönlendirme varsa reddeder."""
+    """`bellek sync hedef --sabitle` (yalnız insan): şimdiki hedefi sabitler. Yönlendirme varsa reddeder."""
     e = etkin_hedef(root, rem)
     if e["yonlendiren"]:
         raise SyncError(f"kasa deposunda gönderimi yönlendirebilen git ayarı var ({', '.join(e['yonlendiren'][:3])}); "

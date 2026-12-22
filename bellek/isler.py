@@ -73,6 +73,7 @@ BEKLIYOR, SURESI_DOLDU = "bekliyor", "suresi_doldu"
 BELLEK_GUVENLI = (
     ("--version",), ("status",), ("doctor",), ("gizlilik",), ("sync",), ("sync", "--kontrol"),
     ("cihaz",), ("cihaz", "durum"), ("cihaz", "liste"), ("is", "liste"), ("guncelleme", "durum"),
+    ("update", "durum"),  # `guncelleme durum` ile aynı; öteki alt işlemler iki yazımda da listede yok
 )
 
 ID_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-\d{4}-[a-z0-9][a-z0-9._-]{0,80}$")

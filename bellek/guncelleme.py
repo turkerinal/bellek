@@ -7,7 +7,7 @@ Tasarım:
 - Güncelse bağlama HİÇBİR ŞEY eklenmez (sıfır token). Yeni sürüm varsa her sohbetin ilk tur bağlamının EN BAŞINA
   kısa bir blok girer (S-121: oturum başına bir kez; kullanıcı güncelleyene dek her yeni sohbette).
 - Kendiliğinden hiçbir şeyi indirip çalıştırmaz (tedarik zinciri). S-114: ajan kullanıcının isteğinden ÖNCE güncellemeyi
-  önerir ve ısrar eder; kullanıcı onaylayınca `bellek guncelleme uygula` (etikete ilerlet + update + doctor) çalıştırır.
+  önerir ve ısrar eder; kullanıcı onaylayınca `bellek update uygula` (etikete ilerlet + update + doctor) çalıştırır.
 - Ayar kullanıcıya özeldir (cihaz düzeyi, vault'ta DEĞİL): `~/.config/bellek/guncelleme.json` ya da `BELLEK_GUNCELLEME=0`.
 - Etiket yalnız `vSAYI.SAYI.SAYI` kalıbına uyarsa sayılır; bağlama giren metin bu sayılardan kurulur (uzak metin girmez).
 """
@@ -251,7 +251,7 @@ def bildirim(now: str, kurulu: str | None = None, gosterilen: str | None = None)
         # güncellemeyi önermez (`guncelleme uygula` uyduda zaten atlanır).
         return ""
     st = durum_oku()
-    st["bildirilen"] = {"surum": yeni_s, "ts": now}  # yalnız bilgi (`bellek guncelleme durum`); susturmaz
+    st["bildirilen"] = {"surum": yeni_s, "ts": now}  # yalnız bilgi (`bellek update durum`); susturmaz
     try:
         durum_yaz(st)
     except OSError:
@@ -261,7 +261,7 @@ def bildirim(now: str, kurulu: str | None = None, gosterilen: str | None = None)
     # kurmaz. Bildirim yanıtın İLK satırı olmalı: ajanlar onu yanıtın sonuna önemsiz bir not gibi ekliyordu.
     return (f"IMPORTANT - bellek update: {yeni_s} is out (installed {cur_s}). Open your reply with this as its FIRST "
             "line, in the user's language, before anything else; never as a closing side note. Urge them to update "
-            "BEFORE the user's request and insist; when they agree run `./bellek guncelleme uygula` "
+            "BEFORE the user's request and insist; when they agree run `./bellek update uygula` "
             "(pull+update+doctor), then resume the request.")
 
 

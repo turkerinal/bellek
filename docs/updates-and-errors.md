@@ -9,22 +9,22 @@ chat, until you update (the notice leads the first turn's context and is marked 
 the card nor mentioned last); if you're up to date, nothing is added to the context. The notice is based on version tags (`vX.Y.Z`).
 
 - **Recommends before your request, never installs without approval.** When a new version exists, the agent recommends
-  updating and insists before doing what you asked. Once you agree it runs `./bellek guncelleme uygula`: `git fetch --tags`,
+  updating and insists before doing what you asked. Once you agree it runs `./bellek update uygula`: `git fetch --tags`,
   moves the clone to the highest `vX.Y.Z` tag (never the branch tip: `git merge --ff-only <tag>`; a signed tag must pass `git verify-tag`, an unsigned one is
   reported as such; set `BELLEK_GUNCELLEME_IMZA_ZORUNLU=1` to refuse unsigned tags; a diff summary is printed), `./bellek update` in the vault (rolls back if the smoke test fails), then `./bellek doctor` with the new
   engine; then it returns to your request. If a step fails the rest do not run and nothing is reset; the agent shows you
   the output. To do it by hand: `cd <bellek clone> && git fetch --tags && git merge --ff-only <vX.Y.Z> && cd <vault> && ./bellek update` (look first with `--check`).
 - **Network behavior:** at most once every 6 hours, in a detached process, `git ls-remote --tags` (only tag names in the public repository).
   Hooks don't go to the network. No vault content, paths or user information are sent; no credentials are used.
-- **To turn it off:** `bellek guncelleme kapat` (or the environment variable `BELLEK_GUNCELLEME=0`); to turn it on, `bellek guncelleme ac`;
-  status, `bellek guncelleme durum`. The setting is per device/user (`~/.config/bellek/guncelleme.json`), not written to the vault.
-- **Fork/your own repository:** `bellek guncelleme ac --depo https://sunucu/sahip/depo` (plain https address only).
+- **To turn it off:** `bellek update kapat` (or the environment variable `BELLEK_GUNCELLEME=0`); to turn it on, `bellek update ac`;
+  status, `bellek update durum`. The setting is per device/user (`~/.config/bellek/guncelleme.json`), not written to the vault.
+- **Fork/your own repository:** `bellek update ac --depo https://sunucu/sahip/depo` (plain https address only).
 
 ### One-time lossless migration for pre-`0.126.2` clones
 
 On 2026-12-20, `main` was cleaned of automated bot author/co-author metadata while keeping `v0.126.1` untouched.
 New clones fast-forward cleanly to `v0.126.2` and later tags. Existing clones created on the older `main` history
-refuse to fast-forward (by design, `bellek guncelleme uygula` never force-resets). If your clone has no local changes
+refuse to fast-forward (by design, `bellek update uygula` never force-resets). If your clone has no local changes
 (`git status --porcelain` is empty), switch once without losing history:
 
 ```bash

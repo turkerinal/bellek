@@ -148,7 +148,7 @@ def onay_metni(sahip: str, depo: str, *, otomatik: bool = True) -> str:
     """Onay sorusunun metni: NE gönderilecek, depo PRIVATE mı, otomatik senkron açılacak mı."""
     tail = ("\n\nOtomatik senkron AÇILACAK: bundan sonra her oturum başında/sonunda vault bu depoya\n"
             "kendiliğinden eşitlenir (gönderim dahil). Bu ayar policy.json'dadır ve depoyla birlikte\n"
-            "öteki cihazlara gider; kapatmak için `bellek senkron otomatik --kapat`."
+            "öteki cihazlara gider; kapatmak için `bellek sync otomatik --kapat`."
             if otomatik else "")
     return (f"bellek, hafıza vault'unu GitHub'a yedeklemek istiyor:\n\n"
             f"Depo: {sahip}/{depo}\n"

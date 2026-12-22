@@ -95,6 +95,10 @@ def _katalog_oto_tazele(root: Path) -> str:
 def cmd_update(args) -> int:
     from ..hosts import install
     from .. import vcs
+    from .sync import alt_islem, cmd_guncelleme
+    rc = alt_islem(args, "update", cmd_guncelleme, ("source", "check"), {"depo": "ac"})
+    if rc is not None:
+        return rc
     root = ctx.find_vault(args.vault)
     if not args.check:
         # Çok cihazlı kasa (P3): motoru yalnız yönetici günceller; uydu yeni motoru senkronla alır (.bellek/motor

@@ -595,7 +595,7 @@ def degerlendir(script: str, cwd: str, vault: Path | None, hedefler: list[str] |
         if m:
             sub = m.group(2)
             if sub in _VAULT_GIT_YASAK:
-                k.yasak = "vault deposu buradan gönderilmez; `bellek senkron` yolundan gider"
+                k.yasak = "vault deposu buradan gönderilmez; `bellek sync` yolundan gider"
             d = en_yuksek(*(y for a, y in (_vault_git_duzeyi(w, Path(vault), _d or cwd) for w, _d in git_cagri) if a == sub)) \
                 if any(sub in w for w, _d in git_cagri) else PIN
             k.ekle(d, f"vault deposunda `git {sub}`" + (" (geçmişe ya da izin/kanca dosyasına dokunabilir)" if d == PIN else ""))
@@ -606,7 +606,7 @@ def degerlendir(script: str, cwd: str, vault: Path | None, hedefler: list[str] |
             rel = t
         if rel.replace("\\", "/").endswith(".git/bellek-senkron-hedef.json"):
             k.yasak = ("kasanın gönderim hedefi elle değiştirilmez; kullanıcı kendi terminalinden "
-                       "`bellek senkron hedef --sabitle` çalıştırır")
+                       "`bellek sync hedef --sabitle` çalıştırır")
         elif _GEVSETME.search(rel):
             k.ekle(PIN, f"bellek'in izin/kanca/motor dosyası değişiyor: {rel}")
         else:

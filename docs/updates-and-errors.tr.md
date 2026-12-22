@@ -9,21 +9,21 @@ söyler (bildirim ilk turun bağlamının başında ve ÖNEMLİ işaretiyle geli
 güncelse bağlama hiçbir şey eklenmez. Bildirim sürüm etiketlerine (`vX.Y.Z`) dayanır.
 
 - **İsteğinden önce önerir, onaysız kurmaz.** Yeni sürüm varsa ajan isteğini yerine getirmeden önce güncellemeyi önerir
-  ve ısrar eder. Onay verirsen `./bellek guncelleme uygula` çalıştırır: klonda `git fetch --tags`, en yüksek `vX.Y.Z` etiketine ilerletme (dalın ucuna asla: `git merge --ff-only <etiket>`; imzalı etiket `git verify-tag` geçmeli, imzasız etiket öyle bildirilir, `BELLEK_GUNCELLEME_IMZA_ZORUNLU=1` imzasızı reddeder; fark özeti yazdırılır), vault'ta
+  ve ısrar eder. Onay verirsen `./bellek update uygula` çalıştırır: klonda `git fetch --tags`, en yüksek `vX.Y.Z` etiketine ilerletme (dalın ucuna asla: `git merge --ff-only <etiket>`; imzalı etiket `git verify-tag` geçmeli, imzasız etiket öyle bildirilir, `BELLEK_GUNCELLEME_IMZA_ZORUNLU=1` imzasızı reddeder; fark özeti yazdırılır), vault'ta
   `./bellek update` (duman testi başarısızsa geri alır), ardından yeni motorla `./bellek doctor`; sonra isteğine döner.
   Bir adım başarısız olursa sonrakiler koşmaz, hiçbir şey sıfırlanmaz; ajan çıktıyı sana gösterir. Elle yapmak istersen:
   `cd <bellek klonu> && git fetch --tags && git merge --ff-only <vX.Y.Z> && cd <vault> && ./bellek update` (`--check` ile önce bakabilirsin).
 - **Ağ davranışı:** en çok 6 saatte bir, ayrık bir süreçte `git ls-remote --tags` (yalnız genel depodaki etiket adları).
   Kancalar ağa çıkmaz. Vault içeriği, yol ya da kullanıcı bilgisi gönderilmez; kimlik bilgisi kullanılmaz.
-- **Kapatmak:** `bellek guncelleme kapat` (ya da ortam değişkeni `BELLEK_GUNCELLEME=0`); açmak `bellek guncelleme ac`;
-  durum `bellek guncelleme durum`. Ayar cihaza/kullanıcıya özeldir (`~/.config/bellek/guncelleme.json`), vault'a yazılmaz.
-- **Fork/kendi depon:** `bellek guncelleme ac --depo https://sunucu/sahip/depo` (yalnız düz https adresi).
+- **Kapatmak:** `bellek update kapat` (ya da ortam değişkeni `BELLEK_GUNCELLEME=0`); açmak `bellek update ac`;
+  durum `bellek update durum`. Ayar cihaza/kullanıcıya özeldir (`~/.config/bellek/guncelleme.json`), vault'a yazılmaz.
+- **Fork/kendi depon:** `bellek update ac --depo https://sunucu/sahip/depo` (yalnız düz https adresi).
 
 ### `0.126.2` öncesi klonlar için tek seferlik kayıpsız geçiş
 
 2026-12-20'de `main` dalındaki otomatik bot yazar/ortak-yazar kayıtları temizlendi, `v0.126.1` etiketi ise taşınmadan
 korundu. Yeni klonlar `v0.126.2` ve sonraki etiketlere kendiliğinden ileri sarar. Eski `main` geçmişinden açılmış
-klonlar tasarımları gereği otomatik zorla sıfırlama yapmaz (`bellek guncelleme uygula` ayrışmış klonda durur).
+klonlar tasarımları gereği otomatik zorla sıfırlama yapmaz (`bellek update uygula` ayrışmış klonda durur).
 Klonunuz temizse (`git status --porcelain` boşsa), yerel yedek dal bırakarak tek seferlik geçebilirsiniz:
 
 ```bash

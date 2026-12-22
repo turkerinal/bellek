@@ -20,6 +20,9 @@ bellek prefs --short-ids off                                 # [@xxxx] kısa kim
 bellek prefs --dikkat off                                    # karttaki bekleyen dikkat satırını kapat (varsayılan açık)
 bellek prefs --reply-language Turkish                        # yanıt dilini kartın ilk satırına koy (`off` kaldırır)
 bellek update --check && bellek update                       # gömülü motoru yenile (başarısızsa geri alır)
+bellek update durum                                          # sürüm bildirimi: durum | kontrol | ac | kapat | uygula
+bellek sync                                                  # şimdi senkronla: getir, birleştir, indeksle, gönder
+bellek sync durum                                            # senkron ayarı: durum | otomatik | hedef
 bellek rollback
 bellek doctor && bellek status
 bellek istatistik --gun 7 --donem gun                        # yerel anonim model/efor/token/kota özeti
@@ -35,7 +38,10 @@ bellek backup && bellek canary <arşiv>                       # yedek + aç/doğ
   iç hatalar yaşından bağımsız sayılır. Açık arıza ya da kritik senkron sorunu kırmızı, senkron uyarısı ya da eşik üstü
   bayatlık sarı, diğer durumlar yeşildir. Bildirim için `bellek status --json` çıktısından yalnız `pano` nesnesini alın
   (ölçüm yoksa `bayat_oran` ve `oneriler` `null` olur; üst düzey `senkron` hedef ve hata metni içerebilir).
+- **`sync` ve `update`:** tek başına kasayı senkronlar ve motoru yeniler; bir işlem adıyla ayarları gösterir ya da
+  değiştirir. Eski yazımlar `bellek senkron durum|otomatik|hedef` ve
+  `bellek guncelleme durum|kontrol|ac|kapat|uygula` çalışmaya devam eder ve aynı onayları ister.
 - **Güncelleme ve hatalar:** oturum başında yeni imzalı `vX.Y.Z` etiketi varsa ajan güncellemeyi önerir ve yalnız
-  onayınızla `./bellek guncelleme uygula` çalıştırır (kapatmak: `bellek guncelleme kapat`). İç hatalar yerelde kaydedilir;
+  onayınızla `./bellek update uygula` çalıştırır (kapatmak: `bellek update kapat`). İç hatalar yerelde kaydedilir;
   `bellek hata bildir <id>` kişisel bilgisiz bir issue taslağı basar. Ayrıntı:
   [docs/updates-and-errors.tr.md](updates-and-errors.tr.md).

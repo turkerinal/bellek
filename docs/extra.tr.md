@@ -20,7 +20,7 @@ Bütün komutlar `--vault <dir>` ve `--json` kabul eder.
 | Komut | Ne yapar |
 | --- | --- |
 | `bellek extra guncelle` | Katalog deposunu klonlar/günceller, katalogu doğrular ve `<vault>/.bellek/extra/katalog.json` dosyasına yazar. Ağa çıkan tek komut grubu budur. |
-| `bellek extra liste` | Paketleri `ad (sürüm) — özet` biçiminde listeler. Özet, `LANG` `tr` ile başlıyorsa Türkçe, değilse İngilizce (hangisi varsa ona düşer). `liste`, `ara` ve `goster` katalog notu yoksa ya da 1 saatten eskiyse kataloğu kendiliğinden tazeler (0.95.0): bayat önbellek eski sürümü göstermez; ağ yoksa önbellekten çalışır ve bunu stderr'e yazar. Kurulum ve `bellek update`/`guncelleme uygula` da katalogu çeker. `BELLEK_EXTRA=0` hepsini kapatır. |
+| `bellek extra liste` | Paketleri `ad (sürüm) — özet` biçiminde listeler. Özet, `LANG` `tr` ile başlıyorsa Türkçe, değilse İngilizce (hangisi varsa ona düşer). `liste`, `ara` ve `goster` katalog notu yoksa ya da 1 saatten eskiyse kataloğu kendiliğinden tazeler (0.95.0): bayat önbellek eski sürümü göstermez; ağ yoksa önbellekten çalışır ve bunu stderr'e yazar. Kurulum ve `bellek update`/`update uygula` da katalogu çeker. `BELLEK_EXTRA=0` hepsini kapatır. |
 | `bellek extra otomatik` | Yüklü paketleri kendiliğinden günceller (0.96.0, varsayılan açık): `kur` ile kurulan paket, katalogda daha yüksek kararlı `X.Y.Z` çıkınca güncellenir; dosyalar yedeklenir, doğrulanır, hatada geri alınır; paketten çalışan kullanıcı servisi yeniden başlatılıp doğrulanır. Geliştirme kopyalarına (`.git`) dokunulmaz. bellek-servis zamanlayıcısı çalıştırır; `guncelleme.json`da `"extra_otomatik": false` ya da `BELLEK_EXTRA=0` kapatır. OpenChamber eklentileri için OpenChamber yeniden başlatması gerekir; bu adım sizde kalır. |
 | `bellek extra ara <sözcük...>` | Ad, tetik sözcükleri, özetler ve açıklamalarda arar (Türkçe katlamalı, büyük/küçük harf duyarsız). Eşleşmeleri `liste` gibi basar; eşleşmemek hata değildir. |
 | `bellek extra goster <ad>` | Ayrıntıların tamamını gösterir: özet, açıklama, gerekenler, kurulum dosyası ve kaynak depo. |
@@ -57,9 +57,9 @@ Kurallar:
 - Yalnız onay/devam mesajlarında ("tamam", "ok, go on") ipucu verilmez.
 - Katalog okunurken her hata yutulur (fail-open); tur asla yavaşlamaz ya da engellenmez.
 
-Katalog notu, mevcut arka plan güncelleme kontrolüyle (`bellek guncelleme kontrol`, ayrık süreç) **günde en
+Katalog notu, mevcut arka plan güncelleme kontrolüyle (`bellek update kontrol`, ayrık süreç) **günde en
 çok bir kez** tazelenir. Aynı kapatma yolları burada da geçerlidir: güncelleme kontrolünü kapatmak
-(`bellek guncelleme kapat` ya da `BELLEK_GUNCELLEME=0`) veya `BELLEK_EXTRA=0`. Böylece taze kurulumda not
+(`bellek update kapat` ya da `BELLEK_GUNCELLEME=0`) veya `BELLEK_EXTRA=0`. Böylece taze kurulumda not
 bir gün içinde kendiliğinden oluşur, terminal açmak gerekmez — kancalar yine ağa hiç çıkmaz.
 
 ## Gizlilik

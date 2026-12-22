@@ -53,9 +53,29 @@ def cmd_git(args) -> int:
     return 0
 
 
+def alt_islem(args, komut: str, islem, calistirma: tuple[str, ...], ayar: dict[str, str]) -> int | None:
+    """`sync`/`update` alt işlemini eski adının işleyicisine verir (onaylar oradadır). None: çıplak komut, çağıran sürer.
+
+    Alt işlem ile çalıştırma seçeneği karışırsa ya da ayar seçeneği alt işlemsiz verilirse kullanım hatasıdır:
+    `sync --ac` sessizce senkron, `update --depo X` sessizce güncelleme başlatmasın."""
+    op = getattr(args, "op", None)
+    yanlis = [a for a in (calistirma if op else ayar) if getattr(args, a, None) not in (None, False)]
+    if yanlis:
+        ad = "--" + yanlis[0].replace("_", "-").replace("source", "from")
+        print(f"bellek {komut}: {ad} " + (f"`{komut} {op}` ile kullanılmaz" if op else
+              f"yalnız alt işlemle kullanılır: `bellek {komut} {ayar[yanlis[0]]} {ad}`"), file=sys.stderr)
+        return 2
+    return islem(args) if op else None
+
+
 def cmd_sync(args) -> int:
     """Çok cihazlı senkron (S-59). Gönderim YALNIZ etkileşimli terminalde; onaylıysa otomatik modda (S-61)."""
     from .. import senkron
+    rc = alt_islem(args, "sync", cmd_senkron,
+                   ("kontrol", "no_push", "otomatik", "gecikme", "zamanli", "zamanlayici", "aralik"),
+                   {"ac": "otomatik", "kapat": "otomatik", "sabitle": "hedef"})
+    if rc is not None:
+        return rc
     root = ctx.find_vault(args.vault)
     human = ctx._interactive_human()
     if getattr(args, "aralik", None) is not None and getattr(args, "zamanlayici", None) != "kur":
@@ -269,18 +289,18 @@ def cmd_github(args) -> int:
 
 
 def cmd_guncelleme(args) -> int:
-    """`bellek guncelleme durum|kontrol|ac|kapat` (S-71): yeni sürüm bildirimi. Cihaz düzeyi ayar; vault'a yazmaz."""
+    """`bellek update durum|kontrol|ac|kapat|uygula`, eski adı `guncelleme` (S-71): yeni sürüm bildirimi. Cihaz düzeyi ayar; vault'a yazmaz."""
     from .. import guncelleme
     now = ctx.utcnow()
     if args.op == "kapat":
         a = guncelleme.ayar_yaz(kontrol=False)
-        ctx._out(args, a, "güncelleme kontrolü KAPATILDI (bu kullanıcı için; `bellek guncelleme ac` ile açılır)")
+        ctx._out(args, a, "güncelleme kontrolü KAPATILDI (bu kullanıcı için; `bellek update ac` ile açılır)")
         return 0
     if args.op == "ac" or args.depo:
         try:
             a = guncelleme.ayar_yaz(kontrol=True if args.op == "ac" else None, depo=args.depo)
         except ValueError as e:
-            print(f"bellek guncelleme: {e}", file=sys.stderr)
+            print(f"bellek update: {e}", file=sys.stderr)
             return 1
         ctx._out(args, a, f"güncelleme kontrolü AÇIK · depo {a['depo']}")
         return 0
@@ -316,12 +336,12 @@ def _senkron_hedef(args, root: Path, now: str) -> int:
     (otonom mod dahil ajan oturumundan reddedilir, onay sorusu da sorulmaz)."""
     from .. import senkron, vcs as _vcs
     if not _vcs.is_repo(root) or not senkron.list_remotes(root):
-        print("bellek senkron hedef: uzak depo yok; önce `bellek github kur`", file=sys.stderr)
+        print("bellek sync hedef: uzak depo yok; önce `bellek github kur`", file=sys.stderr)
         return 1
     try:
         rem = senkron.resolve_remote(root, args.remote or senkron.otomatik_ayar(root)["uzak"])
     except senkron.SyncError as e:
-        print(f"bellek senkron hedef: {e}", file=sys.stderr)
+        print(f"bellek sync hedef: {e}", file=sys.stderr)
         return 1
     if not args.sabitle:
         sabit = senkron.hedef_oku(root)
@@ -330,24 +350,24 @@ def _senkron_hedef(args, root: Path, now: str) -> int:
         sab = ("bozuk (gönderim durur)" if sabit and sabit.get("bozuk") else
                sabit["slug"] if sabit else "yok (ilk gönderimde sabitlenir)")
         uy = "" if not sabit or sabit.get("bozuk") or e["yerel"] or sabit["slug"] == e["slug"] else \
-            "\nUYARI: şimdiki hedef sabitten farklı; gönderim durur. Değişikliği sen yaptıysan: ./bellek senkron hedef --sabitle"
+            "\nUYARI: şimdiki hedef sabitten farklı; gönderim durur. Değişikliği sen yaptıysan: ./bellek sync hedef --sabitle"
         ctx._out(args, d, f"sabit hedef: {sab}\nşimdiki hedef ({rem}): {e['slug'] or ('yerel' if e['yerel'] else '?')}{uy}")
         return 0
     if not ctx._interactive_human():
-        print("bellek senkron hedef --sabitle: yalnız kullanıcının kendi terminalinden çalışır; ajan oturumundan "
-              "(otonom mod dahil) reddedildi. Kendi terminalinde: ./bellek senkron hedef --sabitle", file=sys.stderr)
+        print("bellek sync hedef --sabitle: yalnız kullanıcının kendi terminalinden çalışır; ajan oturumundan "
+              "(otonom mod dahil) reddedildi. Kendi terminalinde: ./bellek sync hedef --sabitle", file=sys.stderr)
         return 1
     try:
         res = senkron.hedef_sabitle(root, rem, now)
     except senkron.SyncError as e:
-        print(f"bellek senkron hedef: {e}", file=sys.stderr)
+        print(f"bellek sync hedef: {e}", file=sys.stderr)
         return 1
     ctx._out(args, res, f"gönderim hedefi sabitlendi: {res['sabit']['slug']} (kasa yalnız bu depoya gönderilir)")
     return 0
 
 
 def cmd_senkron(args) -> int:
-    """`bellek senkron otomatik|durum`: otomatik senkron onayı (S-61). Kapatmak onaysızdır (güvenli)."""
+    """`bellek sync durum|otomatik|hedef`, eski adı `senkron`: otomatik senkron onayı (S-61). Kapatmak onaysızdır (güvenli)."""
     from .. import onay, senkron
     root = ctx.find_vault(args.vault)
     now = ctx.utcnow()
@@ -360,31 +380,31 @@ def cmd_senkron(args) -> int:
     if args.kapat:
         ayar = senkron.otomatik_ayar(root)
         if not ayar["otomatik"]:
-            print("bellek senkron: otomatik senkron zaten kapalı")
+            print("bellek sync: otomatik senkron zaten kapalı")
             return 0
         res = senkron.kapat(root, now, "kullanıcı kapattı")
         ctx._out(args, {**res, "uzak": ayar["uzak"]},
-             "bellek senkron: otomatik senkron KAPATILDI (kanca artık sync başlatmaz; elle `bellek sync` çalışır)")
+             "bellek sync: otomatik senkron KAPATILDI (kanca artık sync başlatmaz; elle `bellek sync` çalışır)")
         return 0
     if not args.ac:
-        print("bellek senkron otomatik: `--ac` (insan onayıyla aç) ya da `--kapat`", file=sys.stderr)
+        print("bellek sync otomatik: `--ac` (insan onayıyla aç) ya da `--kapat`", file=sys.stderr)
         return 2
     if not senkron.list_remotes(root):
-        print("bellek senkron otomatik --ac: uzak depo yok; önce `bellek github kur`", file=sys.stderr)
+        print("bellek sync otomatik --ac: uzak depo yok; önce `bellek github kur`", file=sys.stderr)
         return 1
     if senkron.otomatik_etkin(root):
-        print("bellek senkron: otomatik senkron zaten açık")
+        print("bellek sync: otomatik senkron zaten açık")
         return 0
     istek = {"eylem": "senkron", "remote": args.remote or senkron.otomatik_ayar(root)["uzak"],
              "baslik": "bellek — otomatik senkron onayı"}
     istek["metin"] = _onay_metin(istek)
     if not _onay_al(root, now, istek):
-        print("bellek senkron otomatik: onaylanmadı", file=sys.stderr)
+        print("bellek sync otomatik: onaylanmadı", file=sys.stderr)
         return 1
     try:
         res = onay.perform(root, now, istek)
     except Exception as e:  # noqa: BLE001 — ileti kullanıcıya
-        print(f"bellek senkron otomatik: {e}", file=sys.stderr)
+        print(f"bellek sync otomatik: {e}", file=sys.stderr)
         return 1
     ctx._out(args, res, f"otomatik senkron açık · uzak {res['uzak']} (policy.json; depoyla birlikte gider)")
     return 0

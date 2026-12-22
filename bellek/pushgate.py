@@ -3,7 +3,7 @@ uzak GitHub'da açık (public) ya da görünürlüğü BİLİNMİYORSA gönderil
 sır bulunursa gönderim reddedilir (karar insanındır: kendi terminalinde gönderir ya da sırrı temizler).
 
 - Vault'un kendi gönderimi burada ele alınmaz: vault deposuna `git push` kabuk kapısında zaten RET'tir
-  (gönderim `bellek senkron` yolundan, kendi gizlilik kapısıyla yapılır).
+  (gönderim `bellek sync` yolundan, kendi gizlilik kapısıyla yapılır).
 - Görünürlük: yerel yol / `file://` uzak açık değildir (taranmaz). GitHub uzağı için yalnız
   `gh repo view --json visibility` kısa zaman aşımıyla sorulur; yanıt yoksa, `gh` yoksa ya da GitHub dışı bir
   uzaksa görünürlük "bilinmiyor" sayılır ve TARANIR (kapalı hata: şüphede tara). Yalnız PRIVATE atlanır.

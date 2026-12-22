@@ -629,7 +629,7 @@ def _senkron(root: Path, now: str, report: dict) -> None:
     gz = sy.get("gizlilik") or {}
     if gz and gz.get("private") is False:
         report["errors"].append(f"uzak depo PUBLIC: {gz.get('slug')} — gönderim durduruldu, otomatik senkron "
-                                "kapatıldı; depoyu private yap, sonra `bellek senkron otomatik --ac`")
+                                "kapatıldı; depoyu private yap, sonra `bellek sync otomatik --ac`")
     kr = sy.get("kritik")
     for w in sy.get("uyarilar") or []:
         # Kritik senkron hatası (yedek saatlerce geride) UYARI değil HATA: sessiz bozulma yok.

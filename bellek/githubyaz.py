@@ -6,7 +6,7 @@ Düzey `duzey` tablosundan gelir. Bu modül onay metnindeki hedefin ve içeriği
   aynı sayılır.
 - `gh`: etkin depo (`-R` her biçimi, `GH_REPO`, `gh repo set-default`, uzaklar) hesaplanır, onayda GÖSTERİLEN depo alt
   sürece `GH_REPO` ile verilir. Argümandaki dosyaların özeti alınır; onaydan sonra değişmişse komut çalışmaz.
-- Vault deposuna gönderim yoktur (`bellek senkron`); gönderim kapısının gizlilik taraması (`pushgate`) aynen uygulanır;
+- Vault deposuna gönderim yoktur (`bellek sync`); gönderim kapısının gizlilik taraması (`pushgate`) aynen uygulanır;
   sır dosyası ya da vault içindeki dosya `gh` argümanı olamaz.
 Program yalnız PATH'teki `gh`/`git`tir, kabuksuz çalışır; git'in genel seçeneklerinden yalnız `-C <dizin>` kabul edilir.
 """
@@ -173,7 +173,7 @@ def push_hazirla(args: list[str], cwd: str, vault: Path | None) -> dict:
     if not top:
         raise GithubYazError("bu klasör bir git deposu değil")
     if pushgate._in_vault(Path(top), vault):
-        raise GithubYazError("vault deposu buradan gönderilmez; vault `bellek senkron` yolundan gider")
+        raise GithubYazError("vault deposu buradan gönderilmez; vault `bellek sync` yolundan gider")
     depo_op = [v for ad, v in ops if ad == "--repo" and v]
     if len(konum) < 2 or depo_op:
         raise GithubYazError("onaya bağlanabilmesi için uzağı ve gönderilecek adları açık yaz: "

@@ -20,6 +20,9 @@ bellek prefs --short-ids off                                 # toggle [@xxxx] sh
 bellek prefs --dikkat off                                    # toggle pending-attention line on card (on by default)
 bellek prefs --reply-language Turkish                        # set reply language on card's first line (`off` clears)
 bellek update --check && bellek update                       # refresh embedded engine (rolls back on failure)
+bellek update durum                                          # version notice: durum | kontrol | ac | kapat | uygula
+bellek sync                                                  # sync now: fetch, merge, index, push
+bellek sync durum                                            # sync settings: durum | otomatik | hedef
 bellek rollback
 bellek doctor && bellek status
 bellek istatistik --gun 7 --donem gun                        # local anonymous model/effort/token/quota summary
@@ -36,7 +39,10 @@ bellek backup && bellek canary <archive>                     # backup + unpack/v
   stale ratio above threshold turn it yellow, otherwise green. For notifications, read only `pano` from
   `bellek status --json` (missing readings are `null` in `bayat_oran` and `oneriler`; top-level `senkron` may contain
   destinations and error text).
+- **`sync` and `update`:** on their own they sync the vault and refresh the engine; with an action they show or change
+  the settings. The older spellings `bellek senkron durum|otomatik|hedef` and
+  `bellek guncelleme durum|kontrol|ac|kapat|uygula` still work and ask for the same approvals.
 - **Updates and errors:** at session start, the agent recommends updating when a newer signed `vX.Y.Z` tag exists and
-  runs `./bellek guncelleme uygula` only with your approval (turn off with `bellek guncelleme kapat`). Internal errors
+  runs `./bellek update uygula` only with your approval (turn off with `bellek update kapat`). Internal errors
   are logged locally; `bellek hata bildir <id>` prints a personal-data-free issue draft. Details:
   [docs/updates-and-errors.md](updates-and-errors.md).

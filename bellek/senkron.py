@@ -412,7 +412,7 @@ def run(root: Path, now: str, *, kontrol: bool = False, push: bool = False, remo
 
 
 PUSH_ENGEL = ("bu çağrıda gönderim yok: otomatik senkron kapalı (açıkça kapatılmış) ya da `--no-push`; "
-              "açmak için `bellek senkron otomatik --ac`, tek seferlik için terminalde `bellek sync`")
+              "açmak için `bellek sync otomatik --ac`, tek seferlik için terminalde `bellek sync`")
 
 
 def _gonder(root: Path, res: dict, rem: str, url: str | None, now: str, hedef: str) -> bool:
@@ -1199,7 +1199,7 @@ def run_auto(root: Path, now: str, remote: str | None = None) -> dict:
 def _run_auto(root: Path, now: str, remote: str | None = None) -> dict:
     ayar = otomatik_ayar(root)
     if not ayar["otomatik"]:
-        raise SyncError("otomatik senkron açık değil: `bellek github kur` ya da `bellek senkron otomatik --ac` "
+        raise SyncError("otomatik senkron açık değil: `bellek github kur` ya da `bellek sync otomatik --ac` "
                         "(insan onayı gerekir)")
     rem = resolve_remote(root, remote or ayar["uzak"])
     gz = gizlilik_karari(root, remote_url(root, rem), now)

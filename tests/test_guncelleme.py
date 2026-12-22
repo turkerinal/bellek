@@ -139,7 +139,7 @@ class Bildirim(Iso):
         self.assertIn("user's language", t1)
         self.assertIn("BEFORE the user's request", t1)         # S-114: istekten önce öner, ısrar et
         self.assertIn("insist", t1)
-        self.assertIn("`./bellek guncelleme uygula`", t1)
+        self.assertIn("`./bellek update uygula`", t1)
         self.assertIn("when they agree", t1)                   # onay şartı kalır
         self.assertIn("resume the request", t1)
 

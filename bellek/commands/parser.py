@@ -21,14 +21,18 @@ KOMUT_GRUPLARI: tuple[tuple[str, bool, tuple[str, ...]], ...] = (
     ("Günlük", True, ("recall", "write", "show", "task", "card", "status", "doctor")),
     ("Kayıt bakımı", False, ("dispute", "archive", "restore", "unut", "konu", "karar", "ders", "hata", "recap",
                              "prefs", "projects")),
-    ("Kurulum ve güncelleme", False, ("setup", "update", "guncelleme", "rollback", "install", "init")),
-    ("Senkron, yedek ve cihazlar", False, ("sync", "senkron", "github", "git", "backup", "canary", "cihaz", "is")),
+    ("Kurulum ve güncelleme", False, ("setup", "update", "rollback", "install", "init")),
+    ("Senkron, yedek ve cihazlar", False, ("sync", "github", "git", "backup", "canary", "cihaz", "is")),
     ("Ajanlar ve otomasyon", False, ("devret", "zamanla", "gece", "otonom", "iste", "uzak-onay", "yetki",
                                       "istatistik")),
     ("Ekler ve entegrasyonlar", False, ("extra", "openchamber", "ortak", "vektor")),
     ("İç araçlar (kancalar ve gece turu çağırır)", False, ("night", "proposals", "index", "skill", "commit",
                                                            "gate", "gizlilik")),
+    ("Eski adlar (çalışır; yerine sync, update)", False, ("senkron", "guncelleme")),
 )
+# Ana komutun ve eski adının ortak alt işlemleri: `sync X` = `senkron X`, `update X` = `guncelleme X`.
+_SENKRON_OP = ("durum", "otomatik", "hedef")
+_SURUM_OP = ("durum", "kontrol", "ac", "kapat", "uygula")
 _KOMUT_YARDIM: dict[str, str] = {}  # build_parser doldurur: komut → tek satır açıklama
 
 
@@ -334,7 +338,10 @@ def _installation(p) -> None:
     s.add_argument("--sorusuz", action="store_true", help="terminalde bile sihirbazı açma; bayraklarla/varsayılanlarla kur")
     s.add_argument("--otonom", choices=("dugme", "pin", "kapali"), help="onay soran işleri sormadan yap; dugme: tek dokunuşluk "
                    "işler (yeni kasada varsayılan; eski `pin` de bunu açar, PIN düzeyi her zaman sorulur), kapali: her onay sorulur")
-    s = p("update", update.cmd_update, "gömülü motoru kaynaktan yenile (duman testi başarısızsa geri alır)")
+    s = p("update", update.cmd_update, "gömülü motoru kaynaktan yenile (duman testi başarısızsa geri alır); "
+          "sürüm bildirimi: durum | kontrol | ac | kapat [--depo URL] | uygula (onaydan sonra pull + update + doctor)")
+    s.add_argument("op", nargs="?", choices=_SURUM_OP, help="sürüm bildirimi işlemi; verilmezse motor yenilenir")
+    _surum_secenek(s)
     s.add_argument("--from", dest="source")
     s.add_argument("--check", action="store_true")
     p("rollback", update.cmd_rollback, "önceki gömülü motora dön")
@@ -415,12 +422,26 @@ def _delegation(p) -> None:
                                                        "(varsayılan: --cwd ya da şimdiki)")
 
 
+def _surum_secenek(s) -> None:
+    s.add_argument("--depo", help="durum | ac: kontrol edilecek genel depo adresi (https://...)")
+
+
+def _senkron_secenek(s) -> None:
+    s.add_argument("--sabitle", action="store_true",
+                   help="hedef: şimdiki depoyu gönderim hedefi olarak sabitle (yalnız kendi terminalinden)")
+    s.add_argument("--ac", action="store_true", help="otomatik: otomatik senkronu AÇ (insan onayıyla)")
+    s.add_argument("--kapat", action="store_true", help="otomatik: otomatik senkronu KAPAT (onaysız; kapatmak güvenli)")
+
+
 def _sync(p) -> None:
     s = p("git", sync.cmd_git, "vault git takibi: init (başlat) | status (bekleyen + son commit'ler) | remote (uzak adres)")
     s.add_argument("op", choices=("init", "status", "remote"))
     s.add_argument("url", nargs="?", help="remote: uzak depo adresi (private olmalı)")
     s.add_argument("--name", default="origin", help="remote: uzak ad (varsayılan: origin)")
-    s = p("sync", sync.cmd_sync, "çok cihazlı senkron: getir + birleştir + indeksle; gönderim yalnız terminalden")
+    s = p("sync", sync.cmd_sync, "çok cihazlı senkron: getir + birleştir + indeksle; gönderim yalnız terminalden; "
+          "ayar: durum | otomatik --ac (insan onayı) | --kapat | hedef [--sabitle]")
+    s.add_argument("op", nargs="?", choices=_SENKRON_OP, help="senkron ayarı ve durumu; verilmezse senkron çalışır")
+    _senkron_secenek(s)
     s.add_argument("--kontrol", action="store_true", help="yalnız getir ve ne olacağını bildir (birleştirme/push yok)")
     s.add_argument("--remote", help="uzak ad (varsayılan: origin)")
     s.add_argument("--no-push", action="store_true", help="getir/birleştir, gönderme (push)")
@@ -435,15 +456,12 @@ def _sync(p) -> None:
     s.add_argument("--aralik", type=int, metavar="DK",
                    help="--zamanlayici kur ile: kaç dakikada bir (5-60, varsayılan 10); yeniden kurmak aralığı değiştirir")
     s = p("guncelleme", sync.cmd_guncelleme,
-          "yeni sürüm bildirimi: durum | kontrol | ac | kapat [--depo URL] | uygula (onaydan sonra pull + update + doctor)")
-    s.add_argument("op", nargs="?", default="durum", choices=("durum", "kontrol", "ac", "kapat", "uygula"))
-    s.add_argument("--depo", help="kontrol edilecek genel depo adresi (https://...)")
-    s = p("senkron", sync.cmd_senkron, "otomatik senkron: durum | otomatik --ac (insan onayı) | --kapat | hedef [--sabitle]")
-    s.add_argument("op", choices=("durum", "otomatik", "hedef"))
-    s.add_argument("--sabitle", action="store_true",
-                   help="hedef: şimdiki depoyu gönderim hedefi olarak sabitle (yalnız kendi terminalinden)")
-    s.add_argument("--ac", action="store_true", help="otomatik senkronu AÇ (insan onayıyla)")
-    s.add_argument("--kapat", action="store_true", help="otomatik senkronu KAPAT (onaysız; kapatmak güvenli)")
+          "`update` alt işlemlerinin eski adı: durum | kontrol | ac | kapat [--depo URL] | uygula (onaydan sonra pull + update + doctor)")
+    s.add_argument("op", nargs="?", default="durum", choices=_SURUM_OP)
+    _surum_secenek(s)
+    s = p("senkron", sync.cmd_senkron, "`sync` alt işlemlerinin eski adı: durum | otomatik --ac (insan onayı) | --kapat | hedef [--sabitle]")
+    s.add_argument("op", choices=_SENKRON_OP)
+    _senkron_secenek(s)
     s.add_argument("--remote", help="uzak ad (varsayılan: policy'deki/`origin`)")
     s = p("github", sync.cmd_github, "GitHub yedeği: kur (private depo + otomatik senkron) | baglan | durum")
     s.add_argument("op", nargs="?", default="durum", choices=("kur", "baglan", "durum"))

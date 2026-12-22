@@ -21,7 +21,7 @@ All commands accept `--vault <dir>` and `--json`.
 | Command | What it does |
 | --- | --- |
 | `bellek extra guncelle` | Clones or updates the catalog repository, validates the catalog and writes `<vault>/.bellek/extra/katalog.json`. This is the only group of commands that uses the network. |
-| `bellek extra liste` | Lists packages as `name (version) — summary`. The summary is Turkish when `LANG` starts with `tr`, English otherwise (falls back to whichever exists). `liste`, `ara` and `goster` refresh the catalog by themselves when the note is missing or older than 1 hour (0.95.0), so a stale cache never shows an old version; with no network they use the cache and say so on stderr. Setup and `bellek update`/`guncelleme uygula` also pull the catalog. `BELLEK_EXTRA=0` turns all of this off. |
+| `bellek extra liste` | Lists packages as `name (version) — summary`. The summary is Turkish when `LANG` starts with `tr`, English otherwise (falls back to whichever exists). `liste`, `ara` and `goster` refresh the catalog by themselves when the note is missing or older than 1 hour (0.95.0), so a stale cache never shows an old version; with no network they use the cache and say so on stderr. Setup and `bellek update`/`update uygula` also pull the catalog. `BELLEK_EXTRA=0` turns all of this off. |
 | `bellek extra otomatik` | Updates installed packages by itself (0.96.0, on by default): a package installed with `kur` is updated when the catalog has a higher stable `X.Y.Z`; files are backed up, verified and rolled back on any failure; a user service running from the package is restarted and checked. Development copies (`.git`) are never touched. Run by the bellek-servis timer; off with `"extra_otomatik": false` in `~/.config/bellek/guncelleme.json` or `BELLEK_EXTRA=0`. OpenChamber plug-ins need an OpenChamber restart, which is left to you. |
 | `bellek extra ara <words...>` | Searches names, trigger words, summaries and descriptions (Turkish-folded, case-insensitive). Prints matches like `liste`; no match is not an error. |
 | `bellek extra goster <name>` | Shows the full details: summary, description, requirements, setup file and source repository. |
@@ -59,8 +59,8 @@ Rules:
 - Any error while reading the catalog is ignored (fail-open); the turn is never slowed or blocked.
 
 The catalog note is refreshed **at most once a day** by the existing background update check
-(`bellek guncelleme kontrol`, a detached process). It uses the same opt-outs: turning update checks off
-(`bellek guncelleme kapat` or `BELLEK_GUNCELLEME=0`) or setting `BELLEK_EXTRA=0`. So on a fresh install the
+(`bellek update kontrol`, a detached process). It uses the same opt-outs: turning update checks off
+(`bellek update kapat` or `BELLEK_GUNCELLEME=0`) or setting `BELLEK_EXTRA=0`. So on a fresh install the
 note appears by itself within a day, without opening a terminal — and hooks still never use the network.
 
 ## Privacy

@@ -426,7 +426,7 @@ def format_sync_error(senkron: dict | None) -> str:
     saat = int(senkron["yas_sn"] // 3600) if senkron.get("son_basari") else None
     return (f"ERROR: vault sync failing{f' for {saat}h' if saat is not None else ''} "
             f"({senkron['art_arda_hata']} attempts; backup is behind): {str(senkron['hata'])[:140]} "
-            "(`./bellek senkron durum`) — Tell the user immediately.")
+            "(`./bellek sync durum`) — Tell the user immediately.")
 
 
 def format_attention(proposals: int = 0, ders_over: int = 0, karar_suphe: int = 0, gece_hata: bool = False,
