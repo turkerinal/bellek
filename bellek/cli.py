@@ -10,8 +10,9 @@ import importlib
 import os
 import sys
 
-# Eski Python çağıranları için ortak girişler ve komut işleyicileri burada da erişilebilir. Hepsi ilk kullanımda yüklenir:
-# kanca bu dosyadan girer ve komut kodunu beklemez (S-188). En üste motor modülü ekleyen `import` EKLEME.
+# Eski Python çağıranları için ortak girişler ve komut işleyicileri burada da erişilebilir. Hepsi her kullanımda
+# kaynağından okunur, buraya kopyalanmaz (kopya, testte geçici değiştirilen adı kalıcı kılıyordu). Kanca bu dosyadan girer
+# ve komut kodunu beklemez (S-188). En üste motor modülü ekleyen `import` EKLEME.
 _KOMUT_ADLARI = {
     "commands.context": ("AGENT_ENV AGENT_PROCS DEFAULT_VAULT_NAME EXIT_LOCK EXIT_REJECTED LEGACY_VAULT_NAME "
         "PROJECTS_DIR_NAME _insan_onayi _agent_env RUN_AGENT_ENV RUN_PTY TTY_AGENT_PROCS "
@@ -56,13 +57,6 @@ def __dir__() -> list[str]:
     return sorted({*globals(), *_NEREDE})
 
 
-def _hazirla() -> None:
-    """Komut yolunun kullandığı adları modüle bağlar; testte ya da çağıranda değiştirilmiş ad ezilmez."""
-    for ad in _NEREDE:
-        if ad not in globals():
-            globals()[ad] = __getattr__(ad)
-
-
 # `show` burada değil: çoklu getirmede her kimlik kendi içinde çözülür, biri belirsizse ötekiler yine gelir (S-89).
 _ID_CMDS = ("dispute", "archive", "restore", "unut", "advise")
 
@@ -70,7 +64,8 @@ _ID_CMDS = ("dispute", "archive", "restore", "unut", "advise")
 def _resolve_short_ids(args) -> int | None:
     """S-88: kimlik alan komutlarda kısa kimliği (`@xxxx`) tam kimliğe çevirir. Tam kimliğe dokunulmaz,
     indeks açılmaz. Eşleşme yoksa ya da birden çoksa komut ÇALIŞMAZ (tahmin yok); dönüş: çıkış kodu ya da None."""
-    from . import kisaid
+    from . import index, kisaid
+    from .commands import context
     slots = []
     if args.cmd in _ID_CMDS or (args.cmd == "task" and args.op in ("done", "set")):
         slots.append("id")
@@ -189,13 +184,17 @@ def main(argv: list[str] | None = None) -> int:
         from .hosts import kanca
         kanca.akislari_kur()
     else:
-        _hazirla()
+        from . import _io
         _io.utf8_stdio()
     argv, rc = _kaldirilan(argv)
     if rc is not None:
         return rc
     if argv and argv[0] == "hook":
         return kanca.main(argv[1:])  # BELLEK_KANCA=0 denetimi hook.handle'da: PreToolUse kapısı onunla kapanmaz (G-03)
+    from .commands import context
+    from .commands.extensions import _mcp_yardimci
+    from .commands.parser import build_parser
+    from .locking import LockBusy
     if argv and argv[0] in ("mcp-kopru", "mcp-baslik"):
         return _mcp_yardimci(argv[0], argv[1:])
     parser = build_parser()
@@ -217,7 +216,7 @@ def main(argv: list[str] | None = None) -> int:
         return args.fn(args)
     except LockBusy:
         print("bellek: yazma kilidi meşgul (exit 75)", file=sys.stderr)
-        return EXIT_LOCK
+        return context.EXIT_LOCK
     except KeyError as e:
         print(f"bellek: bulunamadı: {e}", file=sys.stderr)
         return 1

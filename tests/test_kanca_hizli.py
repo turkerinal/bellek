@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import textwrap
 import unittest
 from pathlib import Path
@@ -32,6 +33,42 @@ from bellek import cli
 kod = cli.main(sys.argv[2:])
 print("\\n@@" + " ".join(sorted(k for k, m in sys.modules.items() if type(m) is ModuleType)))
 raise SystemExit(kod)
+"""
+# Temiz süreçte, adlar kaynağında yamalıyken ilk komutu çalıştırır; yama bitince motorda kalan sahte adları yazar.
+# İlk tur yalnız `context`'i yamalar: öteki komut modülleri ilk kez o sırada yüklenir.
+SIZINTI = """
+import importlib, sys
+from unittest import mock
+sys.path.insert(0, sys.argv[1])
+from bellek import cli
+atla = {"build_parser", "_tum_yardim"}  # ayrıştırıcının kendisi: sahtesiyle komut çalışmaz
+def tur(moduller):
+    yamalar, asil = [], {}
+    for ad, (modul, oz) in cli._NEREDE.items():
+        m = importlib.import_module("bellek." + modul) if modul in moduller else None
+        if m is not None and oz and ad not in atla and callable(getattr(m, oz)) and not isinstance(getattr(m, oz), type):
+            asil[ad] = getattr(m, oz)
+            yamalar.append(mock.patch.object(m, oz))
+    for y in yamalar:
+        y.start()
+    try:
+        cli.main(["status", "--vault", sys.argv[2]])
+        for ad in asil:
+            getattr(cli, ad)
+    finally:
+        for y in yamalar:
+            y.stop()
+    for ad, deger in asil.items():
+        if getattr(cli, ad) is not deger:
+            print("@@cli." + ad)
+    for modul, m in list(sys.modules.items()):
+        if modul.split(".")[0] == "bellek":
+            for ad, deger in list(vars(m).items()):
+                if isinstance(deger, mock.NonCallableMock):
+                    print("@@" + modul + "." + ad)
+    print("@@yamalanan", len(asil))
+tur({"commands.context"})
+tur({modul for modul, _ in cli._NEREDE.values()})
 """
 # Hiçbir kancanın beklememesi gerekenler: komut katmanı ve süreç dışı işler.
 HER_ZAMAN = {"commands", "agents", "devret", "backup", "gizlilik"}
@@ -85,6 +122,17 @@ class EskiAdlar(unittest.TestCase):
                 self.assertIn(ad, dir(cli))
         with self.assertRaises(AttributeError):
             cli.boyle_bir_ad_yok
+
+    def test_patched_name_does_not_stick(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = subprocess.run([sys.executable, "-c", SIZINTI, str(MOTOR), d], capture_output=True, text=True, encoding="utf-8",
+                               timeout=60, env={**CLEAN_ENV, "PYTHONIOENCODING": "utf-8"})
+        self.assertEqual(r.returncode, 0, r.stderr[-800:])
+        satir = [x[2:] for x in r.stdout.splitlines() if x.startswith("@@")]
+        sayi = [int(x.split()[1]) for x in satir if x.startswith("yamalanan ")]
+        self.assertEqual([x for x in satir if not x.startswith("yamalanan ")], [], "yama bitti, sahte ad kaldı")
+        self.assertEqual(len(sayi), 2)
+        self.assertGreater(min(sayi), 5, "yamalanan ad yoksa test bir şey ölçmez")
 
     def test_hook_module_keeps_moved_names(self):
         for ad in ("main", "build_parser", "fail_closed", "edit_targets", "is_write_tool", "utcnow", "HOSTS", "PATH_KEYS"):
