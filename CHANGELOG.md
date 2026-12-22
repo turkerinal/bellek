@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.133.0 — 2026-12-22
+
+- **bellek now updates itself without asking.** When a new version is published, a background check installs it with the
+  same steps as `./bellek update uygula`, including the smoke test and rollback. The agent mentions it for one day.
+  Turn it off with `./bellek update kapat` or `BELLEK_GUNCELLEME=0`; if you had already turned update checks off,
+  they stay off.
+- Automatic updates come only from `turkerinal/bellek` on GitHub. A clone or update address that points to another
+  repository still needs your approval. Clones with local changes, on another branch or with diverged history are left as they are.
+- **`bellek-servis` is now installed without asking** on Linux with a systemd user session. It checks the vault every 15 minutes
+  and keeps the last 7 verified daily backups on your computer. Telegram is optional and no AI model is used by default.
+  Turn it off with `./bellek extra kapat bellek-servis`; it does not come back. An existing copy of the service is left alone.
+- The engine pins the exact version and SHA-256 digest of `bellek-servis`. If the download differs, nothing is installed.
+- Other packages in the official `bellek-extra` catalog are still installed only when you ask. Your request is now the
+  approval, so the agent does not ask twice. Root commands, tokens, remote approval, wider permissions and overwriting
+  your files are still asked.
+- Packages from other developers show their source, version and commit, and are installed or updated only after you approve.
+- Release tags are not signed. Set `BELLEK_GUNCELLEME_IMZA_ZORUNLU=1` to refuse unsigned tags.
+- Updating from 0.132.0 or earlier still asks once; automatic updates start after this version is installed.
+- No new dependency or vault migration is required.
+
 ## 0.132.0 — 2026-12-22
 
 - `sync` and `update` are now the main commands for their settings: `bellek sync durum|otomatik|hedef` and
