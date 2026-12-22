@@ -43,11 +43,17 @@ def show_text(meta: dict, body: str, derived: dict) -> str:
     return "\n".join(lines)
 
 
+# `build` ve `recap`'in okuduğu sütunlar (S-189). Yeni alan kullanan görünüm onu buraya da ekler; eksikse KeyError verir.
+_SUTUNLAR = ("id", "path", "kind", "scope", "text", "visibility", "created", "pattern", "why_wrong", "task_state", "due",
+             "owner", "evidence")
+
+
 def _rows(root: Path):
     conn = index.connect(root)
     try:
         st = index.validity(conn)
-        rows = conn.execute("SELECT * FROM notes_meta WHERE action IS NULL AND kind != 'doc' ORDER BY created DESC, id").fetchall()
+        rows = conn.execute(f"SELECT {', '.join(_SUTUNLAR)} FROM notes_meta WHERE action IS NULL AND kind != 'doc' "
+                            "ORDER BY created DESC, id").fetchall()
         # Unutulan kayıt GÜNLÜK sayfasında da görünmez (S-58): state filtresi tüm görünümleri kapsar.
         # Sayfa satırları satır içi basılır: diskteki kayıt satır sonu taşısa bile tek satıra indirilir.
         return [(textnorm.one_line_row(r), st.get(r["id"])) for r in rows if st.get(r["id"]) != "forgotten"]
