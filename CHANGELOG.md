@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.133.6 — 2026-12-22
+
+- The local search log now records where each returned record came from: word search, vector search or both. This makes it possible to
+  measure vector matches on a real vault. No record text or prompt is added to the log.
+- Older log rows are kept, and their source stays unknown. The index is rebuilt once at the first start after the update; this took under
+  one second with 2,000 records in our measurement on Linux.
+- When the `telegram-yonlendirici` bot marks its fixed "continue" message after a permission reply, no automatic search runs for that
+  message. This needs a bot version that adds the marker; messages from older bots are searched as before.
+- Search results, ranking and printed output are unchanged.
+- No new dependency or vault migration is required.
+
 ## 0.133.5 — 2026-12-22
 
 - Summary pages in `current/` are prepared faster at the end of each turn: only the fields they use are read. With 2,000 records this step
