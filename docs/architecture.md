@@ -40,3 +40,46 @@ comes **after** the threshold. All constants live as data in `bellek/constants.p
 fixture band or a `PROVISIONAL` marker.
 
 Invariants, deviations and their rationale: [`DECISIONS.md`](DECISIONS.md).
+
+## Failure modes and safeguards
+
+Agent memory breaks in two ways: the model forgets what to write (memory stays empty) or writes everything (memory fills
+with its own echo). `bellek` ties both to a **machine gate** instead of leaving them to the model:
+
+| Problem | `bellek`'s answer | Test |
+|---|---|---|
+| Memory is silently lost | Single writer (`flock`), atomic single file, no in-place edits | 8 parallel writes: 0 lost, 0 partial files |
+| The model writes its own injection back | Text injected in the last 24 hours is rejected on the automatic path | `injection_echo` band |
+| It says "there is a source" but there isn't | Every record carries a source; a file quote is verified **verbatim** at write time | rejection of fixed literal / missing quote |
+| The source is deleted, the claim remains | The record is not deleted; it becomes `missing`, and its confidence and rank drop | `stale` band |
+| Outdated information comes back | `supersedes` chain; the old file is not touched, validity is computed | `superseded` band |
+| Project information leaks | `scope` = project identity; out-of-scope records are never returned | `scope` band |
+| The agent edits files by hand | The `PreToolUse` gate **rejects** authored paths in the vault | hook test |
+| The agent says "it works" but never ran tests | Development mode: if code changed after the last test, it reminds once at turn end | `test_gelistirme` |
+| The agent finishes work and doesn't record it | `Stop` blocks once; if still nothing is written, `SessionEnd` writes a deterministic episode | hook test |
+| The model counts itself as "the user" | `authored_by=user` only if the quote is found in a real user message captured by the hook | `user_unverified` |
+| Secrets get into memory | API key / token patterns are rejected; `<private>…</private>` is stripped | `secret_detected` |
+| Silent failure | Every fail-open is a counter; `bellek status` turns red | static `except` audit |
+| "There is a backup" but it doesn't work | `bellek canary`: unpack into an empty directory, verify hashes, rebuild, spot check; produces its own red | `--self-test` |
+
+## Folders and engine development
+
+```text
+~/bellek-vault/                vault — second brain (agent CLIs open here)
+├── notes/ pinned/ current/ …  memory
+└── .bellek/motor/             running engine (protected; called by hooks)
+~/bellek-projects/             default project working folder (outside the vault)
+└── bellek/                    engine source repository (git) — editable
+```
+
+Develop in `~/bellek-projects/bellek/`, run the suite, then `./bellek update` in the vault (reads `.bellek/motor/SOURCE`
+and rolls back if the smoke test fails):
+
+```bash
+python3 -m unittest discover -s tests -t .         # full stdlib test suite
+python3 scripts/fixture_run.py                     # frozen fixtures, per-band breakdown
+python3 scripts/fixture_run.py --no-manifest --corpus tests/holdout/corpus.json --cases tests/holdout/cases.json
+python3 scripts/holdout6.py
+python3 scripts/perf_olcek.py --sizes 100 1000 --samples 8
+python3 scripts/kurulum_sinama.py                  # clean-HOME install check (no network, PASS/FAIL per step)
+```

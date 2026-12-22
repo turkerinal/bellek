@@ -113,6 +113,8 @@ komut işini yalnız `bellek is izin` ile verdiğin ölçüde çalıştırır (v
   çıkarılmış sayar, bıraktığı işler artık çalışmaz. Asıl kesme o cihazdaki GitHub belirtecini iptal etmektir.
 - `bellek cihaz ozel ac|kapat` bu cihazın `private` ve kişisel kayıtları indeksleyip gösterip göstermeyeceğini
   belirler (`ac` senin onayını ister).
+- `bellek task add --cihaz <ad>` tek bir cihaza görev, `bellek is ver <cihaz> --baslik "…" -- <komut>` komut işi
+  bırakır.
 - `bellek is` (`is liste` ile aynı) işleri ve bu cihazın iznini listeler, `bellek is goster <kimlik>` bir işi
   sonucu ve çıktısıyla gösterir, `bellek is calistir [<kimlik>]` bu cihazı bekleyen işleri çalıştırır.
 - Not işi (komutsuz) `bellek is bitir <kimlik>` ile kapanır (başarısızsa `--hata`); `bellek is reddet <kimlik>` işi

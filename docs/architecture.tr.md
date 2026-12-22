@@ -40,3 +40,46 @@ eşikten **sonra**. Bütün sabitler `bellek/constants.py`'de veri olarak durur 
 fixture bandına ya da `PROVISIONAL` işaretine bağlıdır.
 
 Değişmezler, sapmalar ve gerekçeleri: [`DECISIONS.md`](DECISIONS.md).
+
+## Bozulma yolları ve önlemler
+
+Ajan hafızası iki yoldan bozulur: model ne yazacağını unutur (hafıza boş kalır) ya da her şeyi yazar (hafıza kendi
+yankısıyla dolar). `bellek` ikisini de modele bırakmak yerine **makine kapısına** bağlar:
+
+| Sorun | `bellek`'in cevabı | Test |
+|---|---|---|
+| Hafıza sessizce kaybolur | Tek yazar (`flock`), atomik tek dosya, yerinde düzenleme yok | 8 paralel yazma: kayıp 0, yarım dosya 0 |
+| Model kendi enjeksiyonunu geri yazar | Son 24 saatte enjekte edilen metin otomatik yolda reddedilir | `injection_echo` bandı |
+| "Kaynak var" der ama yoktur | Her kayıt kaynak taşır; dosya alıntısı yazma anında **birebir** doğrulanır | sabit literal / bulunmayan alıntı reddi |
+| Kaynak silinir, iddia kalır | Kayıt silinmez, `missing` olur, güveni ve sırası düşer | `stale` bandı |
+| Eski bilgi döner | `supersedes` zinciri; eski dosyaya dokunulmaz, geçerlilik hesaplanır | `superseded` bandı |
+| Proje bilgisi sızar | `scope` = proje kimliği; kapsam dışı kayıt hiç dönmez | `scope` bandı |
+| Ajan dosyayı elle düzenler | `PreToolUse` kapısı vault'taki authored yolları **reddeder** | kanca testi |
+| Ajan "çalışıyor" der ama testi koşmamıştır | Geliştirme modu: kod son testten sonra değiştiyse tur sonunda bir kez hatırlatır | `test_gelistirme` |
+| Ajan iş bitirip kaydetmez | `Stop` bir kez engeller; yine yazılmazsa `SessionEnd` deterministik episode yazar | kanca testi |
+| Model kendini "kullanıcı" sayar | `authored_by=user` yalnız kancanın yakaladığı gerçek kullanıcı mesajında alıntı bulunursa | `user_unverified` |
+| Gizli bilgi hafızaya girer | API anahtarı / token desenleri reddedilir; `<private>…</private>` ayıklanır | `secret_detected` |
+| Sessiz arıza | Her fail-open bir sayaç; `bellek status` kırmızıya döner | statik `except` denetimi |
+| "Yedek var" ama çalışmaz | `bellek canary`: boş dizine aç, hash doğrula, yeniden kur, spot kontrol; kendi kırmızısını üretir | `--self-test` |
+
+## Klasörler ve motor geliştirme
+
+```text
+~/bellek-vault/                vault — ikinci beyin (ajan CLI'leri burada açılır)
+├── notes/ pinned/ current/ …  hafıza
+└── .bellek/motor/             çalışan motor (korumalı; kancalar çağırır)
+~/bellek-projects/             varsayılan proje çalışma klasörü (vault dışında)
+└── bellek/                    motorun geliştirme deposu (git) — düzenlenebilir
+```
+
+`~/bellek-projects/bellek/` içinde geliştirin, testleri koşun, ardından vault kökünde `./bellek update` çalıştırın
+(`.bellek/motor/SOURCE`'tan okur; duman testi başarısızsa geri alır):
+
+```bash
+python3 -m unittest discover -s tests -t .         # tam stdlib test takımı
+python3 scripts/fixture_run.py                     # donmuş fixture, bant kırılımı
+python3 scripts/fixture_run.py --no-manifest --corpus tests/holdout/corpus.json --cases tests/holdout/cases.json
+python3 scripts/holdout6.py
+python3 scripts/perf_olcek.py --sizes 100 1000 --samples 8
+python3 scripts/kurulum_sinama.py                  # temiz HOME uçtan uca kurulum sınaması (ağsız, adım adım PASS/FAIL)
+```

@@ -1,0 +1,42 @@
+# Commands, record kinds and health
+
+> Back to the [README](../README.md). Türkçesi: aynı adın `.tr.md` dosyası.
+
+`bellek --help` lists daily commands; `bellek --help-all` lists every command; `bellek <command> --help` shows options.
+Inside the vault folder run them as `./bellek …`; plain `bellek` works when it is on your `PATH`.
+
+```bash
+bellek write --kind preference --text "<preference>" --session <session> --user-quote "<user's exact words>"
+bellek recall "server port" --as-of 2026-03-01T00:00:00Z    # what was valid at that date
+bellek task done <id>
+bellek show <id> [@short ...]                                # up to 10 IDs in order, duplicates once
+bellek show @short --detay                                   # full metadata, source digest, quote, history
+bellek proposals show <id> --detay                           # include evidence digests
+bellek dispute <id> --reason "wrong measurement"             # writes a decision record; original file untouched
+bellek card --breakdown [--short-ids off]                    # character share of prefix/ID/text
+bellek recap --days 7                                        # recent events
+bellek prefs ekonomik                                        # normal | ekonomik | manuel
+bellek prefs --short-ids off                                 # toggle [@xxxx] short IDs (on by default)
+bellek prefs --dikkat off                                    # toggle pending-attention line on card (on by default)
+bellek prefs --reply-language Turkish                        # set reply language on card's first line (`off` clears)
+bellek update --check && bellek update                       # refresh embedded engine (rolls back on failure)
+bellek rollback
+bellek doctor && bellek status
+bellek istatistik --gun 7 --donem gun                        # local anonymous model/effort/token/quota summary
+bellek ders denetle [--baseline-yaz]                         # audit active lessons for test/rule evidence
+bellek karar denetle                                         # audit active decisions for missing refs (read-only)
+bellek backup && bellek canary <archive>                     # backup + unpack/verify/rebuild check
+```
+
+- **Record kinds:** `fact`, `preference`, `procedure` (+`skill`), `decision`, `episode`, `lesson` (`--pattern`,
+  `--why-wrong`), `task` (`open|done`, `--due`). `--private` records stay off the card and never go to nightly LLM runs;
+  national ID, IBAN, and card numbers are rejected by the scanner.
+- **Health panel (`bellek status`):** separates events from the last 7 days from older ones (`--detay` shows history);
+  open local errors count regardless of age. Open failures or critical sync issues turn the panel red, sync warnings or
+  stale ratio above threshold turn it yellow, otherwise green. For notifications, read only `pano` from
+  `bellek status --json` (missing readings are `null` in `bayat_oran` and `oneriler`; top-level `senkron` may contain
+  destinations and error text).
+- **Updates and errors:** at session start, the agent recommends updating when a newer signed `vX.Y.Z` tag exists and
+  runs `./bellek guncelleme uygula` only with your approval (turn off with `bellek guncelleme kapat`). Internal errors
+  are logged locally; `bellek hata bildir <id>` prints a personal-data-free issue draft. Details:
+  [docs/updates-and-errors.md](updates-and-errors.md).

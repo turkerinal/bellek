@@ -116,6 +116,8 @@ Other device commands:
   removed, and jobs it leaves are no longer run. To really cut it off, revoke the GitHub token on that device.
 - `bellek cihaz ozel ac|kapat` lets this device index and show `private` and personal records or not (`ac` needs
   your approval).
+- `bellek task add --cihaz <name>` leaves a task for one device, and `bellek is ver <device> --baslik "…" -- <command>`
+  leaves a command job.
 - `bellek is` (same as `is liste`) lists the jobs and this device's permission, `bellek is goster <id>` shows one
   job with its result and output, and `bellek is calistir [<id>]` runs the jobs waiting for this device.
 - A note job (no command) is closed with `bellek is bitir <id>` (`--hata` if it failed); `bellek is reddet <id>`

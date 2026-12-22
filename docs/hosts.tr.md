@@ -43,3 +43,12 @@ yasaklar (skill dosyalarına dokunulmaz; tanımlar OpenCode'un her turuna yazıl
 | Agent hafıza aracı (ve arka plan özetlemesi) | kapalı | bellek'in yanında ikinci bir hafıza açar |
 | Proje bilgisi aracı | kapalı | notlar ve yapılacaklar OpenChamber'ın kendi deposuna gider; iş ve not kaydı bellek'tedir |
 | Agent kontrol, zamanlama, Web, bildirim araçları | isteğe bağlı | bellek'le çakışmaz; her açık araç istem başına birkaç yüz token ekler |
+
+## Ortak MCP ve skill'ler (`bellek ortak`)
+
+Kasa kökünde `bellek ortak` eksikleri gösterir, `bellek ortak --uygula` eksik tanımları OpenCode, Claude Code, `agy`,
+Codex ve yapılandırılmış Hermes profillerine ekler. Kaynakta kapalı sunucular kapalı eklenir (Claude'da yalnız o kasaya
+aittir), mevcut ayarlar korunur, OAuth uç noktaları hesap bilgisi olmadan kapalı eklenir (ilgili CLI'da ayrı giriş
+yapılır). Taşınabilir skill'ler yerel yasak kuralları değişmeden bağlanır. Dışlama listeleri
+`~/.config/bellek/ortak.json` içindeki `haric_mcp` ve `haric_skill` alanlarındadır. Codex TOML için Python 3.11+ veya
+`tomli`, mevcut Hermes YAML ayarları için `PyYAML` gerekir. Okunamayan dosyalara dokunulmaz ve bildirilir.

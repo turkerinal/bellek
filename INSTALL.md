@@ -138,7 +138,7 @@ What to know about it:
   reinstall it; it updates the engine and leaves the data alone. Tell the user "already installed, updated" and what
   changed. An older `~/bellek` vault is moved to `~/bellek-vault` by `setup` itself, and its old folder is deleted once
   the move is verified; neither asks a question, so do not ask the user to confirm it. If the output says the move or
-  the deletion was put off, show the user that line (see README → "Vault folder name").
+  the deletion was put off, show the user that line.
 - `git pull --ff-only` fails (the clone has local changes): do not reset or delete anything; show the user the error.
 - Other locations: `"$BELLEK_SRC/bin/bellek" setup <vault-folder> --projects <projects-folder>`.
 
@@ -161,8 +161,8 @@ If `doctor` is not `TAMAM`, show its output to the user and investigate. Never r
 - Short IDs (`[@xxxx]`) are **ON by default** on the session card and hook recall context (`./bellek show @xxxx`
   resolves them; turn off with `./bellek prefs --short-ids off`).
 - OpenChamber: opening the vault folder as a project is enough; if OpenChamber was installed, `setup` already turned off
-  its three conflicting tool settings (with a backup; inspect or undo with `./bellek openchamber`). Details in README →
-  "Using with OpenChamber".
+  its three conflicting tool settings (with a backup; inspect or undo with `./bellek openchamber`). Details in
+  [docs/hosts.md](docs/hosts.md#using-with-openchamber).
 - Hermes: the plugin is ready under `~/bellek-vault/.hermes/plugins/bellek`; to enable it, ask the user and link it into
   `~/.hermes/plugins/` (it touches a global setting, so never do it on your own).
 - Code/project work happens under `~/bellek-projects/`, not inside the vault (`./bellek projects dir`).

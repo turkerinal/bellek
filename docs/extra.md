@@ -72,3 +72,26 @@ note appears by itself within a day, without opening a terminal — and hooks st
 - The clone and all notes live in `<vault>/.bellek/extra/`, which is not tracked by the vault's git.
 - Treat a third-party catalog as untrusted text: `kur` only copies files. Read the setup file before
   approving its steps.
+
+## Packages in the default catalog
+
+### Telegram assistant & remote approval (`telegram-yonlendirici`)
+
+- **Scope:** a Python stdlib Telegram bot pairing **one Telegram chat** to a persistent personal assistant session on
+  OpenCode, Claude Code, or `agy` (one installed CLI is enough; making `agy` the assistant requires explicit consent).
+  The assistant delegates work to tracked sessions, forwards permission buttons, reports short summaries, and supports
+  `/dur`, `/bekleyen`, `/kota`, optional local voice messages (STT/TTS), and optional remote approval for `bellek iste`.
+- **Limits:** listens only to the single paired Telegram account. Remote approval is **off by default** (enable in your
+  own terminal via `./bellek uzak-onay kur`; requires `telegram-yonlendirici` ≥ 0.8.0 for one-tap, ≥ 0.10.0 for
+  PIN-level jobs). For PIN-level jobs, bellek sends a single-use random 4-digit code to the paired chat — this proves
+  access to that chat, not a separate memorized secret, so anyone holding the unlocked chat can approve. Approval texts
+  over 14,000 characters are not asked remotely.
+
+### Other packages
+
+- **OpenChamber quota extensions:** show LLM provider or `agy` (Gemini and Claude/GPT,
+  5-hour and weekly) quota usage percentages on OpenChamber's Usage page.
+- **Local Turkish read-aloud (`ses`):** local EMA Lightning TTS server listening only on `127.0.0.1`
+  (`./bellek extra goster ses`).
+- **Security audit toolkit (`guvenlik`):** scoped code, web, home-network, and local machine checks plus a source-first
+  audit workflow.

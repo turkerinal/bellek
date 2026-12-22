@@ -44,3 +44,12 @@ denies, via `skill.use deny` in `opencode.json`, skills synced by Claude desktop
 | Agent memory tool (and background summarization) | off | opens a second memory alongside bellek |
 | Project knowledge tool | off | notes and to-dos go to OpenChamber's own store; task and note records live in bellek |
 | Agent control, scheduling, Web, notification tools | optional | don't conflict with bellek; each enabled tool adds a few hundred tokens per prompt |
+
+## Shared MCP servers and skills (`bellek ortak`)
+
+Run `bellek ortak` in the vault to preview missing definitions and `bellek ortak --uygula` to add them across OpenCode,
+Claude Code, `agy`, Codex, and configured Hermes profiles. Disabled servers stay disabled (scoped to the vault in Claude
+Code), existing settings stay intact, and OAuth endpoints are imported disabled without credentials (sign in separately).
+Portable skills are linked without changing local deny rules. Exclude names across hosts with `haric_mcp` and
+`haric_skill` in `~/.config/bellek/ortak.json`. Codex TOML requires Python 3.11+ or `tomli`; existing Hermes YAML
+needs `PyYAML`. Unreadable configurations are skipped and reported.

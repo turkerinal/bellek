@@ -71,3 +71,27 @@ bir gün içinde kendiliğinden oluşur, terminal açmak gerekmez — kancalar y
 - Klon ve bütün notlar `<vault>/.bellek/extra/` altındadır; vault'un git'i bunları izlemez.
 - Üçüncü taraf katalogu güvenilmez metin say: `kur` yalnız dosya kopyalar. Adımlarını onaylamadan önce
   kurulum dosyasını oku.
+
+## Varsayılan katalogdaki paketler
+
+### Telegram asistanı ve uzak onay (`telegram-yonlendirici`)
+
+- **Kapsam:** Python standart kütüphanesiyle yazılmış, **tek bir Telegram sohbetini** OpenCode, Claude Code ya da `agy`
+  üzerinde çalışan kalıcı bir kişisel asistan oturumuna bağlayan bottur (kurulu tek CLI yeterlidir; `agy`'yi asistan
+  yapmak açık onay ister). Asistan işleri izlenen iş oturumlarına dağıtır, izin düğmelerini iletir, kısa özetleri
+  bildirir; `/dur`, `/bekleyen`, `/kota`, isteğe bağlı yerel sesli mesaj (STT/TTS) ve `bellek iste` için isteğe bağlı
+  uzak onay sunar.
+- **Sınırlar:** yalnız eşleştirilmiş tek Telegram hesabını dinler. Uzak onay **varsayılan kapalıdır** (kendi
+  terminalinizde `./bellek uzak-onay kur` ile açılır; tek dokunuş için `telegram-yonlendirici` ≥ 0.8.0, PIN düzeyi için
+  ≥ 0.10.0 gerekir). PIN düzeyindeki işlerde bellek eşleşmiş sohbete tek kullanımlık rastgele 4 haneli kod gönderir — bu
+  kod ezberlenmiş ayrı bir sırrı değil o sohbete erişimi kanıtlar; kilidi açık sohbete erişen herkes onaylayabilir.
+  14.000 karakteri aşan onay metinleri uzaktan sorulmaz.
+
+### Diğer paketler
+
+- **OpenChamber kota uzantıları:** bir LLM sağlayıcı hesabının ya da `agy`'nin (Gemini ve Claude/GPT,
+  5 saatlik ve haftalık) kota yüzdelerini OpenChamber'ın Kullanım sayfasında gösterir.
+- **Yerel Türkçe sesli okuma (`ses`):** yalnız `127.0.0.1`'de dinleyen yerel EMA Lightning TTS sunucusu
+  (`./bellek extra goster ses`).
+- **Güvenlik denetim takımı (`guvenlik`):** kapsam korumalı kod, web, ev ağı ve yerel makine taramaları ile kaynak
+  öncelikli denetim akışı.
