@@ -426,9 +426,13 @@ def _gonder(root: Path, res: dict, rem: str, url: str | None, now: str, hedef: s
         res["ok"] = False
         res["gizlilik"] = {k: gz.get(k) for k in ("ok", "abs_paths", "emails", "scanned")} | {
             "secrets": [f"{s['path']}:{s.get('line') or '-'} ({s['pattern']})" for s in gz.get("secrets", [])[:10]]}
-        res["push_hata"] = ("gönderim durduruldu: " + ("gizlilik taraması sır deseni buldu ya da tamamlanamadı — "
-                            "`bellek gizlilik` ile incele" if not gz.get("ok") else "açık senkron bulgusu var — "
-                            "`bellek doctor`"))
+        onarim = "" if gz.get("secrets") else gizlilik.onarim(gz)
+        if onarim:
+            res["gizlilik"] |= {k: gz[k] for k in ("kismi_neden", "kayip") if k in gz}
+        res["push_hata"] = ("gönderim durduruldu: " + (
+            f"gizlilik taraması yarım kaldı ({gizlilik.kismi_neden(gz)}) — {onarim}" if onarim else
+            "gizlilik taraması sır deseni buldu ya da tamamlanamadı — `bellek gizlilik` ile incele" if not gz.get("ok") else
+            "açık senkron bulgusu var — `bellek doctor`"))
         return False
     # S-151: gönderimin gerçekten gideceği depo sabitlenmiş depo mu? Değilse soru sorulmadan reddedilir.
     hd = hedef_denetimi(root, rem, now)

@@ -53,8 +53,10 @@ def cmd_gizlilik(args) -> int:
         lines.append(
             f"yeniden tarama: {'TEMİZ' if res['scan']['ok'] else 'SORUN'}"
             f" · {sc['blobs']} blob / {sc['objects']} nesne / {sc['bytes'] // 1024} KiB"
-            + (" (KISMİ: tarama tavanı aşıldı)" if sc["truncated"] else "")
+            + (f" (KISMİ: {gizlilik.kismi_neden(res['scan'])})" if sc["truncated"] else "")
         )
+        if gizlilik.onarim(res["scan"]):
+            lines.append(gizlilik.onarim(res["scan"]))
         if res["scan"]["secrets"]:
             lines.append(f"kalan gizli bilgi: {len(res['scan']['secrets'])} — değer yazılmaz, yalnız konum:")
             lines += [
@@ -98,13 +100,16 @@ def cmd_gizlilik(args) -> int:
         except (senkron.SyncError, gizlilik.GizlilikError, OSError) as e:
             ek = {"ok": False, "error": str(e)[:160], "secrets": [], "scanned": {"truncated": True}}
         rep["gonderilecek"] = ek
-    ok = rep["ok"] or (ek is not None and ek.get("ok") and not ek.get("secrets"))
+    # Kayıp nesne ya da git hatası tavan değildir: gönderilecek kısım temiz olsa da rapor TEMİZ olmaz (S-186).
+    ok = rep["ok"] or (ek is not None and ek.get("ok") and not ek.get("secrets") and not rep.get("kismi_neden"))
     label = rep.get("root") or gizlilik.root_label(root)
     lines = [f"gizlilik: {'TEMİZ' if ok else 'SORUN'}"
              + f" · depo: {label}"
              + (f" · kapsam: {rep['kapsam']}" if rep.get("kapsam") else "")
              + f" · {sc['blobs']} blob / {sc['objects']} nesne / {sc['bytes'] // 1024} KiB"
-             + (" (KISMİ: tarama tavanı aşıldı)" if sc["truncated"] else "")]
+             + (f" (KISMİ: {gizlilik.kismi_neden(rep)})" if sc["truncated"] else "")]
+    if gizlilik.onarim(rep):
+        lines.append(gizlilik.onarim(rep))
     if ek is not None:
         esc = ek.get("scanned") or {}
         lines.append(f"gönderilecek nesneler ({ek.get('uzak') or '-'}): "

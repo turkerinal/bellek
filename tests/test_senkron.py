@@ -352,6 +352,41 @@ class PushPrivacyGate(SyncCase):
         self.assertTrue(res["ok"] and res["push"], res)
         self.assertNotEqual(self.tip(), before)
 
+    def sil(self, rev):
+        oid = git(self.a, "rev-parse", rev).stdout.strip()
+        p = self.a / ".git" / "objects" / oid[:2] / oid[2:]
+        p.chmod(0o644)
+        p.unlink()
+
+    def surum(self, metin):
+        (self.a / "belge.txt").write_text(metin, encoding="utf-8", newline="")
+        git(self.a, "add", "belge.txt")
+        self.assertEqual(git(self.a, "commit", "-qm", "belge").returncode, 0)
+
+    def test_gonderilmis_gecmisteki_kayip_gonderimi_durdurmaz(self):  # S-186
+        self.surum("bir\n")
+        self.surum("iki\n")
+        self.assertTrue(self.sync(self.a, push=True)["push"])
+        before = self.tip()
+        self.sil(f"refs/remotes/origin/{self.branch}~1:belge.txt")
+        self.surum("uc\n")
+        res = self.sync(self.a, push=True)
+        self.assertTrue(res["ok"] and res["push"], res)
+        self.assertNotEqual(self.tip(), before)
+
+    def test_gonderilecekteki_kayip_nedeni_ve_onarimi_ile_durur(self):  # S-186
+        self.surum("bir\n")
+        self.surum("iki\n")
+        before = self.tip()
+        self.sil("HEAD~1:belge.txt")
+        res = self.sync(self.a, push=True)
+        self.assertFalse(res["ok"])
+        self.assertEqual(self.tip(), before)
+        ileti = res["push_hata"][:300]  # senkron durumunda bu kadarı saklanır
+        for parca in ("1 nesne kayıp", "git fetch --refetch", "git hash-object -w"):
+            self.assertIn(parca, ileti)
+        self.assertEqual(res["gizlilik"]["kayip"]["yollar"], ["belge.txt"])
+
 
 class LeftoverDoesNotBlock(SyncCase):
     """Commit'e girmeyen tek bir korumalı dosya (ör. onay bekleyen başlatıcı) bütün senkronu durduruyordu: canlı

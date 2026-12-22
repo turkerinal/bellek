@@ -270,12 +270,12 @@ class TekTekOkuma(GitCase):
         gercek = gizlilik._blob_sizes
         yok = "1" * 40
 
-        def ekli(root, oids):
-            return {**gercek(root, oids), yok: 4}
+        def ekli(root, oids, *a):
+            return {**gercek(root, oids, *a), yok: 4}
         nesneler = gizlilik._tracked_objects
 
-        def nesne_ekli(root, remote=None):
-            o, k = nesneler(root, remote)
+        def nesne_ekli(*a):
+            o, k = nesneler(*a)
             return {**o, yok: {"kayip.txt"}}, k
         with mock.patch.object(gizlilik, "_blob_sizes", ekli), mock.patch.object(gizlilik, "_tracked_objects", nesne_ekli):
             rep = gizlilik.push_check(self.root)
@@ -300,7 +300,7 @@ class TekTekOkuma(GitCase):
             for o in oids[:3]:
                 yield o, b""
             raise gizlilik._OkumaHatasi
-        objects, _ = gizlilik._tracked_objects(self.root)
+        objects, _ = gizlilik._tracked_objects(self.root, None, gizlilik._Eksik())
         with mock.patch.object(gizlilik, "_blob_akisi", yarim):
             kapsanan, buyuk = gizlilik._gunluk_onekleri(self.root, objects, gizlilik._blob_sizes(self.root, list(objects)))
         self.assertEqual((kapsanan, len(buyuk)), (set(), 1))
@@ -327,6 +327,194 @@ class TekTekOkuma(GitCase):
                 okunan.append(oid)
                 time.sleep(1.2)
         self.assertEqual(okunan, oids)
+
+
+@unittest.skipUnless(vcs.available(), "git kurulu değil")
+class KayipNesne(GitCase):
+    """S-186: depoda kayıp nesne varken tarama temiz demez; okunabilen kısım yine taranır."""
+
+    def g(self, *a):
+        r = subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c",
+                            "protocol.file.allow=always", "-C", str(self.root), *a], capture_output=True, text=True,
+                           encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.strip()
+
+    def sil(self, rev):
+        oid = self.g("rev-parse", rev)
+        p = self.root / ".git" / "objects" / oid[:2] / oid[2:]
+        p.chmod(0o644)
+        p.unlink()
+
+    def surumler(self):
+        """`f.txt`in iki sürümü; ilk commit'te sonradan silinen bir sır."""
+        self.put("f.txt", "bir\n")
+        self.put("sir.txt", f"anahtar: {GH}\n")
+        self.commit_all("bir")
+        (self.root / "sir.txt").unlink()
+        self.put("f.txt", "iki\n")
+        self.commit_all("iki")
+
+    def gonderilmis(self):
+        self.put("eski.txt", "eski\n")
+        self.commit_all("eski")
+        self.put("eski.txt", "yeni\n")
+        self.commit_all("yeni")
+        self.g("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.put("gidecek.txt", "gidecek\n")
+        self.commit_all("gidecek")
+
+    def kismi(self, rep, *neden):
+        self.assertFalse(rep["ok"])
+        self.assertTrue(rep["scanned"]["truncated"])
+        self.assertEqual(rep["kismi_neden"], list(neden))
+
+    def test_gecmiste_kayip_kismi_ve_kalani_taranir(self):
+        self.surumler()
+        self.sil("HEAD~1:f.txt")
+        rep = gizlilik.push_check(self.root)
+        self.kismi(rep, "kayip_nesne")
+        self.assertEqual(rep["kayip"], {"nesne": 1, "yollar": ["f.txt"]})
+        self.assertEqual([s["path"] for s in rep["secrets"]], ["sir.txt"], "geçmişin okunabilen kısmı taranmalı")
+        self.assertIn("git fetch --refetch", gizlilik.onarim(rep))
+
+    def test_kayip_agac_ve_commit_kismi(self):
+        for rev in ("HEAD~1^{tree}", "HEAD~1"):
+            with self.subTest(rev):
+                self.surumler()
+                self.sil(rev)
+                rep = gizlilik.push_check(self.root)
+                self.assertFalse(rep["ok"])
+                self.assertIn("kayip_nesne", rep["kismi_neden"])
+
+    def test_gonderilmis_gecmisteki_kayip_kapiyi_kilitlemez(self):
+        self.gonderilmis()
+        for rev in ("HEAD~2:eski.txt", "HEAD~2^{tree}", "HEAD~1^{tree}"):  # sonuncusu: fark alınamaz, yollar ağaçtan
+            with self.subTest(rev):
+                self.sil(rev)
+                kapi = gizlilik.push_check(self.root, remote="origin")
+                self.assertTrue(kapi["ok"], kapi)
+                self.assertNotIn("kismi_neden", kapi)
+                self.assertFalse(gizlilik.push_check(self.root)["ok"], "tam denetim kaybı bildirmeli")
+
+    def test_ust_agac_kayipken_tehlikeli_ad_yine_bulunur(self):
+        self.gonderilmis()
+        self.put("a-kopya.txt", "ayni icerik\n")
+        self.put("id_rsa", "ayni icerik\n")
+        self.commit_all("tehlikeli")
+        self.sil("refs/remotes/origin/main^{tree}")
+        rep = gizlilik.push_check(self.root, remote="origin")
+        self.assertIn("id_rsa", [s["path"] for s in rep["secrets"]])
+
+    def test_gonderilecekteki_kayip_kapiyi_durdurur(self):
+        self.gonderilmis()
+        self.sil("HEAD:gidecek.txt")
+        rep = gizlilik.push_check(self.root, remote="origin")
+        self.kismi(rep, "kayip_nesne")
+        self.assertEqual(rep["kayip"]["yollar"], ["gidecek.txt"])
+
+    def commitsiz(self):
+        yeni = self.root.parent / "commitsiz"
+        yeni.mkdir()
+        self.root = yeni
+        self.g("init", "-q")
+        self.put("a.txt", "bir\n")
+
+    def test_commitsiz_depo_indeksten_taranir(self):
+        self.commitsiz()
+        self.put("sir.txt", f"anahtar: {GH}\n")
+        self.g("add", "-A")
+        rep = gizlilik.push_check(self.root)
+        self.assertEqual([s["path"] for s in rep["secrets"]], ["sir.txt"])
+        self.assertFalse(rep["scanned"]["truncated"])
+        self.g("rm", "-q", "--cached", "sir.txt")
+        self.assertTrue(gizlilik.push_check(self.root)["ok"])
+
+    def test_indekste_kayip_kismi(self):
+        self.commitsiz()
+        self.put("b.txt", "iki\n")
+        self.g("add", "-A")
+        self.sil(":a.txt")
+        rep = gizlilik.push_check(self.root)
+        self.kismi(rep, "kayip_nesne")
+        self.assertEqual((rep["kayip"]["yollar"], rep["scanned"]["blobs"]), (["a.txt"], 1))
+
+    def test_alt_modul_kayip_sayilmaz(self):
+        self.put("klasor/a.txt", "bir\n")
+        self.commit_all("kaynak")
+        kaynak = self.root
+        self.commitsiz()
+        self.g("submodule", "add", "-q", str(kaynak), "alt")
+        self.g("add", "-A")
+        self.assertTrue(gizlilik.push_check(self.root)["ok"], "commit'siz")
+        self.commit_all("alt")
+        rep = gizlilik.push_check(self.root)
+        self.assertTrue(rep["ok"], rep)
+        self.assertNotIn("kayip", rep)
+
+    def test_sig_klon_temiz(self):
+        self.put("f.txt", "bir\n")
+        self.commit_all("bir")
+        self.put("f.txt", "iki\n")
+        self.commit_all("iki")
+        sig = self.root.parent / "sig"
+        self.g("clone", "-q", "--depth", "1", self.root.as_uri(), str(sig))
+        self.assertTrue((sig / ".git" / "shallow").is_file())
+        rep = gizlilik.push_check(sig)
+        self.assertTrue(rep["ok"], rep)
+        self.assertNotIn("kismi_neden", rep)
+
+    def test_git_hatalari_kismi(self):
+        self.surumler()
+        asil = gizlilik._git
+        for komut in ("rev-list", "log"):
+            with self.subTest(komut):
+                def bozuk(root, *a, _k=komut, **k):
+                    return subprocess.CompletedProcess(a, 128, b"", b"") if a[0] == _k else asil(root, *a, **k)
+                with mock.patch.object(gizlilik, "_git", bozuk):
+                    rep = gizlilik.push_check(self.root)
+                self.kismi(rep, "git_hatasi")
+                self.assertGreater(rep["scanned"]["blobs"], 0, "okunabilen kısım taranmalı")
+
+    def test_yalniz_yedek_dal_varken_commitsiz_sayilir(self):
+        self.commitsiz()
+        self.commit_all("x")
+        self.g("branch", "-m", gizlilik.BACKUP_PREFIX + "x")
+        self.g("symbolic-ref", "HEAD", "refs/heads/dogmamis")
+        self.assertTrue(gizlilik.push_check(self.root)["ok"])
+
+    def test_komut_ve_doctor_nedeni_ve_onarimi_yazar(self):
+        self.put("f.txt", "bir\n")
+        self.commit_all("bir")
+        self.put("f.txt", "iki\n")
+        self.commit_all("iki")
+        self.sil("HEAD~1:f.txt")
+        r = subprocess.run([sys.executable, str(BIN), "gizlilik"], capture_output=True, text=True, encoding="utf-8",
+                           timeout=60, env={**os.environ, "BELLEK_VAULT": str(self.root), "PYTHONUTF8": "1"},
+                           stdin=subprocess.DEVNULL)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("KISMİ: depoda 1 nesne kayıp", r.stdout)
+        self.assertNotIn("tavan", r.stdout)
+        self.assertIn("git hash-object -w", r.stdout)
+        uyari = [u for u in doctor.check(self.root, NOW)["warnings"] if "yarım kaldı" in u]
+        self.assertEqual(len(uyari), 1)
+        self.assertIn("f.txt", uyari[0])
+
+    def test_private_kasada_gonderilecek_temizligi_kaybi_ortmez(self):
+        from bellek import senkron
+        self.gonderilmis()
+        self.g("remote", "add", "origin", "https://example.invalid/x.git")
+        self.sil("HEAD~2:eski.txt")
+        import contextlib
+        import io
+        from bellek import cli
+        cikti = io.StringIO()
+        with mock.patch.object(senkron, "private_dogrulama", return_value={"slug": "x/y", "ts": NOW}), \
+                contextlib.redirect_stdout(cikti):
+            rc = cli.main(["gizlilik", "--vault", str(self.root)])
+        self.assertEqual(rc, 2, cikti.getvalue())
+        self.assertIn("gizlilik: SORUN", cikti.getvalue())
+        self.assertIn("gönderilecek nesneler (origin): TEMİZ", cikti.getvalue())
 
 
 @unittest.skipUnless(vcs.available(), "git kurulu değil")

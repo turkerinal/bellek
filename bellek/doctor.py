@@ -77,6 +77,8 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
             report["warnings"].append(
                 f"gizlilik: git'te izlenen içerikte sır deseni {len(gz['secrets'])} — {shown}. "
                 "Push etmeden önce `bellek gizlilik` ile incele; sır geçmişten silinmeden klonda kalır")
+        if gz.get("kismi_neden"):  # kayıp nesne/git hatası (tavan tek başına uyarı değildir)
+            report["warnings"].append(f"gizlilik taraması yarım kaldı ({gizlilik.kismi_neden(gz)}) — {gizlilik.onarim(gz)}")
         # Dışlama kuralı izlenmesi gereken yolu gizliyorsa (ya da sırrı izliyorsa) yukarıdaki denetimler kördür.
         try:
             ign = vcs.ignore_problems(root)

@@ -123,58 +123,117 @@ def _remote_has_refs(root: Path, remote: str) -> bool:
     return r.returncode == 0 and bool(r.stdout.strip())
 
 
-def _tracked_objects(root: Path, remote: str | None = None) -> tuple[dict[str, set[str]], bool]:
-    """{blob_oid: {yol}} ve sınır nedeniyle kesildi mi. Önce tüm dallardan erişilebilen nesneler;
-    commit yoksa indeksteki izlenen dosyalar. `remote` verilirse o uzağın izleme dallarından erişilebilen
-    nesneler dışarıda kalır (zaten gönderilmiş: yeniden taramak kapıya bir şey katmaz)."""
-    limit = C.get("gizlilik_max_objects")
-    neg = ["--not", f"--remotes={remote}"] if remote else []
-    excl = f"--exclude=refs/heads/{BACKUP_PREFIX}*"
-    r = _git(root, "rev-list", "--objects", excl, "--all", *neg)
-    if remote and r.returncode == 0:
-        # Artımlı tarama: boş çıktı "gönderilecek yeni nesne yok" demektir; tam geçmişe düşülmez.
-        out: dict[str, set[str]] = {}
-        for n, line in enumerate(r.stdout.decode("utf-8", "replace").splitlines()):
-            if n >= limit:
-                return out, True
-            oid, _, path = line.partition(" ")
-            if path:
-                out.setdefault(oid, set()).add(path)
-        return out, False
-    if r.returncode != 0 or not r.stdout.strip():
-        r = _git(root, "rev-list", "--objects", "HEAD")
-    out: dict[str, set[str]] = {}
-    if r.returncode == 0 and r.stdout.strip():
-        for n, line in enumerate(r.stdout.decode("utf-8", "replace").splitlines()):
-            if n >= limit:
-                return out, True
-            oid, _, path = line.partition(" ")
-            if path:
-                out.setdefault(oid, set()).add(path)
-        return out, False
-    # Commit yok (yeni `git init`): izlenen/staged dosyalar da push edilecek ağacın parçasıdır.
+class _Eksik:
+    """Taramanın tavan dışındaki eksikleri: git'in `missing` dediği nesneler ({oid: yollar}) ve düşen git çağrısı."""
+
+    def __init__(self) -> None:
+        self.kayip: dict[str, set[str]] = {}
+        self.git_hatasi = False
+
+
+def _commitsiz(root: Path) -> bool:
+    """Yeni `git init`: HEAD doğmamış ve hiç ref yok. Bozuk ref ya da git hatası commitsiz sayılmaz."""
+    if _git(root, "rev-parse", "--verify", "--quiet", "HEAD").returncode == 0:
+        return False
+    r = _git(root, "for-each-ref", "--count=1")
+    return r.returncode == 0 and not r.stdout.strip()
+
+
+def _nesne_satirlari(cikti: bytes, out: dict[str, set[str]], limit: int, eksik: _Eksik) -> bool:
+    """`rev-list --objects` çıktısını `out`a ekler (`?oid` = `--missing=print`in kaybı); True: nesne tavanı aşıldı."""
+    for n, line in enumerate(cikti.decode("utf-8", "replace").splitlines()):
+        if n >= limit:
+            return True
+        oid, _, path = line.partition(" ")
+        if oid.startswith("?"):
+            eksik.kayip.setdefault(oid[1:], set())
+        elif path:
+            out.setdefault(oid, set()).add(path)
+    return False
+
+
+def _indeks_nesneleri(root: Path, out: dict[str, set[str]], limit: int, eksik: _Eksik) -> bool:
+    """İzlenen/staged dosyaları `out`a ekler; True: nesne tavanı aşıldı. Alt modül (160000) bu depoda blob değildir."""
     r = _git(root, "ls-files", "-s", "-z")
     if r.returncode != 0:
-        return out, True
+        eksik.git_hatasi = True
+        return False
     for n, rec in enumerate(x for x in r.stdout.decode("utf-8", "replace").split("\0") if x):
         if n >= limit:
-            return out, True
+            return True
         try:
             meta, path = rec.split("\t", 1)
-            oid = meta.split()[1]
-        except (ValueError, IndexError):
+            mode, oid = meta.split()[:2]
+        except ValueError:
             continue
-        out.setdefault(oid, set()).add(path)
-    return out, False
+        if mode != "160000":
+            out.setdefault(oid, set()).add(path)
+    return False
 
 
-def _more_paths(root: Path, objects: dict[str, set[str]], remote: str | None = None) -> None:
+def _tracked_objects(root: Path, remote: str | None, eksik: _Eksik) -> tuple[dict[str, set[str]], bool]:
+    """{blob_oid: {yol}} ve sınır nedeniyle kesildi mi. Önce tüm dallardan erişilebilen nesneler;
+    commit yoksa indeksteki izlenen dosyalar. `remote` verilirse o uzağın izleme dallarından erişilebilen
+    nesneler dışarıda kalır (zaten gönderilmiş: yeniden taramak kapıya bir şey katmaz).
+
+    Geçmişte kayıp nesne varsa `rev-list` düşer (S-186): kayıplar işaretlenerek yeniden listelenir, okunabilen
+    kısım taranır ve eksik `eksik`e yazılır; geçmiş taranmadan indekse düşülüp temiz denmez."""
+    limit = C.get("gizlilik_max_objects")
+    secim = [f"--exclude=refs/heads/{BACKUP_PREFIX}*", "--all", *(["--not", f"--remotes={remote}"] if remote else [])]
+    out: dict[str, set[str]] = {}
+    r = r_all = _git(root, "rev-list", "--objects", *secim)
+    if r.returncode == 0:
+        # Artımlı taramada boş çıktı "gönderilecek yeni nesne yok" demektir; tam geçmişe düşülmez.
+        if remote or r.stdout.strip():
+            return out, _nesne_satirlari(r.stdout, out, limit, eksik)
+        r = _git(root, "rev-list", "--objects", "HEAD")
+        if r.returncode == 0 and r.stdout.strip():
+            return out, _nesne_satirlari(r.stdout, out, limit, eksik)
+    # `--all` boş ve HEAD doğmamış: yalnız dışlanan yedek dallar olabilir, eksik yok.
+    bos = r_all.returncode == 0 and _git(root, "rev-parse", "--verify", "--quiet", "HEAD").returncode != 0
+    if bos or _commitsiz(root):
+        # Commit yok (yeni `git init`): izlenen/staged dosyalar da push edilecek ağacın parçasıdır.
+        return out, _indeks_nesneleri(root, out, limit, eksik)
+    r = _git(root, "rev-list", "--objects", "--missing=print", *secim)
+    kesildi = _nesne_satirlari(r.stdout, out, limit, eksik)
+    if r.returncode != 0 or not eksik.kayip:
+        eksik.git_hatasi = True
+    if not remote:  # geçmişin ucu okunamıyorsa bile elde duran dosyalar taranır
+        kesildi = _indeks_nesneleri(root, out, limit, eksik) or kesildi
+    return out, kesildi
+
+
+def _more_paths(root: Path, objects: dict[str, set[str]], remote: str | None, eksik: _Eksik) -> None:
     """`rev-list --objects` her blobu YALNIZ ilk görülen yolla verir; aynı içerik başka (ör. `id_rsa`) adla da
-    commit'lenmiş olabilir. Geçmişin ham değişiklik listesinden her blobun bütün yolları eklenir (en iyi çaba)."""
-    neg = ["--not", f"--remotes={remote}"] if remote else []
-    excl = f"--exclude=refs/heads/{BACKUP_PREFIX}*"
-    r = _git(root, "log", excl, "--all", *neg, "--raw", "--no-abbrev", "--no-renames", "--root", "-m", "-z", "--format=")
+    commit'lenmiş olabilir. Geçmişin ham değişiklik listesinden her blobun bütün yolları eklenir.
+
+    Liste alınamazsa tarama kısmidir. Gönderim kapısında neden gönderilmiş üst commit'in kayıp ağacı olabilir (fark
+    onunla alınır); o kayıp kapıyı kilitlemesin diye yollar gönderilecek commit'lerin kendi ağaçlarından okunur."""
+    def ekle(oid: str, yol: str) -> None:
+        yollar = objects.get(oid)
+        if yollar is None:
+            yollar = eksik.kayip.get(oid)
+        if yollar is not None:
+            yollar.add(yol)
+
+    secim = [f"--exclude=refs/heads/{BACKUP_PREFIX}*", "--all", *(["--not", f"--remotes={remote}"] if remote else [])]
+    r = _git(root, "log", *secim, "--raw", "--no-abbrev", "--no-renames", "--root", "-m", "-z", "--format=")
     if r.returncode != 0:
+        if _commitsiz(root):
+            return
+        c = _git(root, "rev-list", *secim) if remote else None
+        if c is None or c.returncode != 0:
+            eksik.git_hatasi = True
+            return
+        for commit in c.stdout.decode("ascii", "replace").split():
+            a = _git(root, "ls-tree", "-r", "-z", commit)
+            if a.returncode != 0:
+                eksik.git_hatasi = True
+                return
+            for rec in a.stdout.decode("utf-8", "replace").split("\0"):
+                meta, _, yol = rec.partition("\t")
+                if yol:
+                    ekle(meta.split()[2], yol)
         return
     parts = r.stdout.decode("utf-8", "replace").split("\0")
     limit = C.get("gizlilik_max_objects") * 4
@@ -184,22 +243,47 @@ def _more_paths(root: Path, objects: dict[str, set[str]], remote: str | None = N
             break
         if meta.startswith(":"):
             f = meta.split()
-            if len(f) >= 5 and f[4][:1] in "AMC" and f[3] in objects:
-                objects[f[3]].add(parts[n + 1])
+            if len(f) >= 5 and f[4][:1] in "AMC":
+                ekle(f[3], parts[n + 1])
 
 
-def _blob_sizes(root: Path, oids: list[str]) -> dict[str, int]:
+def _blob_sizes(root: Path, oids: list[str], eksik: _Eksik | None = None) -> dict[str, int]:
+    """Blob boyutları. Klasör, etiket gibi blob olmayanlar sessizce atlanır; `missing` olanlar `eksik`e yazılır."""
     if not oids:
         return {}
     r = _git(root, "cat-file", "--batch-check", data="".join(o + "\n" for o in oids).encode())
     out = {}
-    if r.returncode != 0:
-        return out
-    for line in r.stdout.decode("utf-8", "replace").splitlines():
+    satirlar = r.stdout.decode("utf-8", "replace").splitlines() if r.returncode == 0 else []
+    for line in satirlar:
         parts = line.split()
         if len(parts) == 3 and parts[1] == "blob" and parts[2].isdigit():
             out[parts[0]] = int(parts[2])
+        elif eksik is not None and len(parts) == 2 and parts[1] == "missing":
+            eksik.kayip.setdefault(parts[0], set())
+    if eksik is not None and len(satirlar) < len(oids):
+        eksik.git_hatasi = True
     return out
+
+
+def kismi_neden(rep: dict) -> str:
+    """Yarım kalan taramanın insan için nedeni; tam taramada boş metin."""
+    if not (rep.get("scanned") or {}).get("truncated"):
+        return ""
+    adlar = {"kayip_nesne": f"depoda {(rep.get('kayip') or {}).get('nesne', 0)} nesne kayıp",
+             "git_hatasi": "git geçmişinin bir kısmı okunamadı", "tavan": "tarama tavanı aşıldı"}
+    return ", ".join(adlar[n] for n in rep.get("kismi_neden") or ["tavan"])
+
+
+def onarim(rep: dict) -> str:
+    """Kayıp nesne ya da git hatası varsa onarım yolu; yoksa boş metin. Değer değil, yalnız yol yazılır."""
+    neden = rep.get("kismi_neden") or ()
+    if "kayip_nesne" in neden:
+        yollar = (rep.get("kayip") or {}).get("yollar") or []
+        return ("onarım: önce yedek al, sonra `git fetch --refetch <uzak>`; gönderilmemişse dosyanın aynı hali için "
+                "`git hash-object -w <dosya>`; liste: `git fsck --full`" + (f"; kayıp: {', '.join(yollar)}" if yollar else ""))
+    if "git_hatasi" in neden:
+        return "yeniden dene; sürerse depoyu `git fsck --full` ile denetle"
+    return ""
 
 
 class _OkumaHatasi(RuntimeError):
@@ -318,11 +402,12 @@ def push_check(root: Path, remote: str | None = None, *, kisisel: bool = True) -
     if remote and not _remote_has_refs(root, remote):
         remote = None
     rep["kapsam"] = f"gönderilecek ({remote})" if remote else "tam geçmiş"
-    objects, truncated = _tracked_objects(root, remote)
-    _more_paths(root, objects, remote)
-    sizes = _blob_sizes(root, list(objects))
-    if objects and not sizes:
-        truncated = True  # `cat-file` hiç yanıt vermedi (git hatası/zaman aşımı): temiz diye raporlanmaz
+    eksik = _Eksik()
+    objects, truncated = _tracked_objects(root, remote, eksik)
+    sizes = _blob_sizes(root, list(objects), eksik)
+    _more_paths(root, objects, remote, eksik)
+    if objects and not sizes and not eksik.kayip:
+        eksik.git_hatasi = True  # `cat-file` hiç yanıt vermedi (git hatası/zaman aşımı): temiz diye raporlanmaz
     max_blob = filescan.MAX_BYTES
     max_total = C.get("gizlilik_max_total_bytes")
     max_blobs = C.get("gizlilik_max_blobs")
@@ -385,7 +470,15 @@ def push_check(root: Path, remote: str | None = None, *, kisisel: bool = True) -
         okunan = 0
         rep.update(secrets=[], abs_paths=0, emails=0, abs_examples=[], email_examples=[])
     if okunan < len(accepted):
-        truncated = True  # eksik/okunamayan nesne: tarama tam değil
+        eksik.git_hatasi = True  # eksik/okunamayan nesne: tarama tam değil
+    if eksik.kayip or eksik.git_hatasi:
+        # Yalnız sorunlu depoda yazılır: neden tavan aşımından ayrılır (onarım ister, tavan istemez).
+        rep["kismi_neden"] = [ad for ad, var in (("kayip_nesne", eksik.kayip), ("git_hatasi", eksik.git_hatasi),
+                                                 ("tavan", truncated)) if var]
+        if eksik.kayip:
+            yollar = sorted({y for oid, ys in eksik.kayip.items() for y in ys | objects.get(oid, set())})
+            rep["kayip"] = {"nesne": len(eksik.kayip), "yollar": yollar[:examples]}
+        truncated = True
     rep["secrets"].sort(key=lambda s: (s["path"], s["line"], s["pattern"]))
     rep["scanned"] = {"objects": len(sizes) or len(objects), "blobs": len(accepted), "bytes": total, "truncated": truncated}
     rep["ok"] = not rep["secrets"] and not truncated

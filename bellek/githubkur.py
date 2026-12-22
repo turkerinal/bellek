@@ -140,7 +140,9 @@ def _gz_text(gz: dict) -> str:
     if s:
         return "; ".join(f"{x['path']}:{x.get('line') or '-'} ({x['pattern']})" for x in s[:10])
     if (gz.get("scanned") or {}).get("truncated"):
-        return "tarama kısmi kaldı (boyut tavanı) — `bellek gizlilik`"
+        onarim = gizlilik.onarim(gz)
+        return (f"tarama kısmi kaldı ({gizlilik.kismi_neden(gz)}) — {onarim}" if onarim else
+                "tarama kısmi kaldı (boyut tavanı) — `bellek gizlilik`")
     return "gizlilik taraması tamamlanamadı — `bellek gizlilik`"
 
 
