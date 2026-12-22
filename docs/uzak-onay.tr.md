@@ -54,7 +54,7 @@ zaman sorulur: eski `pin` düzeyi 0.108.0'da kaldırıldı (S-166); eski `"pin"`
 - Kendi terminalinizden (SSH dahil) `otonom ac` hemen açar. Ajan açmak isterse bir kez sorulur; kanal yoksa açılmaz.
 - Tek dokunuşluk işler kapıdan doğrudan geçer, `bellek iste` adımı yoktur (S-161, `otonom_gecis` sayacı). PIN
   düzeyindeki işler yine sorulur: sohbette ya da terminalde sizin yazdığınız rastgele 4 haneli kod, Telegram'da 4 haneli kod.
-- Her sormadan onay `log/counters.jsonl`a (`otonom_onay`) yazılır.
+- Her sormadan onay o günün `log/counters-YYYY-MM-DD.jsonl` dosyasına (`otonom_onay`) yazılır.
 - Değişmeyenler: hiçbir onayla yapılmayan işler (örneğin vault'u `git push` ile göndermek), root komutları (root
   olarak yalnız `bellek yetki` kataloğu çalışır), `uzak-onay` kurulumunun kullanıcı terminali istemesi.
 - `--pin` seçeneği 0.108.0'da kaldırıldı; yazılırsa bir iletiyle yok sayılır. Otonom mod, `policy.json` ya da ajan

@@ -169,7 +169,7 @@ class Integrity(VaultCase):
         lab = rows[0]["labels"]
         self.assertEqual((lab["code"], lab["turn"], lab["kind"], lab["chars"]), ("secret_detected", "tur-ret", "fact", len(secret)))
         self.assertEqual(lab["text_sha"], textnorm.norm_text_hash(secret)[:16])
-        raw = (self.root / "log" / "counters.jsonl").read_text(encoding="utf-8")
+        raw = "\n".join(p.read_text(encoding="utf-8") for p in (self.root / "log").glob("counters*.jsonl"))
         self.assertNotIn("ghp_", raw, "reddedilen metin (gizli bilgi) sayaca sızmamalı")
 
     def test_private_stripped(self):

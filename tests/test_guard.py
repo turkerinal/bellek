@@ -289,8 +289,9 @@ class LogTamper(VcsCase):
     def test_counters_rewrite_flagged(self):
         audit.count(self.root, NOW, "gate_blocked", reason="x")
         vcs.commit(self.root, NOW, "sayaç")
-        (self.root / "log" / "counters.jsonl").write_text("", encoding="utf-8", newline="")
-        self.assertIn("log/counters.jsonl", dict(vcs.guarded(self.root)))
+        rel = f"log/counters-{NOW[:10]}.jsonl"
+        (self.root / rel).write_text("", encoding="utf-8", newline="")
+        self.assertIn(rel, dict(vcs.guarded(self.root)))
 
     def test_appended_garbage_and_forged_provenance_flagged(self):
         with open(self.log, "a", encoding="utf-8") as f:

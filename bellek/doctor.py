@@ -33,7 +33,7 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
         report["errors"].append("bellek vault'u değil (.bellek-vault yok)")
         return report
     # 0. git takibi — doctor'un kendi yazdığı sayaçlardan ÖNCE bakılır: yoksa doctor her koşuda
-    #    kendi `counters.jsonl` satırını "commit edilmemiş" diye bildirirdi.
+    #    kendi sayaç satırını "commit edilmemiş" diye bildirirdi.
     if vcs.is_repo(root):
         try:
             pend = vcs.pending(root)
@@ -41,7 +41,8 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
             pend = []
             report["warnings"].append(f"git durumu okunamadı: {e}")
         report["info"]["git"] = {"repo": True, "pending": len(pend)}
-        if pend:
+        # Yalnız sayaç dosyaları kirliyse uyarı yok: her komut sayaç yazar, sonraki commit onları da alır (S-187).
+        if any(not audit.sayac_yolu_mu(p) for p in pend):
             report["warnings"].append(f"git: commit edilmemiş {len(pend)} değişiklik (`bellek commit`) — {pend[:3]}")
         # Korumalı yapılandırma (politika, günlük, motor, kancalar, başlatıcı) motor komutu dışında değiştiyse
         # HATADIR (D14 ile aynı sınıf): commit'e girmez, kapının ve kökenin dayandığı şey değişmiştir.
@@ -412,7 +413,7 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
     uy = uyari.ozet(root, now, rows=rows)
     for ad in ("inject_fail", "index_fail"):
         if uy[ad]["acik"]:
-            report["warnings"].append(f"{ad} (son {uyari.PENCERE_GUN} gün): {uy[ad]['acik']} — log/counters.jsonl")
+            report["warnings"].append(f"{ad} (son {uyari.PENCERE_GUN} gün): {uy[ad]['acik']} — {audit.SAYAC_YOLU}")
     fo, gf = uy["failopen_total"], uy["git_fail"]
     if totals.get("failopen_total"):
         report["info"]["failopen_eski"] = fo["eski"]
@@ -420,7 +421,7 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
     if fo["acik"]:
         lb = uyari._etiket(fo["son"])
         report["warnings"].append(f"fail-open olayı (son 7 gün): {fo['acik']} — son: {lb.get('where', '?')}: "
-                                  f"{str(lb.get('error') or lb.get('reason') or '')[:80]} (log/counters.jsonl; "
+                                  f"{str(lb.get('error') or lb.get('reason') or '')[:80]} ({audit.SAYAC_YOLU}; "
                                   f"düzeldiyse `bellek hata cozuldu {uyari.anahtar(fo['son'])} --kanit \"...\"`)")
     if gf["acik"]:
         lb = uyari._etiket(gf["son"])

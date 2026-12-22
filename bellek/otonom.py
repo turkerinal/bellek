@@ -96,20 +96,14 @@ def onayla(vault: Path, baslik: str, metin: str, duzey: str, baglam: dict | None
 
 def son_onaylar(vault: Path, adet: int = 10) -> list[dict]:
     """Sayaçtaki son sormadan onaylar (yeniden eskiye)."""
-    p = Path(vault) / "log" / "counters.jsonl"
+    from . import audit
     try:
-        satirlar = p.read_text(encoding="utf-8").splitlines()
+        rows = audit.read_counters(vault, metin='"otonom_onay"')
     except OSError:
         return []
     out = []
-    for s in reversed(satirlar):
-        if '"otonom_onay"' not in s:
-            continue
-        try:
-            r = json.loads(s)
-        except ValueError:
-            continue
-        if r.get("name") == "otonom_onay":
+    for r in reversed(rows):
+        if isinstance(r, dict) and r.get("name") == "otonom_onay":
             out.append({"ts": r.get("ts"), **(r.get("labels") or {})})
             if len(out) >= adet:
                 break

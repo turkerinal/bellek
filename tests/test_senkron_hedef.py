@@ -191,7 +191,7 @@ class Gonderim(HedefCase):
         self.assertEqual(cagri, [])
         gk.assert_not_called()
         self.assertIn("gönderim durduruldu", res["push_hata"])
-        sayac = (self.root / "log" / "counters.jsonl").read_text(encoding="utf-8")
+        sayac = "\n".join(p.read_text(encoding="utf-8") for p in (self.root / "log").glob("counters*.jsonl"))
         self.assertIn("senkron_hedef_red", sayac)
 
     def test_gizlilik_gercekten_gidilecek_adreste_denetlenir(self):

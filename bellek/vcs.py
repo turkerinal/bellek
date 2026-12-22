@@ -479,7 +479,8 @@ def pinned_changes(root: Path, porc: list[tuple[str, str]] | None = None) -> lis
 # yok sayması gereken (sır, türetilmiş) yollar izleniyor mu. Tek `git check-ignore` süreci.
 MUST_TRACK = (
     "notes/2026/01/bellek-yoklama.md", "proposals/bellek-yoklama.md", "projects/bellek-yoklama.md",
-    "log/2026-01-01.jsonl", "log/counters.jsonl", "policy.json", "bellek", ".bellek/motor/bellek/gate.py",
+    "log/2026-01-01.jsonl", "log/counters.jsonl", "log/counters-2026-01-01.jsonl",
+    "policy.json", "bellek", ".bellek/motor/bellek/gate.py",
     "pinned/bellek-yoklama.md", "AGENTS.md", ".gitignore", ".gitattributes",
 )
 MUST_IGNORE = (".index/bellek-yoklama", ".locks/bellek-yoklama", ".bellek/serve-token")
@@ -869,6 +870,7 @@ def _tail_reason(ctx: _GuardCtx, p: str, tail: bytes) -> str | None:
         # ortasındaki satır tolere edilir.
         return "appended data ends without a newline (unchecked last line)"
     m = _DATED_LOG.fullmatch(p)
+    sayac = audit.SAYAC_ADI.fullmatch(p.removeprefix(LOG_DIR))
     for n, line in enumerate(tail[:end].splitlines(), 1):
         if not line.strip():
             continue
@@ -878,8 +880,12 @@ def _tail_reason(ctx: _GuardCtx, p: str, tail: bytes) -> str | None:
             return f"appended line {n} is not JSON"
         if not isinstance(row, dict):
             return f"appended line {n} is not a JSON object"
-        why = _dated_row_problem(ctx, row, m.group(1)) if m else (
-            _counter_row_problem(row) if p == LOG_DIR + "counters.jsonl" else None)
+        if m:
+            why = _dated_row_problem(ctx, row, m.group(1))
+        elif sayac or p == LOG_DIR + audit.ESKI_SAYAC:
+            why = _counter_row_problem(row, sayac.group(1) if sayac else None)
+        else:
+            why = None
         if why:
             return f"appended line {n}: {why}"
     return None
@@ -908,11 +914,13 @@ def _dated_row_problem(ctx: _GuardCtx, row: dict, date: str) -> str | None:
     return None
 
 
-def _counter_row_problem(row: dict) -> str | None:
+def _counter_row_problem(row: dict, date: str | None = None) -> str | None:
     v = row.get("value")
     if not isinstance(row.get("ts"), str) or not isinstance(row.get("name"), str) \
             or isinstance(v, bool) or not isinstance(v, (int, float)):
         return "counter line format is broken"
+    if date is not None and row["ts"][:10] != date:
+        return "timestamp does not match the file date"
     return None
 
 

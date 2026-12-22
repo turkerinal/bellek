@@ -109,7 +109,7 @@ class SecretCommit(VcsCase):
         self.assertTrue(any("gizli bilgi" in e and "deneme/oc-test.txt" in e for e in rep["errors"]), rep["errors"])
         self.assertNotIn(GH, json.dumps(rep, ensure_ascii=False))
         self.assertEqual(rep["info"]["counters"].get("secret_blocked"), 1)
-        self.assertNotIn(GH, (self.root / "log" / "counters.jsonl").read_text(encoding="utf-8"))
+        self.assertNotIn(GH, "\n".join(p.read_text(encoding="utf-8") for p in (self.root / "log").glob("counters*.jsonl")))
 
     def test_new_pattern_in_same_file_warned_again(self):
         put(self.root, "a.txt", f"{GH}\n")

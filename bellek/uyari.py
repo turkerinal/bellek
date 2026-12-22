@@ -99,10 +99,11 @@ def kapat(root: Path, now: str, k: str, kanit: str) -> int:
     kanit = " ".join((kanit or "").split())
     if len(kanit) < EN_AZ_KANIT:
         raise ValueError('kanıt gerekli: --kanit "<sorunun düzeldiğini gösteren ölçüm>"')
-    rows = audit.read_counters(root)
     simdi = _ts(now)
-    onceki = _kapanislar(root, rows, simdi).get(k)
     sinir = simdi - timedelta(days=PENCERE_GUN) if simdi else None
+    # Pencereden eski olay sayılmaz, eski kapanış da pencere içindeki olayı kapatmaz: önceki günler okunmaz.
+    rows = audit.read_counters(root, since=sinir.strftime("%Y-%m-%d") if sinir else None)
+    onceki = _kapanislar(root, rows, simdi).get(k)
     n = 0
     for c in rows:
         t = _ts(c.get("ts")) if anahtar(c) == k else None

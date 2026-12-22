@@ -74,7 +74,8 @@ when_to_use: When memory context does not arrive, when wrong or outdated informa
 Run these steps in order:
 1. `./bellek doctor` — if there is an ERROR line (HATA), fix it first. `--fix-safe` repairs only derived things.
 2. `./bellek status` — if `failopen_total`, `inject_fail` or `index_fail` is above zero, the hook failed somewhere
-   (not silently, but it did fail); read the last lines of `log/counters.jsonl`.
+   (not silently, but it did fail); read the last lines of the newest `log/counters-*.jsonl`
+   (versions up to 0.133.2 wrote to `log/counters.jsonl`).
 3. If no context arrives: does `./bellek card` print output? Does the `.claude/settings.json` hook contain
    `bellek hook`? Is `BELLEK_SKIP=1` set, or is `./bellek prefs` set to `manuel` (manual)?
 4. Contradiction warning: show the user both records and let them decide (`./bellek dispute`).

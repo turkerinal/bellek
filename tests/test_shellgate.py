@@ -216,14 +216,14 @@ class HookShellGate(VaultCase):
         for cmd in ("ls -la", "./bellek recall x", "cat notes/a.md", "echo x > /tmp/bellek-sg-test",
                     "touch scratch.txt", "git status"):
             self.assertEqual(json.loads(self.pre(cmd)), {}, cmd)
-        rows = [r for p in (self.root / "log").glob("*.jsonl") if p.name != "counters.jsonl"
+        rows = [r for p in (self.root / "log").glob("*.jsonl") if not p.name.startswith("counters")
                 for r in map(json.loads, p.read_text(encoding="utf-8").splitlines()) if r.get("op") == "gate"]
         self.assertEqual(rows, [], "izin verilen kabuk çağrıları günlüğe yazılmamalı")
         self.assertTrue(before)
 
     def test_denial_logged_and_counted(self):
         self.pre("rm -f policy.json")
-        rows = [r for p in (self.root / "log").glob("*.jsonl") if p.name != "counters.jsonl"
+        rows = [r for p in (self.root / "log").glob("*.jsonl") if not p.name.startswith("counters")
                 for r in map(json.loads, p.read_text(encoding="utf-8").splitlines()) if r.get("op") == "gate"]
         self.assertTrue(rows and rows[-1]["permit"] is False and rows[-1]["id"] == "gate:Bash")
         self.assertTrue(any(c["name"] == "gate_blocked" and c["labels"].get("via") == "shell"

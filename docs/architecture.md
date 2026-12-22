@@ -9,7 +9,7 @@ vault/
 ├── proposals/ (.expired/)            night-pass proposals; expired ones are moved, not deleted
 ├── skills/<ad>/SKILL.md              DERIVED from procedure+skill records (.rejected/ authored)
 ├── log/YYYY-MM-DD.jsonl              append-only audit (policy_sha256 on every line)
-├── log/counters.jsonl                counters (fail-open visibility)
+├── log/counters-YYYY-MM-DD.jsonl     counters (fail-open visibility); the older counters.jsonl stays and is still read
 ├── policy.json                       gate policy (protected paths, four axes)
 ├── .index/index.db                   DISPOSABLE: `bellek index rebuild` gives the same result
 └── .locks/write.lock                 single writer

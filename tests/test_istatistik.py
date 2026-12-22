@@ -258,7 +258,7 @@ class Kanca(Base):
         with mock.patch.object(istatistik, "tur_sonu", side_effect=RuntimeError("x")):
             out = self.stop("k2", transcript_path=self.dokum())
         self.assertIsInstance(json.loads(out), dict)
-        sayac = (self.root / "log" / "counters.jsonl").read_text(encoding="utf-8")
+        sayac = "\n".join(p.read_text(encoding="utf-8") for p in (self.root / "log").glob("counters*.jsonl"))
         self.assertIn('"where": "istatistik"', sayac)
 
 

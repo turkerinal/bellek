@@ -371,7 +371,7 @@ class Perms(VaultCase):
         for rel in (".index", ".index/sessions", ".locks"):
             self.assertEqual(self.mode(rel), 0o700, rel)
         for rel in (".index/index.db", f".index/sessions/{key}.json", f".index/sessions/{key}.lock",
-                    f"log/{NOW[:10]}.jsonl", "log/counters.jsonl"):
+                    f"log/{NOW[:10]}.jsonl", f"log/counters-{NOW[:10]}.jsonl"):
             if (self.root / rel).exists():
                 self.assertEqual(self.mode(rel), 0o600, rel)
         for side in ("-wal", "-shm"):

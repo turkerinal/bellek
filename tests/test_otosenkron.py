@@ -811,7 +811,7 @@ class Gecis(Base):
                         "2026-11-12T12:30:00Z")
         self.assertIn(ra.id, self.ids(b))
         self.assertFalse((b / ".git" / "MERGE_HEAD").exists())
-        kirli = [l for l in git(b, "status", "--porcelain").stdout.splitlines() if "counters.jsonl" not in l]
+        kirli = [l for l in git(b, "status", "--porcelain").stdout.splitlines() if "log/counters" not in l]
         self.assertEqual(kirli, [])  # sayaç dosyasını kanca kendisi yazar; başka artık kalmamalı
 
     # ---- sınırlar ve hata yolları

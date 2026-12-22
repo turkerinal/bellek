@@ -56,7 +56,7 @@ the old `pin` level was removed in 0.108.0 (S-166); an old `"pin"` value counts 
   with no channel it stays off.
 - One-tap jobs pass the gate directly, with no `bellek iste` step (S-161, counted as `otonom_gecis`). PIN-level jobs are
   still asked: a random 4-digit code you type in the chat or in your terminal, or the 4-digit code on Telegram.
-- Every auto-approval is counted in `log/counters.jsonl` (`otonom_onay`).
+- Every auto-approval is counted in that day's `log/counters-YYYY-MM-DD.jsonl` (`otonom_onay`).
 - Unchanged: jobs no approval allows (e.g. `git push` of the vault), root commands (only the
   `bellek yetki` catalog runs as root), and `uzak-onay` setup needing your own terminal.
 - The `--pin` option was removed in 0.108.0 and is now ignored with a notice. Autonomous mode never covers PIN-level jobs,

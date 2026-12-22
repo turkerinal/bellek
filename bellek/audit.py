@@ -1,7 +1,8 @@
 """Append-only denetim günlüğü ve sayaçlar (D8, D9).
 
 - `log/YYYY-MM-DD.jsonl`: her yazma/karar satırı; zorunlu altı alan nullable değil.
-- `log/counters.jsonl`: `{ts, name, value, labels}`; tanımsız sayaç adı istisnadır.
+- `log/counters-YYYY-MM-DD.jsonl`: `{ts, name, value, labels}`; tanımsız sayaç adı istisnadır. Sürüm 0.133.2 ve öncesinin
+  tek dosyası `log/counters.jsonl` yerinde kalır ve hep okunur (S-187).
 
 Sayaç yazımı başarısız olursa işlem durmaz ama stderr'e AÇIK hata basılır.
 Bu modül YAPMAZ: kayıt doğrulamaz, indekse dokunmaz.
@@ -11,9 +12,15 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from . import _io
+
+ESKI_SAYAC = "counters.jsonl"  # eski sürümde kalan cihaz buraya yazmayı sürdürür: silinmez, taşınmaz, hep okunur
+SAYAC_ADI = re.compile(r"counters-(\d{4}-\d{2}-\d{2})\.jsonl")
+SAYAC_YOLU = "log/counters-*.jsonl"  # iletilerde gösterilen ad
+_TARIH = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 COUNTERS = {
     "stale_oran": "doctor kaynak taraması; stale+missing / file-kaynaklı",
@@ -161,29 +168,59 @@ def log_event(vault: Path, ts: str, record: dict) -> None:
     _append_line(Path(vault) / "log" / f"{ts[:10]}.jsonl", {"ts": ts, **row})
 
 
+def sayac_dosyasi(ts: str) -> str:
+    """Satırın yazılacağı dosya. Tarihi okunamayan satır eski dosyaya gider: kaybolmaz, günlük dosyanın tarih
+    denetimini de bozmaz."""
+    gun = str(ts)[:10]
+    return f"counters-{gun}.jsonl" if _TARIH.fullmatch(gun) else ESKI_SAYAC
+
+
+def sayac_yolu_mu(rel: str) -> bool:
+    """Vault'a göreli yol bir sayaç dosyası mı (eski ya da günlük)."""
+    ust, _, ad = rel.rpartition("/")
+    return ust == "log" and (ad == ESKI_SAYAC or SAYAC_ADI.fullmatch(ad) is not None)
+
+
 def count(vault: Path, ts: str, name: str, value: float = 1, **labels) -> None:
     if name not in COUNTERS:
         raise KeyError(f"tanımsız sayaç: {name}")
     try:
-        _append_line(Path(vault) / "log" / "counters.jsonl",
+        _append_line(Path(vault) / "log" / sayac_dosyasi(ts),
                      {"ts": ts, "name": name, "value": value, "labels": labels})
     except OSError as e:
         print(f"bellek: sayaç yazılamadı ({name}): {e}", file=sys.stderr)
 
 
-def read_counters(vault: Path) -> list[dict]:
-    p = Path(vault) / "log" / "counters.jsonl"
-    if not p.exists():
+def read_counters(vault: Path, since: str | None = None, metin: str | None = None) -> list[dict]:
+    """Eski dosya ile günlük dosyaların satırları, zamana göre sıralı. `since` (ISO zaman ya da tarih): o günden önceki
+    günlük dosyalar okunmaz; eski dosya her zaman okunur, bu yüzden daha eski satır da dönebilir. `metin`: yalnız bu
+    parçayı taşıyan satırlar çözümlenir. Zamanı okunamayan satır dosyada kendinden öncekinin yanında kalır."""
+    d = Path(vault) / "log"
+    if not d.is_dir():
         return []
-    out = []
-    for n, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-        if not line.strip():
-            continue
+    gunler = sorted(p for p in d.glob("counters-*.jsonl")
+                    if (m := SAYAC_ADI.fullmatch(p.name)) and not (since and m.group(1) < since[:10]))
+    out: list[tuple[str, dict]] = []
+    for p in (d / ESKI_SAYAC, *gunler):
         try:
-            out.append(json.loads(line))
-        except json.JSONDecodeError:
-            print(f"bellek: counters.jsonl:{n} bozuk satır atlandı", file=sys.stderr)
-    return out
+            satirlar = p.read_text(encoding="utf-8", errors="replace").splitlines()
+        except FileNotFoundError:
+            continue
+        son = ""
+        for n, line in enumerate(satirlar, 1):
+            if not line.strip() or (metin is not None and metin not in line):
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                print(f"bellek: {p.name}:{n} bozuk satır atlandı", file=sys.stderr)
+                continue
+            ts = row.get("ts") if isinstance(row, dict) else None
+            if isinstance(ts, str) and _TARIH.match(ts):
+                son = ts
+            out.append((son, row))
+    out.sort(key=lambda x: x[0])  # kararlı: aynı saniyedeki satırlar yazılış sırasında kalır
+    return [row for _, row in out]
 
 
 def iter_log(vault: Path, since: str | None = None):

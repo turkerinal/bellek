@@ -9,7 +9,7 @@ vault/
 ├── proposals/ (.expired/)            gece turu önerileri; süresi dolan taşınır, silinmez
 ├── skills/<ad>/SKILL.md              procedure+skill kaydından TÜRETİLİR (.rejected/ authored)
 ├── log/YYYY-MM-DD.jsonl              append-only denetim (her satırda policy_sha256)
-├── log/counters.jsonl                sayaçlar (fail-open görünürlüğü)
+├── log/counters-YYYY-MM-DD.jsonl     sayaçlar (fail-open görünürlüğü); eski counters.jsonl yerinde kalır ve okunur
 ├── policy.json                       kapı politikası (korumalı yollar, dört eksen)
 ├── .index/index.db                   ATILABİLİR: `bellek index rebuild` aynı sonucu verir
 └── .locks/write.lock                 tek yazar
