@@ -18,4 +18,5 @@ bellek = "bellek.cli:main"
 include = ["bellek*"]
 
 [tool.setuptools.package-data]
+"bellek" = ["imza_anahtarlari"]
 "bellek.hosts" = ["*.js"]

@@ -4,18 +4,21 @@
 
 ## Kendiliğinden güncelleme
 
-bellek kendini günceller. Yeni bir sürüm etiketi (`vX.Y.Z`) yayımlanınca arka plandaki bir süreç onu **sormadan** kurar.
+bellek kendini günceller. Proje sahibinin imzaladığı yeni bir sürüm etiketi (`vX.Y.Z`) yayımlanınca arka plandaki
+bir süreç onu **sormadan** kurar.
 Ajan bunu bir gün boyunca her sohbette bir kez, kapatma komutuyla birlikte tek satırda söyler.
 
 - **Ne çalışır:** `./bellek update uygula` ile aynı adımlar: `git fetch --tags`, klonu en yüksek `vX.Y.Z` etiketine ilerletme
   (dalın ucuna asla: `git merge --ff-only <etiket>`), vault'ta `./bellek update` (duman testi başarısızsa geri alır),
   ardından yeni motorla `./bellek doctor`.
-- **İmza:** imzalı etiket `git verify-tag` geçmelidir. İmzasız etiket kabul edilir; yani kaynak depoyu yöneten kişi
-  bilgisayarınızda kod çalıştırabilir. İmzasızı reddetmek için `BELLEK_GUNCELLEME_IMZA_ZORUNLU=1` verin ya da
-  kendiliğinden güncellemeyi kapatın.
+- **İmza:** sürüm imzası, bilgisayarınızda kurulu motorun içindeki açık anahtarla denetlenir; indirilen sürümdeki anahtara
+  bakılmaz. Git, gpg ve ssh ayarlarınız kullanılmaz; `ssh-keygen` bulunmalıdır. Anahtar taşımayan motor hiçbir sürümü
+  kendiliğinden kurmaz.
+- **Elle güncelleme daha esnektir:** `./bellek update uygula` siz onaylayınca imzasız etiketi de kurar ve bunu bildirir. Orada
+  da reddetmek için `BELLEK_GUNCELLEME_IMZA_ZORUNLU=1` verin. Git ile imzalanmış etiket `git verify-tag` geçmelidir.
 - **Ne zaman kurmaz:** klonda kaydedilmemiş değişiklik varsa, klon `main`/`master` dışında bir daldaysa, etikete ileri
   sarılamıyorsa ya da etiketler çekilemiyorsa. Klon olduğu gibi kalır. Başarısız olan sürüm, daha yenisi çıkana dek yeniden
-  denenmez.
+  denenmez. İmzasız ya da imzası doğrulanamayan sürüm de kendiliğinden kurulmaz.
 - **Kuramazsa** ajan bunu her yeni sohbette yanıtının ilk satırında söyler ve elle denemeyi önerir; onay verirseniz
   `./bellek update uygula` çalıştırıp çıktıyı gösterir. Bir adım başarısız olursa sonrakiler koşmaz, hiçbir şey sıfırlanmaz.
 - **Elle:** `cd <bellek klonu> && git fetch --tags && git merge --ff-only <vX.Y.Z> && cd <vault> && ./bellek update` (`--check` ile önce bakabilirsiniz).
@@ -42,6 +45,17 @@ cd ~/bellek-vault && ./bellek update && ./bellek doctor
 ```
 
 Yerel commit'iniz ya da kaydedilmemiş düzenlemeniz varsa önce kendi dalınızda koruyup inceledikten sonra aktarın.
+
+### Sürüm imza anahtarı (proje sahibi)
+
+- **Bir kez oluşturun,** kendi terminalinizde ve parolayla: `ssh-keygen -t ed25519 -C bellek-surum -f ~/.ssh/bellek-surum`.
+  `~/.ssh/bellek-surum.pub` içindeki tek satırı `bellek/imza_anahtarlari` dosyasına ekleyip commit edin. `.pub` olmayan dosyayı kimseyle paylaşmayın.
+- **Her sürümü imzalayın,** sürüm commit'inde: `python3 scripts/surum_imzala.py --anahtar ~/.ssh/bellek-surum`. Etiketi oluşturur,
+  göndermez. `git tag -s` kullanmayın: S-183 öncesi motorlar onu doğrulayamaz ve bir daha güncellenemez.
+- **Anahtarı değiştirmek:** eski anahtarla imzalı, `bellek/imza_anahtarlari` içinde iki anahtarı da taşıyan bir sürüm yayımlayın.
+  Sonrakileri yeni anahtarla imzalayıp eskisini çıkarın. O sürümü atlayan kişi bir kez elle günceller.
+- **Anahtar sızarsa ya da kaybolursa** onu çıkaran, yeni anahtarı taşıyan bir sürüm yayımlayın. Yalnız eski anahtara güvenen
+  bilgisayarlar bunu kendiliğinden kurmaz; her kullanıcı bir kez elle günceller. O zamana dek sızan anahtar onlarda geçerlidir.
 
 ## Hata bildirimi (`bellek hata`)
 

@@ -1792,5 +1792,10 @@ S-114'teki “kullanıcı onaylayınca kurulur” şartını kaldırır. Bildiri
   Düşen sürüm yeniden denenmez; ikisinde de ajan durumu bildirir ve onayla kurmayı önerir.
 - Kurulan sürüm bir gün boyunca her sohbette tek satırla, kapatma komutuyla haber verilir. Motor commit'i `(kendiliğinden)` yazar.
 - `update kapat` ve `BELLEK_GUNCELLEME=0` kontrolü ve kurulumu birlikte kapatır. Eskiden kapatmış olan kapalı kalır.
-- Kabul edilen risk: sürüm etiketleri imzasızdır. Kaynak deponun hesabını ele geçiren, bütün kurulumlarda kod
-  çalıştırabilir. `BELLEK_GUNCELLEME_IMZA_ZORUNLU=1` imzasız etiketi reddeder.
+- Yalnız proje sahibinin imzaladığı sürüm kendiliğinden kurulur (kendi kararı). Açık anahtar `bellek/imza_anahtarlari`
+  dosyasındadır ve kurulu motordan okunur; dosya boşken hiçbir şey kurulmaz. İmzasız sürüm `ertelendi` sayılır: ajan
+  doğrulanmadığını söyleyerek önerir, kullanıcı onaylarsa elle kurulur.
+- İmza etiket iletisinde `bellek-imza:` satırıdır; etiket adını ve commit'i kapsar, `ssh-keygen -Y` ile doğrulanır.
+  `git tag -s` reddedildi: 0.132.0 ve öncesi, imzalı etikette `git verify-tag` ister; ayarı olmayan kullanıcıda elle
+  güncelleme de düşerdi (denendi, çıkış 1).
+- Paketteki güncelleyici `uygula` çağırmaz, `guncelleme kontrol --oto` ister; imza kuralı orada da geçerlidir.

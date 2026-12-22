@@ -25,8 +25,8 @@ from . import _io, extra, guncelleme
 
 AD = "bellek-servis"
 SURUM = "0.2.0"
-COMMIT = "3d157e65e76f5365475e43df6a79f67ca044eff5"
-OZET = "8735c523caae4de1eb2f3712c818f043586ba98038a7cc82efd00ca3bcf44780"
+COMMIT = "dfe7b8feb2c2e5be98e5afe41a7238189c09f03a"
+OZET = "340b0e5aacc2a12817f6e86ae3610e89c274c0e0080aea3aa42432c378ea03bc"
 YOL = "paketler/bellek-servis"
 KAPAT = f"./bellek extra kapat {AD}"
 TIMER = "bellek-servis.timer"
