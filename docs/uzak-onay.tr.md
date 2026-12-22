@@ -57,7 +57,8 @@ zaman sorulur: eski `pin` düzeyi 0.108.0'da kaldırıldı (S-166); eski `"pin"`
 - Her sormadan onay `log/counters.jsonl`a (`otonom_onay`) yazılır.
 - Değişmeyenler: hiçbir onayla yapılmayan işler (örneğin vault'u `git push` ile göndermek), root komutları (root
   olarak yalnız `bellek yetki` kataloğu çalışır), `uzak-onay` kurulumunun kullanıcı terminali istemesi.
-- `--pin` ile ajan `policy.json`, ajan kancaları ve vault'un git ayarı dahil her şeyi sormadan değiştirebilir.
+- `--pin` seçeneği 0.108.0'da kaldırıldı; yazılırsa bir iletiyle yok sayılır. Otonom mod, `policy.json` ya da ajan
+  kancalarını değiştirmek gibi PIN düzeyindeki işleri hiçbir zaman kapsamaz.
 
 ## Telegram'da PIN düzeyindeki işler: rastgele 4 haneli kod (S-146)
 

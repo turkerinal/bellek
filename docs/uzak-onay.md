@@ -59,8 +59,8 @@ the old `pin` level was removed in 0.108.0 (S-166); an old `"pin"` value counts 
 - Every auto-approval is counted in `log/counters.jsonl` (`otonom_onay`).
 - Unchanged: jobs no approval allows (e.g. `git push` of the vault), root commands (only the
   `bellek yetki` catalog runs as root), and `uzak-onay` setup needing your own terminal.
-- With `--pin` the agent can change anything without asking, including `policy.json`, agent hooks and the vault's git
-  settings.
+- The `--pin` option was removed in 0.108.0 and is now ignored with a notice. Autonomous mode never covers PIN-level jobs,
+  such as changing `policy.json` or agent hooks.
 
 ## PIN-level jobs on Telegram: a random 4-digit code (S-146)
 
