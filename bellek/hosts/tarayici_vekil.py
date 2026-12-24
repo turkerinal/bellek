@@ -180,6 +180,13 @@ class SiteListesi:
     def adlar(self) -> list[str]:
         return sorted(self._kayit)
 
+    @property
+    def kayitlar(self) -> list[str]:
+        """Listeyi yeniden kurmaya yeten metin biçimi."""
+        return [x for ad, kapilar in sorted(self._kayit.items())
+                for x in ([ad] if {80, 443} <= kapilar else []) + [f"{ad}:{p}" for p in sorted(kapilar)
+                                                                  if not ({80, 443} <= kapilar and p in (80, 443))]]
+
     def izinli(self, host: str, port: int) -> bool:
         try:
             host = alan_adi(host)
