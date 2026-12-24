@@ -247,6 +247,15 @@ class Izin(Ortam):
                                                        "yetki": "tam", "oturum": "is-hesabi"})
         self.assertIn("yetki tam · oturum is-hesabi", self.cli("liste")[1])
 
+    def test_hesapla_ya_da_formla_calisma_izni_otonomda_da_sorulur(self):
+        def istek(**web):
+            is_ = zamanla.normalle({"surum": 2, "istem": "x", "ajan": "claude", "mod": "web", "vault": "/k",
+                                    "takvim": {"tur": "aralik", "her_dk": 60}, "web": {"siteler": ["ornek.com"], **web}})
+            return zamanla.onay_istegi("a", is_)
+        self.assertNotIn("duzey", istek())
+        for w in ({"yetki": "form"}, {"yetki": "tam"}, {"oturum": "x"}):
+            self.assertEqual(istek(**w)["duzey"], "pin")
+
     def test_genisleyen_degisiklik_acikca_sorulur(self):
         w = ("ekle", "a", *TEMEL, "--her", "60", "--web", "--site")
         self.assertNotIn("GENİŞLİYOR", self.onayli(*w, "ornek.com")[0])

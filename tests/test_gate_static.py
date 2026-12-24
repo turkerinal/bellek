@@ -76,6 +76,9 @@ class Static(unittest.TestCase):
     # Ağ taşıyan modüller (S-61, S-67): yazma yolu bunları import ETMEZ; yalnız `sync`/`github kur`/`night --llm` çağırır.
     NETWORK_MODULES = {"github.py", "senkron.py", "llm.py", "guncelleme.py", "uzak_telegram.py"}  # S-142
 
+    # `urllib.parse` yalnız adres metnini çözer, bağlantı açmaz: web görevinin site denetimi kullanır.
+    ADRES_COZEN = {"web_gorev.py", "tarayici.py"}
+
     def test_core_does_not_import_hosts(self):  # Ö9, D11
         for p in CORE:
             for m in imports(p):
@@ -108,6 +111,8 @@ class Static(unittest.TestCase):
             if p.name in self.NETWORK_MODULES or p.name in self.LOCAL_IPC_MODULES:
                 continue
             for m in imports(p):
+                if m == "urllib.parse" and p.name in self.ADRES_COZEN:
+                    continue
                 self.assertNotIn(m.split(".")[0], NETWORK, f"{p.name} ağ modülü import ediyor: {m}")
 
     def _write_dependencies(self):

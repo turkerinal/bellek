@@ -347,7 +347,10 @@ def onay_istegi(ad: str, is_: dict, eski: dict | None = None, *, surdur: bool = 
     g = [] if surdur else genisleme(eski, is_)
     if g:
         s.append(f"Var olan işin yetkisi GENİŞLİYOR: {'; '.join(g)}")
-    return {"baslik": "bellek — zamanlanmış görev yetkisi", "eylem": "zamanla",
+    web = is_["web"] or {}
+    # Hesapla ya da form/düğme yetkisiyle gözetimsiz çalışma izni otonom modda da kullanıcıya sorulur.
+    pin = {"duzey": "pin"} if web.get("oturum") or web.get("yetki", "oku") != "oku" else {}
+    return {"baslik": "bellek — zamanlanmış görev yetkisi", "eylem": "zamanla", **pin,
             "metin": "\n".join(s) + f"\n\nİstem:\n{istem}\n\nOnaylıyor musunuz?"}
 
 

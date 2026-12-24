@@ -226,7 +226,9 @@ def _onay_al(root: Path, now: str, istek: dict) -> bool:
         except yetki.YetkiError as e:
             print(f"bellek: {e}", file=sys.stderr)
             return False
-    return ctx._insan_onayi(root, now, istek["baslik"], istek["metin"], {"tur": "onay", "eylem": istek["eylem"]},
+    # `duzey`: "pin" isteği otonom mod da kendiliğinden onaylamaz (geri alınamaz web işlemi, hesapla çalışma izni).
+    baglam = {"tur": "onay", "eylem": istek["eylem"], **({"duzey": istek["duzey"]} if istek.get("duzey") else {})}
+    return ctx._insan_onayi(root, now, istek["baslik"], istek["metin"], baglam,
                         "onay gerekir; kendi terminalinde çalıştır", "onay_kanal_yok")
 
 
