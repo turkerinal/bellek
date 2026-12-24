@@ -38,7 +38,7 @@ def cmd_zamanla(args) -> int:
         if args.op in ("calistir", "dene"):
             r = zamanla.calistir(root, args.ad, now, tetik="elle" if args.op == "dene" else "zamanlayici")
             ctx._out(args, r, _zamanla_sonuc(r))
-            return zamanla.CIKIS.get(r["durum"], 1)
+            return zamanla.cikis(r, zamanlayici=args.op == "calistir")
         if args.op == "duraklat":
             ctx._out(args, zamanla.duraklat(args.ad), f"{args.ad}: duraklatıldı; `bellek zamanla surdur {args.ad}` yeniden başlatır")
             return 0

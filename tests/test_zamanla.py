@@ -444,9 +444,15 @@ class Metinler(Ortam):
 
 
 class Kosu(Ortam):
+    def test_basarisiz_cikisi_yalniz_bildirilemeyince_alarm_verir(self):
+        r = {"ad": "a", "durum": "basarisiz"}
+        self.assertEqual(zamanla.cikis(r, zamanlayici=True), 75)
+        self.assertEqual(zamanla.cikis({**r, "bildirim_bekleyen": 1}, zamanlayici=True), 1)
+        self.assertEqual(zamanla.cikis(r, zamanlayici=False), 1)
+
     def test_cikis_kodlari_ve_tetik(self):
         self.ekle("a")
-        for durum, kod in (("tamam", 0), ("atlandi", 0), ("basarisiz", 1), ("kota", 75), ("mesgul", 75)):
+        for durum, kod in (("tamam", 0), ("atlandi", 0), ("basarisiz", 75), ("kota", 75), ("mesgul", 75)):
             self.motor.sonuc = durum
             self.assertEqual(self.cli("calistir", "a")[0], kod, durum)
         self.cli("dene", "a")

@@ -712,6 +712,14 @@ def calistir(vault: Path, ad: str, now: str, *, tetik: str = "zamanlayici") -> d
     return _kosu().kos(Path(is_["vault"] or vault), ad, is_, now, tetik=tetik)
 
 
+def cikis(r: dict, *, zamanlayici: bool) -> int:
+    """Koşunun çıkış kodu. Başarısız iş zamanlayıcıdan 75 döner: motor arızayı kaydetti ve bir kez bildirdi, systemd'nin
+    OnFailure alarmı her koşuda yinelenirdi. Motor bildiremediyse ya da kendisi çökerse 1 kalır: ikinci kanal alarm verir."""
+    if zamanlayici and r["durum"] == "basarisiz" and not r.get("bildirim_bekleyen"):
+        return GECICI_CIKIS
+    return CIKIS.get(r["durum"], 1)
+
+
 def yokla(now: str) -> list[dict]:
     """Ortak nöbet: duraklatılmamış işleri kasalarına göre motora yoklatır. Bir kasanın hatası ötekileri durdurmaz."""
     gruplar: dict[str, dict] = {}
