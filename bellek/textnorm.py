@@ -315,6 +315,8 @@ def one_line(text):
     kullanılır. Dize olmayan değer (None, sayı) aynen döner."""
     if not isinstance(text, str):
         return text
+    if text.isprintable():
+        return text
     return _BREAK_RE.sub(" ", text)
 
 

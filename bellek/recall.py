@@ -172,7 +172,10 @@ def _pack(order: list[Hit], limit: int, budget: int) -> tuple[list[Hit], int, in
     used = 0
     omitted_budget = 0
     chosen_sets: list[tuple[set, str]] = []
-    for h in order:
+    for n_, h in enumerate(order):
+        if len(hits) >= limit:
+            omitted_budget += len(order) - n_
+            break
         # Neredeyse aynı iddia (aynı olayın iki kaynaktan kaydı) bütçeyi iki kez yemesin:
         # daha yüksek skorlu kalır, diğeri teslim edilmez ve bütçe dışı sayılır (muhasebe korunur).
         hs = textnorm.term_set(h.text)
@@ -180,8 +183,10 @@ def _pack(order: list[Hit], limit: int, budget: int) -> tuple[list[Hit], int, in
         if hs and any(st_ == h.source_status and len(hs & o) / len(hs | o) >= C.get("dup_jaccard") for o, st_ in chosen_sets):
             omitted_budget += 1
             continue
+        if (k := h.__dict__.pop("_kaynak", None)) is not None:
+            h.block_heading, h.block, _ = best_block(k[0], h.text, k[1])
         size = len(h.render()) + 1
-        if len(hits) >= limit or used + size > budget:
+        if used + size > budget:
             omitted_budget += 1
             continue
         hits.append(h)
@@ -250,6 +255,7 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
         return _Lex(qterms, [], [r["id"] for r in rows], deduped, "below_threshold")
     need = min(C.get("min_shared_cap"), len(disc))
     passed: list[Hit] = []
+    bloklar: dict = {}
     evidence_by_id: dict[str, set[str]] = {}
     today = now[:10]
     # S-74: aday başına ayrı sorgu yerine tek sorguyla toplu terim kümeleri.
@@ -315,7 +321,6 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
                 boost += C.get("boost_due_task") * unit
         score += boost
         bq = [syn_hit[t][0] if t in syn_hit else t for t in qterms] if syn_hit else qterms
-        heading, block, _ = best_block(r["body"], r["text"], bq)
         ex = {}
         if explain:
             ex = {"shared": shared, "r_idf": {t: round(val[t], 4) for t in shared}, "sum_r_idf": round(s_r, 4),
@@ -334,10 +339,13 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
             evidence_by_id[r["id"]] = set(shared)
         passed.append(Hit(r["id"], r["kind"], r["scope"], r["text"], score,
                           confidence(r["source_type"], r["source_status"]), r["source_status"],
-                          r["created"], block, heading, ex, r["authored_by"]))
+                          r["created"], "", "", ex, r["authored_by"]))
+        bloklar[r["id"]] = (r["body"], bq)
     passed.sort(key=lambda h: (-h.score, _neg(h.created), h.id))
     if len(evidence_by_id) >= C.get("series_min_names"):
         passed = narrow_series(passed, original, evidence_by_id)
+    for h in passed:
+        h.__dict__["_kaynak"] = bloklar[h.id]
     return _Lex(qterms, passed, [r["id"] for r in rows], deduped, "below_threshold")
 
 
