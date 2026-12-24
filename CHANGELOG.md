@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.134.0 — 2026-12-25
+
+- When a session changed files but saved no record, bellek writes a short summary by itself. **This summary now also quotes your first and
+  last request in that session** (at most about 330 characters in total), so you can find the session later by its topic. No model is called.
+- **These quotes are stored in the vault like any other record, so they also go to the vault's Git backup if you use one** and stay in its
+  history. A request that contains a detected secret is not quoted, and `<private>` parts are removed; names and project details can remain.
+  Put `[kaydetme]` in a message to write no summary for that session. Existing summaries are not changed.
+- These summaries now appear only when you search with `bellek recall`. They are no longer added before messages, and the session card does
+  not show the quotes. On a real vault, 17 of 24 past sessions were found by topic instead of 1; searching by date alone still does not work.
+- The secret scan also rejects Telegram bot tokens, short codes such as "my pin is …" and random-looking keys without a known prefix.
+  Hexadecimal keys still pass, because they look the same as commit hashes. In 1,899 real vault files the new rules gave no false alarm.
+- A `<private>` tag that is never closed now hides everything after it. A tag written in backticks is treated as plain text.
+- No new dependency or vault migration is required.
+
 ## 0.133.8 — 2026-12-24
 
 - The search before each message is faster. The passage shown with a record is now picked only for records that can still be delivered,
