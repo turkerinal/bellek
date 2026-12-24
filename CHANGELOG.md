@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.133.7 — 2026-12-24
 
 - Hooks start faster: the installed engine now keeps compiled copies of its own code instead of compiling it again for every hook.
-  Decisions and output are unchanged. The copies use about 3 MB, are written only by setup, update, rollback, `install --refresh`
-  and the turn-end repair, and never enter git. Turn them off with `BELLEK_DERLEME=0`.
+  Decisions and output are unchanged. The copies use about 3 MB, are written only by bellek's own engine code and never enter git. Turn them off with `BELLEK_DERLEME=0`.
+- The copies renew themselves whenever the engine or Python changes: manual and automatic update, a failed update that is rolled back,
+  `rollback`, an engine that arrives by sync, and a Python upgrade. Turn end, the nightly and daytime runs, sync and the end of a Hermes or
+  OpenCode session check this; `doctor` warns when copies are missing.
 - The tamper check now covers compiled engine files. Until now a file planted in the engine's `__pycache__` folder could run instead of
   the real code without a warning. Such a file is now replaced from the source at the end of the turn and reported; `doctor` reports it too
   and never loads compiled files itself.
