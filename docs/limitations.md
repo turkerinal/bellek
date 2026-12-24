@@ -19,4 +19,8 @@
 - **Operating systems:** Linux and Windows 11 pass the full test suite and end-to-end nightly scheduling (Windows needs
   Git Bash for Claude Code hooks, Visual C++ runtime via `--vcredist` for vector search, has no `yetki`/NTFS permission
   checks, and runs nightly tasks only while logged on). macOS (`launchd`) is unit-tested only.
+- **Web tasks:** Linux only. A page can still mislead the model, so an answer can be wrong. The search words and links the
+  model picks are visible to the allowed site. Buttons are classified by rules, so check what `form` sites can do before
+  you allow it. The claude CLI adds your account e-mail to the model's context by itself; bellek blocks writing it in plain
+  form, but an encoded form could pass. Tested with local fake sites, not with real accounts.
 - **Provisional thresholds:** many numeric thresholds are `PROVISIONAL` and meant to be refined against real-use cases.

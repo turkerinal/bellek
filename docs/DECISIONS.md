@@ -1835,3 +1835,25 @@ kurulumda kullanıcıdan onay ister.
 - Resmi katalogda sormadan kurulan tek paket `bellek-servis`tir (S-182). Ötekiler yalnız kullanıcı isteyince kurulur (kendi
   kararı); istek onay sayılır, ajan ikinci kez sormaz. Root, jeton, uzak onay, geniş yetki ve dosyanın üzerine yazma yine sorulur.
   Bu, S-116'daki “kurulum adımlarını kullanıcı onayıyla ajan uygular” kuralını resmi paketlerde değiştirir.
+
+**S-194 — Zamanlanmış görevler OpenChamber'sız, web görevi araçsız modelle (2026-12-25)**
+
+Proje sahibinin isteği: zamanlanmış görevler OpenChamber açık olmadan çalışsın; ajan web işlerini kendi hesaplarıyla,
+canlı izlenebilen bir tarayıcıda yapabilsin.
+
+- **Koşu motoru:** başlangıç iş yapılmadan önce yazılır, bitişi olmayan başlangıç bildirilir ama yinelenmez. `yaz` ve
+  `oku`dan geniş web işi başlamış olabilirse başka modelle, telafiyle ya da yeniden denemeyle tekrar edilmez. Kaçan koşu
+  en çok bir kez telafi edilir; 10 dakikadan az gecikme kaçmış sayılmaz (zamanlayıcının kendi koşusuyla çakışmasın).
+- **Araçsız model:** modelin kabuğu, dosyası ve ağı yoktur; JSON ile adım ister, bellek denetleyip uygular. Reddedilen:
+  modele tarayıcı aracını doğrudan vermek (sayfadaki yönerge o zaman bütün yetkiye ulaşır).
+- **Yetki** `oku | form | tam`. Öğenin sınıfını modelin açıklaması değil sürücü belirler. Geri alınamaz ya da belirsiz adım
+  `tam`da bile her seferinde sorulur. Onay öğeye, sayfaya, metne ve formdaki değerlere bağlıdır, bir kez kullanılır;
+  sürücü tıklamadan hemen önce yeniden karşılaştırır. Parola, kod, kart ve dosya hiçbir yetkide yazılmaz.
+- **PIN düzeyi:** oturum açmak, oturumla çalışmak, `form`, `tam`, `--finans` ve geri alınamaz adım otonom modda da
+  kullanıcıya gider; otonom mod kendi onayını verirse bu sınırların anlamı kalmaz.
+- **Oturum** kullanıcının kendi tarayıcısından ayrı profildir, girişi kullanıcı görünür pencerede yapar. Reddedilen:
+  kullanıcının asıl tarayıcı profiline bağlanmak (bütün hesapları tek hatada açar). Oturumlu koşuda site sınırı ağ
+  kafesiyle uygulanır; kafes kurulamazsa oturumlu koşu açılmaz.
+- **Banka/yatırım/ödeme** yalnız `--finans`, `oku` yetkisi ve her seferinde onayla; zamanlanmış görevde kapalı.
+- Testler: `test_zamanla`, `test_zamanla_kosu`, `test_zamanla_takvim`, `test_web_gorev`, `test_tarayici`,
+  `test_tarayici_vekil`, `test_web_uctan_uca` (gerçek tarayıcı, yerel sahte site).

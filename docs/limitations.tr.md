@@ -19,5 +19,9 @@
   Claude Code kancaları Git Bash ister, vektör araması için `--vcredist` ile Visual C++ çalışma kitaplığı gerekir,
   `yetki` ve NTFS izin denetimi yoktur, gece görevi yalnız kullanıcı oturumu açıkken çalışır). macOS (`launchd`) yalnız
   birim testleriyle sınandı.
+- **Web görevleri:** yalnız Linux. Sayfa modeli yine de yanıltabilir, yanıt yanlış olabilir. Modelin seçtiği arama sözcüğü
+  ve bağlantı izinli siteye görünür. Düğmeler kurallarla sınıflanır; `form` vermeden önce o sitede neler yapılabildiğine
+  bakın. claude CLI hesap e-postanızı modelin bağlamına kendisi koyar; bellek açık yazılmasını engeller, kodlanmış hâli
+  geçebilir. Yerel sahte sitelerle sınandı, gerçek hesapla sınanmadı.
 - **Geçici eşikler:** sayısal eşiklerin çoğu `PROVISIONAL`'dır ve gerçek kullanım vakalarıyla geliştirilmek üzere
   tasarlanmıştır.

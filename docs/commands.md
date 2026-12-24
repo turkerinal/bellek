@@ -25,6 +25,8 @@ bellek sync                                                  # sync now: fetch, 
 bellek sync durum                                            # sync settings: durum | otomatik | hedef
 bellek rollback
 bellek doctor && bellek status
+bellek zamanla liste                                         # scheduled agent tasks (docs/automation.md)
+bellek web "QUESTION" --site example.com                     # read-only web task on the sites you name
 bellek istatistik --gun 7 --donem gun                        # local anonymous model/effort/token/quota summary
 bellek ders denetle [--baseline-yaz]                         # audit active lessons for test/rule evidence
 bellek karar denetle                                         # audit active decisions for missing refs (read-only)

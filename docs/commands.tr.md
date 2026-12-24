@@ -25,6 +25,8 @@ bellek sync                                                  # şimdi senkronla:
 bellek sync durum                                            # senkron ayarı: durum | otomatik | hedef
 bellek rollback
 bellek doctor && bellek status
+bellek zamanla liste                                         # zamanlanmış ajan görevleri (docs/automation.tr.md)
+bellek web "SORU" --site example.com                         # yazdığınız sitelerde salt okunur web görevi
 bellek istatistik --gun 7 --donem gun                        # yerel anonim model/efor/token/kota özeti
 bellek ders denetle [--baseline-yaz]                         # aktif derslerin test/kural kanıtı denetimi
 bellek karar denetle                                         # aktif kararlarda eksik referans denetimi (salt okunur)

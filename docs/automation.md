@@ -23,15 +23,67 @@ Enabled by default by `bellek setup` (opt-out `--no-gece`, or manage with `./bel
 ## Scheduled tasks (`bellek zamanla`)
 
 Runs a headless agent prompt on a schedule (Linux `systemd --user`, Windows Task Scheduler, macOS `launchd`) inside the
-vault and saves the result as an episode. Read-only unless `--yaz` is given; adding a `--yaz` job from an agent session
-requires your approval. The job list lives on the device (`~/.config/bellek/zamanla.json`), not in the vault.
+vault. OpenChamber does not need to be open. Read-only unless you widen it. The job list lives on the device
+(`~/.config/bellek/zamanla.json`), not in the vault.
 
 ```bash
 ./bellek zamanla ekle sabah-ozet --istem "Summarize yesterday's records and open tasks" --saat 08:30 --ajan claude
-./bellek zamanla liste
-./bellek zamanla calistir sabah-ozet
+./bellek zamanla ekle haftalik --istem "Review open tasks" --gun pzt,per --saat 09:10 --zincir claude:haiku
+./bellek zamanla ekle haber --web --site example.com --istem "List new announcements" --her 120 --bildirim sonuc
+./bellek zamanla liste              # next run, last result, faults
+./bellek zamanla dene sabah-ozet    # run now
+./bellek zamanla duraklat sabah-ozet
+./bellek zamanla surdur sabah-ozet
 ./bellek zamanla sil sabah-ozet
 ```
+
+- **When:** `--saat` every day, with `--gun` on chosen days, with `--tarih` once; `--her N` every N minutes (15-1440),
+  counted from midnight. `ekle` with an existing name replaces the whole definition.
+- **Approval:** `--yaz`, `--web` and `--on-betik` jobs need your approval when an agent session adds, changes or resumes
+  them. For `--web` with a session or with `form`/`tam`, autonomous mode does not answer for you.
+- **Fallback:** if the agent is out of quota, signed out or failing, `--zincir` models are tried in order. A job that may
+  already have changed something is never repeated with another model; it is reported instead.
+- **Missed runs:** if the computer was off, the shared watch (`zamanla yokla`, called by the timer) runs the job once,
+  not once per missed time. A one-time job older than 24 hours is reported, not run.
+- **One at a time:** the same job never runs twice at once. A run cut off halfway is reported and not repeated.
+- **Results:** findings are saved in the vault. If there is nothing to report, the agent answers `BULGU YOK` and nothing
+  is saved or sent. Faults are always notified; `--bildirim sonuc` also sends findings. `BELLEK_ZAMANLA_BILDIRIM=0` turns
+  notifications off.
+- **Pre-script:** `--on-betik` runs a command first, without a shell. Exit 0 passes its output to the model as data, 75
+  means "nothing to do" and no model is called, anything else is a failure. Changing the script file later does not ask
+  for approval again.
+- Jobs added by an older version run as before; run `zamanla surdur NAME` once to get the new timer settings.
+- `BELLEK_GECE_ZAMANLAYICI=0` stops bellek from writing any timer, including these.
+
+## Web tasks (`bellek web`)
+
+A model without tools (no shell, files or network) reads pages that bellek opens for it in a separate browser. The
+model can only ask for a step; bellek checks it in code and performs it. Linux only; needs `agent-browser` and Firefox
+or Chromium. The agent can be claude or opencode.
+
+```bash
+./bellek web --durum
+./bellek web "What is the latest release?" --site example.com
+./bellek web oturum ac isim --site example.com    # you sign in yourself, in a visible window
+./bellek web "Any new messages?" --site example.com --oturum isim --goster
+./bellek web oturum liste
+./bellek web oturum sil isim
+```
+
+| `--yetki` | Read, follow links | Fill in and send ordinary forms | Buy, delete, publish, send, unclear buttons |
+|---|---|---|---|
+| `oku` (default) | yes | listed, not done | listed, not done |
+| `form` | yes | yes | listed, not done |
+| `tam` | yes | yes | asks you every time, for that single step |
+
+- **Never, at any level:** typing passwords, one-time codes or card details, uploading files, leaving the `--site` list.
+- **Watching live:** `--goster` shows the browser window while it works.
+- **Sessions** are kept in `~/.local/share/bellek/tarayici/` on this computer, separate from your own browser and from the
+  vault. Choose "remember me" when you sign in; close the window when done. bellek does not read what you type.
+- **With a session, the text of your account's pages goes to the model provider.**
+- **Banks, investment and payment sites** are closed. `--finans` opens one read-only, with your approval each time; they
+  cannot be used in scheduled tasks. The list is not complete: a site it does not recognise is treated as an ordinary site.
+- Using a session, `form`, `tam` or `--finans` needs your approval; autonomous mode does not answer for you.
 
 ## Continuing long tasks (OpenCode 2)
 

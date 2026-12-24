@@ -24,16 +24,67 @@
 
 ## Zamanlanmış görevler (`bellek zamanla`)
 
-Bir ajan istemini arayüz gerekmeden zamanında (Linux `systemd --user`, Windows Görev Zamanlayıcısı, macOS `launchd`)
-kasada başsız çalıştırır ve sonucu episode olarak kaydeder. `--yaz` verilmezse salt okunurdur; ajan oturumundan `--yaz`
-iş eklemek onayınızı ister. İş listesi cihazda durur (`~/.config/bellek/zamanla.json`), kasaya girmez.
+Bir ajan istemini zamanında (Linux `systemd --user`, Windows Görev Zamanlayıcısı, macOS `launchd`) kasada başsız
+çalıştırır. OpenChamber'ın açık olması gerekmez. Siz genişletmedikçe salt okunurdur. İş listesi cihazda durur
+(`~/.config/bellek/zamanla.json`), kasaya girmez.
 
 ```bash
 ./bellek zamanla ekle sabah-ozet --istem "Dünkü kayıtları ve açık görevleri özetle" --saat 08:30 --ajan claude
-./bellek zamanla liste
-./bellek zamanla calistir sabah-ozet
+./bellek zamanla ekle haftalik --istem "Açık görevleri gözden geçir" --gun pzt,per --saat 09:10 --zincir claude:haiku
+./bellek zamanla ekle haber --web --site example.com --istem "Yeni duyuruları listele" --her 120 --bildirim sonuc
+./bellek zamanla liste              # sonraki koşu, son sonuç, arızalar
+./bellek zamanla dene sabah-ozet    # şimdi çalıştır
+./bellek zamanla duraklat sabah-ozet
+./bellek zamanla surdur sabah-ozet
 ./bellek zamanla sil sabah-ozet
 ```
+
+- **Ne zaman:** `--saat` her gün; `--gun` ile seçilen günlerde, `--tarih` ile bir kez. `--her N`, gece yarısından
+  sayarak N dakikada bir (15-1440). `ekle` var olan bir adla çağrılırsa bütün tanımı değiştirir.
+- **Onay:** `--yaz`, `--web` ve `--on-betik` işini ajan oturumu eklerken, değiştirirken ve sürdürürken onayınız gerekir.
+  Oturumlu ya da `form`/`tam` yetkili `--web` işinde otonom mod sizin yerinize yanıt vermez.
+- **Yedek:** ajanın kotası dolduysa, girişi düştüyse ya da hata veriyorsa `--zincir`deki modeller sırayla denenir. Bir şeyi
+  değiştirmiş olabilecek iş başka modelle yinelenmez; size bildirilir.
+- **Kaçan koşu:** bilgisayar kapalıysa ortak nöbet (`zamanla yokla`, zamanlayıcı çağırır) işi bir kez çalıştırır, kaçan her
+  saat için ayrı ayrı değil. 24 saatten eski tek seferlik iş çalıştırılmaz, bildirilir.
+- **Tek koşu:** aynı iş aynı anda iki kez çalışmaz. Yarıda kesilen koşu bildirilir, yinelenmez.
+- **Sonuç:** bulgu kasaya yazılır. Bildirecek bir şey yoksa ajan `BULGU YOK` yazar; kayıt da bildirim de olmaz. Arıza her
+  zaman bildirilir; `--bildirim sonuc` bulguyu da gönderir. `BELLEK_ZAMANLA_BILDIRIM=0` bildirimleri kapatır.
+- **Ön betik:** `--on-betik` önce bir komut çalıştırır (kabuksuz). Çıkış 0 çıktısını modele veri olarak verir, 75 "iş yok"
+  demektir ve model açılmaz, diğerleri hatadır. Betik dosyası sonradan değişirse yeniden onay istenmez.
+- Eski sürümle eklenen işler olduğu gibi çalışır; yeni zamanlayıcı ayarları için bir kez `zamanla surdur AD` çalıştırın.
+- `BELLEK_GECE_ZAMANLAYICI=0` bellek'in bütün zamanlayıcıları yazmasını kapatır, bunlar dahil.
+
+## Web görevleri (`bellek web`)
+
+Aracı olmayan bir model (kabuk, dosya, ağ yok), bellek'in ayrı bir tarayıcıda açtığı sayfaları okur. Model yalnız adım
+isteyebilir; bellek isteği kodda denetleyip kendisi yapar. Yalnız Linux; `agent-browser` ile Firefox ya da Chromium
+gerekir. Ajan claude ya da opencode olabilir.
+
+```bash
+./bellek web --durum
+./bellek web "Son sürüm hangisi?" --site example.com
+./bellek web oturum ac isim --site example.com    # görünür pencerede girişi siz yaparsınız
+./bellek web "Yeni ileti var mı?" --site example.com --oturum isim --goster
+./bellek web oturum liste
+./bellek web oturum sil isim
+```
+
+| `--yetki` | Okuma, bağlantı izleme | Sıradan form doldurma ve gönderme | Satın alma, silme, yayınlama, gönderme, belirsiz düğme |
+|---|---|---|---|
+| `oku` (varsayılan) | evet | listelenir, yapılmaz | listelenir, yapılmaz |
+| `form` | evet | evet | listelenir, yapılmaz |
+| `tam` | evet | evet | her seferinde, yalnız o adım için size sorar |
+
+- **Hiçbir yetkide yapılmaz:** parola, doğrulama kodu ya da kart bilgisi yazma, dosya yükleme, `--site` listesinin dışına
+  çıkma.
+- **Canlı izleme:** `--goster` çalışırken tarayıcı penceresini gösterir.
+- **Oturumlar** bu bilgisayarda `~/.local/share/bellek/tarayici/` altında, kendi tarayıcınızdan ve kasadan ayrı durur.
+  Girişte "beni hatırla"yı seçin, bitince pencereyi kapatın. bellek yazdıklarınızı okumaz.
+- **Oturum açıkken hesabınızdaki sayfaların metni model sağlayıcısına gider.**
+- **Banka, yatırım ve ödeme siteleri** kapalıdır. `--finans` böyle bir siteyi her seferinde onayınızla ve salt okunur
+  açar; zamanlanmış görevde kullanılamaz. Liste eksiktir: tanımadığı siteyi sıradan site sayar.
+- Oturum, `form`, `tam` ve `--finans` onayınızı ister; otonom mod sizin yerinize yanıt vermez.
 
 ## Uzun işleri sürdürme (OpenCode 2)
 

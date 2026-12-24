@@ -55,6 +55,8 @@ _BELGESIZ_IZINLI = {
     "task list": "ajan kullanır",
     "prefs normal": "`prefs ekonomik` satırında normal | ekonomik | manuel",
     "prefs manuel": "`prefs ekonomik` satırında normal | ekonomik | manuel",
+    "zamanla calistir": "zamanlayıcının çağırdığı yol; elle koşu için `zamanla dene` belgelenmiş",
+    "zamanla yokla": "ortak nöbetin çağırdığı yol; automation.md'de adı geçer",
     "vektor serve": "motorun başlattığı sunucu",
     "vektor kapat": "iç eylem; `vektor kaldir` belgelenmiş",
     "index status": "ileri düzey",

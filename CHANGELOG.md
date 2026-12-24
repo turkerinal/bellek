@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Scheduled tasks no longer depend on OpenChamber being open.** `bellek zamanla` can run jobs on chosen days, once, or
+  every N minutes; try fallback models when quota runs out; catch up one missed run after the computer was off; and be
+  paused, resumed and tested by hand. Failures are notified. A job that may already have changed something is never repeated.
+- **New `bellek web`:** a model without tools reads pages on the sites you name, through a browser that bellek controls.
+  It reads only, unless you allow forms. Buying, deleting, publishing or sending is asked every time, even in autonomous
+  mode. Passwords, codes, card details and uploads are never typed. Linux only; needs `agent-browser` and Firefox or Chromium.
+- You can sign in to a site yourself in a visible window and let a task use that session, or watch the task live
+  (`--goster`). **The text of pages in your account then goes to the model provider.** Banks, investment and payment
+  sites stay closed unless you open one read-only.
+- `bellek istatistik --gun N` works again; the value was silently ignored.
+
 ## 0.134.0 — 2026-12-25
 
 - When a session changed files but saved no record, bellek writes a short summary by itself. **This summary now also quotes your first and
