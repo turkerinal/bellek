@@ -1,7 +1,7 @@
 """Kancanın kısa giriş yolu (S-188): yalnız standart kütüphaneye dayanır, motorun kalanı olaya göre yüklenir.
 
-- `main` kanca süresince `bellek.*` modüllerini tembel bağlar: `import` edilen modül ilk kullanıldığında derlenir. Kurulu
-  motorda `.pyc` yoktur, her yükleme derlemedir; araç öncesi kapı kart, arama ve komut kodunu beklemez.
+- `main` kanca süresince `bellek.*` modüllerini tembel bağlar: `import` edilen modül ilk kullanıldığında yüklenir. Kurulu
+  motorda derlenmiş kopyalar vardır (`derleme.py`, S-191); araç öncesi kapı kart, arama ve komut kodunu yine beklemez.
 - Araç tanıma, agy çevirisi ve fail-closed kararı (D7) buradadır: motorun başka bir modülü yüklenemese de vault içine
   düzenleme RET alır, kabuk ve vault dışı işler geçer (onarım yolu açık kalır).
 

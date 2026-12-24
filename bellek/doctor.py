@@ -16,7 +16,7 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import audit, filescan, frontmatter, gate, index, kisisel, projects, schema, textnorm, vcs
+from . import audit, derleme, filescan, frontmatter, gate, index, kisisel, projects, schema, textnorm, vcs
 from . import constants as C
 
 # S-72: pinned bayatlık denetimi (yalnız BİLDİRİR; pinned'i kod yazmaz, kapı engellemez).
@@ -103,6 +103,12 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
     else:
         report["info"]["git"] = {"repo": False}
         report["warnings"].append("git takibi kapalı: hafıza değişiklikleri izlenmiyor (`bellek git init`)")
+    # S-191: derlenmiş motor kopyaları git'te görünmez; başlatıcı doctor'u onları kullanmadan çalıştırır. Salt okunur.
+    sahte = derleme.denetle(root / derleme.MOTOR_REL)
+    report["info"]["derleme"] = {"sahte": sahte}
+    if sahte:
+        report["errors"].append(f"derlenmiş motor dosyası kaynağıyla tutmuyor ve onun yerine çalışır: {sahte[:5]} — "
+                                "`./bellek install --refresh` hepsini kaynaktan yeniler")
     # 0b. şema kapısı (M22): daha yeni motorun vault'u/notları bu motorca YAZILMAZ; görünür olmalı.
     from . import SCHEMA_VERSION, vault as _vault
     vs = _vault.vault_schema(root)

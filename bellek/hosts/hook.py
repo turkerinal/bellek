@@ -33,7 +33,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .. import audit, filescan, gate, gelistirme, gonderim, index, inject, projects, session, shellgate, vault, vcs, vektor, views
+from .. import audit, derleme, filescan, gate, gelistirme, gonderim, index, inject, projects, session, shellgate, vault, vcs, vektor, views
 # Girişin ve fail-closed kararının bağımsız kısmı `kanca`dadır (S-188). Buradaki modüller kancada tembel yüklenir: `from ..modul
 # import ad` biçimi modülü her olayda derletir, en üstte KULLANMA.
 from .kanca import (
@@ -909,6 +909,28 @@ def _stop_scan(host: str, root: Path, st: dict, now: str) -> tuple[str | None, s
     kurcalamanın uyarısını tüketmesin. pinned değişikliği şüphe değildir: içerik başına bir kez BİLDİRİLİR.
     Gizli bilgi taşıyan dosya (`secret_blocked` sayılır) ve motor dışı commit'in HEAD'e soktuğu şüpheli
     (`history`) de aynı kanaldan, yol başına oturumda bir kez."""
+    derlenmis = _derleme_denetimi(host, root, now)
+    warn, note = _git_scan(host, root, st, now)
+    return _tamper_note(derlenmis, warn), note
+
+
+def _derleme_denetimi(host: str, root: Path, now: str) -> str | None:
+    """S-191: motorun derlenmiş kopyaları git'te görünmez; kaynakla tutmayan kopya onarılır ve her seferinde bildirilir."""
+    try:
+        sahte = derleme.tur_sonu(root)
+    except Exception as e:  # noqa: BLE001 — fail-open
+        audit.count(root, now, "failopen_total", where="derleme", error=type(e).__name__)
+        return None
+    if not sahte:
+        return None
+    audit.count(root, now, "tamper_detected", value=len(sahte), host=host, compiled=len(sahte))
+    shown = ", ".join(json.dumps(p, ensure_ascii=False) for p in sahte[:5]) + (f" (+{len(sahte) - 5})" if len(sahte) > 5 else "")
+    return (f"bellek: compiled engine file(s) did not match their source and would have run in its place: {shown}. "
+            "They were replaced from the source; there is nothing to undo. Do: (1) tell the user, unless you wrote them "
+            "yourself; (2) run `./bellek doctor`, which does not use compiled files.")
+
+
+def _git_scan(host: str, root: Path, st: dict, now: str) -> tuple[str | None, str | None]:
     try:
         rep = vcs.stop_scan(root)
     except RuntimeError:  # depo okunamadı ya da bütçe doldu (vcs.Deferred): tarama sonraki tura kalır

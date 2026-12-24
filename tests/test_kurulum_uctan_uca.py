@@ -82,9 +82,9 @@ def _clean_env(home: Path, bindir: Path | None = None) -> dict[str, str]:
                 if d not in path_parts:
                     path_parts.append(d)
         path_val = os.pathsep.join(path_parts)
-    # Yalıtılmış HOME: eski köprü temizliği (S-165) burada gerçek varsayılanla (açık) sınanır, CLEAN_ENV kapatması kalkar.
+    # Yalıtılmış HOME: eski köprü temizliği (S-165) ve derlenmiş kopyalar (S-191) burada gerçek varsayılanla (açık) sınanır, CLEAN_ENV kapatması kalkar.
     return {
-        **{k: v for k, v in CLEAN_ENV.items() if k != "BELLEK_KOPRU_TEMIZLE"},
+        **{k: v for k, v in CLEAN_ENV.items() if k not in ("BELLEK_KOPRU_TEMIZLE", "BELLEK_DERLEME")},
         "PATH": path_val,
         "HOME": str(home), "USERPROFILE": str(home),
     }

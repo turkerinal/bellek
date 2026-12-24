@@ -5,6 +5,24 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+if sys.argv[1:2] and sys.argv[1] in ("doctor", "install", "setup", "update", "guncelleme", "rollback"):
+    # S-191: motoru denetleyen ve yenileyen komutlar derlenmiş kopyaya güvenmez, her modülü kaynaktan derler.
+    from importlib.machinery import PathFinder, SourceFileLoader
+
+    class _Kaynaktan(SourceFileLoader):
+        def get_code(self, ad):
+            yol = self.get_filename(ad)
+            return self.source_to_code(self.get_data(yol), yol)
+
+    class _Bulucu:
+        @staticmethod
+        def find_spec(ad, yol=None, hedef=None):
+            spec = PathFinder.find_spec(ad, yol, hedef) if ad.split(".")[0] == "bellek" else None
+            if spec is not None and type(spec.loader) is SourceFileLoader:
+                spec.loader = _Kaynaktan(spec.loader.name, spec.loader.path)
+            return spec
+
+    sys.meta_path.insert(0, _Bulucu)
 from bellek.cli import main  # noqa: E402
 
 raise SystemExit(main())

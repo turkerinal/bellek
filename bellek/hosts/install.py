@@ -22,7 +22,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from .. import _io, vcs
+from .. import _io, derleme, vcs
 from . import skills_builtin
 
 MARK = " hook --host "  # komutta başlatıcı yolu tırnaklı olabilir; ayırt edici parça bu
@@ -125,6 +125,24 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+if sys.argv[1:2] and sys.argv[1] in ("doctor", "install", "setup", "update", "guncelleme", "rollback"):
+    # S-191: motoru denetleyen ve yenileyen komutlar derlenmiş kopyaya güvenmez, her modülü kaynaktan derler.
+    from importlib.machinery import PathFinder, SourceFileLoader
+
+    class _Kaynaktan(SourceFileLoader):
+        def get_code(self, ad):
+            yol = self.get_filename(ad)
+            return self.source_to_code(self.get_data(yol), yol)
+
+    class _Bulucu:
+        @staticmethod
+        def find_spec(ad, yol=None, hedef=None):
+            spec = PathFinder.find_spec(ad, yol, hedef) if ad.split(".")[0] == "bellek" else None
+            if spec is not None and type(spec.loader) is SourceFileLoader:
+                spec.loader = _Kaynaktan(spec.loader.name, spec.loader.path)
+            return spec
+
+    sys.meta_path.insert(0, _Bulucu)
 from bellek.cli import main  # noqa: E402
 
 raise SystemExit(main())
@@ -162,6 +180,7 @@ def embed(vault: Path, source: Path | None = None) -> Path:
         (new / "VERSION").write_text(read_version(build_from) + "\n", encoding="utf-8", newline="")
         source_txt = old_source if self_copy else str(src_repo.resolve())
         (new / "SOURCE").write_text((source_txt or str(dst.resolve())) + "\n", encoding="utf-8", newline="")
+        derleme.kur(new)  # S-191: kancalar her açılışta motoru yeniden derlemesin
     except BaseException:
         _io.rmtree(new, ignore_errors=True)
         raise
@@ -310,6 +329,8 @@ def refresh_hosts(vault: Path, hosts: list[str] | None = None) -> list[str]:
                 before.setdefault(p, stamp(p))
         targets += install_skills(vault)
     targets += _kaldirilan_host_dosyalari(vault)
+    if (vault / EMBED_DIR / "bellek").is_dir():  # 0.133.6 ve öncesinden güncellemede motoru eski `embed` kopyalar
+        derleme.kur(vault / EMBED_DIR)
     if os.environ.get("BELLEK_KOPRU_TEMIZLE") != "0":  # testler gerçek HOME'a dokunmasın
         targets += kopru_temizle()
     prune_backups(vault)  # önceki sürümlerin biriktirdiği `.bak.N` (raporlanmaz: host dosyası değişmedi)
@@ -353,6 +374,7 @@ def rollback(vault: Path) -> dict:
     if motor.exists():
         motor.rename(bad)
     prev.rename(motor)
+    derleme.kur(motor)  # `motor.prev` git'te izlenmez: eski kopyalara güvenilmez, kaynaktan yenilenir
     return {"status": "rolled_back", "version": (motor / "VERSION").read_text(encoding="utf-8").strip()}
 
 

@@ -340,7 +340,7 @@ def spawn(root: Path, cfg: dict) -> bool:
     except OSError:
         return False
     motor = Path(__file__).resolve().parent.parent
-    env = {**os.environ, "PYTHONPATH": str(motor), "BELLEK_VEKTOR": "1"}
+    env = {**os.environ, "PYTHONPATH": str(motor), "BELLEK_VEKTOR": "1", "PYTHONDONTWRITEBYTECODE": "1"}
     try:
         log_path(root).parent.mkdir(parents=True, exist_ok=True)
         log = open(log_path(root), "ab")
@@ -559,7 +559,7 @@ def install(root: Path, *, device: str = "cpu", python: str | None = None, now: 
         f"d, q = s.fastembed_model(download=True, device={device!r}, info=i); "
         "print(json.dumps({'boyut': q(['deneme']).shape[1], 'device': i['device']}))",
     ]))
-    env = {**os.environ, "PYTHONPATH": motor, "BELLEK_VEKTOR": "1"}
+    env = {**os.environ, "PYTHONPATH": motor, "BELLEK_VEKTOR": "1", "PYTHONDONTWRITEBYTECODE": "1"}
     got = "cpu"
     for k, (stage, cmd) in enumerate(steps):
         if not quiet:

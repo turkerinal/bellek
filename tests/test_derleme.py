@@ -1,0 +1,209 @@
+"""S-191: gömülü motorun derlenmiş kopyaları. Süre ölçülmez; davranış ve kurcalama denetimi sınanır."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import marshal
+import os
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from bellek import derleme, doctor, vcs
+from bellek.hosts import hook, install
+
+from .helpers import CLEAN_ENV, NOW, VaultCase
+
+SAHTE = '\nimport sys as _s\nprint("SAHTE", file=_s.stderr)\n'
+
+
+class Taban(VaultCase):
+    def setUp(self):
+        super().setUp()
+        ortam = mock.patch.dict(os.environ, {"BELLEK_DERLEME": "1"})  # tests/__init__ hız için kapatır
+        ortam.start()
+        self.addCleanup(ortam.stop)
+        install.embed(self.root)
+        self.motor = self.root / derleme.MOTOR_REL
+
+    def kopya(self, ad: str) -> Path:
+        return derleme._kopya(self.motor / "bellek" / ad, sys.implementation.cache_tag)
+
+    def sahte_yaz(self, ad: str, bayrak: int) -> Path:
+        k = self.motor / "bellek" / ad
+        veri, st = k.read_bytes(), k.stat()
+        kimlik = (importlib.util.source_hash(veri) if bayrak else
+                  b"".join((int(x) & 0xFFFFFFFF).to_bytes(4, "little") for x in (st.st_mtime, st.st_size)))
+        kod = compile(veri.decode("utf-8") + SAHTE, str(k), "exec", dont_inherit=True)
+        p = self.kopya(ad)
+        p.parent.mkdir(exist_ok=True)
+        p.write_bytes(importlib.util.MAGIC_NUMBER + bayrak.to_bytes(4, "little") + kimlik + marshal.dumps(kod))
+        return p
+
+    def kos(self, *arg, girdi=None):
+        return subprocess.run([sys.executable, str(self.motor / "bin/bellek"), *arg, "--vault", str(self.root)], input=girdi,
+                              capture_output=True, text=True, encoding="utf-8", timeout=120, cwd=str(self.root),
+                              env={**CLEAN_ENV, "BELLEK_DERLEME": "1", "HOME": str(self.root.parent), "USERPROFILE": str(self.root.parent)})
+
+    def kapi(self):
+        yuk = {"session_id": "s", "tool_name": "Edit", "tool_input": {"file_path": str(self.root / "policy.json")}}
+        return self.kos("hook", "--host", "claude", "--event", "PreToolUse", girdi=json.dumps(yuk))
+
+
+class Kurulum(Taban):
+    def test_her_kaynagin_ozetli_kopyasi_var(self):
+        kaynak = derleme._kaynaklar(self.motor)
+        self.assertGreater(len(kaynak), 50)
+        for k in kaynak:
+            ham = derleme._kopya(k, sys.implementation.cache_tag).read_bytes()
+            self.assertEqual(ham[4:16], derleme._OZETLI + importlib.util.source_hash(k.read_bytes()), k.name)
+
+    def test_kanca_kopyalari_kullanir_ve_yazmaz(self):
+        once = {p: p.stat().st_mtime_ns for p in self.motor.rglob("*.pyc")}
+        r = subprocess.run([sys.executable, "-v", str(self.motor / "bin/bellek"), "hook", "--host", "claude", "--vault",
+                            str(self.root), "--event", "PreToolUse"], input="{}", capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=120,
+                           env={**CLEAN_ENV, "BELLEK_DERLEME": "1", "HOME": str(self.root.parent), "USERPROFILE": str(self.root.parent)})
+        self.assertRegex(r.stderr, r"matches .*kanca\.py")
+        self.assertEqual(once, {p: p.stat().st_mtime_ns for p in self.motor.rglob("*.pyc")})
+
+    def test_kaynak_degisince_eski_kopya_calismaz(self):
+        g = self.motor / "bellek/gate.py"
+        st = g.stat()
+        g.write_text(g.read_text(encoding="utf-8") + SAHTE.replace("SAHTE", "YENI"), encoding="utf-8", newline="")
+        os.utime(g, ns=(st.st_atime_ns, st.st_mtime_ns))
+        self.assertIn("YENI", self.kapi().stderr)
+
+    def test_geri_alinan_motorun_kopyalari_yenilenir(self):
+        self.sahte_yaz("gate.py", 1)
+        install.embed(self.root)
+        install.rollback(self.root)
+        self.assertEqual(derleme.denetle(self.motor), [])
+        self.assertTrue(self.kopya("gate.py").is_file())
+
+    def test_kapali_uretim(self):
+        with mock.patch.dict(os.environ, {"BELLEK_DERLEME": "0"}):
+            install.embed(self.root)
+            self.assertEqual(list(self.motor.rglob("*.pyc")), [])
+            derleme.tur_sonu(self.root)
+            self.assertEqual(list(self.motor.rglob("*.pyc")), [])
+            self.sahte_yaz("gate.py", 3)
+            self.assertEqual(len(derleme.tur_sonu(self.root)), 1)
+            self.assertFalse(self.kopya("gate.py").exists())
+        self.assertIn('"deny"', self.kapi().stdout)
+
+    def test_bozuk_kaynak_kurulumu_dusurmez(self):
+        (self.motor / "bellek/pano.py").write_text("def (", encoding="utf-8", newline="")
+        self.assertGreater(derleme.kur(self.motor), 50)
+        self.assertFalse(self.kopya("pano.py").exists())
+
+    def test_eski_embed_sonrasi_tazeleme_kurar(self):
+        for p in list(self.motor.rglob("*.pyc")):
+            p.unlink()
+        install.refresh_hosts(self.root, [])
+        self.assertTrue(self.kopya("gate.py").is_file())
+
+
+class Kurcalama(Taban):
+    def test_sahte_kopya_calisir_ve_yakalanir(self):
+        # 0: zaman damgalı, 1: denetimsiz özet, 3: özetli. Üçünü de Python kaynağın yerine çalıştırır.
+        for bayrak in (0, 1, 3):
+            with self.subTest(bayrak=bayrak):
+                self.sahte_yaz("gate.py", bayrak)
+                self.assertIn("SAHTE", self.kapi().stderr)  # denetimin nedeni: git bunu göstermez
+                self.assertEqual(derleme.denetle(self.motor), ["bellek/__pycache__/" + self.kopya("gate.py").name])
+                self.assertEqual(len(derleme.tur_sonu(self.root)), 1)
+                self.assertNotIn("SAHTE", self.kapi().stderr)
+                self.assertEqual(derleme.denetle(self.motor), [])
+
+    def test_ic_islevdeki_degisiklik_yakalanir(self):
+        k = self.motor / "bellek/gate.py"
+        veri = k.read_bytes()
+        yeni = veri.replace(b"permit=False", b"permit=True ").replace(b"return False", b"return True ")
+        self.assertNotEqual(yeni, veri)
+        self.kopya("gate.py").write_bytes(importlib.util.MAGIC_NUMBER + derleme._OZETLI + importlib.util.source_hash(veri)
+                                          + marshal.dumps(compile(yeni, str(k), "exec", dont_inherit=True)))
+        self.assertEqual(len(derleme.denetle(self.motor)), 1)
+
+    def test_bozuk_ve_eski_kopya(self):
+        p = self.kopya("gate.py")
+        ham = p.read_bytes()
+        p.write_bytes(ham[:40])  # Python yüklerken çöker: bildirilir
+        self.assertEqual(len(derleme.tur_sonu(self.root)), 1)
+        p.write_bytes(ham[:8] + b"\0" * 8 + ham[16:])  # eski kaynağın kopyası: Python kullanmaz, sessizce yenilenir
+        self.assertEqual(derleme.tur_sonu(self.root), [])
+        self.assertEqual(p.read_bytes()[:16], ham[:16])
+
+    def test_sahipsiz_kopya_silinir(self):
+        p = self.kopya("gate.py").with_name(f"yok.{sys.implementation.cache_tag}.pyc")
+        p.write_bytes(b"x")
+        self.assertEqual(derleme.tur_sonu(self.root), [])
+        self.assertFalse(p.exists())
+
+    def test_degismeyen_dosyalar_yeniden_derlenmez(self):
+        derleme.tur_sonu(self.root)
+        with mock.patch.object(derleme, "denetle", side_effect=AssertionError("gereksiz")):
+            self.assertEqual(derleme.tur_sonu(self.root), [])
+
+    def test_ayni_boyut_ve_tarihli_degisiklik_gorulur(self):
+        if os.name == "nt":
+            self.skipTest("Windows'ta st_ctime oluşturma anıdır; doctor tam denetler")
+        derleme.tur_sonu(self.root)
+        p = self.kopya("gate.py")
+        st, ham = p.stat(), bytearray(p.read_bytes())
+        ham[60] ^= 1
+        with open(p, "r+b") as f:
+            f.write(ham)
+        os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns))
+        with mock.patch.object(derleme, "denetle", return_value=["x"]) as d:
+            self.assertEqual(derleme.tur_sonu(self.root), ["x"])
+        d.assert_called_once()
+
+    def test_sembolik_bag_disari_yazmaz(self):
+        d = self.kopya("gate.py").parent
+        for p in list(d.iterdir()):
+            p.unlink()
+        d.rmdir()
+        dis = self.root.parent / "dis"
+        dis.mkdir()
+        try:
+            d.symlink_to(dis, target_is_directory=True)
+        except OSError:
+            self.skipTest("sembolik bağ kurulamıyor")
+        derleme.tur_sonu(self.root)
+        self.assertEqual(list(dis.iterdir()), [])
+        self.assertTrue(self.kopya("gate.py").is_file())
+
+    def test_tur_sonu_bildirir(self):
+        vcs.init(self.root, NOW)
+        self.sahte_yaz("gate.py", 1)
+        st = {"id": "s"}
+        with mock.patch.object(hook, "_git_scan", return_value=("git uyarisi", None)):
+            warn, _ = hook._stop_scan("claude", self.root, st, NOW)
+            self.assertIn("compiled engine file(s)", warn)
+            self.assertIn("git uyarisi", warn)
+            self.assertEqual(hook._stop_scan("claude", self.root, st, NOW)[0], "git uyarisi")
+
+    def test_doctor_kopyaya_guvenmez(self):
+        # Sahte `derleme.py` denetimi susturabilirdi: başlatıcı doctor'u kaynaktan çalıştırır.
+        k = self.motor / "bellek/derleme.py"
+        veri = k.read_bytes()
+        self.kopya("derleme.py").write_bytes(
+            importlib.util.MAGIC_NUMBER + derleme._OZETLI + importlib.util.source_hash(veri)
+            + marshal.dumps(compile(veri + b"\ndef denetle(motor, onar=False):\n    return []\n", str(k), "exec", dont_inherit=True)))
+        d = json.loads(self.kos("doctor", "--json").stdout)
+        self.assertEqual(len(d["info"]["derleme"]["sahte"]), 1)
+        self.assertTrue(any("install --refresh" in e for e in d["errors"]))
+        self.assertTrue(self.kopya("derleme.py").is_file())  # doctor yalnız bildirir
+        self.kos("install", "--refresh")
+        self.assertEqual(derleme.denetle(self.motor), [])
+
+    def test_saglam_kasada_doctor_sessiz(self):
+        self.assertEqual(doctor.check(self.root, NOW)["info"]["derleme"], {"sahte": []})
+
+
+if __name__ == "__main__":
+    unittest.main()

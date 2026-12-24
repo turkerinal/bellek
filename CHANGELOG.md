@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Hooks start faster: the installed engine now keeps compiled copies of its own code instead of compiling it again for every hook.
+  Decisions and output are unchanged. The copies use about 3 MB, are written only by setup, update, rollback, `install --refresh`
+  and the turn-end repair, and never enter git. Turn them off with `BELLEK_DERLEME=0`.
+- The tamper check now covers compiled engine files. Until now a file planted in the engine's `__pycache__` folder could run instead of
+  the real code without a warning. Such a file is now replaced from the source at the end of the turn and reported; `doctor` reports it too
+  and never loads compiled files itself.
+- No new dependency or vault migration is required.
+
 ## 0.133.6 — 2026-12-22
 
 - The local search log now records where each returned record came from: word search, vector search or both. This makes it possible to

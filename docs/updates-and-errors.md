@@ -45,6 +45,9 @@ cd ~/bellek-vault && ./bellek update && ./bellek doctor
 
 If you have local commits or uncommitted edits, keep them on your branch and rebase/cherry-pick after inspecting.
 
+After an update the engine is compiled once for the Python that ran it, so hooks start faster. If `doctor` reports a compiled engine file
+that does not match its source, run `./bellek install --refresh`. `BELLEK_DERLEME=0` turns the compiled copies off.
+
 ## Error reporting (`bellek hata`)
 
 If an unexpected error happens in bellek's own code, the agent tells you and first tries to fix it itself; if it is a bug in
