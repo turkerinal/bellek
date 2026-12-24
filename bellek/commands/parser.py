@@ -375,8 +375,10 @@ def _delegation(p) -> None:
     s.add_argument("--her", type=int, metavar="DK", help="her DK dakikada bir (15-1440)")
     s.add_argument("--ajan", choices=("claude", "opencode", "agy"), help="varsayılan: kurulu ilk CLI")
     s.add_argument("--yaz", action="store_true", help="dosya değiştirebilsin (varsayılan salt okunur)")
-    s = p("web", web.cmd_web, "web görevi: araçsız model yalnız izinli sitelerde gezer ve okur; form ve düğme onay ister")
-    s.add_argument("gorev", nargs="*", help="görev metni")
+    s = p("web", web.cmd_web, "web görevi: araçsız model yalnız izinli sitelerde gezer ve okur; form ve düğme "
+          "--yetki ister")
+    s.add_argument("gorev", nargs="*", metavar="GÖREV",
+                   help="tırnak içinde görev metni; ya da ayrı sözcüklerle: oturum ac AD --site …, oturum liste, oturum sil AD")
     s.add_argument("--site", action="append", default=[], metavar="ALAN,…",
                    help="izinli site alan adları (zorunlu), ör. ornek.com,belge.ornek.org; alt alanlar dahildir")
     s.add_argument("--ajan", choices=("claude", "opencode"), help="varsayılan: kurulu ilk CLI (claude, opencode)")
@@ -385,6 +387,12 @@ def _delegation(p) -> None:
                    help="düşünme düzeyi (opencode'da --model ile)")
     s.add_argument("--sayfa", type=int, default=20, metavar="N", help="en çok kaç sayfa açılır (1-100, varsayılan 20)")
     s.add_argument("--sure", type=int, default=600, metavar="SN", help="toplam süre sınırı, saniye (30-3600, varsayılan 600)")
+    s.add_argument("--goster", action="store_true", help="tarayıcı penceresini görünür aç")
+    s.add_argument("--oturum", metavar="AD", help="`oturum ac` ile saklanan girişle çalış; hesabınızdaki sayfa metinleri "
+                                                    "model sağlayıcısına gider (insan onayı ister)")
+    s.add_argument("--yetki", choices=("oku", "form", "tam"), default="oku",
+                   help="oku (varsayılan): düğme ve form yapılmaz, listelenir; form: sıradan form adımları yapılır; tam: "
+                        "geri alınamaz her işlem ayrıca sorulur (form ve tam insan onayı ister)")
     s.add_argument("--durum", action="store_true", help="tarayıcı ve model CLI'si hazır mı")
     s = p("devret", delegation.cmd_devret, "işi öteki CLI'ye ver (claude ↔ opencode ↔ agy ↔ codex) ya da sürüye (paralel); sonuç "
           "döner, devir hafızaya yazılır")
