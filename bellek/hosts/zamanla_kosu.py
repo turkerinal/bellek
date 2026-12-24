@@ -545,7 +545,7 @@ def _kok_ortam():
         del os.environ[k]
     os.environ[devir.FROM_ENV] = "zamanla"
     try:
-        yield
+        yield eski
     finally:
         os.environ.pop(devir.FROM_ENV, None)
         os.environ.update(eski)
@@ -649,10 +649,13 @@ class _SureDoldu(Exception):
 
 class _OnayKapisi:
     """Onay beklemesini ölçer ve sınırlar. Kapandıktan (süre doldu) sonra gelen "evet" geçersizdir: motor koşuyu
-    bitirmişken eylem yapılmasın."""
+    bitirmişken eylem yapılmasın.
 
-    def __init__(self, sor):
-        self.sor, self.kapali, self._bekledi, self._bas = sor, False, 0.0, None
+    `ortam`: `_kok_ortam`ın kaldırdığı ajan işaretleri. Soru sorulurken geri konur: onay yolu işi bir ajan oturumunun
+    başlattığını görmeli, ajanı terminaldeki insan sanmamalıdır."""
+
+    def __init__(self, sor, ortam: dict | None = None):
+        self.sor, self.ortam, self.kapali, self._bekledi, self._bas = sor, ortam or {}, False, 0.0, None
 
     def toplam(self) -> float:
         bas = self._bas
@@ -662,12 +665,20 @@ class _OnayKapisi:
         if self.kapali or self.toplam() >= ONAY_AZAMI:
             return False
         bas = self._bas = time.monotonic()
+        kok = {k: os.environ.get(k) for k in self.ortam}
+        os.environ.update(self.ortam)
         try:
             izin = self.sor(eylem) is True
         except Exception:  # noqa: BLE001 — onay alınamadı = hayır; eylem yapılmaz, web görevi bunu listeler
             izin = False
         finally:
             self._bekledi, self._bas = self._bekledi + time.monotonic() - bas, None
+            if not self.kapali:  # kapandıysa koşu bitmiştir, ortamı `_kok_ortam` geri yükledi
+                for k, v in kok.items():
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v
         return izin and not self.kapali
 
 
@@ -715,11 +726,10 @@ def _oturum_sinifi(is_: dict, sorun, neden: str) -> str | None:
     """Site oturumu sorunu: `extra["oturum_sorunu"]` (mesgul | yok | suresi_doldu), yoksa motorun hata metni."""
     if not _web(is_).get("oturum"):
         return None
-    if sorun:
-        return "oturum_kilidi" if str(sorun) in ("mesgul", "kilit", "kilitli") else "oturum_giris"
-    if _OTURUM_KILIT_RE.search(neden):
+    # Metin önce: sürücü "oturum yok" ile "başka koşu kullanıyor"u aynı hata sınıfıyla bildirebilir.
+    if str(sorun) in ("mesgul", "kilit", "kilitli") or _OTURUM_KILIT_RE.search(neden):
         return "oturum_kilidi"
-    return "oturum_giris" if _OTURUM_GIRIS_RE.search(neden) else None
+    return "oturum_giris" if sorun or _OTURUM_GIRIS_RE.search(neden) else None
 
 
 def _istisna_sinifi(e: Exception, is_: dict) -> tuple[str, bool, str]:
@@ -732,8 +742,8 @@ def _istisna_sinifi(e: Exception, is_: dict) -> tuple[str, bool, str]:
         if isinstance(e, (locking.LockTimeout, locking.LockBusy)) and _web(is_).get("oturum"):
             return "oturum_kilidi", False, "oturum kilidi alınamadı"
         if any(a.startswith("Oturum") for a in adlar):
-            kilit = any("Mesgul" in a or "Kilit" in a for a in adlar)
-            return "oturum_kilidi" if kilit else "oturum_giris", False, str(e)
+            sorun = "mesgul" if any("Mesgul" in a or "Kilit" in a for a in adlar) else "yok"
+            return _oturum_sinifi(is_, sorun, str(e)) or "yapilandirma", False, str(e)
         if "TarayiciHatasi" in adlar:
             return _oturum_sinifi(is_, None, str(e)) or "tarayici", "TarayiciYok" not in adlar, str(e)
     if isinstance(e, devir.DevirError):  # yalnız süreç açılmadan önce yükselir
@@ -868,7 +878,7 @@ def _yurut(vault: Path, ad: str, is_: dict, karar: dict, saat) -> dict:
     kapi = None
     if _web(is_).get("yetki") == "tam":
         from . import web_gorev
-        kapi = _OnayKapisi(web_gorev.uzak_onay(vault, _iso(saat())))
+        kapi = _OnayKapisi(web_gorev.uzak_onay(vault, _iso(saat())), karar.get("ortam"))
     return _zincir(vault, is_, _istem(ad, is_, veri if is_.get("on_betik") else None), bitis, kapi)
 
 
@@ -1106,7 +1116,7 @@ def _calis(vault: Path, ad: str, is_: dict, karar: dict, saat, bildir, tam: dict
         _olay_yaz(vault, ad, is_, saat, karar["olay"], tam)
     if karar["atla"]:
         return {"durum": "atlandi", "ozet": karar["atla"]}
-    with _kesilme(), _kok_ortam():
+    with _kesilme(), _kok_ortam() as karar["ortam"]:
         try:
             s = _yurut(vault, ad, is_, karar, saat)
         except Exception as e:  # noqa: BLE001 — arıza olarak duruma ve bildirime girer

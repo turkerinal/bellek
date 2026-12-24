@@ -738,6 +738,26 @@ class Web(Taban):
         self.assertEqual(self.yokla("2026-12-10T09:05", is_), [])
         self.assertEqual(self.yokla("2026-12-10T09:20", is_)[0]["durum"], "tamam")
 
+    def test_oturum_kilidi_genel_hata_sinifiyla_da_taninir(self):
+        metin = "'hesap' oturumu şu anda başka bir koşuda kullanılıyor."
+        self.web.calistir.return_value = sonuc(False, f"tarayıcı hazır değil: {metin}", yarim="tarayıcı yok",
+                                               oturum_sorunu="yok", yan_etki=False)
+        self.assertEqual(self.kos(self.web_is("form", oturum="hesap"))["durum"], "mesgul")
+
+    def test_onay_sorusu_ajan_oturumunu_gorur(self):
+        gorulen = []
+        self.onay.side_effect = lambda e: gorulen.append(os.environ.get("CLAUDECODE")) or False
+
+        def calistir(*a, onay, **k):
+            gorulen.append(os.environ.get("CLAUDECODE"))
+            onay({"aciklama": "x"})
+            gorulen.append(os.environ.get("CLAUDECODE"))
+            return sonuc()
+        self.web.calistir.side_effect = calistir
+        with mock.patch.dict(os.environ, {"CLAUDECODE": "1"}):
+            self.kos(self.web_is("tam"), tetik="elle")
+        self.assertEqual(gorulen, [None, "1", None])
+
     def test_onay_beklemesi_is_suresinden_sayilmaz(self):
         self.onay.side_effect = lambda e: time.sleep(1.2) or True
         kapi = K._OnayKapisi(self.onay)
