@@ -18,42 +18,99 @@ def cmd_zamanla(args) -> int:
     from ..hosts import zamanla
     root = ctx.find_vault(args.vault)
     now = ctx.utcnow()
+    if args.op == "yokla":
+        return _zamanla_yokla(args, now)
     try:
         if args.op == "liste":
-            isler = zamanla.yukle()
-            satir = [f"{ad}: {i.get('saat') or 'her ' + str(i.get('her_dk')) + ' dk'} · {i.get('ajan')} · {i.get('mod')} · "
-                     f"{' '.join(i.get('istem', '').split())[:80]}" for ad, i in sorted(isler.items())]
-            ctx._out(args, {"isler": isler}, "\n".join(satir) or "zamanlanmış görev yok")
+            isler = zamanla.liste(now)
+            ctx._out(args, {"isler": isler}, "\n".join(s for ad, i in isler.items() for s in _zamanla_satirlari(ad, i))
+                     or "zamanlanmış görev yok")
             return 0
         if not args.ad:
             print("bellek zamanla: iş adı gerekli", file=sys.stderr)
             return 2
         if args.op == "sil":
             r = zamanla.sil(args.ad)
-            ctx._out(args, r, f"{args.ad}: " + ("silindi" if r["silindi"] else "yoktu") +
-                 (f" · kaldırılan: {len(r['kaldirilan'])}" if r["kaldirilan"] else ""))
+            ctx._out(args, r, "\n".join([f"{args.ad}: " + ("silindi" if r["silindi"] else "yoktu") +
+                     (f" · kaldırılan: {len(r['kaldirilan'])}" if r["kaldirilan"] else ""),
+                     *[f"uyarı: {u}" for u in r["uyarilar"]]]))
             return 0 if r["silindi"] or r["kaldirilan"] else 1
-        if args.op == "calistir":
-            r = zamanla.calistir(root, args.ad, now)
-            ctx._out(args, r, f"{args.ad}: {'tamam' if r['ok'] else 'BAŞARISIZ'} · {r['ozet']}")
-            return 0 if r["ok"] else 1
-        # ekle
-        if args.yaz and not ctx._interactive_human():
-            # Dosya değiştiren başsız iş, ajan oturumundan kullanıcının haberi olmadan kurulmasın.
-            istek = {"baslik": "bellek — zamanlanmış yazma görevi",
-                     "metin": f"Zamanlanmış görev '{args.ad}' dosya değiştirebilecek kipte kurulsun mu?\n\n"
-                              f"İstem: {args.istem[:400]}\n\nOnaylıyor musunuz?", "eylem": "zamanla"}
-            if not _onay_al(root, now, istek):
-                print("bellek zamanla: --yaz onaylanmadı; hiçbir şey kurulmadı", file=sys.stderr)
+        if args.op in ("calistir", "dene"):
+            r = zamanla.calistir(root, args.ad, now, tetik="elle" if args.op == "dene" else "zamanlayici")
+            ctx._out(args, r, _zamanla_sonuc(r))
+            return zamanla.CIKIS.get(r["durum"], 1)
+        if args.op == "duraklat":
+            ctx._out(args, zamanla.duraklat(args.ad), f"{args.ad}: duraklatıldı; `bellek zamanla surdur {args.ad}` yeniden başlatır")
+            return 0
+        surdur = args.op == "surdur"
+        eski = zamanla.yukle().get(args.ad)
+        if surdur:
+            is_ = zamanla.is_oku(args.ad)
+        else:
+            is_ = zamanla.hazirla(root, args.ad, args.istem or "", simdi=zamanla.an(now), ajan=args.ajan, saat=args.saat,
+                                  her_dk=args.her, gun=args.gun, tarih=args.tarih, yaz=args.yaz, model=args.model,
+                                  efor=args.efor, zincir=args.zincir, on_betik=args.on_betik, web=args.web,
+                                  site=args.site, sayfa=args.sayfa, sure=args.sure, yetki=args.yetki,
+                                  oturum=args.oturum, bildirim=args.bildirim)
+        if zamanla.onay_gerekir(is_) and not ctx._interactive_human():
+            # Salt okunurun ötesine geçen gözetimsiz iş, ajan oturumundan kullanıcının haberi olmadan kurulmasın.
+            if not _onay_al(root, now, zamanla.onay_istegi(args.ad, is_, eski, surdur=surdur)):
+                print("bellek zamanla: onaylanmadı; hiçbir şey değişmedi", file=sys.stderr)
                 return 1
-        r = zamanla.ekle(root, args.ad, args.istem or "", ajan=args.ajan, saat=args.saat, her_dk=args.her, yaz=args.yaz)
+        r = zamanla.surdur(args.ad, is_, now) if surdur else zamanla.kur(args.ad, is_, now)
     except zamanla.ZamanlaError as e:
         print(f"bellek zamanla: {e}", file=sys.stderr)
         return 2
-    ne = r.get("saat") or f"her {r.get('her_dk')} dk"
-    ctx._out(args, r, "\n".join([f"{r['ad']}: {ne} · {r['ajan']} · {r['mod']} · zamanlayıcı {r['zamanlayici']}",
-                             *[f"uyarı: {u}" for u in r["uyarilar"]], "sonuç her çalışmada hafızaya episode olarak yazılır"]))
+    genis = [] if surdur else zamanla.genisleme(eski, is_)
+    ctx._out(args, r, "\n".join([
+        f"{r['ad']}: {zamanla.takvim_.metin(r['takvim'])} · {r['ajan']} · {r['mod']} · zamanlayıcı {r['zamanlayici']}",
+        *[f"yetki: {y}" for y in zamanla.yetki_satirlari(is_)],
+        *([f"var olan işin yetkisi genişledi: {'; '.join(genis)}"] if genis else []),
+        *[f"uyarı: {u}" for u in r["uyarilar"]],
+        "bulgu ve arıza hafızaya yazılır, boş koşu yazılmaz; durum: `bellek zamanla liste`"]))
     return 0
+
+
+def _zamanla_sonuc(r: dict) -> str:
+    ne = {"tamam": "tamam", "atlandi": "atlandı", "kota": "kota dolu, sonra yeniden denenecek",
+          "mesgul": "meşgul, sonra yeniden denenecek"}.get(r.get("durum"), "BAŞARISIZ")
+    return f"{r.get('ad')}: {ne}" + (f" · {r['ozet']}" if r.get("ozet") else "")
+
+
+def _zamanla_satirlari(ad: str, i: dict) -> list[str]:
+    from ..hosts import zamanla
+    ariza = [f"  ARIZA: {a}" for a in i["arizalar"]]
+    if "kayit" in i:
+        return [f"{ad}: okunamıyor", *ariza]
+    w = i["web"]
+    if i.get("durakladi"):
+        sonraki = "duraklatıldı"
+    else:
+        sonraki = f"sonraki {i['sonraki'][:16].replace('T', ' ')}" if i["sonraki"] else "sonraki koşu yok"
+    son = i["son"]
+    zaman = f"{zamanla.an(son['son_bitis']):%Y-%m-%d %H:%M}" if son.get("son_bitis") else "-"
+    return [f"{ad}: {zamanla.takvim_.metin(i['takvim'])} · {i['ajan']} · {i['mod']} · {sonraki} · "
+            f"{' '.join(i['istem'].split())[:80]}",
+            *([f"  web: {', '.join(w['siteler'])} · yetki {w['yetki']} · oturum {w['oturum'] or 'yok'}"] if w else []),
+            *([f"  ön betik: {' '.join(i['on_betik'])}"] if i["on_betik"] else []),
+            ("  son koşu: " + (_zamanla_sonuc({"ad": zaman, "durum": son["son_durum"], "ozet": son.get("son_ozet")})
+                               if son.get("son_durum") else "yok") + (" · şu an çalışıyor" if son.get("calisiyor") else "")),
+            *ariza]
+
+
+def _zamanla_yokla(args, now: str) -> int:
+    """Ortak nöbetin çağırdığı yol. İşlerin arızasını motor bildirir; çıkış kodu yalnız nöbetin kendi sağlığıdır."""
+    from ..hosts import zamanla
+    try:
+        r = zamanla.yokla(now)
+    except LockBusy:
+        raise
+    except Exception as e:  # noqa: BLE001 — süren arıza günde bir kez alarm verir (`nobet_cikisi`)
+        hata = f"{type(e).__name__}: {e}"
+        print(f"bellek zamanla yokla: {hata}", file=sys.stderr)
+        return zamanla.nobet_cikisi(hata, now)
+    ctx._out(args, {"sonuclar": r}, "\n".join(_zamanla_sonuc(x) for x in r) or "yapılacak iş yok")
+    return zamanla.nobet_cikisi(None, now)
 
 
 def cmd_devret(args) -> int:

@@ -368,13 +368,31 @@ def _installation(p) -> None:
 
 def _delegation(p) -> None:
     s = p("zamanla", delegation.cmd_zamanla, "zamanlanmış ajan görevi (OpenChamber gerekmez; systemd/Görev Zamanlayıcısı/launchd)")
-    s.add_argument("op", choices=("ekle", "liste", "sil", "calistir"), help="ekle | liste | sil | calistir (şimdi çalıştır)")
+    s.add_argument("op", choices=("ekle", "liste", "sil", "dene", "duraklat", "surdur", "calistir", "yokla"),
+                   help="ekle (aynı ad varsa tanımı değiştirir) | liste | sil | dene (şimdi elle çalıştır) | duraklat | "
+                        "surdur | calistir ve yokla (zamanlayıcı çağırır)")
     s.add_argument("ad", nargs="?", help="iş adı (küçük harf, rakam, '-')")
     s.add_argument("--istem", help="ajana verilecek istem")
-    s.add_argument("--saat", help="her gün HH:MM (yerel saat)")
-    s.add_argument("--her", type=int, metavar="DK", help="her DK dakikada bir (15-1440)")
-    s.add_argument("--ajan", choices=("claude", "opencode", "agy"), help="varsayılan: kurulu ilk CLI")
-    s.add_argument("--yaz", action="store_true", help="dosya değiştirebilsin (varsayılan salt okunur)")
+    s.add_argument("--saat", metavar="HH:MM[,HH:MM]", help="yerel saat, virgülle birden çok; --gun yoksa her gün")
+    s.add_argument("--gun", metavar="GÜN[,GÜN]", help="--saat ile: pzt, sal, çar, per, cum, cmt, paz")
+    s.add_argument("--tarih", metavar="YYYY-MM-DD", help="--saat ile: tek seferlik iş")
+    s.add_argument("--her", type=int, metavar="DK", help="gece yarısından sayarak her DK dakikada bir (15-1440)")
+    s.add_argument("--ajan", choices=("claude", "opencode", "agy"), help="varsayılan: kurulu ilk CLI (--web: agy olmaz)")
+    s.add_argument("--model", help="ana ajanın modeli (opencode: sağlayıcı/model)")
+    s.add_argument("--efor", choices=("low", "medium", "high", "xhigh", "max"), help="düşünme düzeyi")
+    s.add_argument("--zincir", metavar="AJAN:MODEL,…", help="ana ajan kotada ya da hatalıysa sırayla denenecek yedekler")
+    s.add_argument("--yaz", action="store_true", help="dosya değiştirebilsin (varsayılan salt okunur; onay ister)")
+    s.add_argument("--on-betik", metavar="KOMUT", help="her koşuda önce çalışacak komut (kabuksuz; onay ister): çıkış 0 = "
+                   "çıktısı modele veri olarak gider, 75 = iş yok, model açılmaz, diğeri = başarısız")
+    s.add_argument("--web", action="store_true", help="tarayıcıyla web görevi (--site gerekli; onay ister)")
+    s.add_argument("--site", metavar="ALAN,…", help="--web: gidilebilecek alan adları")
+    s.add_argument("--sayfa", type=int, metavar="N", help="--web: en çok sayfa (varsayılan 20)")
+    s.add_argument("--sure", type=int, metavar="SN", help="--web: en çok süre, saniye (varsayılan 600)")
+    s.add_argument("--yetki", choices=("oku", "form", "tam"),
+                   help="--web: oku (varsayılan) | form (form doldurur, sıradan düğmeye basar) | tam (geri alınamaz adımı "
+                        "her seferinde size sorar)")
+    s.add_argument("--oturum", metavar="AD", help="--web: önceden açtığınız tarayıcı oturumu (varsayılan: hesapsız)")
+    s.add_argument("--bildirim", choices=("sonuc", "hata"), help="sonuc: bulgu da bildirilir | hata (varsayılan)")
     s = p("devret", delegation.cmd_devret, "işi öteki CLI'ye ver (claude ↔ opencode ↔ agy ↔ codex) ya da sürüye (paralel); sonuç "
           "döner, devir hafızaya yazılır")
     s.add_argument("--to", metavar="HEDEF",
