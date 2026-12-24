@@ -77,14 +77,19 @@ def _oturum(args) -> int:
         siteler = web_gorev.siteleri_coz(args.site)
         if not _insan_izni(args, {"baslik": "bellek — web oturumu", "eylem": "web", "metin":
                                   f"Web oturumu açılsın mı? Görünür bir tarayıcı penceresi açılır; girişi siz yaparsınız ve "
-                                  f"oturum bu bilgisayarda saklanır.\n\nOturum: {ad}\nSiteler: {', '.join(siteler)}\n\n"
+                                  f"oturum bu bilgisayarda saklanır.\n\nOturum: {ad}\nSiteler: {', '.join(siteler)}\n"
+                                  + ("Banka, yatırım ya da ödeme sitesi: yalnız okunur.\n" if args.finans else "") + "\n"
                                   "Onaylıyor musunuz?"}):
             print("bellek web: onaylanmadı; oturum açılmadı", file=sys.stderr)
             return 1
         print("Açılan pencerede kendiniz giriş yapın; bitince pencereyi kapatın. Parolanızı buraya yazmayın.",
               file=sys.stderr)
-        r = tarayici.oturum_ac(ad, siteler)
+        r = tarayici.oturum_ac(ad, siteler, finans=args.finans)
         not_ = SAGLAYICI_NOTU.format("claude ya da opencode")
+        engel = r.get("engellenen") if isinstance(r, dict) else None
+        if engel:
+            not_ += (f"\ngiriş sırasında listede olmadığı için açılmayan adlar: {', '.join(engel)}. Giriş tamamlanmadıysa "
+                     "gerekenleri --site'a ekleyip yeniden açın")
         ctx._out(args, {"ad": ad, "siteler": siteler, "acildi": r is not False, "not": not_},
                  f"{ad}: oturum saklandı ({', '.join(siteler)})\nnot: {not_}" if r is not False else f"{ad}: oturum saklanmadı")
         return 0 if r is not False else 1
@@ -115,12 +120,15 @@ def cmd_web(args) -> int:
         return _hata("claude ya da opencode kurulu olmalı")
     try:
         siteler = web_gorev.siteleri_coz(args.site)
-        if args.yetki != "oku" or args.oturum:
+        if args.finans and args.yetki != "oku":
+            return _hata("--finans yalnız `oku` yetkisiyle çalışır")
+        if args.yetki != "oku" or args.oturum or args.finans:
             anlam = {"oku": "yalnız okur", "form": "sıradan form adımlarını kendiliğinden yapar",
                      "tam": "form adımlarını yapar, geri alınamaz her işlemi ayrıca sorar"}[args.yetki]
             if not _insan_izni(args, {"baslik": "bellek — web yetkisi", "eylem": "web", "metin":
                                       f"Bu web görevi çalışsın mı?\n\nYetki: {args.yetki} ({anlam})\n"
                                       f"Siteler: {', '.join(siteler)}\nOturum: {args.oturum or 'yok'}\n"
+                                      f"Banka/yatırım/ödeme sitesi: {'evet, yalnız okunur' if args.finans else 'hayır'}\n"
                                       f"Ajan: {ajan}\nGörev (tam metin): {istem}\n\n"
                                       "Onaylıyor musunuz?"}):
                 print("bellek web: onaylanmadı; hiçbir şey yapılmadı", file=sys.stderr)
@@ -130,7 +138,7 @@ def cmd_web(args) -> int:
         onay = web_gorev.uzak_onay(ctx.find_vault(args.vault), ctx.utcnow()) if args.yetki == "tam" else None
         res = web_gorev.calistir(istem, ajan=ajan, model=args.model, efor=args.efor, siteler=siteler,
                                  sayfa_siniri=args.sayfa, sure_siniri=args.sure, onay=onay, yetki=args.yetki,
-                                 oturum=args.oturum, gorunur=args.goster)
+                                 oturum=args.oturum, gorunur=args.goster, finans=args.finans)
     except devir.DevirError as e:
         return _hata(str(e))
     d = {"ajan": res.to, "ok": res.ok, "result": res.text, "exit_code": res.exit_code, "seconds": round(res.seconds, 1),

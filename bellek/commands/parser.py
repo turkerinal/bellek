@@ -411,6 +411,8 @@ def _delegation(p) -> None:
     s.add_argument("--yetki", choices=("oku", "form", "tam"), default="oku",
                    help="oku (varsayılan): düğme ve form yapılmaz, listelenir; form: sıradan form adımları yapılır; tam: "
                         "geri alınamaz her işlem ayrıca sorulur (form ve tam insan onayı ister)")
+    s.add_argument("--finans", action="store_true", help="banka, yatırım ya da ödeme sitesi: her seferinde insan onayıyla "
+                                                         "ve yalnız `oku` yetkisiyle")
     s.add_argument("--durum", action="store_true", help="tarayıcı ve model CLI'si hazır mı")
     s = p("devret", delegation.cmd_devret, "işi öteki CLI'ye ver (claude ↔ opencode ↔ agy ↔ codex) ya da sürüye (paralel); sonuç "
           "döner, devir hafızaya yazılır")

@@ -4,6 +4,7 @@ Ağ, gerçek tarayıcı, gerçek model ve gerçek onay yolu kullanılmaz: `_onay
 testte taklit edilir."""
 
 import contextlib
+import inspect
 import io
 import json
 import os
@@ -56,6 +57,15 @@ def oge(ref, rol="link", ad="", hedef=None):
     return {"ref": ref, "rol": rol, "ad": ad, "hedef": hedef}
 
 
+class SahteOnay:
+    def __init__(self, iz, ozet):
+        self.iz, self.ozet, self.onaylandi = iz, ozet, False
+
+    def onayla(self):
+        self.onaylandi = True
+        return self
+
+
 class SahteTarayici:
     """Ortak tasarımdaki `Tarayici` imzası; sayfalar sözlükten gelir, her çağrı kayda geçer."""
 
@@ -68,6 +78,7 @@ class SahteTarayici:
             KOK + "haber?s=2": Sayfa(KOK + "haber?s=2", "Haber 2", "İkinci sayfa.", []),
         }
         self.cagri, self.simdi, self.hata = [], None, {}
+        self.istekler, self.alanlar, self.bekleme = [], [], 0
         self.sinif = {}  # öğe adı → sürücünün verdiği sınıf; yoksa bağlantı gezinme, gerisi form
 
     def _git(self, url):
@@ -100,9 +111,25 @@ class SahteTarayici:
         self.cagri.append(("kaydir", yon))
         return self.simdi
 
-    def islem(self, ref, metin=None):
+    def islem(self, ref, metin=None, *, onay=None):
+        # Gerçek sürücünün kuralı: geri alınamaz adım yalnız bu öğe için verilmiş, onaylanmış, kullanılmamış nesneyle.
+        if self.siniflandir(ref, metin)["tur"] == "geri_alinamaz" and not (
+                onay in self.istekler and onay.onaylandi and onay.iz == (ref, metin)):
+            raise EylemYasak("insan onayı gerekir")
+        if onay is not None:
+            self.istekler.remove(onay)
         self.cagri.append(("islem", ref, metin))
         return self.simdi
+
+    def onay_istegi(self, ref, metin=None):
+        o = SahteOnay((ref, metin), {"alanlar": self.alanlar})
+        self.istekler.append(o)
+        return o
+
+    @contextlib.contextmanager
+    def onay_beklemesi(self):
+        self.bekleme += 1
+        yield
 
     def siniflandir(self, ref, metin=None):
         o = next(o for o in self.simdi.ogeler if o["ref"] == ref)
@@ -260,7 +287,7 @@ class DonguTest(Temel):
         surucu.Tarayici.side_effect = OturumMesgul("başka koşu kullanıyor")
         r = web_gorev.calistir("g", ajan="claude", siteler=[SITE], oturum="posta", yetki="form", gorunur=True)
         surucu.Tarayici.assert_called_once_with([SITE], sayfa_siniri=20, sure_siniri=600, yetki="form", oturum="posta",
-                                                gorunur=True)
+                                                gorunur=True, finans=False)
         self.assertEqual((r.ok, r.extra["oturum_sorunu"], r.extra["yan_etki"]), (False, "mesgul", False))
         surucu.hazir.return_value = (False, "agent-browser yok")
         r = web_gorev.calistir("g", ajan="claude", siteler=[SITE])
@@ -486,6 +513,34 @@ class IslemTest(Temel):
         self.assertEqual(self.islemler(), [])
         self.assertEqual(len(r.extra["onay_bekleyen"]), 1)
 
+    def test_onay_surucunun_nesnesiyle_ve_dolu_alanlarla_gider(self):
+        t = form_tarayici()
+        t.alanlar = [{"ad": "Tutar", "deger": "500\u202e"}]
+        sorulan = []
+        r = self.kos([j("islem", ref="b2"), BITTI], yetki="tam", onay=lambda e: sorulan.append(e) or True, t=t)
+        self.assertEqual(r.extra["eylemler"][0]["sonuc"], "yapildi")
+        self.assertEqual(t.bekleme, 1)  # onay süresi görev bütçesinden düşmez
+        self.assertEqual(t.istekler, [])
+        self.assertIn('«Tutar»: "500\\u202e"', web_gorev.onay_metni(sorulan[0]))
+
+    def test_surucu_onayi_gecersiz_sayarsa_islem_yapilmamis_sayilir(self):
+        t = form_tarayici()
+
+        def islem(ref, metin=None, onay=None):
+            raise EylemYasak("form onaydan sonra değişti")
+        t.islem = islem
+        r = self.kos([j("islem", ref="b2"), BITTI], yetki="tam", onay=lambda e: True, t=t)
+        self.assertEqual(r.extra["eylemler"][0]["sonuc"], "yapilmadi")
+        self.assertFalse(r.extra["yan_etki"])
+
+    def test_sahte_surucu_gercek_imzayla_ayni(self):
+        """Sahte ile gerçek sürücü ayrışırsa bu testler geçer ama ürün çalışmaz."""
+        from bellek.hosts import tarayici
+        for ad in ("ac", "oku", "tikla", "ara", "kaydir", "islem", "siniflandir", "ekran", "onay_istegi", "onay_beklemesi"):
+            sahte, gercek = (list(inspect.signature(getattr(s, ad)).parameters.values())
+                             for s in (SahteTarayici, tarayici.Tarayici))
+            self.assertEqual([(p.name, p.kind) for p in sahte], [(p.name, p.kind) for p in gercek], ad)
+
     def test_reddedilen_yeniden_sorulmaz(self):
         onay = mock.Mock(return_value=False)
         self.kos([j("islem", ref="b2"), j("islem", ref="b2", aciklama="başka söz"), BITTI], yetki="tam", onay=onay)
@@ -551,7 +606,7 @@ class IslemTest(Temel):
     def test_yarida_kalan_islem_yinelenmez(self):
         t = form_tarayici()
 
-        def islem(ref, metin=None):
+        def islem(ref, metin=None, onay=None):
             t.cagri.append(("islem", ref, metin))
             raise TarayiciHatasi("yanıt gelmedi")
         t.islem = islem
@@ -683,10 +738,23 @@ class KomutTest(unittest.TestCase):
         self.surucu.oturum_ac.assert_not_called()
         self.onay_al.side_effect = [True]
         self.assertEqual(self.kos("oturum", "ac", "posta", "--site", SITE), 0)
-        self.surucu.oturum_ac.assert_called_once_with("posta", [SITE])
+        self.surucu.oturum_ac.assert_called_once_with("posta", [SITE], finans=False)
         self.assertEqual(self.kos("oturum", "liste"), 0)
         self.assertEqual(self.kos("oturum", "sil", "posta"), 0)
         self.surucu.oturum_sil.assert_called_once_with("posta")
+
+    def test_finans_yalniz_okur_ve_insan_ister(self):
+        self.assertEqual(self.kos("g", "--site", SITE, "--finans", "--yetki", "form"), 2)
+        self.onay_al.side_effect = [False]
+        self.assertEqual(self.kos("g", "--site", SITE, "--finans"), 1)
+        self.assertEqual(self.kosu, {})
+        self.onay_al.side_effect = [True]
+        self.assertEqual(self.kos("g", "--site", SITE, "--finans"), 0)
+        self.assertIs(self.kosu["finans"], True)
+
+    def test_genis_uzanti_site_sayilmaz(self):
+        for s in ("com.tr", "co.uk", "github.io"):
+            self.assertEqual(self.kos("g", "--site", s), 2, s)
 
     def test_oturum_ile_baslayan_gorev(self):
         for a in (["oturum ac sayfasını özetle"], ["oturum"], ["oturum", "nasıl", "açılır"]):

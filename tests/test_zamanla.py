@@ -175,6 +175,11 @@ class Kayit(Ortam):
     def test_site_yalniz_alan_adi(self):
         self.assertEqual(zamanla.site_coz("Ornek.com, www.ornek.org,ornek.com"), ["ornek.com", "www.ornek.org"])
         self.assertTrue(zamanla.site_coz("çiçek.com")[0].startswith("xn--"))
+        for genis in ("com.tr", "github.io"):
+            with self.assertRaisesRegex(zamanla.ZamanlaError, "uzantı"):
+                zamanla.site_coz(genis)
+        with self.assertRaisesRegex(zamanla.ZamanlaError, "banka"):
+            zamanla.site_coz("ornek.com,www.akbank.com")
         for s in ("https://ornek.com", "ornek.com/a", "ornek.com:80", "127.0.0.1", "::1", "localhost", "yazici.local",
                   "*.ornek.com", "*", "ornek", "a@ornek.com", "-a.com"):
             with self.subTest(s), self.assertRaises(zamanla.ZamanlaError):

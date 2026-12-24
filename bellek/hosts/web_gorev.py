@@ -35,6 +35,7 @@ import unicodedata
 from urllib.parse import unquote, urldefrag, urljoin, urlsplit
 
 from . import devir
+from . import tarayici_vekil as ag
 
 PARCA_KARAKTER = 14000    # bir turda gösterilen sayfa metni; uzun sayfa `oku` + `bolum` ile parça parça
 PARCA_OGE = 80
@@ -154,6 +155,8 @@ def siteleri_coz(siteler) -> list[str]:
             raise devir.DevirError(f"geçersiz site: {ham.strip()[:80]!r}; yalnız alan adı yazın, ör. ornek.com "
                                    "(https:// ve yol olmadan)")
         s = f"{s}:{int(kapi)}" if ayrac else s
+        if ag.genel_uzanti(s.partition(":")[0]):
+            raise devir.DevirError(f"{s}: bu bir site değil, binlerce siteyi kapsayan bir uzantı; tam alan adını yazın, ör. ornek.com")
         if s not in out:
             out.append(s)
     if not out:
@@ -590,8 +593,7 @@ class _Kosu:
             if not self._var(self.bekleyen, eylem):
                 self.bekleyen.append(self._liste_kaydi(eylem))
             return "NOT performed: it was listed for the user. Continue with what can be read"
-        self._onay_al(eylem)
-        return self._yap(eylem, onayli=True)
+        return self._yap(eylem, onayli=True, onay=self._onay_al(eylem))
 
     _ESIT = ("url", "rol", "oge", "hedef", "sinif", "_metin")
 
@@ -605,12 +607,16 @@ class _Kosu:
     def _liste_kaydi(eylem: dict) -> dict:
         return {**eylem, "metin": _kisa_metin(eylem["metin"])}
 
-    def _onay_al(self, eylem: dict) -> None:
-        """Tek eylem için insan onayı. Yanıt yok, hata, zaman aşımı ya da değişen öğe: `_Red`, eylem yapılmaz."""
+    def _onay_al(self, eylem: dict):
+        """Tek eylem için insan onayı; sürücünün tek kullanımlık onay nesnesini döner. Yanıt yok, hata, zaman aşımı ya da
+        değişen öğe: `_Red`, eylem yapılmaz. Nesne öğeye, sayfaya, metne ve formdaki değerlere bağlıdır; sürücü tıklamadan
+        hemen önce hepsini yeniden karşılaştırır."""
         if self._var(self.reddedilen, eylem):
             raise _Red("kullanıcı bu eylemi onaylamadı; yeniden sorulmaz")
         if self.onay_soru >= ONAY_SORU_SINIRI:
             raise _Red("bu koşuda sorulabilecek onay sayısı doldu")
+        istek = self.t.onay_istegi(eylem["ref"], eylem["metin"])
+        alanlar = [a for a in istek.ozet.get("alanlar") or [] if isinstance(a, dict)]
         self.onay_soru += 1
         try:
             ekran = str(self.t.ekran())
@@ -619,7 +625,8 @@ class _Kosu:
             ekran = None
         t0 = time.monotonic()
         try:
-            izin = self.onay({**eylem, "ekran": ekran}) is True
+            with self.t.onay_beklemesi():
+                izin = self.onay({**eylem, "ekran": ekran, "alanlar": alanlar}) is True
         except Exception as e:  # noqa: BLE001 — onay yolu hatası hayır sayılır, sonuçta görünür
             self.extra["onay_hatasi"] = f"{type(e).__name__}: {_tek_satir(e)}"
             izin = False
@@ -638,8 +645,9 @@ class _Kosu:
             ayni = (s["tur"], s["etiket"]) == (eylem["sinif"], eylem["etiket"])
         if not ayni:
             raise _Red("onay beklenirken sayfa değişti; eylem yapılmadı, gerekiyorsa yeniden iste")
+        return istek.onayla()
 
-    def _yap(self, eylem: dict, *, onayli: bool) -> str:
+    def _yap(self, eylem: dict, *, onayli: bool, onay=None) -> str:
         """İşlemi bir kez yapar. Kayıt ve yan etki işareti ÖNCE yazılır: hata verse de yapılmış olabilir."""
         from datetime import datetime, timezone
 
@@ -651,9 +659,15 @@ class _Kosu:
                  "sonuc": "belirsiz"}
         self.eylemler.append(kayit)
         self.belirsiz.append(eylem)
-        self.yan_etki = True
+        onceki_etki, self.yan_etki = self.yan_etki, True
         onceki = _duz(self.sayfa.url)
-        sayfa = self.t.islem(eylem["ref"], eylem["metin"])
+        try:
+            sayfa = self.t.islem(eylem["ref"], eylem["metin"], onay=onay)
+        except Exception as e:
+            if "EylemYasak" in _hata_turu(e):  # sürücü öğeye dokunmadan reddetti (ör. form onaydan sonra değişti)
+                kayit["sonuc"], self.yan_etki = "yapilmadi", onceki_etki
+                self.belirsiz.remove(eylem)
+            raise
         kayit["sonuc"] = "yapildi"
         self.belirsiz.remove(eylem)
         self._al(sayfa)
@@ -821,7 +835,7 @@ class _Kosu:
 
 def calistir(istem: str, *, ajan: str, model: str | None = None, efor: str | None = None, siteler,
              sayfa_siniri: int = 20, sure_siniri: int = 600, onay=None, tarayici=None, yetki: str = "oku",
-             oturum: str | None = None, gorunur: bool = False) -> devir.Sonuc:
+             oturum: str | None = None, gorunur: bool = False, finans: bool = False) -> devir.Sonuc:
     """Web görevini koşar. `onay(eylem: dict) -> bool` yalnız `yetki="tam"`da sorulur; None = gözetimsiz: onay isteyen
     eylem yapılmaz, `extra["onay_bekleyen"]`e yazılır. `tarayici`: açılmış `Tarayici` (test); açan kapatır. Kullanım hatası
     `DevirError`, koşu hatası ok=False. `extra["yan_etki"]` varsa çağıran koşuyu yinelememeli, model değiştirmemelidir."""
@@ -854,13 +868,14 @@ def calistir(istem: str, *, ajan: str, model: str | None = None, efor: str | Non
     sonuc = None
     try:
         with surucu.Tarayici(siteler, sayfa_siniri=sayfa_siniri, sure_siniri=sure_siniri, yetki=yetki,
-                              oturum=oturum, gorunur=gorunur) as t:
+                              oturum=oturum, gorunur=gorunur, finans=finans) as t:
             sonuc = _Kosu(istem, tarayici=t, **ortak).kos()
     except surucu.TarayiciHatasi as e:
         if sonuc is None:
             # Oturum hataları (`Oturum…` sınıfları) ayrı bildirilir: zamanlayıcı yeniden giriş ya da bekleme kararı verir.
             ad = type(e).__name__
-            sorun = {"oturum_sorunu": "mesgul" if "Mesgul" in ad or "Kilit" in ad else "yok"} if ad.startswith("Oturum") else {}
+            sorun = {"oturum_sorunu": "mesgul" if "Mesgul" in ad else "suresi_doldu" if "SuresiDoldu" in ad else "yok"} \
+                if ad.startswith("Oturum") else {}
             return yok(_tek_satir(e, 300), **sorun)
         sonuc.extra["uyari"] = f"tarayıcı kapanırken hata: {_tek_satir(e)}"
     return sonuc
@@ -892,6 +907,9 @@ def onay_metni(eylem: dict) -> str:
         satir.append(f"Hedef: {_tek_satir(eylem['hedef'], URL_AZAMI)}")
     # Metin eksiltilmez: kullanıcı tam olarak gidecek yazıyı görür (satır sonu ve gizli karakterler görünür biçimde).
     satir.append(f"Yazılacak metin, tam hâli: {_gorunur(metin)}" if metin else "Yazılacak metin: yok")
+    if eylem.get("alanlar"):
+        satir.append("Sayfadaki dolu alanlar:")
+        satir += [f"  «{_tek_satir(a.get('ad'), 80) or '(adsız)'}»: {_gorunur(str(a.get('deger') or ''))}" for a in eylem["alanlar"]]
     satir.append(f"Ekran görüntüsü (yalnız bu bilgisayarda): {eylem['ekran']}" if eylem.get("ekran")
                  else "Ekran görüntüsü alınamadı")
     if eylem.get("aciklama"):

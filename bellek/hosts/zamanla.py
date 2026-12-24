@@ -197,6 +197,11 @@ def site_coz(raw: str | None) -> list[str]:
         if s is None:
             raise ZamanlaError("--site yalnız alan adı alır (ör. ornek.com; adres, yol, port, IP ya da yerel ad değil): "
                                f"{ham!r}")
+        from . import tarayici, tarayici_vekil
+        if tarayici_vekil.genel_uzanti(s):
+            raise ZamanlaError(f"{s}: bu bir site değil, binlerce siteyi kapsayan bir uzantı; tam alan adını yazın")
+        if tarayici.finans_sitesi(s):
+            raise ZamanlaError(f"{s}: banka, yatırım ve ödeme siteleri zamanlanmış görevde açılmaz")
         if s not in out:
             out.append(s)
     return out
