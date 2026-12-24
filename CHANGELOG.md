@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.133.8 — 2026-12-24
+
+- The search before each message is faster. The passage shown with a record is now picked only for records that can still be delivered,
+  not for every match, and the search stops once the result limit is reached. On a real vault on one Linux computer, with vector search
+  on, the median time of the whole hook fell from 268 to 221 ms for short messages, 353 to 249 ms for medium ones and 493 to 331 ms for
+  long ones.
+- Results, their order, scores, passages, counts and printed output are unchanged: 5,057 comparisons with 0.133.7 showed no difference.
+- No new dependency or vault migration is required.
+
 ## 0.133.7 — 2026-12-24
 
 - Hooks start faster: the installed engine now keeps compiled copies of its own code instead of compiling it again for every hook.
