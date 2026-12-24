@@ -132,7 +132,7 @@ KALDIRILAN_SECENEKLER = {"--sistem-kontrol": (1, "0.104.0"), "--global": (0, "0.
                          "--bekle": (0, "0.107.0"), "--golge": (0, "0.108.0"), "--gun": (1, "0.108.0"),
                          "--pin": (0, "0.108.0")}
 # seçenek: (ardından gelen değer sayısı, kaldırıldığı sürüm)
-YASAYAN_SECENEKLER = {("zamanla", "--gun")}  # adı başka komutta kaldırılmış, bu komutta geçerli seçenek
+YASAYAN_SECENEKLER = {("zamanla", "--gun"), ("istatistik", "--gun")}  # adı başka komutta kaldırılmış, bu komutta geçerli seçenek
 
 
 def _kaldirilan(argv: list[str]) -> tuple[list[str], int | None]:
