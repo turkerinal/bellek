@@ -77,6 +77,9 @@ or Chromium. The agent can be claude or opencode.
 | `tam` | yes | yes | asks you every time, for that single step |
 
 - **Never, at any level:** typing passwords, one-time codes or card details, uploading files, leaving the `--site` list.
+- **If a page looks incomplete or sign-in does not finish,** the site probably uses another domain (images, single sign-on).
+  Add it to `--site`; `oturum ac` lists the names that were blocked.
+- **Not possible yet:** steps where the site opens its own "are you sure?" box, and content inside embedded frames.
 - **Watching live:** `--goster` shows the browser window while it works.
 - **Sessions** are kept in `~/.local/share/bellek/tarayici/` on this computer, separate from your own browser and from the
   vault. Choose "remember me" when you sign in; close the window when done. bellek does not read what you type.

@@ -78,6 +78,9 @@ gerekir. Ajan claude ya da opencode olabilir.
 
 - **Hiçbir yetkide yapılmaz:** parola, doğrulama kodu ya da kart bilgisi yazma, dosya yükleme, `--site` listesinin dışına
   çıkma.
+- **Sayfa eksik görünüyorsa ya da giriş tamamlanmıyorsa** site büyük olasılıkla başka bir alan adı da kullanıyordur
+  (görseller, ortak giriş). Onu `--site`a ekleyin; `oturum ac` engellenen adları yazar.
+- **Henüz yapılamaz:** sitenin kendi "emin misiniz?" kutusunu açtığı adımlar ve gömülü çerçevelerin içi.
 - **Canlı izleme:** `--goster` çalışırken tarayıcı penceresini gösterir.
 - **Oturumlar** bu bilgisayarda `~/.local/share/bellek/tarayici/` altında, kendi tarayıcınızdan ve kasadan ayrı durur.
   Girişte "beni hatırla"yı seçin, bitince pencereyi kapatın. bellek yazdıklarınızı okumaz.
