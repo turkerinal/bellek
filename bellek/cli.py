@@ -38,6 +38,7 @@ _KOMUT_ADLARI = {
     "commands.tasks": "cmd_projects cmd_task",
     "commands.update": "_katalog_oto_tazele _update_openchamber cmd_rollback cmd_update",
     "commands.vectors": "cmd_vektor",
+    "commands.web": "cmd_web",
 }
 _NEREDE = {ad: (modul, ad) for modul, adlar in _KOMUT_ADLARI.items() for ad in adlar.split()}
 _NEREDE |= {"LockBusy": ("locking", "LockBusy"), "context": ("commands.context", None), "index": ("index", None),
