@@ -70,7 +70,7 @@ def alt_islem(args, komut: str, islem, calistirma: tuple[str, ...], ayar: dict[s
 
 def cmd_sync(args) -> int:
     """Çok cihazlı senkron (S-59). Gönderim YALNIZ etkileşimli terminalde; onaylıysa otomatik modda (S-61)."""
-    from .. import senkron
+    from .. import derleme, senkron
     rc = alt_islem(args, "sync", cmd_senkron,
                    ("kontrol", "no_push", "otomatik", "gecikme", "zamanli", "zamanlayici", "aralik"),
                    {"ac": "otomatik", "kapat": "otomatik", "sabitle": "hedef"})
@@ -118,6 +118,7 @@ def cmd_sync(args) -> int:
             return 1
         finally:
             senkron.kilit_birak(root)
+            derleme.tazele(root, ctx.utcnow(), "senkron")  # S-191: yeni motor senkronla gelmiş olabilir
         if res.get("ok"):
             _isler_sonrasi(root)
         if args.json:
@@ -137,6 +138,8 @@ def cmd_sync(args) -> int:
     except senkron.SyncError as e:
         print(f"bellek sync: {e}", file=sys.stderr)
         return 1
+    if not args.kontrol:
+        derleme.tazele(root, ctx.utcnow(), "senkron")
     if args.kontrol:
         ctx._out(args, res, f"kontrol: {res.get('yapilacak')} · uzak {res['remote']}/{res['branch']}\n"
                         f"UYARI: {res['uyari']}")

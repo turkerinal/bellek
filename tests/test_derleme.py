@@ -6,16 +6,19 @@ import importlib.util
 import json
 import marshal
 import os
+import shutil
 import subprocess
 import sys
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from bellek import derleme, doctor, vcs
+from bellek import derleme, doctor, guncelleme, vcs, vektor
 from bellek.hosts import hook, install
 
 from .helpers import CLEAN_ENV, NOW, VaultCase
+
+DEPO = Path(__file__).resolve().parents[1]
 
 SAHTE = '\nimport sys as _s\nprint("SAHTE", file=_s.stderr)\n'
 
@@ -105,6 +108,174 @@ class Kurulum(Taban):
             p.unlink()
         install.refresh_hosts(self.root, [])
         self.assertTrue(self.kopya("gate.py").is_file())
+
+
+class Yenileme(Taban):
+    """Motor hangi yoldan değişirse değişsin kopyalar yenilenir: elle ve kendiliğinden güncelleme, düşen güncelleme,
+    geri alma, senkron, Python sürümü. Güncelleme testleri gerçek motoru gerçek alt süreçlerle kurar."""
+
+    def setUp(self):
+        super().setUp()
+        self.ev = self.root.parent / "ev"
+        self.ev.mkdir(exist_ok=True)
+        ortam = mock.patch.dict(os.environ, {
+            **{k: v for k, v in CLEAN_ENV.items() if k not in ("PATH", "BELLEK_GUNCELLEME", "BELLEK_DERLEME")},
+            "HOME": str(self.ev), "USERPROFILE": str(self.ev), "XDG_CONFIG_HOME": str(self.ev / "c"),
+            "XDG_CACHE_HOME": str(self.ev / "o"), "XDG_DATA_HOME": str(self.ev / "d"), "BELLEK_GUNCELLEME": "1",
+            "BELLEK_EXTRA": "0", "BELLEK_OPENCHAMBER": "0", "BELLEK_ORTAK": "0", "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1"})
+        ortam.start()
+        self.addCleanup(ortam.stop)
+
+    def kaynak(self, surum: str, ek: str = "") -> Path:
+        """Depo ağacının `surum` numaralı kopyası; `ek` kapı modülüne eklenir."""
+        d = self.root.parent / "kaynak"
+        if not d.exists():
+            d.mkdir()
+            shutil.copytree(DEPO / "bellek", d / "bellek", ignore=shutil.ignore_patterns("__pycache__"))
+            shutil.copytree(DEPO / "bin", d / "bin", ignore=shutil.ignore_patterns("__pycache__"))
+        self.degistir(d, surum, ek)
+        return d
+
+    @staticmethod
+    def degistir(d: Path, surum: str, ek: str = "") -> None:
+        b = d / "bellek/__init__.py"
+        eski = install.read_version(d)
+        b.write_text(b.read_text(encoding="utf-8").replace(f'"{eski}"', f'"{surum}"'), encoding="utf-8", newline="")
+        if ek:
+            with open(d / "bellek/gate.py", "a", encoding="utf-8", newline="") as f:
+                f.write(ek)
+
+    def taze(self, surum: str) -> None:
+        self.assertEqual((self.motor / "VERSION").read_text(encoding="utf-8").strip(), surum)
+        self.assertEqual(derleme.eksikler(self.motor), [])
+        self.assertEqual(derleme.denetle(self.motor), [])
+
+    def test_elle_guncelleme_ve_geri_alma(self):
+        install.embed(self.root, self.kaynak("1.0.0"))
+        k = self.kaynak("1.1.0", SAHTE.replace("SAHTE", "YENI"))
+        r = self.kos("update", "--from", str(k))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.taze("1.1.0")
+        self.assertIn("YENI", self.kapi().stderr)
+        r = self.kos("rollback")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.taze("1.0.0")
+        self.assertNotIn("YENI", self.kapi().stderr)
+
+    def test_dusen_guncellemede_eski_motorun_kopyalari_kalir(self):
+        install.embed(self.root, self.kaynak("1.0.0"))
+        k = self.kaynak("1.1.0")
+        (k / "bellek/hosts/hook.py").write_text("def (", encoding="utf-8", newline="")
+        r = self.kos("update", "--from", str(k))
+        self.assertIn("rolled_back", r.stdout)
+        self.taze("1.0.0")
+
+    def test_kendiliginden_guncelleme(self):
+        if not shutil.which("git"):
+            self.skipTest("git yok")
+        pub = self.kaynak("1.0.0")
+
+        def git(*a, cwd=pub):
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=cwd, check=True, capture_output=True)
+
+        git("init", "-q", "-b", "main")
+        git("add", "-A")
+        git("commit", "-qm", "1.0.0")
+        klon = self.root.parent / "klon"
+        git("clone", "-q", str(pub), str(klon))
+        install.embed(self.root, klon)
+        self.degistir(pub, "1.1.0", SAHTE.replace("SAHTE", "YENI"))
+        git("commit", "-qam", "1.1.0")
+        git("tag", "v1.1.0")
+        guncelleme.durum_yaz({"en_yeni": "1.1.0", "son_kontrol": NOW})
+        with mock.patch.object(guncelleme, "resmi_mi", return_value=True):  # yerel depo resmi depo yerine geçer
+            s = guncelleme.otomatik(self.root, NOW)
+        self.assertEqual(s["durum"], "tamam", s)
+        self.taze("1.1.0")
+        self.assertIn("YENI", self.kapi().stderr)
+
+    def test_senkronla_gelen_motor(self):
+        derleme.tur_sonu(self.root)
+        yeni = self.kaynak("1.1.0", "\nYENI = 1\n")
+        for k in derleme._kaynaklar(yeni):  # git birleştirmesi gibi: yalnız kaynak değişir
+            h = self.motor / k.relative_to(yeni)
+            if h.read_bytes() != k.read_bytes():
+                shutil.copyfile(k, h)
+        self.assertEqual(sorted(derleme.eksikler(self.motor)), ["bellek/__init__.py", "bellek/gate.py"])
+        derleme.tazele(self.root, NOW, "senkron")
+        self.assertEqual(derleme.eksikler(self.motor), [])
+        self.assertEqual(derleme.tur_sonu(self.root), [])  # yasal değişiklik kurcalama sayılmaz
+
+    def test_python_surumu_degisince(self):
+        derleme.tur_sonu(self.root)
+        with mock.patch.object(derleme, "_etiket", return_value="cpython-399"):
+            self.assertGreater(len(derleme.eksikler(self.motor)), 50)
+            self.assertEqual(derleme.tur_sonu(self.root), [])
+            self.assertEqual(derleme.eksikler(self.motor), [])
+        with mock.patch.object(derleme, "MAGIC_NUMBER", b"\1\2\r\n"):  # aynı etiket, başka kod biçimi (ön sürüm → sürüm)
+            self.assertGreater(len(derleme.eksikler(self.motor)), 50)
+            self.assertEqual(derleme.tur_sonu(self.root), [])
+            self.assertEqual(derleme.eksikler(self.motor), [])
+
+    def test_gercek_baska_python(self):
+        """`BELLEK_TEST_PYTHON`: ikinci bir Python yolu. Kurulum bu Python'la, kancalar ötekiyle çalışır."""
+        py = os.environ.get("BELLEK_TEST_PYTHON")
+        if not py:
+            self.skipTest("BELLEK_TEST_PYTHON yok")
+        for olay in ("SessionStart", "Stop"):
+            r = subprocess.run([py, str(self.motor / "bin/bellek"), "hook", "--host", "claude", "--vault", str(self.root), "--event",
+                                olay], input='{"session_id":"s"}', capture_output=True, text=True, encoding="utf-8", timeout=120)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn("compiled engine", r.stdout)
+        r = subprocess.run([py, str(self.motor / "bin/bellek"), "doctor", "--json", "--vault", str(self.root)],
+                           capture_output=True, text=True, encoding="utf-8", timeout=120)
+        self.assertEqual(json.loads(r.stdout)["info"]["derleme"], {"sahte": [], "eksik": 0})
+        self.assertEqual(derleme.eksikler(self.motor), [])  # bu Python'un kopyaları da duruyor
+
+    def test_gece_turu_ve_senkron_yeniler(self):
+        self.kopya("gate.py").unlink()
+        self.kos("night")
+        self.assertEqual(derleme.eksikler(self.motor), [])
+        with mock.patch("bellek.senkron.run", return_value={"ok": True, "remote": "o", "branch": "m", "uyari": ""}):
+            from bellek import cli
+            self.kopya("gate.py").unlink()
+            cli.main(["sync", "--no-push", "--vault", str(self.root)])
+        self.assertEqual(derleme.eksikler(self.motor), [])
+
+    def test_tur_sonu_olmayan_oturum_sonu_yeniler(self):
+        for host in ("hermes", "opencode"):
+            with self.subTest(host=host):
+                self.kopya("gate.py").unlink()
+                r = self.kos("hook", "--host", host, "--event", "SessionEnd", girdi='{"session_id":"s"}')
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(derleme.eksikler(self.motor), [])
+
+    def test_sessiz_yolda_bulunan_sahte_sonra_bildirilir(self):
+        self.sahte_yaz("gate.py", 1)
+        derleme.tazele(self.root, NOW, "gece")
+        self.assertEqual(derleme.denetle(self.motor), [])  # hemen onarılır
+        derleme.tazele(self.root, NOW, "senkron")
+        self.assertEqual(derleme.tur_sonu(self.root), ["bellek/__pycache__/" + self.kopya("gate.py").name])
+        self.assertEqual(derleme.tur_sonu(self.root), [])
+
+    def test_doctor_eksik_kopyayi_soyler(self):
+        self.kopya("gate.py").unlink()
+        d = doctor.check(self.root, NOW)
+        self.assertEqual(d["info"]["derleme"]["eksik"], 1)
+        self.assertTrue(any("derlenmiş kopyası yok" in w for w in d["warnings"]))
+        with mock.patch.dict(os.environ, {"BELLEK_DERLEME": "0"}):
+            self.assertEqual(doctor.check(self.root, NOW)["info"]["derleme"]["eksik"], 0)
+
+    def test_vektor_sunucusu_yabanci_kopya_calistirmaz(self):
+        yabanci = self.kopya("gate.py").with_name("gate.cpython-399.pyc")
+        yabanci.write_bytes(b"x")
+        with mock.patch.object(vektor, "__file__", str(self.motor / "bellek/vektor.py")), \
+                mock.patch.object(vektor.subprocess, "Popen", side_effect=OSError), \
+                mock.patch.object(vektor, "_popen_detached_windows", side_effect=OSError, create=True):
+            vektor.spawn(self.root, {"python": sys.executable})
+        self.assertFalse(yabanci.exists())
+        self.assertEqual(derleme.eksikler(self.motor), [])
 
 
 class Kurcalama(Taban):
@@ -202,7 +373,7 @@ class Kurcalama(Taban):
         self.assertEqual(derleme.denetle(self.motor), [])
 
     def test_saglam_kasada_doctor_sessiz(self):
-        self.assertEqual(doctor.check(self.root, NOW)["info"]["derleme"], {"sahte": []})
+        self.assertEqual(doctor.check(self.root, NOW)["info"]["derleme"], {"sahte": [], "eksik": 0})
 
 
 if __name__ == "__main__":

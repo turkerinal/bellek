@@ -483,6 +483,8 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
             views.build(root)
         except Exception as e:  # noqa: BLE001 — görünüm hatası commit'i ve senkronu engellemez; views_fail sayılır
             audit.count(root, now, "views_fail", host=host, error=type(e).__name__)
+        if host in ("hermes", "opencode"):  # S-191: Hermes'te tur sonu yok; OpenCode devrinde süreç onu beklemeden kapanabilir
+            derleme.tazele(root, now, "oturum_sonu")
         vcs.commit(root, now, f"bellek: {'oturum sonu' if event == 'SessionEnd' else 'oturum boşta'} {key} ({host})")
         # Oturum özeti de öteki cihazlara gitsin: yoksa bir sonraki oturuma dek yalnız bu cihazda kalırdı.
         # Aralık kuralı tek yerde (`senkron.spawn_auto`): oturum sonu da 5 dakikalık tabanı aşmaz.

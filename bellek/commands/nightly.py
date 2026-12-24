@@ -113,6 +113,9 @@ def cmd_night(args) -> int:
             return 2
     root = ctx.find_vault(args.vault)
     now = ctx.utcnow()
+    if not args.dry_run:  # S-191: her cihazda; motor ya da Python değiştiyse derlenmiş kopyalar yenilenir
+        from .. import derleme
+        derleme.tazele(root, now, "gece")
     # Çok cihazlı kasa (P3): tekil işler yalnız yönetici cihazda. Uydu turu atlar, nedenini söyler ve (LLM turunda)
     # gece/bakım durumuna yazar; zamanlayıcı hata saymaz. Yönetici seçilmemişse bugünkü gibi. Yazmayan
     # `night --dry-run` her cihazda çalışır.

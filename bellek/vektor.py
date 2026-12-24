@@ -20,7 +20,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from . import _io
+from . import _io, derleme
 
 # Model: embeddinggemma-300m, ONNX q4 (S-79 kıyası: Türkçede en iyi kalite/RAM). Önekler model kartındandır.
 MODEL_ID = "google/embeddinggemma-300m-q4"
@@ -341,6 +341,8 @@ def spawn(root: Path, cfg: dict) -> bool:
         return False
     motor = Path(__file__).resolve().parent.parent
     env = {**os.environ, "PYTHONPATH": str(motor), "BELLEK_VEKTOR": "1", "PYTHONDONTWRITEBYTECODE": "1"}
+    if motor == (Path(root) / derleme.MOTOR_REL).resolve():
+        derleme.yabancilari_sil(motor)  # S-191: sunucunun Python'u farklıysa onun kopyalarını kimse denetlemez
     try:
         log_path(root).parent.mkdir(parents=True, exist_ok=True)
         log = open(log_path(root), "ab")

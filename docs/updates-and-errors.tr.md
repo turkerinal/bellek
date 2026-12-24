@@ -45,7 +45,8 @@ cd ~/bellek-vault && ./bellek update && ./bellek doctor
 
 Yerel commit'iniz ya da kaydedilmemiş düzenlemeniz varsa önce kendi dalınızda koruyup inceledikten sonra aktarın.
 
-Güncellemeden sonra motor, onu çalıştıran Python için bir kez derlenir; kancalar böylece daha hızlı açılır. `doctor` kaynağıyla tutmayan
+Güncellemeden sonra motor, onu çalıştıran Python için bir kez derlenir; kancalar böylece daha hızlı açılır. Python sonradan yükseltilirse kopyalar
+sıradaki tur sonunda kendiliğinden yenilenir. `doctor` kaynağıyla tutmayan
 derlenmiş motor dosyası bildirirse `./bellek install --refresh` çalıştırın. `BELLEK_DERLEME=0` derlenmiş kopyaları kapatır.
 
 ## Hata bildirimi (`bellek hata`)
