@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import constants as C
-from . import audit, index, kisisel, schema, textnorm, vektor
+from . import audit, index, kisisel, oturumozet, schema, textnorm, vektor
 from .retrieval.ranking import best_block, confidence, kind_mult, narrow_series, split_blocks as split_blocks, status_mult
 from .retrieval.results import Hit, RecallResult
 from .retrieval.terms import (
@@ -90,11 +90,16 @@ def search(root: Path, query: str, *, scope: str, now: str, agent: str | None = 
             conn.close()
 
 
-def _eligible_sql(scope: str, *, agent, isolate, kinds, include_private, ozel_kapali: bool = False) -> tuple[str, list]:
+def _eligible_sql(scope: str, *, agent, isolate, kinds, include_private, ozel_kapali: bool = False,
+                  mode: str = "explicit") -> tuple[str, list]:
     """Sözcüksel aramayla AYNI görünürlük süzgeçleri (kapsam/applies_to, gizlilik, tür, ajan, cihaz özel bayrağı)."""
     scopes = visible_scopes(scope)
     sql = (f"AND (m.scope IN ({','.join('?' * len(scopes))}) OR (m.kind='lesson' AND (',' || m.applies_to || ',') LIKE ?)) ")
     args: list = [*scopes, f"%,{scope},%"]
+    if mode == "strict":
+        # Kancanın yazdığı oturum özeti yalnız elle aramada çıkar: her mesajın önünde yarışınca ilgili kaydı itiyordu.
+        sql += "AND NOT (COALESCE(m.authored_by, '') = 'hook' AND COALESCE(m.source_ref, '') LIKE ?) "
+        args.append(oturumozet.REF_LIKE)
     if not include_private:
         sql += "AND m.visibility != 'private' "
     if ozel_kapali:
@@ -115,7 +120,7 @@ def _merge_vector(root, conn, query, lx: _Lex, order: list[Hit], cand: list[str]
                   exclude_ids, explain, mode, include_private, ozel_kapali=False) -> tuple[list[Hit], list[str], str]:
     state = index.validity(conn)
     fsql, fargs = _eligible_sql(scope, agent=agent, isolate=isolate, kinds=kinds, include_private=include_private,
-                                ozel_kapali=ozel_kapali)
+                                ozel_kapali=ozel_kapali, mode=mode)
     ids = [r["id"] for r in conn.execute(f"SELECT m.id FROM notes_meta m WHERE m.action IS NULL AND m.kind != 'doc' {fsql}"
                                          "ORDER BY m.id", fargs)
            if state.get(r["id"]) == "active" and r["id"] not in exclude_ids]
@@ -214,7 +219,7 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
     idf_max = math.log((n_docs + 1) / 2) + 1
     r_idf = {t: (math.log((n_docs + 1) / (df.get(t, 0) + 1)) + 1) / idf_max for t in all_terms}
     fsql, fargs = _eligible_sql(scope, agent=agent, isolate=isolate, kinds=kinds, include_private=include_private,
-                                ozel_kapali=ozel_kapali)
+                                ozel_kapali=ozel_kapali, mode=mode)
     # Dev sorguda (on binlerce benzersiz terim) tek IN listesi SQLite değişken sınırını aşar ("too many SQL
     # variables"; varsayılan 32766, eski sürümlerde 999): terimler parçalara bölünür, ortak terim sayısı toplanır.
     # Bir terim bir notta en çok bir satırdır, dolayısıyla parça toplamları tek sorgunun COUNT'una eşittir.

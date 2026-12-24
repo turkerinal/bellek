@@ -9,8 +9,8 @@ iç içe dict/list dahil, ve gövde) tarar; yeni eklenen alan kendiliğinden kap
 Sonuç alan yolunu ve desen adını verir, gizli değerin kendisini asla taşımaz.
 
 Kesinlik düzeyi (`level`): "tam" bütün desenler (kayıt yazımı, pinned), "kesin" yalnız biçimli belirteçler
-(önek + uzunluk/alfabe: özel anahtar başlığı, AWS, GitHub, Anthropic, OpenAI, Slack, Google, JWT, npm, GitLab, HuggingFace, Stripe, PyPI). Sezgisel
-desenler (`password_assign`, `url_credentials`, `password_phrase`) doğal dildeki kayıtta yerindedir ama kaynak
+(önek + uzunluk/alfabe: özel anahtar başlığı, AWS, GitHub, Anthropic, OpenAI, Slack, Google, JWT, npm, GitLab, HuggingFace, Stripe, PyPI, Telegram). Sezgisel
+desenler (`password_assign`, `url_credentials`, `password_phrase`, `pin_code`, `random_token`) doğal dildeki kayıtta yerindedir ama kaynak
 kodda, test verisinde ve örnek belgede (`postgres://user:password@localhost`, `token = os.environ[...]`)
 bolca yanlış alarm üretir; tur sonu dosya taraması (filescan) onları yalnız elle yazılan yüzeyde kullanır.
 """
@@ -136,6 +136,33 @@ _NUM_START = r"(?<![\w.,/+])(?<!\w-)"
 _NUM_END = r"(?![\w/+=])(?!-[^\W\d_])"
 
 
+def _changes(s: str) -> float:
+    """Karakter sınıfının (küçük, büyük, rakam) komşu karakterler arasında değişme oranı."""
+    c = ["r" if ch.isdigit() else "b" if ch.isupper() else "k" for ch in s]
+    return sum(a != b for a, b in zip(c, c[1:])) / max(1, len(s) - 1)
+
+
+def _random_ok(s: str) -> bool:
+    """Biçimsiz rastgele dizi: sınıflar sık değişir. Onaltılık (commit, özet) ve CamelCase ad elenir."""
+    digits = sum(c.isdigit() for c in s)
+    if not digits or re.fullmatch(r"[0-9a-f]+|[0-9A-F]+", s):
+        return False
+    if any(c.islower() for c in s) and any(c.isupper() for c in s):
+        return _changes(s) >= 0.4
+    return len(s) >= 28 and 3 <= digits < len(s) and _changes(s) >= 0.25
+
+
+def _in_url(text: str, m: "re.Match[str]") -> bool:
+    """Adresin içindeki dizi belge/video kimliğidir; adresteki sırlar kendi desenindedir."""
+    start = max(text.rfind(ch, 0, m.start()) for ch in " \t\n\"'<>()") + 1
+    return "://" in text[start:m.start()]
+
+
+def _year_veto(text: str, m: "re.Match[str]") -> bool:
+    """"pin kodu 2026'da değişti": birinci kişi olmayan biçimde yıl, kod değildir."""
+    return not m.group("ben") and re.search(r"(?:19|20)\d\d$", m.group(0)) is not None
+
+
 PATTERNS = (
     # Maskeleme anahtarın GÖVDESİNİ de kapsamalı: yalnız başlık maskelenirse base64 gövde metinde kalırdı. END
     # varsa blok sonuna dek; yoksa (kırpılmış çıktı) başlığı izleyen, tamamı base64 olan satırlar alınır.
@@ -154,6 +181,8 @@ PATTERNS = (
     ("huggingface_token", re.compile(r"\bhf_[A-Za-z0-9]{34,}\b")),
     ("stripe_key", re.compile(r"\b[sr]k_live_[A-Za-z0-9]{24,}\b")),
     ("pypi_token", re.compile(r"\bpypi-AgEI[A-Za-z0-9_-]{50,}")),
+    # Bot API anahtarı: `<bot no>:<35 karakter>`; adreste başına `bot` gelir (`/bot123…:AA…/getMe`).
+    ("telegram_token", re.compile(r"(?<![A-Za-z0-9_-])(?:bot)?\d{8,10}:(?=[A-Za-z_-]*\d)[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])")),
     # İki `eyJ` bölümü (base64 JSON başlığı + yükü) yeterince belirgin; imza kısa da olabilir (S-101).
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{6,}(?![A-Za-z0-9_-])")),
     # `\b` yerine harf/rakam olmayan geriye bakış: `DB_PASSWORD=…`, `client_secret=…`, `GITHUB_TOKEN=…` (`_` sözcük
@@ -189,10 +218,19 @@ PATTERNS = (
     ("card_number", _Checked(re.compile(_NUM_START + r"(?:[2-6]\d{3}|9792)(?:[ -]?\d{4}){2}[ -]?\d{3,4}(?:[ -]?\d{3})?"
                                         + _NUM_END),
                              _card_ok, _card_context_veto)),
+    # "pin kodum 4821", "PIN: 4821", "doğrulama kodum 482913". Rakamdan sonra birim, ondalık ya da tarih gelirse geçer.
+    ("pin_code", _Checked(re.compile(
+        r"(?i)(?<!\w)(?:(?P<ben>pin\s+kod(?:um|umuz)|pin['\u2019]?im|my\s+pin(?:\s+code)?|şifrem|sifrem"
+        r"|(?:onay|doğrulama|dogrulama|güvenlik|guvenlik|giriş|giris|sms)\s+kodum)"
+        r"|pin(?:\s+(?:kod[ui]?|code))?)(?:\s+(?:is|şu|şöyle))?(?:\s*[:=]\s*|\s+)\d{4,8}(?![\w%]|[.,:/-]\d)"),
+        lambda s: True, _year_veto)),
+    # Önekli kimlikler (`ses_…`, `update-…`), yol ve paket özetleri geriye bakışla elenir.
+    ("random_token", _Checked(re.compile(r"(?<![\w+/.%@#-])[A-Za-z0-9]{24,128}(?![\w+/-])"), _random_ok, _in_url)),
 )
 
 PRECISE = ("private_key", "aws_access_key", "github_token", "anthropic_key", "openai_key", "slack_token",
-           "google_api_key", "jwt", "npm_token", "gitlab_token", "huggingface_token", "stripe_key", "pypi_token")
+           "google_api_key", "jwt", "npm_token", "gitlab_token", "huggingface_token", "stripe_key", "pypi_token",
+           "telegram_token")
 LEVELS = ("tam", "kesin")
 
 # "şifrem X", "parolası X", "şifreyi X olarak…", "password is X": ayraçsız (`:`/`=` olmadan) biçim.

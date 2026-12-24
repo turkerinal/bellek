@@ -8,9 +8,10 @@ import json
 import os
 import subprocess
 import sys
+import unittest
 from pathlib import Path
 
-from bellek import projects, schema, secretscan, vault
+from bellek import projects, schema, secretscan, textnorm, vault
 
 from .helpers import NOW, VaultCase, draft, src
 
@@ -188,3 +189,48 @@ class Scanner(VaultCase):
         # serve, kaynak sözlüğünü olduğu gibi geçirir: bilinmeyen alt alan da taranır.
         dr = vault.Draft(kind="fact", text="uzak kayıt", source={**src(), "note": json.dumps({"k": GH})})
         self.assertIn("(source.note)", self.rejected(dr))
+
+
+class KacirilanBicimler(unittest.TestCase):
+    """Telegram anahtarı, kısa kod, biçimsiz rastgele dizi, kapanmamış özel blok."""
+
+    TG = "1234567" + "890:" + "AA" + "h3Kd8fJ2mQ9xLpW4vNz7RtYb1CsGe5UoI"
+    RAST = "Kd8fJ2mQ9xLp" + "W4vNz7RtYb1CsGe5"
+
+    def test_telegram(self):
+        for s in (self.TG, f"https://api.telegram.org/bot{self.TG}/getMe", f"anahtar {self.TG}, bunu kullan"):
+            self.assertIn("telegram_token", secretscan.scan(s, level="kesin"), s[:20])
+        self.assertEqual(secretscan.scan("saat 1234567890:kısa", level="kesin"), [])
+
+    def test_kod(self):
+        for s in ("pin kodum 4821", "PIN: 4821", "pin'im 4821", "pin kodum şu: 4821", "şifrem 4821", "doğrulama kodum 482913",
+                  "my pin is 4821", "pin kodu 4821", "pin kodum 2019"):
+            self.assertIn("pin_code", secretscan.scan(s), s)
+        for s in ("4 haneli pin kodu gelir", "pin kodu 2026'da değişti", "pin kodu 2026 yılında", "onay kodu 4 hanelidir", "pin 13 çıkışı",
+                  "kodum 4821 satır oldu", "spin 4821", "pin kodum 4821px", "şifrem 2026-12-24 günü değişti", "hata kodu 4821"):
+            self.assertNotIn("pin_code", secretscan.scan(s), s)
+
+    def test_rastgele(self):
+        for s in (self.RAST, f"anahtar:{self.RAST}", f"X={self.RAST}", "k3j9x2m7q4w8z1n5b6v0t3r9y2p8"):
+            self.assertIn("random_token", secretscan.scan(s), s)
+        gecer = (hashlib.sha1(b"x").hexdigest(), hashlib.sha256(b"x").hexdigest(), hashlib.sha256(b"x").hexdigest().upper(),
+                 "0b5f3f1e-7c1d-4a53-9a3e-2f0f6a1b2c3d", "ses_" + self.RAST, "update-" + self.RAST, "sha512-" + self.RAST + "==",
+                 "AndroidManifest2026BuildConfig", "https://drive.google.com/file/d/" + self.RAST, f"https://x.dev/a?v={self.RAST}",
+                 "/tmp/" + self.RAST, "muvaffakiyetsizlestiricilestiriveremeyebileceklerimizdenmissinizcesine")
+        for s in gecer:
+            self.assertNotIn("random_token", secretscan.scan(s), s)
+
+    def test_sezgiseller_kesin_duzeyde_yok(self):
+        self.assertEqual(secretscan.scan("pin kodum 4821", self.RAST, level="kesin"), [])
+
+    def test_maskeleme(self):
+        out = secretscan.redact(f"önce {self.TG} sonra {self.RAST} ve pin kodum 4821 bitti")
+        for gizli in (self.TG, self.RAST, "4821"):
+            self.assertNotIn(gizli, out)
+        self.assertTrue(out.endswith("bitti"))
+
+    def test_kapanmamis_ozel_blok(self):
+        self.assertEqual(textnorm.strip_private("a <private>b\nc"), ("a [özel içerik çıkarıldı]", 1))
+        self.assertEqual(textnorm.strip_private("a <private>b</private> c <PRIVATE>d"),
+                         ("a [özel içerik çıkarıldı] c [özel içerik çıkarıldı]", 2))
+        self.assertEqual(textnorm.strip_private("etiketin adı `<private>` olur"), ("etiketin adı `<private>` olur", 0))

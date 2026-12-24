@@ -306,7 +306,12 @@ def _line(r, pin_limit: int = 700, label: str | None = None, today: str | None =
         # `bellek show <id>`'de. Tercih ve ders KISALTILMAZ (ajan kuralı bütün görmeli).
         # Metin ÖNCE, `(source: …)` işareti ve kimlik için yer bırakılarak kesilir; yoksa işaret kesmeye
         # kurban gidiyordu (bayat kaynak kartta taze gibi görünüyordu).
-        return prefix + _clip(r["text"], C.get("card_line_max_chars") - len(prefix) - len(st)) + st
+        text = r["text"]
+        if r.get("authored_by") == "hook" and (r.get("source_ref") or "").startswith("bellek-hook:"):
+            from . import oturumozet
+            text, kesik = oturumozet.kart_metni(text)
+            text += CLIP_SUFFIX if kesik else ""
+        return prefix + _clip(text, C.get("card_line_max_chars") - len(prefix) - len(st)) + st
     return prefix + (AGENT_MARK + " " if agent_written(r) else "") + r["text"] + st
 
 

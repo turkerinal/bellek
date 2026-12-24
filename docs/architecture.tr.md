@@ -58,7 +58,7 @@ yankısıyla dolar). `bellek` ikisini de modele bırakmak yerine **makine kapıs
 | Ajan "çalışıyor" der ama testi koşmamıştır | Geliştirme modu: kod son testten sonra değiştiyse tur sonunda bir kez hatırlatır | `test_gelistirme` |
 | Ajan iş bitirip kaydetmez | `Stop` bir kez engeller; yine yazılmazsa `SessionEnd` deterministik episode yazar | kanca testi |
 | Model kendini "kullanıcı" sayar | `authored_by=user` yalnız kancanın yakaladığı gerçek kullanıcı mesajında alıntı bulunursa | `user_unverified` |
-| Gizli bilgi hafızaya girer | API anahtarı / token desenleri reddedilir; `<private>…</private>` ayıklanır | `secret_detected` |
+| Gizli bilgi hafızaya girer | API anahtarı / token desenleri reddedilir; `<private>…</private>` ayıklanır, kapanmamış `<private>` metnin sonuna dek | `secret_detected` |
 | Sessiz arıza | Her fail-open bir sayaç; `bellek status` kırmızıya döner | statik `except` denetimi |
 | "Yedek var" ama çalışmaz | `bellek canary`: boş dizine aç, hash doğrula, yeniden kur, spot kontrol; kendi kırmızısını üretir | `--self-test` |
 

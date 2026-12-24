@@ -326,10 +326,12 @@ def one_line_row(row, skip: tuple[str, ...] = ("body",)) -> dict:
     return {k: (v if k in skip else one_line(v)) for k, v in dict(row).items()}
 
 
-_PRIVATE_RE = re.compile(r"<private>.*?</private>", re.DOTALL | re.IGNORECASE)
+# Kapanışı unutulmuş blok metnin sonuna dek özeldir (sızdırmaktansa fazlasını çıkarır; işaret metinde görünür kalır).
+# Ters tırnak içindeki `<private>` etiketin kendisinden söz eder, açılış sayılmaz.
+_PRIVATE_RE = re.compile(r"<private>.*?</private>|(?<!`)<private>(?!`).*\Z", re.DOTALL | re.IGNORECASE)
 
 
 def strip_private(text: str) -> tuple[str, int]:
-    """`<private>…</private>` bölümlerini çıkarır; (temiz metin, çıkarılan blok sayısı)."""
+    """`<private>…</private>` bölümlerini ve kapanmamış `<private>` sonrasını çıkarır; (temiz metin, çıkarılan blok sayısı)."""
     cleaned, n = _PRIVATE_RE.subn("[özel içerik çıkarıldı]", text)
     return cleaned, n

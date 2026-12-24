@@ -58,7 +58,7 @@ with its own echo). `bellek` ties both to a **machine gate** instead of leaving 
 | The agent says "it works" but never ran tests | Development mode: if code changed after the last test, it reminds once at turn end | `test_gelistirme` |
 | The agent finishes work and doesn't record it | `Stop` blocks once; if still nothing is written, `SessionEnd` writes a deterministic episode | hook test |
 | The model counts itself as "the user" | `authored_by=user` only if the quote is found in a real user message captured by the hook | `user_unverified` |
-| Secrets get into memory | API key / token patterns are rejected; `<private>…</private>` is stripped | `secret_detected` |
+| Secrets get into memory | API key / token patterns are rejected; `<private>…</private>` is stripped, an unclosed `<private>` to the end of the text | `secret_detected` |
 | Silent failure | Every fail-open is a counter; `bellek status` turns red | static `except` audit |
 | "There is a backup" but it doesn't work | `bellek canary`: unpack into an empty directory, verify hashes, rebuild, spot check; produces its own red | `--self-test` |
 

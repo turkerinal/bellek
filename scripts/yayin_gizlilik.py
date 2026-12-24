@@ -50,6 +50,7 @@ SIR_DESENLERI = (
     ("huggingface_token", re.compile(r"\bhf_[A-Za-z0-9]{34,}\b")),
     ("stripe_key", re.compile(r"\b[sr]k_live_[A-Za-z0-9]{24,}\b")),
     ("pypi_token", re.compile(r"\bpypi-AgEI[A-Za-z0-9_-]{50,}")),
+    ("telegram_token", re.compile(r"(?<![A-Za-z0-9_-])(?:bot)?\d{8,10}:(?=[A-Za-z_-]*\d)[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])")),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{6,}(?![A-Za-z0-9_-])")),
 )
 

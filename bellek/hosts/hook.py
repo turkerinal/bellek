@@ -432,7 +432,7 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
                 and _session_writes(root, key, st.get("started"), strict=True, st=st) == 0:
             # agy'de SessionEnd/SessionIdle yok: kayıt yazılmamış turun özeti tur sonunda kendiliğinden yazılır.
             try:
-                _auto_episode(root, key, host, scope, st.get("edits") or [], now)
+                _auto_episode(root, key, host, scope, st.get("edits") or [], now, st.get("prompts"))
             except Exception as e:  # noqa: BLE001 — özet yazılamazsa tur bozulmaz; sayılır
                 audit.count(root, now, "failopen_total", where="auto_episode", error=type(e).__name__)
                 _hata(root, now, "hook/auto_episode", e, host)
@@ -470,7 +470,7 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
         if edits and not st.get("opt_out") and not os.environ.get("BELLEK_DEVIR_DERINLIK") \
                 and _session_writes(root, key, st.get("started"), strict=True, st=st) == 0:
             try:
-                _auto_episode(root, key, host, scope, edits, now)
+                _auto_episode(root, key, host, scope, edits, now, st.get("prompts"))
             except Exception as e:  # noqa: BLE001 — yazılamayan özet commit'i ve senkronu engellemez; sayılır
                 print(f"bellek: oturum özeti yazılamadı: {type(e).__name__}: {e}", file=sys.stderr)
                 audit.count(root, now, "failopen_total", where="auto_episode", error=type(e).__name__)
@@ -1188,12 +1188,12 @@ def _history_reason(root: Path, history) -> str:
     return " ".join(out)
 
 
-def _auto_episode(root: Path, key: str, host: str, scope: str, edits: list[str], now: str) -> None:
-    shown = ", ".join(Path(e).name for e in edits[:5]) + (f" (+{len(edits) - 5})" if len(edits) > 5 else "")
-    text = f"Oturum {key} ({host}): {len(edits)} dosya değişti, hafıza kaydı yazılmadı — {shown}"
-    body = text + "\n\n## Dosyalar\n" + "\n".join(f"- {e}" for e in edits)
-    dr = vault.Draft(kind="episode", text=text[:500], body=body, scope=scope, authored_by="hook",
-                     source={"type": "tool", "ref": f"bellek-hook:{host}:session:{key}"})
+def _auto_episode(root: Path, key: str, host: str, scope: str, edits: list[str], now: str,
+                  prompts: list[str] | None = None) -> None:
+    from .. import oturumozet
+    text, body = oturumozet.kur(key, host, edits, prompts or [], BOT_ONEKLERI)
+    dr = vault.Draft(kind="episode", text=text, body=body, scope=scope, authored_by="hook",
+                     source={"type": "tool", "ref": oturumozet.ref(host, key)})
     res = vault.write_retry(root, [dr], now=now, turn_id=f"{key}-end", session=key)
     if res and res[0].status == "written":
         audit.count(root, now, "auto_episode", host=host)
