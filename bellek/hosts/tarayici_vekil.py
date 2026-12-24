@@ -32,7 +32,7 @@ import sys
 import threading
 import time
 import unicodedata
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qsl, quote, unquote, urljoin, urlsplit  # noqa: F401 — tarayici.py de kullanır
 
 URL_TAVANI = 4096
 _ETIKET = re.compile(r"[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\Z")
@@ -440,7 +440,7 @@ def surecleri_bul(kok: str) -> list[int]:
         return bulunan
     try:
         r = subprocess.run(["/bin/ps", "-axww", "-o", "pid=,command="], capture_output=True, text=True, timeout=10,
-                           stdin=subprocess.DEVNULL, errors="replace")
+                           stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
     except (OSError, subprocess.SubprocessError):
         return []
     for satir in r.stdout.splitlines():
@@ -485,6 +485,8 @@ def kafes_main(argv: list[str]) -> int:
     TCP dinleyicisini açıp ana sürece verir, sonra komutları sırayla çalıştırır. Ana süreç kapanır ya da ölürse
     (soket sonu) veya ömür dolarsa tarayıcıyı kapatır, bütün çocukları öldürür ve geçici klasörü siler."""
     fd, kok, omur, ayrik = int(argv[0]), argv[1], float(argv[2]), argv[3] == "1"
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    from bellek._io import rmtree  # baştan yüklenir: koşu sürerken motor güncellense de temizlik çalışsın
     hat = socket.socket(fileno=fd)
     os.umask(0o077)
     if ayrik:
@@ -577,7 +579,7 @@ def kafes_main(argv: list[str]) -> int:
                     break
         else:
             surecleri_oldur(kok)
-        shutil.rmtree(kok, ignore_errors=True)
+        rmtree(kok, ignore_errors=True)
     return 0
 
 

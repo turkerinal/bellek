@@ -87,10 +87,10 @@ class SahteCli(unittest.TestCase):
         self.addCleanup(td.cleanup)
         self.kok = Path(td.name).resolve()
         p = self.kok / "agent-browser"
-        p.write_text(SAHTE % {"py": sys.executable, "kok": str(self.kok)}, encoding="utf-8")
+        p.write_text(SAHTE % {"py": sys.executable, "kok": str(self.kok)}, encoding="utf-8", newline="\n")
         p.chmod(0o755)
         for ad in ("firefox",):
-            (self.kok / ad).write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            (self.kok / ad).write_text("#!/bin/sh\nexit 0\n", encoding="utf-8", newline="\n")
             (self.kok / ad).chmod(0o755)
         yama = mock.patch.dict(os.environ, {"PATH": f"{self.kok}:/usr/bin:/bin", "AGENT_BROWSER_CDP": "9222",
                                             "AGENT_BROWSER_PROFILE": "Default", "GIZLI_TOKEN": "sizmasin",
@@ -105,10 +105,10 @@ class SahteCli(unittest.TestCase):
 
     def senaryo(self, **d):
         (self.kok / "senaryo.json").write_text(json.dumps({k: v for k, v in d.items()} | getattr(self, "ek", {})),
-                                               encoding="utf-8")
+                                               encoding="utf-8", newline="\n")
 
     def yaz(self, d):
-        (self.kok / "senaryo.json").write_text(json.dumps(d), encoding="utf-8")
+        (self.kok / "senaryo.json").write_text(json.dumps(d), encoding="utf-8", newline="\n")
 
     def gunluk(self):
         return [json.loads(x) for x in (self.kok / "gunluk").read_text(encoding="utf-8").splitlines()]
@@ -158,7 +158,7 @@ class SahteCli(unittest.TestCase):
             self.assertNotIn("TUZAK", str(c.exception))
             with self.assertRaises(T.TarayiciHatasi):
                 t.oku()
-        self.assertEqual((self.kok / "yer").read_text(), "about:blank")
+        self.assertEqual((self.kok / "yer").read_text(encoding="utf-8"), "about:blank")
 
     def test_tikla_yalniz_listedeki_baglanti(self):
         a1, r1 = _bag("e1", "iç", "https://iyi.com/b")
@@ -307,6 +307,13 @@ class AramaFormu(unittest.TestCase):
         with self.assertRaises(T.EylemYasak):
             self.bak('<form><input name="q"></form>', {"name": "q"}, "textbox")
 
+    def test_oturumluyken_eylem_adresine_giden_arama_red(self):
+        t = sayfali(f'<form action="/uye/sil">{self.KUTU}</form>', self.OZ, "searchbox")
+        t._arama_mi(t._ogeler["e1"])
+        t.oturum = "is"
+        with self.assertRaises(T.EylemYasak):
+            t._arama_mi(t._ogeler["e1"])
+
     def test_liste_disina_giden_form_red(self):
         for html in (f'<form action="https://kotu.com/">{self.KUTU}</form>', f'<base href="https://kotu.com/"><form action="s">{self.KUTU}</form>'):
             with self.subTest(html), self.assertRaises(T.SiteIzinYok):
@@ -434,8 +441,8 @@ class OturumDeposu(unittest.TestCase):
     def kur(self, ad="is", siteler=("iyi.com",), **ek):
         p = T.oturum_yolu(ad)
         (p / "profil").mkdir(parents=True)
-        (p / "profil" / "cookies.sqlite").write_text("gizli", encoding="utf-8")
-        (p / "oturum.json").write_text(json.dumps({"surum": 1, "siteler": list(siteler), **ek}), encoding="utf-8")
+        (p / "profil" / "cookies.sqlite").write_text("gizli", encoding="utf-8", newline="\n")
+        (p / "oturum.json").write_text(json.dumps({"surum": 1, "siteler": list(siteler), **ek}), encoding="utf-8", newline="\n")
         return p
 
     def test_ad_ve_yer(self):
@@ -443,7 +450,7 @@ class OturumDeposu(unittest.TestCase):
             with self.subTest(ad), self.assertRaises(T.OturumHatasi):
                 T.oturum_yolu(ad)
         self.assertEqual(T.oturum_yolu("is"), self.ev / "bellek" / "tarayici" / "is")
-        (self.ev / ".bellek-vault").write_text("", encoding="utf-8")
+        (self.ev / ".bellek-vault").write_text("", encoding="utf-8", newline="\n")
         with self.assertRaises(T.OturumHatasi):
             T.oturum_yolu("is")
 
@@ -461,7 +468,7 @@ class OturumDeposu(unittest.TestCase):
         T.Tarayici(["alt.iyi.com"], oturum="is")
         with self.assertRaises(T.SiteIzinYok):
             T.Tarayici(["iyi.com", "kotu.com"], oturum="is")
-        with self.assertRaises(T.OturumHatasi):
+        with self.assertRaises(T.OturumYok):
             T.Tarayici(["iyi.com"], oturum="yok")
 
     def test_ayni_anda_tek_kosu_ve_silme(self):
@@ -469,13 +476,15 @@ class OturumDeposu(unittest.TestCase):
         self.assertEqual([o["ad"] for o in T.oturum_liste()], ["is"])
         with T._oturum_kilidi(p):
             for f in (lambda: T._oturum_kilidi(p).__enter__(), lambda: T.oturum_sil("is")):
-                with self.assertRaises(T.OturumHatasi):
+                with self.assertRaises(T.OturumMesgul):
                     f()
         self.assertTrue(p.is_dir())
         self.assertTrue(T.oturum_sil("is"))
         self.assertEqual((p.exists(), T.oturum_liste(), list(p.parent.iterdir())), (False, [], []))
-        with self.assertRaises(T.OturumHatasi):
+        with self.assertRaises(T.OturumYok):
             T.oturum_sil("is")
+        for c in (T.OturumYok, T.OturumMesgul, T.OturumSuresiDoldu):
+            self.assertTrue(issubclass(c, T.OturumHatasi) and issubclass(c, T.TarayiciHatasi))
 
     @unittest.skipUnless(_firefox_var(), "Firefox/agent-browser yok")
     def test_kafes_yoksa_oturum_kapali(self):
@@ -488,6 +497,32 @@ class OturumDeposu(unittest.TestCase):
         self.assertIn("ağ alanı", str(c.exception))
         with T._oturum_kilidi(T.oturum_yolu("is")):  # kilit bırakıldı
             pass
+
+
+class GirisSayfasi(unittest.TestCase):
+    FORM = '<form action="/o"><input name="k"><input type="password" name="p"><button>Giriş yap</button></form>'
+    UZUN = "<p>" + "Bugünün haberleri ve duyuruları burada. " * 12 + "</p>"
+
+    def test_adres(self):
+        for u, b in (("/login", "kesin"), ("/accounts/login/", "kesin"), ("/wp-login.php?redirect_to=x", "kesin"), ("/Uye-Girisi", "kesin"),
+                     ("/girisYap.aspx", "kesin"), ("/ders/giris", "belki"), ("/", ""), ("/haber/girisim-sermayesi", ""),
+                     ("/yazi/login-nasil-yapilir", ""), ("/a?next=/login", "")):
+            with self.subTest(u):
+                self.assertEqual(T._giris_adresi("https://iyi.com" + u), b)
+        self.assertEqual(T._giris_adresi("https://login.iyi.com/x"), "kesin")
+
+    def test_sayfa(self):
+        f, u = self.FORM, self.UZUN
+        for beklenen, html, baslik, adres in (
+                (True, f, "", ""), (True, f + u, "Giriş - Örnek", ""), (True, f"<h1>Sign in</h1>{f}{u}", "Örnek", ""),
+                (True, f + u, "Örnek", "belki"),
+                (False, f"<header>{f}</header><p>Hoş geldin</p>", "Panel", ""), (False, f"<div class=ust>{f}</div>{u}", "Haberler", ""),
+                (False, f'<div style="display: none">{f}</div>', "Giriş", ""), (False, f"<div hidden>{f}</div>", "", ""),
+                (False, f"<dialog>{f}</dialog>", "Panel", ""), (False, u, "Giriş", "belki"),
+                (False, '<form><input type="password" name="a"><input type="password" name="b"><button>Giriş yap</button></form>', "Şifre", ""),
+                (False, '<form><input type="password" name="p"><button>Sonraki</button></form>', "İşler", "")):
+            with self.subTest(html[:60], baslik=baslik):
+                self.assertEqual(T._giris_sayfasi(T._Belge(f"<html><body>{html}</body></html>"), baslik, adres), beklenen)
 
 
 class Temizlik(unittest.TestCase):
@@ -853,7 +888,7 @@ class Oturumlu(GercekTaban):
             self.assertTrue(t.ag_kafesi)
             asil = t._kafes.calistir
             t._kafes.calistir = lambda argv, *a, **k: komutlar.append(argv) or asil(argv, *a, **k)
-            with self.assertRaises(T.OturumHatasi):  # aynı anda ikinci koşu yok
+            with self.assertRaises(T.OturumMesgul):  # aynı anda ikinci koşu yok
                 self.sinif()(["iyi.test"], oturum="is").__enter__()
             s = t.ac("http://iyi.test/hesap")
             self.assertIn("Hoş geldin", s.metin)
@@ -888,6 +923,28 @@ class Oturumlu(GercekTaban):
             self.assertNotIn("Hoş geldin", t.ac("http://iyi.test/hesap").metin)
         self.assertTrue(T.oturum_sil("is"))
         self.assertFalse(p.exists())
+
+    def test_dusen_oturum_ayri_hata_menudeki_form_degil(self):
+        self.ac()
+        haber = "<p>" + "Günün haberleri burada yer alıyor. " * 15 + "</p>"
+        kucuk = '<form method="post" action="/oturum"><input name="k"><input type="password" name="p"><button>Giriş yap</button></form>'
+        self.site.yollar.update({"/eski": lambda h: (302, {"Location": "/login"}, ""), "/login": "<title>Örnek</title><p>E-posta</p>",
+                                 "/yerinde": "<title>Üye girişi</title>" + kucuk, "/haber": f"<title>Haber</title><div>{kucuk}</div>{haber}",
+                                 "/duser": f"<title>Haber</title>{haber}<script>setTimeout(()=>location='/girisyap',1500)</script>"})
+        with self.sinif()(["iyi.test"], oturum="is") as t:
+            for yol in ("/eski", "/yerinde", "/girisyap"):
+                with self.subTest(yol), self.assertRaises(T.OturumSuresiDoldu) as c:
+                    t.ac("http://iyi.test" + yol)
+                self.assertIn("oturum ac is", str(c.exception))
+                with self.assertRaises(T.TarayiciHatasi):
+                    t.oku()
+            self.assertIn("haberleri", t.ac("http://iyi.test/haber").metin)
+            self.assertIn("haberleri", t.ac("http://iyi.test/duser").metin)
+            time.sleep(2.5)
+            with self.assertRaises(T.OturumSuresiDoldu):
+                t.oku()
+        with self.sinif()(["iyi.test"]) as t:  # oturumsuz koşuda giriş sayfası hata değil, nottur
+            self.assertTrue(any("giriş formu" in n for n in t.ac("http://iyi.test/yerinde").notlar))
 
     def _hepsini_dene(self, t):
         """Modelin yapabileceği her şey: sayfadaki bütün öğeler, onaysız. Yapılan `form` işlemlerini döndürür."""
