@@ -74,7 +74,8 @@ class Gate(VaultCase):
 
 class Static(unittest.TestCase):
     # Ağ taşıyan modüller (S-61, S-67): yazma yolu bunları import ETMEZ; yalnız `sync`/`github kur`/`night --llm` çağırır.
-    NETWORK_MODULES = {"github.py", "senkron.py", "llm.py", "guncelleme.py", "uzak_telegram.py"}  # S-142
+    NETWORK_MODULES = {"github.py", "senkron.py", "llm.py", "guncelleme.py", "uzak_telegram.py",  # S-142
+                       "tarayici_vekil.py"}  # S-194: web görevinin site süzgeci; yalnız izinli adlara bağlanır
 
     # `urllib.parse` yalnız adres metnini çözer, bağlantı açmaz: web görevinin site denetimi kullanır.
     ADRES_COZEN = {"web_gorev.py", "tarayici.py"}

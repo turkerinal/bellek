@@ -74,6 +74,15 @@ class WebUctanUca(tt.Oturumlu):
         self.assertEqual(self.postlar(), [])
         self.assertFalse(r.extra["yan_etki"])
 
+    def test_oturum_dusunce_durur(self):
+        """Giriş sayfasına düşen koşu modele sorulmadan biter ve yeniden giriş ister."""
+        self.ac()
+        self.site.yollar["/hesap"] = (302, {"Location": "/girisyap"}, "")
+        r = self.kos([], yetki="oku", sayfa="hesap")
+        self.assertFalse(r.ok)
+        self.assertEqual((r.extra.get("oturum_sorunu"), self.istemler), ("suresi_doldu", []))
+        self.assertIn("bellek web oturum ac is", r.text)
+
     def test_modele_cerez_ve_parola_gitmez(self):
         self.ac()
         self.kos([], yetki="oku", sayfa="hesap")

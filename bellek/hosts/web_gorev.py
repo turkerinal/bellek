@@ -133,6 +133,11 @@ class _Coktu(Exception):
     """Tarayıcı artık kullanılamaz."""
 
 
+def _oturum_sorunu(e: Exception) -> str:
+    ad = type(e).__name__
+    return "mesgul" if "Mesgul" in ad else "suresi_doldu" if "SuresiDoldu" in ad else "yok"
+
+
 # ------------------------------------------------------------------ siteler ve adresler
 
 def siteleri_coz(siteler) -> list[str]:
@@ -663,7 +668,7 @@ class _Kosu:
         onceki = _duz(self.sayfa.url)
         try:
             sayfa = self.t.islem(eylem["ref"], eylem["metin"], onay=onay)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 — yalnız kayıt düzeltilir, hata yeniden yükselir
             if "EylemYasak" in _hata_turu(e):  # sürücü öğeye dokunmadan reddetti (ör. form onaydan sonra değişti)
                 kayit["sonuc"], self.yan_etki = "yapilmadi", onceki_etki
                 self.belirsiz.remove(eylem)
@@ -695,6 +700,9 @@ class _Kosu:
                 raise _Sinir(f"tarayıcı sınırı: {_tek_satir(e)}") from e
             if "TarayiciHatasi" not in tur or "TarayiciYok" in tur:
                 raise _Coktu(f"tarayıcı durdu: {type(e).__name__}: {_tek_satir(e)}") from e
+            if "OturumHatasi" in tur:  # girişsiz sürdürmek yanlış yanıt üretir; kullanıcı yeniden giriş yapmalı
+                self.extra["oturum_sorunu"] = _oturum_sorunu(e)
+                raise _Coktu(_tek_satir(e, 300)) from e
             if "OgeDegisti" in tur:
                 self._tazele()
             elif "EylemYasak" not in tur:
@@ -873,9 +881,7 @@ def calistir(istem: str, *, ajan: str, model: str | None = None, efor: str | Non
     except surucu.TarayiciHatasi as e:
         if sonuc is None:
             # Oturum hataları (`Oturum…` sınıfları) ayrı bildirilir: zamanlayıcı yeniden giriş ya da bekleme kararı verir.
-            ad = type(e).__name__
-            sorun = {"oturum_sorunu": "mesgul" if "Mesgul" in ad else "suresi_doldu" if "SuresiDoldu" in ad else "yok"} \
-                if ad.startswith("Oturum") else {}
+            sorun = {"oturum_sorunu": _oturum_sorunu(e)} if type(e).__name__.startswith("Oturum") else {}
             return yok(_tek_satir(e, 300), **sorun)
         sonuc.extra["uyari"] = f"tarayıcı kapanırken hata: {_tek_satir(e)}"
     return sonuc
