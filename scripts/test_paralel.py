@@ -7,7 +7,7 @@ diziniyle çalışır. HOME `/tmp` altında açılmaz: geçici dizindeki kasa ba
 Test sessizce kaybolmaz. Önce ayrı bir süreç bütün testleri keşfeder; koşan testler bu listeyle karşılaştırılır.
 Eksik, fazla, yinelenen ya da sonuçsuz test, çöken ya da süresi dolan işçi ve içe aktarma hatası koşuyu düşürür.
 
-Kullanım: python3 -B scripts/test_paralel.py [-j N] [--kok AĞAÇ] [--seri] [--sonuc DOSYA] [--sureler DOSYA] [modül ...]
+Kullanım: python3 -B scripts/test_paralel.py [-j N] [--kok AĞAÇ] [--seri] [--sonuc DOSYA] [modül ...]
 Çıkış: 0 hepsi geçti, 1 düşen/eksik/çöken var, 2 kullanım hatası, 130 kesildi (Ctrl-C).
 """
 
@@ -31,8 +31,16 @@ ZAMAN_ASIMI = 900
 # Ağırlık sırası: sonuç birden çok kez bildirilirse (alt testler) en kötüsü kalır.
 SONUCLAR = ("ok", "beklenen-düşüş", "atlandı", "beklenmeyen-başarı", "düştü", "hata")
 GECEN = {"ok", "beklenen-düşüş", "atlandı"}
-# Yalnız başına koşması gereken modüller (öteki birimler bittikten sonra, tek tek). Neden satırda yazılır.
-SERI_MODULLER: tuple = ()
+# En uzun modüller, uzundan kısaya (ölçüldü, 2026-12-25). Önce başlar ve sınıflara bölünür.
+AGIR_MODULLER = tuple("tests.test_" + ad for ad in (
+    "kurulum_uctan_uca", "derleme", "adapters", "holdout6", "guard", "senkron_dalli", "arama_karsilastir",
+    "kanca_hizli", "devir", "onbellek", "cli", "history", "s167", "agy", "layout", "senkron", "gece",
+    "devir_worktree", "otosenkron", "uzak_onay", "platform_io"))
+# Yük altında yanlış düşen sınıflar: öteki birimler bittikten sonra tek tek koşar.
+YALNIZ_SINIFLAR = (
+    # OpenCode eklentisi kancayı 6 sn sonra bırakır (opencode_plugin.js); çok yüklü makinede kart gelmez, test düşer.
+    "tests.test_onbellek.OpenCodePluginEntries",
+)
 
 
 # --- İşçi süreç -------------------------------------------------------------------------------------------------------
@@ -271,18 +279,26 @@ def _degerlendir(birim: _Birim, asildi: bool):
     return satirlar, sorunlar
 
 
-def _planla(testler: list, sureler: dict, kok: Path) -> list:
-    """Birimleri uzun olandan kısaya dizer. Süre kaydı yoksa ağırlık, kaynak dosyanın boyudur."""
-    moduller: dict = {}
+def _planla(testler: list, kok: Path) -> tuple:
+    """(paralel, yalnız) birim listeleri. Ağır modüller önce ve sınıf sınıf, ötekiler dosya boyuna göre büyükten
+    küçüğe: uzun iş sona kalıp işçileri boşta bekletmesin. Liste eskirse yalnız süre uzar, sonuç değişmez."""
+    birimler: dict = {}
     for t in testler:
-        moduller.setdefault(t[0], {}).setdefault(t[1], []).append(t)
-    birimler = []
-    for modul, siniflar in moduller.items():
-        dosya = kok / (modul.replace(".", "/") + ".py")
-        agirlik = sureler.get(modul, dosya.stat().st_size / 5000 if dosya.exists() else 0)
-        birimler.append((agirlik, _Birim(modul, modul, None, [t for s in siniflar.values() for t in s])))
-    birimler.sort(key=lambda b: (-b[0], b[1].ad))
-    return [b for _, b in birimler]
+        modul, sinif, _kimlik = t
+        ayri = modul in AGIR_MODULLER or sinif in YALNIZ_SINIFLAR
+        anahtar = (modul, sinif if ayri else None)
+        if anahtar not in birimler:
+            birimler[anahtar] = _Birim(sinif if ayri else modul, *anahtar)
+        birimler[anahtar].beklenen.append(t)
+
+    def sira(b):
+        dosya = kok / (b.modul.replace(".", "/") + ".py")
+        agir = AGIR_MODULLER.index(b.modul) if b.modul in AGIR_MODULLER else len(AGIR_MODULLER)
+        return agir, -(dosya.stat().st_size if dosya.exists() else 0), b.ad
+
+    sirali = sorted(birimler.values(), key=sira)
+    yalniz = [b for b in sirali if b.sinif in YALNIZ_SINIFLAR]
+    return [b for b in sirali if b.sinif not in YALNIZ_SINIFLAR], yalniz
 
 
 def _kos(birimler: list, isci: int, zaman_asimi: float, kok: Path, gecici: Path, ev: Path, bitince) -> None:
@@ -355,13 +371,10 @@ def _yonet(a, gecici: Path, ev: Path) -> int:
         print("HATA: hiç test bulunmadı")
         return 1
 
-    sureler = {}
-    if a.sureler and Path(a.sureler).exists():
-        sureler = json.loads(Path(a.sureler).read_text(encoding="utf-8"))
     if a.seri:
-        birimler, isci = [_Birim("seri", beklenen=testler)], 1
+        birimler, yalniz, isci = [_Birim("seri", beklenen=testler)], [], 1
     else:
-        birimler, isci = _planla(testler, sureler, kok), a.j
+        (birimler, yalniz), isci = _planla(testler, kok), a.j
     satirlar, sorunlar = [], []
 
     def bitince(b, asildi):
@@ -371,10 +384,10 @@ def _yonet(a, gecici: Path, ev: Path) -> int:
         for x in p:
             print(f"{'=' * 70}\n{x}", flush=True)
 
-    yalniz = [b for b in birimler if b.modul in SERI_MODULLER]
     asim = float("inf") if a.seri else a.zaman_asimi
-    _kos([b for b in birimler if b not in yalniz], isci, asim, kok, gecici, ev, bitince)
+    _kos(birimler, isci, asim, kok, gecici, ev, bitince)
     _kos(yalniz, 1, asim, kok, gecici, ev, bitince)
+    birimler = birimler + yalniz
 
     # Son denetim bütün koşu üzerinden: bir birim plana hiç girmemişse de görünür.
     fark = Counter((t[0], t[2]) for t in testler)
@@ -386,12 +399,11 @@ def _yonet(a, gecici: Path, ev: Path) -> int:
 
     if a.sonuc:
         _yaz_sonuc(a.sonuc, satirlar)
-    if a.sureler and not a.seri:
-        sureler.update({b.ad: round(b.sure, 2) for b in birimler})
-        Path(a.sureler).write_text(json.dumps(sureler, indent=0, sort_keys=True, ensure_ascii=False), encoding="utf-8")
     if a.ayrinti:
         for b in sorted(birimler, key=lambda b: -b.sure)[:20]:
             print(f"{b.sure:7.1f} sn  {b.ad}")
+        for modul, kimlik, _s, _n, sure in sorted(satirlar, key=lambda s: -s[4])[:20]:
+            print(f"{sure:7.1f} sn  {kimlik}")
     atlanan = Counter(" ".join(s[3].split()) for s in satirlar if s[2] == "atlandı")
     for neden, n in atlanan.most_common():
         print(f"atlandı {n}: {neden or '(neden yok)'}")
@@ -413,7 +425,6 @@ def main(argv=None) -> int:
     ap.add_argument("--kok", default=str(Path(__file__).resolve().parent.parent), help="sınanacak ağaç")
     ap.add_argument("--seri", action="store_true", help="tek süreçte, unittest sırasıyla (karşılaştırma için)")
     ap.add_argument("--sonuc", help="test kimliği -> sonuç eşlemesini bu dosyaya yaz")
-    ap.add_argument("--sureler", help="birim sürelerini buradan oku, koşu sonunda güncelle (isteğe bağlı)")
     ap.add_argument("--zaman-asimi", type=float, default=ZAMAN_ASIMI, help="birim başına saniye (%(default)s)")
     ap.add_argument("--ev-koku", help="geçici HOME dizinlerinin üst dizini (varsayılan ~/.cache)")
     ap.add_argument("-v", "--ayrinti", action="store_true", help="en uzun birimleri de yaz")
