@@ -46,75 +46,9 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
         _indeks_denetimi(root, now, report, conn, ids, tampered)
     finally:
         conn.close()
-    # 8. politika: kapı dosyayı varsayılanla birleştirerek uygular (gate.effective_policy), yani eksik girdi
-    #    korumayı kaldırmaz; yine de dosya varsayılandan eksik/gevşekse HATADIR: ya kurcalanmıştır ya da
-    #    bayattır. `--fix-safe` dokunmaz (politika authored yapılandırmadır, türetilmiş değil); eksikleri
-    #    `bellek update` (taşınabilir vault) ya da `bellek init <vault>` ekler, gevşek ekseni kullanıcı düzeltir.
-    try:
-        gaps = gate.policy_gaps(gate.load_policy_file(root))
-    except (OSError, ValueError) as e:
-        gaps = None
-        report["errors"].append(f"policy.json okunamadı ({type(e).__name__}: {e}); kapı her düzenlemeyi reddeder")
-    if gaps:
-        report["info"]["policy_gaps"] = {"missing": gaps["missing"], "looser": {a: list(v) for a, v in gaps["looser"].items()}}
-        if gaps["missing"]:
-            report["errors"].append(f"policy.json varsayılan korumalardan eksik: {gaps['missing']} — kapı yine de "
-                                    "uygular; dosyayı tamamlamak için `bellek update` ya da `bellek init <vault>`")
-        if gaps["looser"]:
-            missing_axes = [(a, d) for a, (f, d) in gaps["looser"].items() if f is None]
-            looser_axes = [(a, f, d) for a, (f, d) in gaps["looser"].items() if f is not None]
-            if missing_axes:
-                report["errors"].append("policy.json varsayılan eksenlerden eksik: " + ", ".join(
-                    f"{a} (varsayılan {d})" for a, d in missing_axes)
-                    + " — kapı varsayılanı uygular; dosyayı tamamlamak için `bellek update` ya da `bellek init <vault>`")
-            if looser_axes:
-                report["errors"].append("policy.json ekseni varsayılandan gevşek: " + ", ".join(
-                    f"{a}={f} (varsayılan {d})" for a, f, d in looser_axes)
-                    + " — kapı varsayılanı uygular; dosyayı düzelt")
-    dec = gate.decide(root, "policy", {"target": "notes/x.md"})
-    if dec.permit:
-        report["errors"].append("politika notes/ yolunu korumuyor")
-    report["info"]["policy_sha256"] = dec.policy_sha256
-    # 9. sayaçlar: fail-open görünürlüğü
-    totals: dict[str, float] = {}
-    rows = audit.read_counters(root)
-    for c in rows:
-        if isinstance(c, dict) and c.get("name") in ("failopen_total", "inject_fail", "lock_conflict", "gate_blocked", "injection_echo", "index_fail",
-                             "secret_blocked", "tamper_detected"):
-            try:
-                totals[c["name"]] = totals.get(c["name"], 0) + float(c.get("value", 1))
-            except (TypeError, ValueError):
-                continue  # bozuk sayaç satırı doctor'u düşürmez
-    report["info"]["counters"] = totals
-    # Yalnız son 7 günün AÇIK olayları uyarı üretir: eski ya da düzeldiği kanıtlanmış (S-152) olay kalıcı gürültü
-    # olmasın (sayılar info'da kalır). `git_fail` işi durdurmaz (D8), görünmeyince kayıtlar commit'siz kalıyordu.
-    from . import uyari
-    uy = uyari.ozet(root, now, rows=rows)
-    for ad in ("inject_fail", "index_fail"):
-        if uy[ad]["acik"]:
-            report["warnings"].append(f"{ad} (son {uyari.PENCERE_GUN} gün): {uy[ad]['acik']} — {audit.SAYAC_YOLU}")
-    fo, gf = uy["failopen_total"], uy["git_fail"]
-    if totals.get("failopen_total"):
-        report["info"]["failopen_eski"] = fo["eski"]
-    report["info"]["uyari_cozulen"] = fo["cozulen"] + gf["cozulen"]
-    if fo["acik"]:
-        lb = uyari._etiket(fo["son"])
-        report["warnings"].append(f"fail-open olayı (son 7 gün): {fo['acik']} — son: {lb.get('where', '?')}: "
-                                  f"{str(lb.get('error') or lb.get('reason') or '')[:80]} ({audit.SAYAC_YOLU}; "
-                                  f"düzeldiyse `bellek hata cozuldu {uyari.anahtar(fo['son'])} --kanit \"...\"`)")
-    if gf["acik"]:
-        lb = uyari._etiket(gf["son"])
-        report["warnings"].append(f"vault git commit'i başarısız (son 7 gün): {gf['acik']} — son: "
-                                  f"{str(lb.get('neden') or lb.get('error') or '')[:120] or '?'} (iş durmadı; "
-                                  "`bellek git status`; düzeldiyse `bellek hata cozuldu git_fail --kanit \"...\"`)")
-    # 9b. S-100: kayıtlı iç hatalar (yerel, git dışı); açık olan bildirilebilir
-    from . import hatarapor
-    acik = [r["id"] for r in hatarapor.liste(root) if r.get("durum") == "acik" and r.get("id")]
-    report["info"]["hatalar_acik"] = len(acik)
-    if acik:
-        report["warnings"].append(f"açık iç hata: {len(acik)} ({', '.join(acik[:3])}) — `bellek hata`, "
-                                  f"bildirmek: `bellek hata bildir <id>`, giderildiyse `bellek hata cozuldu <id>`")
-    # 10. bakım: izinler, eski oturum durumları, host yedekleri, bayat git kilidi
+    _politika(root, report)
+    _sayaclar(root, now, report)
+    _ic_hatalar(root, report)
     _perms(root, now, report, fix_safe)
     _sessions(root, now, report, fix_safe)
     _backups(root, now, report, fix_safe)
@@ -578,6 +512,92 @@ def _ders_karar(root: Path, now: str, report: dict, conn, state: dict[str, str])
     except Exception as e:  # noqa: BLE001 — salt bilgi; doctor çalışmayı sürdürür
         audit.count(root, now, "failopen_total", where="doctor:denetle")
         report["warnings"].append(f"ders/karar denetimi yapılamadı: {type(e).__name__}")
+
+
+def _politika(root: Path, report: dict) -> None:
+    """Politika: kapı dosyayı varsayılanla birleştirerek uygular (gate.effective_policy), yani eksik girdi
+    korumayı kaldırmaz; yine de dosya varsayılandan eksik/gevşekse HATADIR: ya kurcalanmıştır ya da
+    bayattır. `--fix-safe` dokunmaz (politika authored yapılandırmadır, türetilmiş değil); eksikleri
+    `bellek update` (taşınabilir vault) ya da `bellek init <vault>` ekler, gevşek ekseni kullanıcı düzeltir."""
+    try:
+        gaps = gate.policy_gaps(gate.load_policy_file(root))
+    except (OSError, ValueError) as e:
+        gaps = None
+        report["errors"].append(f"policy.json okunamadı ({type(e).__name__}: {e}); kapı her düzenlemeyi reddeder")
+    if gaps:
+        report["info"]["policy_gaps"] = {"missing": gaps["missing"], "looser": {a: list(v) for a, v in gaps["looser"].items()}}
+        if gaps["missing"]:
+            report["errors"].append(f"policy.json varsayılan korumalardan eksik: {gaps['missing']} — kapı yine de "
+                                    "uygular; dosyayı tamamlamak için `bellek update` ya da `bellek init <vault>`")
+        if gaps["looser"]:
+            _politika_eksenleri(report, gaps["looser"])
+    dec = gate.decide(root, "policy", {"target": "notes/x.md"})
+    if dec.permit:
+        report["errors"].append("politika notes/ yolunu korumuyor")
+    report["info"]["policy_sha256"] = dec.policy_sha256
+
+
+def _politika_eksenleri(report: dict, looser: dict) -> None:
+    """Varsayılandan eksik ya da gevşek politika eksenleri (`eksen → (dosyadaki, varsayılan)`)."""
+    missing_axes = [(a, d) for a, (f, d) in looser.items() if f is None]
+    looser_axes = [(a, f, d) for a, (f, d) in looser.items() if f is not None]
+    if missing_axes:
+        report["errors"].append("policy.json varsayılan eksenlerden eksik: " + ", ".join(
+            f"{a} (varsayılan {d})" for a, d in missing_axes)
+            + " — kapı varsayılanı uygular; dosyayı tamamlamak için `bellek update` ya da `bellek init <vault>`")
+    if looser_axes:
+        report["errors"].append("policy.json ekseni varsayılandan gevşek: " + ", ".join(
+            f"{a}={f} (varsayılan {d})" for a, f, d in looser_axes)
+            + " — kapı varsayılanı uygular; dosyayı düzelt")
+
+
+def _sayaclar(root: Path, now: str, report: dict) -> None:
+    """Sayaçlar: fail-open görünürlüğü."""
+    totals: dict[str, float] = {}
+    rows = audit.read_counters(root)
+    for c in rows:
+        if isinstance(c, dict) and c.get("name") in ("failopen_total", "inject_fail", "lock_conflict", "gate_blocked", "injection_echo", "index_fail",
+                             "secret_blocked", "tamper_detected"):
+            try:
+                totals[c["name"]] = totals.get(c["name"], 0) + float(c.get("value", 1))
+            except (TypeError, ValueError):
+                continue  # bozuk sayaç satırı doctor'u düşürmez
+    report["info"]["counters"] = totals
+    _acik_olaylar(root, now, report, rows, totals)
+
+
+def _acik_olaylar(root: Path, now: str, report: dict, rows: list, totals: dict[str, float]) -> None:
+    """Yalnız son 7 günün AÇIK olayları uyarı üretir: eski ya da düzeldiği kanıtlanmış (S-152) olay kalıcı gürültü
+    olmasın (sayılar info'da kalır). `git_fail` işi durdurmaz (D8), görünmeyince kayıtlar commit'siz kalıyordu."""
+    from . import uyari
+    uy = uyari.ozet(root, now, rows=rows)
+    for ad in ("inject_fail", "index_fail"):
+        if uy[ad]["acik"]:
+            report["warnings"].append(f"{ad} (son {uyari.PENCERE_GUN} gün): {uy[ad]['acik']} — {audit.SAYAC_YOLU}")
+    fo, gf = uy["failopen_total"], uy["git_fail"]
+    if totals.get("failopen_total"):
+        report["info"]["failopen_eski"] = fo["eski"]
+    report["info"]["uyari_cozulen"] = fo["cozulen"] + gf["cozulen"]
+    if fo["acik"]:
+        lb = uyari._etiket(fo["son"])
+        report["warnings"].append(f"fail-open olayı (son 7 gün): {fo['acik']} — son: {lb.get('where', '?')}: "
+                                  f"{str(lb.get('error') or lb.get('reason') or '')[:80]} ({audit.SAYAC_YOLU}; "
+                                  f"düzeldiyse `bellek hata cozuldu {uyari.anahtar(fo['son'])} --kanit \"...\"`)")
+    if gf["acik"]:
+        lb = uyari._etiket(gf["son"])
+        report["warnings"].append(f"vault git commit'i başarısız (son 7 gün): {gf['acik']} — son: "
+                                  f"{str(lb.get('neden') or lb.get('error') or '')[:120] or '?'} (iş durmadı; "
+                                  "`bellek git status`; düzeldiyse `bellek hata cozuldu git_fail --kanit \"...\"`)")
+
+
+def _ic_hatalar(root: Path, report: dict) -> None:
+    """S-100: kayıtlı iç hatalar (yerel, git dışı); açık olan bildirilebilir."""
+    from . import hatarapor
+    acik = [r["id"] for r in hatarapor.liste(root) if r.get("durum") == "acik" and r.get("id")]
+    report["info"]["hatalar_acik"] = len(acik)
+    if acik:
+        report["warnings"].append(f"açık iç hata: {len(acik)} ({', '.join(acik[:3])}) — `bellek hata`, "
+                                  f"bildirmek: `bellek hata bildir <id>`, giderildiyse `bellek hata cozuldu <id>`")
 
 
 ESKI_PIN = ("/usr/local/libexec/bellek-pin", "/etc/sudoers.d/bellek-pin", "/etc/bellek-pin.json", "/var/lib/bellek-pin")
