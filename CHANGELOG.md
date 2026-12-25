@@ -9,6 +9,8 @@
   still no limit on the number of search words, because the limits we tried lost related records.
 - Two search indexes are added to the local index at the first start after the update (0.3 seconds or less with 5,000 records). The index file
   grows by up to a quarter. No new dependency or vault migration is required.
+- For contributors: `python3 scripts/test_paralel.py` runs the test suite in parallel processes. It runs the same tests as the serial
+  command, which still works, and fails if a test is missing, runs twice or its process crashes. The engine itself is unchanged.
 
 ## 0.134.0 — 2026-12-25
 
