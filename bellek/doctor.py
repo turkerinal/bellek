@@ -34,75 +34,7 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
         return report
     # 0. git takibi — doctor'un kendi yazdığı sayaçlardan ÖNCE bakılır: yoksa doctor her koşuda
     #    kendi sayaç satırını "commit edilmemiş" diye bildirirdi.
-    if vcs.is_repo(root):
-        try:
-            pend = vcs.pending(root)
-        except (RuntimeError, OSError) as e:
-            pend = []
-            report["warnings"].append(f"git durumu okunamadı: {e}")
-        report["info"]["git"] = {"repo": True, "pending": len(pend)}
-        # Yalnız sayaç dosyaları kirliyse uyarı yok: her komut sayaç yazar, sonraki commit onları da alır (S-187).
-        if any(not audit.sayac_yolu_mu(p) for p in pend):
-            report["warnings"].append(f"git: commit edilmemiş {len(pend)} değişiklik (`bellek commit`) — {pend[:3]}")
-        # Korumalı yapılandırma (politika, günlük, motor, kancalar, başlatıcı) motor komutu dışında değiştiyse
-        # HATADIR (D14 ile aynı sınıf): commit'e girmez, kapının ve kökenin dayandığı şey değişmiştir.
-        try:
-            guard = vcs.guarded(root)
-        except (RuntimeError, OSError) as e:
-            guard = []
-            report["warnings"].append(f"korumalı yapılandırma denetlenemedi: {e}")
-        report["info"]["guarded"] = [list(g) for g in guard]
-        if guard:
-            report["errors"].append(
-                f"korumalı yapılandırma motor komutu dışında değişti: {[f'{p} ({why})' for p, why in guard[:5]]} — "
-                "`bellek commit --geri-al <yol>` ile geri al; bilerek yaptıysan terminalden `bellek commit --onayla <yol>`")
-        _git_secrets(root, report, [p for p, _ in guard])
-        _git_history(root, report)
-        # Push öncesi gizlilik raporu (M24): HEAD + geçmişte sır deseni, mutlak ev yolu, e-posta.
-        # SALT OKUNUR; hata doctor'u durdurmaz (rapor alınamadıysa görünür).
-        # S-125: kişisel bilgi (ev yolu, e-posta) taraması yalnız herkese açık olabilecek depoda; private olduğu
-        # (çevrimdışı, son doğrulamadan) bilinen vault'ta atlanır. Sır taraması her durumda yapılır.
-        try:
-            from . import gizlilik, senkron
-            priv = senkron.private_dogrulama(root, now)
-            gz = gizlilik.push_check(root, kisisel=priv is None)
-            if priv is not None:
-                gz["kisisel_not"] = (f"atlandı: private depo {priv['slug']} (doğrulama {str(priv['ts'])[:10]})")
-        except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as e:
-            gz = {"ok": None, "error": str(e)[:160]}
-            report["warnings"].append(f"gizlilik taraması yapılamadı: {gz['error']}")
-        report["info"]["gizlilik"] = gz
-        if gz.get("secrets"):
-            shown = [f"{s['path']}:{s['line']} ({s['pattern']})" if s["line"] else f"{s['path']} ({s['pattern']})"
-                     for s in gz["secrets"][:5]]
-            report["warnings"].append(
-                f"gizlilik: git'te izlenen içerikte sır deseni {len(gz['secrets'])} — {shown}. "
-                "Push etmeden önce `bellek gizlilik` ile incele; sır geçmişten silinmeden klonda kalır")
-        if gz.get("kismi_neden"):  # kayıp nesne/git hatası (tavan tek başına uyarı değildir)
-            report["warnings"].append(f"gizlilik taraması yarım kaldı ({gizlilik.kismi_neden(gz)}) — {gizlilik.onarim(gz)}")
-        # Dışlama kuralı izlenmesi gereken yolu gizliyorsa (ya da sırrı izliyorsa) yukarıdaki denetimler kördür.
-        try:
-            ign = vcs.ignore_problems(root)
-        except (OSError, subprocess.SubprocessError) as e:
-            ign = []
-            report["warnings"].append(f"dışlama kuralları denetlenemedi: {e}")
-        report["info"]["ignore_problems"] = [list(g) for g in ign]
-        if ign:
-            report["errors"].append(
-                f"dışlama kuralları tespiti körleştiriyor: {[f'{p} ({why})' for p, why in ign[:5]]} — "
-                "`git check-ignore -v --no-index <yol>` kuralın yerini gösterir (.gitignore, .git/info/exclude, global)")
-        try:
-            hz = vcs.repo_exec_hazards(root)
-        except (OSError, subprocess.SubprocessError):
-            hz = []
-        report["info"]["repo_exec_hazards"] = hz
-        if hz:
-            report["warnings"].append(
-                f"vault deposunda kod çalıştıran git ayarı/kancası: {hz[:5]} — motorun commit'leri bunları çalıştırmaz, "
-                "senin `git` komutların çalıştırır; sen koymadıysan kaldır")
-    else:
-        report["info"]["git"] = {"repo": False}
-        report["warnings"].append("git takibi kapalı: hafıza değişiklikleri izlenmiyor (`bellek git init`)")
+    _git_denetimi(root, now, report)
     # S-191: derlenmiş motor kopyaları git'te görünmez; başlatıcı doctor'u onları kullanmadan çalıştırır. Salt okunur.
     sahte = derleme.denetle(root / derleme.MOTOR_REL)
     eksik = derleme.eksikler(root / derleme.MOTOR_REL)
@@ -459,6 +391,102 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
     _eski_pin(report)
     report["ok"] = not report["errors"]
     return report
+
+
+def _git_denetimi(root: Path, now: str, report: dict) -> None:
+    """git takibi ve ona bağlı denetimler (bekleyen, korumalı yapılandırma, sır, gizlilik, dışlama, kanca)."""
+    if not vcs.is_repo(root):
+        report["info"]["git"] = {"repo": False}
+        report["warnings"].append("git takibi kapalı: hafıza değişiklikleri izlenmiyor (`bellek git init`)")
+        return
+    _git_bekleyen(root, report)
+    guard = _git_korumali(root, report)
+    _git_secrets(root, report, [p for p, _ in guard])
+    _git_history(root, report)
+    _git_gizlilik(root, now, report)
+    _git_dislama(root, report)
+    _git_kancalar(root, report)
+
+
+def _git_bekleyen(root: Path, report: dict) -> None:
+    """Commit edilmemiş değişiklikler."""
+    try:
+        pend = vcs.pending(root)
+    except (RuntimeError, OSError) as e:
+        pend = []
+        report["warnings"].append(f"git durumu okunamadı: {e}")
+    report["info"]["git"] = {"repo": True, "pending": len(pend)}
+    # Yalnız sayaç dosyaları kirliyse uyarı yok: her komut sayaç yazar, sonraki commit onları da alır (S-187).
+    if any(not audit.sayac_yolu_mu(p) for p in pend):
+        report["warnings"].append(f"git: commit edilmemiş {len(pend)} değişiklik (`bellek commit`) — {pend[:3]}")
+
+
+def _git_korumali(root: Path, report: dict) -> list:
+    """Korumalı yapılandırma (politika, günlük, motor, kancalar, başlatıcı) motor komutu dışında değiştiyse HATADIR
+    (D14 ile aynı sınıf): commit'e girmez, kapının ve kökenin dayandığı şey değişmiştir. `(yol, neden)` listesi döner."""
+    try:
+        guard = vcs.guarded(root)
+    except (RuntimeError, OSError) as e:
+        guard = []
+        report["warnings"].append(f"korumalı yapılandırma denetlenemedi: {e}")
+    report["info"]["guarded"] = [list(g) for g in guard]
+    if guard:
+        report["errors"].append(
+            f"korumalı yapılandırma motor komutu dışında değişti: {[f'{p} ({why})' for p, why in guard[:5]]} — "
+            "`bellek commit --geri-al <yol>` ile geri al; bilerek yaptıysan terminalden `bellek commit --onayla <yol>`")
+    return guard
+
+
+def _git_gizlilik(root: Path, now: str, report: dict) -> None:
+    """Push öncesi gizlilik raporu (M24): HEAD + geçmişte sır deseni, mutlak ev yolu, e-posta.
+    SALT OKUNUR; hata doctor'u durdurmaz (rapor alınamadıysa görünür)."""
+    # S-125: kişisel bilgi (ev yolu, e-posta) taraması yalnız herkese açık olabilecek depoda; private olduğu
+    # (çevrimdışı, son doğrulamadan) bilinen vault'ta atlanır. Sır taraması her durumda yapılır.
+    try:
+        from . import gizlilik, senkron
+        priv = senkron.private_dogrulama(root, now)
+        gz = gizlilik.push_check(root, kisisel=priv is None)
+        if priv is not None:
+            gz["kisisel_not"] = (f"atlandı: private depo {priv['slug']} (doğrulama {str(priv['ts'])[:10]})")
+    except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as e:
+        gz = {"ok": None, "error": str(e)[:160]}
+        report["warnings"].append(f"gizlilik taraması yapılamadı: {gz['error']}")
+    report["info"]["gizlilik"] = gz
+    if gz.get("secrets"):
+        shown = [f"{s['path']}:{s['line']} ({s['pattern']})" if s["line"] else f"{s['path']} ({s['pattern']})"
+                 for s in gz["secrets"][:5]]
+        report["warnings"].append(
+            f"gizlilik: git'te izlenen içerikte sır deseni {len(gz['secrets'])} — {shown}. "
+            "Push etmeden önce `bellek gizlilik` ile incele; sır geçmişten silinmeden klonda kalır")
+    if gz.get("kismi_neden"):  # kayıp nesne/git hatası (tavan tek başına uyarı değildir)
+        report["warnings"].append(f"gizlilik taraması yarım kaldı ({gizlilik.kismi_neden(gz)}) — {gizlilik.onarim(gz)}")
+
+
+def _git_dislama(root: Path, report: dict) -> None:
+    """Dışlama kuralı izlenmesi gereken yolu gizliyorsa (ya da sırrı izliyorsa) öteki git denetimleri kördür."""
+    try:
+        ign = vcs.ignore_problems(root)
+    except (OSError, subprocess.SubprocessError) as e:
+        ign = []
+        report["warnings"].append(f"dışlama kuralları denetlenemedi: {e}")
+    report["info"]["ignore_problems"] = [list(g) for g in ign]
+    if ign:
+        report["errors"].append(
+            f"dışlama kuralları tespiti körleştiriyor: {[f'{p} ({why})' for p, why in ign[:5]]} — "
+            "`git check-ignore -v --no-index <yol>` kuralın yerini gösterir (.gitignore, .git/info/exclude, global)")
+
+
+def _git_kancalar(root: Path, report: dict) -> None:
+    """Kullanıcının `git` komutlarının çalıştıracağı depo ayarı/kancası."""
+    try:
+        hz = vcs.repo_exec_hazards(root)
+    except (OSError, subprocess.SubprocessError):
+        hz = []
+    report["info"]["repo_exec_hazards"] = hz
+    if hz:
+        report["warnings"].append(
+            f"vault deposunda kod çalıştıran git ayarı/kancası: {hz[:5]} — motorun commit'leri bunları çalıştırmaz, "
+            "senin `git` komutların çalıştırır; sen koymadıysan kaldır")
 
 
 ESKI_PIN = ("/usr/local/libexec/bellek-pin", "/etc/sudoers.d/bellek-pin", "/etc/bellek-pin.json", "/var/lib/bellek-pin")
