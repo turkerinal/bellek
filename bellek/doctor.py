@@ -43,197 +43,7 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
     _indeksi_hazirla(root, now, report)
     conn = index.connect(root)
     try:
-        n_idx = conn.execute("SELECT COUNT(*) FROM notes_meta WHERE kind != 'doc'").fetchone()[0]
-        report["info"]["docs"] = conn.execute("SELECT COUNT(*) FROM notes_meta WHERE kind = 'doc'").fetchone()[0]
-        # 2. köken: log karşılığı olmayan / özeti tutmayan not indekslenmez (index.py köken). Bu bir HATADIR:
-        #    diskteki not ile hafızanın gördüğü ayrışmıştır (index_errors gibi) ve Bash ile bırakılmış sahte
-        #    kayıt olabilir. `--fix-safe` authored dosyaya dokunmaz; karar kullanıcınındır.
-        unv = [dict(r) for r in conn.execute("SELECT path, id, reason FROM unverified ORDER BY path")]
-        unv_paths = {u["path"] for u in unv}
-        report["info"]["unverified"] = unv
-        report["info"]["orphans"] = [u["path"] for u in unv if u["reason"].startswith(index.NO_LOG)]
-        shown = [u for u in unv if u["path"] not in tampered]  # değişmiş kayıt yukarıda D14 olarak bildirildi
-        if shown:
-            report["errors"].append(
-                f"log karşılığı olmayan ya da özeti tutmayan not: {len(shown)} — "
-                f"{[u['path'] + ' (' + u['reason'] + ')' for u in shown[:5]]}. Bunlar indekslenmedi; karta, "
-                "recall'a ve görünümlere GİRMEZ. Sen yazmadıysan dosyayı sil; yazım çöküşünden kalan kendi kaydınsa "
-                "terminalden `bellek doctor --adopt <id>` ile benimse")
-        from . import SCHEMA_VERSION
-        fut = index.future_schema(conn)
-        report["info"]["future_schema"] = fut
-        if fut:
-            report["warnings"].append(
-                f"daha yeni şemalı not: {len(fut)} ({[f['path'] + ' (şema ' + str(f['schema']) + ')' for f in fut[:5]]}) — "
-                f"bu motor (şema {SCHEMA_VERSION}) onları indekslemez ve vault'a yazmaz; motoru güncelle (`bellek update`)")
-        expected = len(ids) - len(unv_paths & set(ids.values()))
-        if n_idx != expected:
-            report["errors"].append(f"indeks {n_idx} not, diskte geçerli ve doğrulanmış {expected}")
-        errs = conn.execute("SELECT path, error FROM index_errors ORDER BY path").fetchall()
-        for e in errs:
-            report["errors"].append(f"indekslenemedi {e['path']}: {e['error']}")
-        state = index.validity(conn)
-        # S-58: unutulan kayıt sayısı (gizlenen + tamamen silinen hedefler). Bunlar HATA değildir:
-        # gizleme meşru bir kullanıcı kararıdır, `--tamamen` ile dosya silinmesi de motorun kendi
-        # commit'iyle tarihe işlenir.
-        report["info"]["forgotten"] = conn.execute(
-            "SELECT COUNT(DISTINCT target) FROM notes_meta WHERE action='forget'").fetchone()[0]
-        # 4. çelişki: aynı scope+agent+entity+attribute için birden çok aktif kayıt
-        conflicts = []
-        rows = conn.execute("SELECT id, scope, agent, entity, attribute FROM notes_meta WHERE entity IS NOT NULL AND attribute IS NOT NULL AND action IS NULL").fetchall()
-        groups: dict[tuple, list[str]] = {}
-        for r in rows:
-            if state.get(r["id"]) == "active":
-                groups.setdefault((r["scope"], r["agent"] or "", r["entity"], r["attribute"]), []).append(r["id"])
-        for k, v in sorted(groups.items()):
-            if len(v) > 1:
-                conflicts.append({"key": list(k), "ids": sorted(v)})
-        if conflicts:
-            report["warnings"].append(f"çelişki: {len(conflicts)} anahtar (bellek dispute / --supersedes ile çöz)")
-        report["info"]["conflicts"] = conflicts
-        # 5. kırık işaretçi
-        # Tamamen silinmiş (unutulmuş) bir hedefe işaret eden supersedes satırı kırık DEĞİLDİR: dosya
-        # `unut --tamamen` ile kullanıcı kararıyla silinmiştir (S-58). Yalnız sahipsiz hedefler hata.
-        forgotten_ids = {r[0] for r in conn.execute("SELECT DISTINCT target FROM notes_meta WHERE action='forget'")}
-        broken = [dict(r) for r in conn.execute("SELECT src, dst FROM supersedes WHERE dst NOT IN (SELECT id FROM notes_meta)")
-                  if r["dst"] not in forgotten_ids]
-        if broken:
-            report["errors"].append(f"kırık supersedes işaretçisi: {broken[:5]}")
-        # 6. zincir derinliği
-        # Aynı anahtarlı (scope+agent+entity+attribute) otomatik süpersede bir durumun zaman çizgisidir
-        # (sürüm 0.4.8 → 0.4.9 → …): uzunluğu kusur değildir, sayılmaz. Yalnız elle kurulan
-        # (`--supersedes`) ya da anahtarı farklı kayıtları bağlayan halkalar derinliğe girer.
-        # S-138: uyarı zincirin BAŞINI (en yeni, düzeltilecek halka) adlandırır, eski ara halkaları değil; eşik
-        # ve döngü denetimi aynıdır. Başı bütün eski halkaları doğrudan kapsayan zincir (gece turunun
-        # birleştirmesi, tek tarihçe kenarı) 2 sayılır; sonra eklenen her elle halka yeniden sayılır.
-        from . import zincir
-        zc = zincir.chains(conn)
-        max_depth = zc["threshold"]
-        report["info"]["supersede_chains"] = {
-            "deep": len(zc["deep"]), "collapsed": len(zc["collapsed"]), "cycle": len(zc["cycle"]),
-            "longest": zc["deep"][0]["length"] if zc["deep"] else max(zc["length_dist"] or {0: 0})}
-        if zc["deep"]:
-            heads = [f"{d['id']} ({d['length']})" for d in zc["deep"][:5]]
-            more = f" +{len(zc['deep']) - 5}" if len(zc["deep"]) > 5 else ""
-            # S-165: uyarı değil bilgi; gece turu zinciri kendisi tek tarihçe kenarına indirir (kayıt silmez).
-            report["info"]["supersede_chains"]["heads"] = heads + ([more.strip()] if more else [])
-        if zc["cycle"]:
-            report["warnings"].append(f"süpersede döngüsü: {zc['cycle'][:5]} (elle inceleme önerilir)")
-        # 7. kaynak çürümesi
-        # Yalnız aktif kayıtlar sayılır: geçersiz kılınmış/arşivlenmiş kaydın kaynağının
-        # değişmesi çürüme değil tarihtir; düzeltilmiş bayat kayıt oranı düşürmelidir.
-        fs = conn.execute("SELECT id, source_ref, source_status FROM notes_meta WHERE source_type='file' AND kind != 'doc' AND action IS NULL").fetchall()
-        dist: dict[str, int] = {}
-        for r in fs:
-            if state.get(r["id"]) == "active":
-                st_ = r["source_status"]
-                if st_ == "missing" and index.source_elsewhere(r["source_ref"]):
-                    st_ = "baska_cihaz"  # başka cihazın dosyası: çürüme değil, bu makinede yok (orana girmez)
-                dist[st_] = dist.get(st_, 0) + 1
-        n_file = sum(v for k, v in dist.items() if k != "baska_cihaz")
-        stale_ratio = (dist.get("stale", 0) + dist.get("missing", 0)) / n_file if n_file else None
-        report["info"]["source_status"] = dist
-        report["info"]["stale_ratio"] = None if stale_ratio is None else round(stale_ratio, 4)
-        if stale_ratio is not None:
-            audit.count(root, now, "stale_oran", value=round(stale_ratio, 4))
-            warn_at = C.get("stale_ratio_warn")
-            if stale_ratio > warn_at:
-                report["warnings"].append(f"bayat kaynak oranı %{stale_ratio * 100:.1f} > %{warn_at * 100:g}")
-        # 8. kart taşması (S-64): kayıt sayısı bağlamı büyütmez (bütçe sabit) ama sığmayan tercih/ders
-        # her oturumda görünmez kalır; yalnız sözcüksel recall eşleşirse gelir. Sessiz kalmasın.
-        try:
-            from . import inject, views
-            pr = views.load_prefs(root)
-            if pr["auto"]:
-                card = inject.build_card(root, "global", budget=pr["card_chars"], conn=conn, now=now, record_omitted=False)
-                over = {k: v["omitted"] for k, v in card.sections.items()
-                        if k in ("Kullanıcı ve tercihler", "Kurallar ve dersler") and v["omitted"]}
-                where = ["global"] if over else []
-                # S-154: sığmayan kural ilk mesajla gelir; uyarı yalnız o paya da sığmayınca (ilk mesajda eksik) çıkar.
-                boy = {r["id"]: len(r["text"]) + 12 for r in conn.execute("SELECT id, text FROM notes_meta")}
-                tasan = sum(boy.get(i, 0) for i in card.rules_omitted)
-                # Proje kapsamında kart farklıdır (canlı satır + kapsam kayıtları): en kötü durumu da ölç.
-                for pid in projects.registry(root):
-                    try:
-                        pc = inject.build_card(root, pid, budget=pr["card_chars"], conn=conn, now=now, record_omitted=False)
-                    except Exception:  # noqa: BLE001 — ölçüm yardımcıdır, doctor'u düşürmez
-                        continue
-                    hit = False
-                    for k, v in pc.sections.items():
-                        if k in ("Kullanıcı ve tercihler", "Kurallar ve dersler") and v["omitted"]:
-                            hit = True
-                            if v["omitted"] > over.get(k, 0):
-                                over[k] = v["omitted"]
-                    if hit:
-                        where.append(pid)
-                        tasan = max(tasan, sum(boy.get(i, 0) for i in pc.rules_omitted))
-                report["info"]["card"] = {"chars": len(card.text), "sections": card.sections,
-                                          "ilk_mesajla": sum(over.values())}
-                if over:
-                    report["info"]["card"]["tasan_kartlar"] = where
-                if over and tasan + len(inject.KART_DISI_HEADER) > C.get("card_overflow_chars"):
-                    # S-126: tarihçe/bilgi bölümleri önce küçüldüğü için tercih/kural ancak KENDİ TOPLAMLARI kart
-                    # bütçesini aşınca düşer: bu, kayıt sayısının yapısal sorunudur (bütçe büyütülemez, S-65).
-                    report["warnings"].append(
-                        "kart taşıyor: " + ", ".join(f"{k} +{n}" for k, n in over.items())
-                        + f" — tercih ve kurallar tek başına kart bütçesini aşıyor ({', '.join(where)}); "
-                        "tarihçe bölümleri zaten küçüldü. Konuyu daha dar alt konulara böl (`bellek konu oner`, "
-                        "`bellek konu ata <id> --konu <alt-konu>`, S-98); eskiyen kaydı `bellek archive`, aynı "
-                        "konuyu aynı --entity/--attribute ile güncelle")
-                # S-65: Claude Code tek kanca çıktısını 10.000'de kırpar. Etkin kart bütçesi (prefs ya da
-                # sabit) + en uzun kuyruk güvenli sınırı aşarsa kart sessizce kesilir: uyar.
-                eff = pr["card_chars"] if pr["card_chars"] is not None else C.get("card_budget_chars")
-                tail = inject.max_tail_chars(root)
-                report["info"]["card"]["tail_chars"] = tail
-                # S-121: yeni sürüm bildirimi artık kartta değil, tur bağlamında: kart payı ayrılmaz.
-                if eff + 2 + tail > C.get("hook_output_max_chars"):
-                    report["warnings"].append(
-                        f"kart + kuyruk {eff + 2 + tail} karakter: Claude Code kanca tavanı "
-                        f"{C.get('hook_output_max_chars')} — kart ya da kuyruk kırpılır"
-                        " (`bellek prefs ekonomik` ya da `card_chars` düşür)")
-                # S-72: pinned dosyası kart özet tavanının çok üstündeyse karta yalnız başı girer; dosya
-                # bölünmeli/yenilenmeli (engellemez, bildirir). Tavan kartla AYNI hesaptan (pin_limit_chars).
-                pins = [dict(r) for r in conn.execute(
-                    "SELECT id, path, body FROM notes_meta WHERE kind='doc' AND pinned=1")]
-                pins = [r for r in pins if state.get(r["id"]) == "active"]
-                limit = inject.pin_limit_chars(eff, len(pins) or 1)
-                oversize = [(r["path"], len(r["body"])) for r in pins
-                            if limit and len(r["body"]) > limit * C.get("pinned_oversize_factor")]
-                report["info"]["card"]["pin_limit"] = limit
-                if oversize:
-                    shown = [f"{p} ({n} kr)" for p, n in oversize[:3]] + ([f"+{len(oversize) - 3}"] if len(oversize) > 3 else [])
-                    report["warnings"].append(
-                        f"pinned dosyası kart özet tavanının {C.get('pinned_oversize_factor'):g} katını aşıyor: "
-                        f"{shown} — karta yalnız özet girer; dosyayı böl ya da eskitilmiş bölümü arşivle")
-        except Exception as e:  # noqa: BLE001 — sayılır ve uyarıya yazılır; doctor çalışmayı sürdürür
-            audit.count(root, now, "failopen_total", where="doctor:card", error=type(e).__name__)
-            report["warnings"].append(f"kart denetimi yapılamadı: {type(e).__name__}")
-        # S-72: pinned bayatlığı — sürüm/tarih/commit gerisinde kalmış belge bildirilir. Çökme doctor'u
-        # durdurmaz (fail-open), pinned'e YAZILMAZ.
-        try:
-            _pinned_stale(root, now, report, conn)
-        except Exception as e:  # noqa: BLE001 — fail-open; sayaç görünür
-            audit.count(root, now, "failopen_total", where="doctor:pinned")
-            report["warnings"].append(f"pinned bayatlık denetimi yapılamadı: {type(e).__name__}")
-        # Salt bilgi: ders ↔ kanıt ve bayat karar referans denetimi (doctor'u düşürmez, karta girmez).
-        try:
-            from . import denetle
-            ders_rep = denetle.ders_denetle(root, conn=conn, state=state)
-            karar_rep = denetle.karar_denetle(root, conn=conn, state=state)
-            report["info"]["denetle"] = {
-                "ders_aktif": ders_rep["aktif"],
-                "ders_kanitsiz": ders_rep["sayim"]["kanitsiz"],
-                "ders_kanit_kayip": ders_rep["sayim"]["kanit_kayip"],
-                "ders_bozuk_esleme": len(ders_rep["bozuk_esleme"]),
-                "karar_aktif": karar_rep["aktif"],
-                "karar_suphe": karar_rep["sayim"]["suphe"],
-            }
-        except Exception as e:  # noqa: BLE001 — salt bilgi; doctor çalışmayı sürdürür
-            audit.count(root, now, "failopen_total", where="doctor:denetle")
-            report["warnings"].append(f"ders/karar denetimi yapılamadı: {type(e).__name__}")
-        report["info"]["notes"] = len(ids)
-        docs = {r[0] for r in conn.execute("SELECT id FROM notes_meta WHERE kind='doc'")}
-        report["info"]["active"] = sum(1 for k, v in state.items() if v == "active" and k not in docs)
+        _indeks_denetimi(root, now, report, conn, ids, tampered)
     finally:
         conn.close()
     # 8. politika: kapı dosyayı varsayılanla birleştirerek uygular (gate.effective_policy), yani eksik girdi
@@ -514,6 +324,260 @@ def _indeksi_hazirla(root: Path, now: str, report: dict) -> None:
         audit.count(root, now, "self_healed", kind="index")
     else:
         index.catch_up(root, now)
+
+
+def _indeks_denetimi(root: Path, now: str, report: dict, conn, ids: dict[str, str], tampered: list[str]) -> None:
+    """Açık indeks bağlantısıyla yapılan denetimler."""
+    _indeks_notlari(report, conn, ids, tampered)
+    state = index.validity(conn)
+    # S-58: unutulan kayıt sayısı (gizlenen + tamamen silinen hedefler). Bunlar HATA değildir:
+    # gizleme meşru bir kullanıcı kararıdır, `--tamamen` ile dosya silinmesi de motorun kendi
+    # commit'iyle tarihe işlenir.
+    report["info"]["forgotten"] = conn.execute(
+        "SELECT COUNT(DISTINCT target) FROM notes_meta WHERE action='forget'").fetchone()[0]
+    _celiskiler(report, conn, state)
+    _kirik_isaretciler(report, conn)
+    _zincirler(report, conn)
+    _kaynak_curumesi(root, now, report, conn, state)
+    _kart(root, now, report, conn, state)
+    # S-72: pinned bayatlığı — sürüm/tarih/commit gerisinde kalmış belge bildirilir. Çökme doctor'u
+    # durdurmaz (fail-open), pinned'e YAZILMAZ.
+    try:
+        _pinned_stale(root, now, report, conn)
+    except Exception as e:  # noqa: BLE001 — fail-open; sayaç görünür
+        audit.count(root, now, "failopen_total", where="doctor:pinned")
+        report["warnings"].append(f"pinned bayatlık denetimi yapılamadı: {type(e).__name__}")
+    _ders_karar(root, now, report, conn, state)
+    report["info"]["notes"] = len(ids)
+    docs = {r[0] for r in conn.execute("SELECT id FROM notes_meta WHERE kind='doc'")}
+    report["info"]["active"] = sum(1 for k, v in state.items() if v == "active" and k not in docs)
+
+
+def _indeks_notlari(report: dict, conn, ids: dict[str, str], tampered: list[str]) -> None:
+    """İndeksteki not sayısı diskteki geçerli ve doğrulanmış notlarla tutar mı; indekslenemeyenler."""
+    n_idx = conn.execute("SELECT COUNT(*) FROM notes_meta WHERE kind != 'doc'").fetchone()[0]
+    report["info"]["docs"] = conn.execute("SELECT COUNT(*) FROM notes_meta WHERE kind = 'doc'").fetchone()[0]
+    unv_paths = _koken(report, conn, tampered)
+    _yeni_semali(report, conn)
+    expected = len(ids) - len(unv_paths & set(ids.values()))
+    if n_idx != expected:
+        report["errors"].append(f"indeks {n_idx} not, diskte geçerli ve doğrulanmış {expected}")
+    errs = conn.execute("SELECT path, error FROM index_errors ORDER BY path").fetchall()
+    for e in errs:
+        report["errors"].append(f"indekslenemedi {e['path']}: {e['error']}")
+
+
+def _koken(report: dict, conn, tampered: list[str]) -> set[str]:
+    """Köken: log karşılığı olmayan / özeti tutmayan not indekslenmez (index.py köken); yolları döner. Bu bir HATADIR:
+    diskteki not ile hafızanın gördüğü ayrışmıştır (index_errors gibi) ve Bash ile bırakılmış sahte
+    kayıt olabilir. `--fix-safe` authored dosyaya dokunmaz; karar kullanıcınındır."""
+    unv = [dict(r) for r in conn.execute("SELECT path, id, reason FROM unverified ORDER BY path")]
+    unv_paths = {u["path"] for u in unv}
+    report["info"]["unverified"] = unv
+    report["info"]["orphans"] = [u["path"] for u in unv if u["reason"].startswith(index.NO_LOG)]
+    shown = [u for u in unv if u["path"] not in tampered]  # değişmiş kayıt yukarıda D14 olarak bildirildi
+    if shown:
+        report["errors"].append(
+            f"log karşılığı olmayan ya da özeti tutmayan not: {len(shown)} — "
+            f"{[u['path'] + ' (' + u['reason'] + ')' for u in shown[:5]]}. Bunlar indekslenmedi; karta, "
+            "recall'a ve görünümlere GİRMEZ. Sen yazmadıysan dosyayı sil; yazım çöküşünden kalan kendi kaydınsa "
+            "terminalden `bellek doctor --adopt <id>` ile benimse")
+    return unv_paths
+
+
+def _yeni_semali(report: dict, conn) -> None:
+    """Daha yeni şemalı oldukları için indekslenmeyen notlar."""
+    from . import SCHEMA_VERSION
+    fut = index.future_schema(conn)
+    report["info"]["future_schema"] = fut
+    if fut:
+        report["warnings"].append(
+            f"daha yeni şemalı not: {len(fut)} ({[f['path'] + ' (şema ' + str(f['schema']) + ')' for f in fut[:5]]}) — "
+            f"bu motor (şema {SCHEMA_VERSION}) onları indekslemez ve vault'a yazmaz; motoru güncelle (`bellek update`)")
+
+
+def _celiskiler(report: dict, conn, state: dict[str, str]) -> None:
+    """Çelişki: aynı scope+agent+entity+attribute için birden çok aktif kayıt."""
+    conflicts = []
+    rows = conn.execute("SELECT id, scope, agent, entity, attribute FROM notes_meta WHERE entity IS NOT NULL AND attribute IS NOT NULL AND action IS NULL").fetchall()
+    groups: dict[tuple, list[str]] = {}
+    for r in rows:
+        if state.get(r["id"]) == "active":
+            groups.setdefault((r["scope"], r["agent"] or "", r["entity"], r["attribute"]), []).append(r["id"])
+    for k, v in sorted(groups.items()):
+        if len(v) > 1:
+            conflicts.append({"key": list(k), "ids": sorted(v)})
+    if conflicts:
+        report["warnings"].append(f"çelişki: {len(conflicts)} anahtar (bellek dispute / --supersedes ile çöz)")
+    report["info"]["conflicts"] = conflicts
+
+
+def _kirik_isaretciler(report: dict, conn) -> None:
+    """Kırık işaretçi. Tamamen silinmiş (unutulmuş) bir hedefe işaret eden supersedes satırı kırık DEĞİLDİR: dosya
+    `unut --tamamen` ile kullanıcı kararıyla silinmiştir (S-58). Yalnız sahipsiz hedefler hata."""
+    forgotten_ids = {r[0] for r in conn.execute("SELECT DISTINCT target FROM notes_meta WHERE action='forget'")}
+    broken = [dict(r) for r in conn.execute("SELECT src, dst FROM supersedes WHERE dst NOT IN (SELECT id FROM notes_meta)")
+              if r["dst"] not in forgotten_ids]
+    if broken:
+        report["errors"].append(f"kırık supersedes işaretçisi: {broken[:5]}")
+
+
+def _zincirler(report: dict, conn) -> None:
+    """Zincir derinliği ve döngü.
+
+    Aynı anahtarlı (scope+agent+entity+attribute) otomatik süpersede bir durumun zaman çizgisidir
+    (sürüm 0.4.8 → 0.4.9 → …): uzunluğu kusur değildir, sayılmaz. Yalnız elle kurulan
+    (`--supersedes`) ya da anahtarı farklı kayıtları bağlayan halkalar derinliğe girer.
+    S-138: uyarı zincirin BAŞINI (en yeni, düzeltilecek halka) adlandırır, eski ara halkaları değil; eşik
+    ve döngü denetimi aynıdır. Başı bütün eski halkaları doğrudan kapsayan zincir (gece turunun
+    birleştirmesi, tek tarihçe kenarı) 2 sayılır; sonra eklenen her elle halka yeniden sayılır."""
+    from . import zincir
+    zc = zincir.chains(conn)
+    max_depth = zc["threshold"]
+    report["info"]["supersede_chains"] = {
+        "deep": len(zc["deep"]), "collapsed": len(zc["collapsed"]), "cycle": len(zc["cycle"]),
+        "longest": zc["deep"][0]["length"] if zc["deep"] else max(zc["length_dist"] or {0: 0})}
+    if zc["deep"]:
+        heads = [f"{d['id']} ({d['length']})" for d in zc["deep"][:5]]
+        more = f" +{len(zc['deep']) - 5}" if len(zc["deep"]) > 5 else ""
+        # S-165: uyarı değil bilgi; gece turu zinciri kendisi tek tarihçe kenarına indirir (kayıt silmez).
+        report["info"]["supersede_chains"]["heads"] = heads + ([more.strip()] if more else [])
+    if zc["cycle"]:
+        report["warnings"].append(f"süpersede döngüsü: {zc['cycle'][:5]} (elle inceleme önerilir)")
+
+
+def _kaynak_curumesi(root: Path, now: str, report: dict, conn, state: dict[str, str]) -> None:
+    """Kaynak çürümesi. Yalnız aktif kayıtlar sayılır: geçersiz kılınmış/arşivlenmiş kaydın kaynağının
+    değişmesi çürüme değil tarihtir; düzeltilmiş bayat kayıt oranı düşürmelidir."""
+    fs = conn.execute("SELECT id, source_ref, source_status FROM notes_meta WHERE source_type='file' AND kind != 'doc' AND action IS NULL").fetchall()
+    dist: dict[str, int] = {}
+    for r in fs:
+        if state.get(r["id"]) == "active":
+            st_ = r["source_status"]
+            if st_ == "missing" and index.source_elsewhere(r["source_ref"]):
+                st_ = "baska_cihaz"  # başka cihazın dosyası: çürüme değil, bu makinede yok (orana girmez)
+            dist[st_] = dist.get(st_, 0) + 1
+    n_file = sum(v for k, v in dist.items() if k != "baska_cihaz")
+    stale_ratio = (dist.get("stale", 0) + dist.get("missing", 0)) / n_file if n_file else None
+    report["info"]["source_status"] = dist
+    report["info"]["stale_ratio"] = None if stale_ratio is None else round(stale_ratio, 4)
+    if stale_ratio is not None:
+        audit.count(root, now, "stale_oran", value=round(stale_ratio, 4))
+        warn_at = C.get("stale_ratio_warn")
+        if stale_ratio > warn_at:
+            report["warnings"].append(f"bayat kaynak oranı %{stale_ratio * 100:.1f} > %{warn_at * 100:g}")
+
+
+def _kart(root: Path, now: str, report: dict, conn, state: dict[str, str]) -> None:
+    """Kart taşması (S-64): kayıt sayısı bağlamı büyütmez (bütçe sabit) ama sığmayan tercih/ders
+    her oturumda görünmez kalır; yalnız sözcüksel recall eşleşirse gelir. Sessiz kalmasın."""
+    try:
+        from . import inject, views
+        pr = views.load_prefs(root)
+        if pr["auto"]:
+            _kart_tasmasi(root, now, report, conn, pr["card_chars"])
+            eff = pr["card_chars"] if pr["card_chars"] is not None else C.get("card_budget_chars")
+            _kart_kuyrugu(report, eff, inject.max_tail_chars(root))
+            _pinned_boyu(report, conn, state, eff)
+    except Exception as e:  # noqa: BLE001 — sayılır ve uyarıya yazılır; doctor çalışmayı sürdürür
+        audit.count(root, now, "failopen_total", where="doctor:card", error=type(e).__name__)
+        report["warnings"].append(f"kart denetimi yapılamadı: {type(e).__name__}")
+
+
+def _kart_tasmasi(root: Path, now: str, report: dict, conn, budget: int | None) -> None:
+    """Kart ölçüsü ve karta sığmayan tercih/kurallar."""
+    from . import inject
+    card = inject.build_card(root, "global", budget=budget, conn=conn, now=now, record_omitted=False)
+    over = {k: v["omitted"] for k, v in card.sections.items()
+            if k in ("Kullanıcı ve tercihler", "Kurallar ve dersler") and v["omitted"]}
+    where = ["global"] if over else []
+    # S-154: sığmayan kural ilk mesajla gelir; uyarı yalnız o paya da sığmayınca (ilk mesajda eksik) çıkar.
+    boy = {r["id"]: len(r["text"]) + 12 for r in conn.execute("SELECT id, text FROM notes_meta")}
+    tasan = sum(boy.get(i, 0) for i in card.rules_omitted)
+    tasan = _proje_tasmasi(root, now, conn, budget, boy, over, where, tasan)
+    report["info"]["card"] = {"chars": len(card.text), "sections": card.sections,
+                              "ilk_mesajla": sum(over.values())}
+    if over:
+        report["info"]["card"]["tasan_kartlar"] = where
+    if over and tasan + len(inject.KART_DISI_HEADER) > C.get("card_overflow_chars"):
+        # S-126: tarihçe/bilgi bölümleri önce küçüldüğü için tercih/kural ancak KENDİ TOPLAMLARI kart
+        # bütçesini aşınca düşer: bu, kayıt sayısının yapısal sorunudur (bütçe büyütülemez, S-65).
+        report["warnings"].append(
+            "kart taşıyor: " + ", ".join(f"{k} +{n}" for k, n in over.items())
+            + f" — tercih ve kurallar tek başına kart bütçesini aşıyor ({', '.join(where)}); "
+            "tarihçe bölümleri zaten küçüldü. Konuyu daha dar alt konulara böl (`bellek konu oner`, "
+            "`bellek konu ata <id> --konu <alt-konu>`, S-98); eskiyen kaydı `bellek archive`, aynı "
+            "konuyu aynı --entity/--attribute ile güncelle")
+
+
+def _proje_tasmasi(root: Path, now: str, conn, budget: int | None, boy: dict, over: dict, where: list, tasan: int) -> int:
+    """Proje kapsamında kart farklıdır (canlı satır + kapsam kayıtları): en kötü durumu da ölç. `over` ve `where`
+    yerinde güncellenir, en büyük taşma (karakter) döner."""
+    from . import inject
+    for pid in projects.registry(root):
+        try:
+            pc = inject.build_card(root, pid, budget=budget, conn=conn, now=now, record_omitted=False)
+        except Exception:  # noqa: BLE001 — ölçüm yardımcıdır, doctor'u düşürmez
+            continue
+        hit = False
+        for k, v in pc.sections.items():
+            if k in ("Kullanıcı ve tercihler", "Kurallar ve dersler") and v["omitted"]:
+                hit = True
+                if v["omitted"] > over.get(k, 0):
+                    over[k] = v["omitted"]
+        if hit:
+            where.append(pid)
+            tasan = max(tasan, sum(boy.get(i, 0) for i in pc.rules_omitted))
+    return tasan
+
+
+def _kart_kuyrugu(report: dict, eff: int, tail: int) -> None:
+    """S-65: Claude Code tek kanca çıktısını 10.000'de kırpar. Etkin kart bütçesi (prefs ya da
+    sabit) + en uzun kuyruk güvenli sınırı aşarsa kart sessizce kesilir: uyar."""
+    report["info"]["card"]["tail_chars"] = tail
+    # S-121: yeni sürüm bildirimi artık kartta değil, tur bağlamında: kart payı ayrılmaz.
+    if eff + 2 + tail > C.get("hook_output_max_chars"):
+        report["warnings"].append(
+            f"kart + kuyruk {eff + 2 + tail} karakter: Claude Code kanca tavanı "
+            f"{C.get('hook_output_max_chars')} — kart ya da kuyruk kırpılır"
+            " (`bellek prefs ekonomik` ya da `card_chars` düşür)")
+
+
+def _pinned_boyu(report: dict, conn, state: dict[str, str], eff: int) -> None:
+    """S-72: pinned dosyası kart özet tavanının çok üstündeyse karta yalnız başı girer; dosya
+    bölünmeli/yenilenmeli (engellemez, bildirir). Tavan kartla AYNI hesaptan (pin_limit_chars)."""
+    from . import inject
+    pins = [dict(r) for r in conn.execute(
+        "SELECT id, path, body FROM notes_meta WHERE kind='doc' AND pinned=1")]
+    pins = [r for r in pins if state.get(r["id"]) == "active"]
+    limit = inject.pin_limit_chars(eff, len(pins) or 1)
+    oversize = [(r["path"], len(r["body"])) for r in pins
+                if limit and len(r["body"]) > limit * C.get("pinned_oversize_factor")]
+    report["info"]["card"]["pin_limit"] = limit
+    if oversize:
+        shown = [f"{p} ({n} kr)" for p, n in oversize[:3]] + ([f"+{len(oversize) - 3}"] if len(oversize) > 3 else [])
+        report["warnings"].append(
+            f"pinned dosyası kart özet tavanının {C.get('pinned_oversize_factor'):g} katını aşıyor: "
+            f"{shown} — karta yalnız özet girer; dosyayı böl ya da eskitilmiş bölümü arşivle")
+
+
+def _ders_karar(root: Path, now: str, report: dict, conn, state: dict[str, str]) -> None:
+    """Salt bilgi: ders ↔ kanıt ve bayat karar referans denetimi (doctor'u düşürmez, karta girmez)."""
+    try:
+        from . import denetle
+        ders_rep = denetle.ders_denetle(root, conn=conn, state=state)
+        karar_rep = denetle.karar_denetle(root, conn=conn, state=state)
+        report["info"]["denetle"] = {
+            "ders_aktif": ders_rep["aktif"],
+            "ders_kanitsiz": ders_rep["sayim"]["kanitsiz"],
+            "ders_kanit_kayip": ders_rep["sayim"]["kanit_kayip"],
+            "ders_bozuk_esleme": len(ders_rep["bozuk_esleme"]),
+            "karar_aktif": karar_rep["aktif"],
+            "karar_suphe": karar_rep["sayim"]["suphe"],
+        }
+    except Exception as e:  # noqa: BLE001 — salt bilgi; doctor çalışmayı sürdürür
+        audit.count(root, now, "failopen_total", where="doctor:denetle")
+        report["warnings"].append(f"ders/karar denetimi yapılamadı: {type(e).__name__}")
 
 
 ESKI_PIN = ("/usr/local/libexec/bellek-pin", "/etc/sudoers.d/bellek-pin", "/etc/bellek-pin.json", "/var/lib/bellek-pin")
