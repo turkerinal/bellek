@@ -15,7 +15,7 @@ def cmd_doctor(args) -> int:
     if args.adopt:
         return _doctor_adopt(args, root)
     rep = doctor.check(root, ctx.utcnow(), fix_safe=args.fix_safe)
-    lines = [("TAMAM" if rep.get("ok") else "SORUN") + f" · kayıt {rep['info'].get('notes')} · aktif {rep['info'].get('active')} · belge {rep['info'].get('docs', 0)}"
+    lines = [("TAMAM" if rep.get("ok") else "SORUN") + f" · kayıt {rep['info'].get('notes')} · aktif {rep['info'].get('active', '?')} · belge {rep['info'].get('docs', 0)}"
              + (f" · unutulmuş {rep['info']['forgotten']}" if rep['info'].get('forgotten') else "")]
     den = rep["info"].get("denetle")
     if isinstance(den, dict):

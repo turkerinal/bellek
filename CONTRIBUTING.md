@@ -40,6 +40,8 @@ In tests, patch a dependency where the implementation looks it up.
 ## Before opening a pull request
 
 - Run the tests: `python3 -m unittest discover -t . -s tests -q` (standard library only).
+  Faster: `python3 scripts/test_paralel.py` runs the same tests in parallel processes (`-j N` sets how many) and fails if any
+  test is missing or a process crashes.
 - Design decisions are in [docs/DECISIONS.md](docs/DECISIONS.md).
 - Personal data (account names, e-mail addresses, absolute paths, keys) never goes into a commit,
   a document or test data.

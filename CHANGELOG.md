@@ -16,6 +16,23 @@
   sites stay closed unless you open one read-only.
 - `bellek istatistik --gun N` works again; the value was silently ignored.
 
+## 0.134.1 — 2026-12-25
+
+- The search before each message is faster, most of all for long messages. In our measurement with 5,000 synthetic records on Linux,
+  without vector search, the median time of the whole hook fell from 668 to 438 ms for a 1,000-character message, 867 to 485 ms for 3,000
+  characters and 1,576 to 698 ms for 10,000. Short messages take about the same time as before.
+- Results, their order, scores and printed output are unchanged: 3,570 comparisons on a copy of a real vault showed no difference. There is
+  still no limit on the number of search words, because the limits we tried lost related records.
+- Two search indexes are added to the local index at the first start after the update (0.3 seconds or less with 5,000 records). The index file
+  grows by up to a quarter. No new dependency or vault migration is required.
+- For contributors: `python3 scripts/test_paralel.py` runs the test suite in parallel processes. It runs the same tests as the serial
+  command, which still works, and fails if a test is missing, runs twice or its process crashes. The engine itself is unchanged.
+- `bellek doctor` no longer crashes when the local search index is damaged (garbage or cut short). It reports the problem and finishes the
+  other checks. `bellek doctor --fix-safe` rebuilds the index from your notes; the notes are not changed, and the old file is put back if
+  the rebuild fails. A locked or unreadable index is not treated as damaged. The local search history kept in the index can be lost.
+- `bellek doctor` no longer stops at a note that is a symbolic link with a missing target. It names the link, leaves it as it is and
+  finishes the other checks.
+
 ## 0.134.0 — 2026-12-25
 
 - When a session changed files but saved no record, bellek writes a short summary by itself. **This summary now also quotes your first and

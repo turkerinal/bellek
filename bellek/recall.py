@@ -213,8 +213,11 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
     # Unutulan kayıt korpus sayısına da girmez: terimleri zaten indeksten silinmiştir, ama
     # df/n_docs oranları sızmasın (S-58).
     n_docs = sum(1 for v in state.values() if v not in ("meta", "forgotten")) or 1
+    # S-196: sayım yalnız ix_terms_term_id üzerinden yapılır; eşleşen her terim satırı için kayıt satırı okunmaz (uzun
+    # mesajda on binlerce okumaydı). Karar kayıtları (action) ayrıca elenir.
     df = {r["term"]: r["c"] for part in _chunks(all_terms) for r in conn.execute(
-        f"SELECT t.term, COUNT(*) c FROM terms t JOIN notes_meta m ON m.id=t.id WHERE m.action IS NULL AND t.term IN ({','.join('?' * len(part))}) GROUP BY t.term",
+        f"SELECT term, COUNT(*) c FROM terms WHERE term IN ({','.join('?' * len(part))}) "
+        "AND id NOT IN (SELECT id FROM notes_meta WHERE action IS NOT NULL) GROUP BY term",
         part)}
     idf_max = math.log((n_docs + 1) / 2) + 1
     r_idf = {t: (math.log((n_docs + 1) / (df.get(t, 0) + 1)) + 1) / idf_max for t in all_terms}
@@ -226,13 +229,14 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
     shared_n: dict[str, int] = {}
     created: dict[str, str] = {}
     for part in _chunks(all_terms):
-        sql = (f"SELECT m.id, m.created, COUNT(t.term) shared FROM terms t JOIN notes_meta m ON m.id=t.id "
-               f"WHERE t.term IN ({','.join('?' * len(part))}) AND m.action IS NULL " + fsql)
+        # Önce sayılır, sonra kayıt başına bir satır okunur (CROSS JOIN sırayı sabitler).
+        sql = (f"SELECT m.id, m.created, s.shared FROM (SELECT id, COUNT(*) shared FROM terms "
+               f"WHERE term IN ({','.join('?' * len(part))}) GROUP BY id) s CROSS JOIN notes_meta m ON m.id=s.id "
+               "WHERE m.action IS NULL " + fsql)
         args: list = [*part, *fargs]
         if as_of:
             sql += "AND m.created <= ? AND m.valid_from <= ? "
             args += [as_of, as_of]
-        sql += "GROUP BY m.id"
         for r in conn.execute(sql, args):
             shared_n[r["id"]] = shared_n.get(r["id"], 0) + r["shared"]
             created[r["id"]] = r["created"] or ""
