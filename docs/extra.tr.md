@@ -113,6 +113,8 @@ bir gün içinde kendiliğinden oluşur, terminal açmak gerekmez — kancalar y
 
 ### Diğer paketler
 
+- **Web görevlerinin tarayıcısı (`tarayici`):** `bellek web` ve zamanlanmış web görevleri için, yalnız Linux. Kurduktan sonra
+  `./bellek web surucu ac` onayınızı ister; güncellenen sürüm de yeniden sorulur ([kullanım](automation.tr.md)).
 - **OpenChamber kota uzantıları:** bir LLM sağlayıcı hesabının ya da `agy`'nin (Gemini ve Claude/GPT,
   5 saatlik ve haftalık) kota yüzdelerini OpenChamber'ın Kullanım sayfasında gösterir.
 - **Yerel Türkçe sesli okuma (`ses`):** yalnız `127.0.0.1`'de dinleyen yerel EMA Lightning TTS sunucusu

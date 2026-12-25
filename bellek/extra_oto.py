@@ -285,6 +285,9 @@ def _paket(root, ad, kayit, k, durum, out, birim_dizini, calis, bekle, saat) -> 
             durum["bildirilen"][ad] = yeni
             out["mesajlar"].append(f"Ek paket güncellendi: {ad} {eski} → {yeni}"
                                    + (f" (servis {servis})" if servis else "") + ".")
+        from . import web_surucu
+        if surucu := web_surucu.guncelleme_notu(root, ad):  # S-195: çalışan sürücü paketle birlikte değişmez
+            out["mesajlar"].append(surucu)
         return
     h = durum.setdefault("hata", {}).get(ad) or {}
     deneme = int(h.get("deneme", 0)) + 1 if h.get("surum") == yeni else 1

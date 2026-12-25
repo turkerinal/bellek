@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
-from bellek import cli, gece, vault, zamanlayici
+from bellek import cli, gece, vault, web_surucu, zamanlayici
 from bellek.commands import delegation
 from bellek.hosts import zamanla
 
@@ -67,6 +67,12 @@ class Ortam(unittest.TestCase):
             self.addCleanup(y.stop)
         y = mock.patch.object(delegation, "_onay_al", return_value=False)
         self.onay = y.start()
+        self.addCleanup(y.stop)
+        # Tarayıcı sürücüsü ek pakettedir; bu testler yalnız onun varlığına bakar.
+        self.surucu = mock.Mock(TarayiciHatasi=RuntimeError)
+        self.surucu.finans_sitesi.side_effect = lambda s: "bank" in s
+        y = mock.patch.object(web_surucu, "yukle", return_value=self.surucu)
+        self.yukle = y.start()
         self.addCleanup(y.stop)
 
     def ctl(self):
@@ -175,15 +181,20 @@ class Kayit(Ortam):
     def test_site_yalniz_alan_adi(self):
         self.assertEqual(zamanla.site_coz("Ornek.com, www.ornek.org,ornek.com"), ["ornek.com", "www.ornek.org"])
         self.assertTrue(zamanla.site_coz("çiçek.com")[0].startswith("xn--"))
-        for genis in ("com.tr", "github.io"):
-            with self.assertRaisesRegex(zamanla.ZamanlaError, "uzantı"):
-                zamanla.site_coz(genis)
-        with self.assertRaisesRegex(zamanla.ZamanlaError, "banka"):
-            zamanla.site_coz("ornek.com,www.akbank.com")
         for s in ("https://ornek.com", "ornek.com/a", "ornek.com:80", "127.0.0.1", "::1", "localhost", "yazici.local",
                   "*.ornek.com", "*", "ornek", "a@ornek.com", "-a.com"):
             with self.subTest(s), self.assertRaises(zamanla.ZamanlaError):
                 zamanla.site_coz(s)
+
+    def test_web_isi_surucu_ve_site_kuralina_bagli(self):
+        a = ("ekle", "a", *TEMEL, "--saat", "08:00", "--web", "--site")
+        self.assertEqual(self.cli(*a, "ornek.com,www.bir-bank.com")[0], 2)
+        self.surucu.site_dogrula.side_effect = RuntimeError("geniş uzantı")
+        self.assertEqual(self.cli(*a, "com.tr")[0], 2)
+        self.yukle.side_effect = web_surucu.SurucuYok(web_surucu.YOK)
+        self.assertEqual(self.cli(*a, "ornek.com")[0], 2)
+        self.assertEqual(zamanla.yukle(), {})
+        self.onay.assert_not_called()
 
     def test_eski_kayit(self):
         eski = {"istem": "x", "ajan": "claude", "mod": "yaz", "vault": str(self.root), "saat": "08:30"}

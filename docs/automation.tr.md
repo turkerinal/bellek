@@ -61,7 +61,11 @@ Aracı olmayan bir model (kabuk, dosya, ağ yok), bellek'in ayrı bir tarayıcı
 isteyebilir; bellek isteği kodda denetleyip kendisi yapar. Yalnız Linux; `agent-browser` ile Firefox ya da Chromium
 gerekir. Ajan claude ya da opencode olabilir.
 
+Tarayıcı kısmı isteğe bağlı bir ek pakettir. O olmadan bellek'in geri kalanı ve öteki zamanlanmış görevler aynen çalışır.
+
 ```bash
+./bellek extra kur tarayici
+./bellek web surucu ac       # onayınızı ister, sonra tarayıcı sürücüsünü açar
 ./bellek web --durum
 ./bellek web "Son sürüm hangisi?" --site example.com
 ./bellek web oturum ac isim --site example.com    # görünür pencerede girişi siz yaparsınız
@@ -76,6 +80,9 @@ gerekir. Ajan claude ya da opencode olabilir.
 | `form` | evet | evet | listelenir, yapılmaz |
 | `tam` | evet | evet | her seferinde, yalnız o adım için size sorar |
 
+- **Sürücü yalnız onayladığınız hâliyle çalışır.** bellek onu kasada korunan bir klasöre kopyalar ve her başlangıçta
+  denetler. Paket kendiliğinden ya da sizin isteğinizle güncellenirse, yenisini `web surucu ac` ile onaylayana kadar eski
+  sürücü çalışır. `./bellek web surucu kapat` kapatır; oturumlar siz silene kadar durur.
 - **Hiçbir yetkide yapılmaz:** parola, doğrulama kodu ya da kart bilgisi yazma, dosya yükleme, `--site` listesinin dışına
   çıkma.
 - **Sayfa eksik görünüyorsa ya da giriş tamamlanmıyorsa** site büyük olasılıkla başka bir alan adı da kullanıyordur

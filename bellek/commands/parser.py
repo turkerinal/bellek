@@ -396,7 +396,8 @@ def _delegation(p) -> None:
     s = p("web", web.cmd_web, "web görevi: araçsız model yalnız izinli sitelerde gezer ve okur; form ve düğme "
           "--yetki ister")
     s.add_argument("gorev", nargs="*", metavar="GÖREV",
-                   help="tırnak içinde görev metni; ya da ayrı sözcüklerle: oturum ac AD --site …, oturum liste, oturum sil AD")
+                   help="tırnak içinde görev metni; ya da ayrı sözcüklerle: surucu ac | surucu kapat (ek "
+                        "paketin tarayıcısını onaylar), oturum ac AD --site …, oturum liste, oturum sil AD")
     s.add_argument("--site", action="append", default=[], metavar="ALAN,…",
                    help="izinli site alan adları (zorunlu), ör. ornek.com,belge.ornek.org; alt alanlar dahildir")
     s.add_argument("--ajan", choices=("claude", "opencode"), help="varsayılan: kurulu ilk CLI (claude, opencode)")

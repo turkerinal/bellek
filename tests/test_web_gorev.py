@@ -16,8 +16,7 @@ from collections import namedtuple
 from pathlib import Path
 from unittest import mock
 
-import bellek.hosts
-from bellek import cli
+from bellek import cli, web_surucu
 from bellek.commands import parser as _parser  # noqa: F401 — bütün komutlar taklitlerden ÖNCE yüklensin: `_onay_al` kopyaları gerçek kalsın
 from bellek.commands import sync, web
 from bellek.hosts import devir, devir_is, web_gorev
@@ -152,15 +151,12 @@ BITTI = j("bitti", yanit="42 lira", kaynaklar=[KOK + "haber?s=1"])
 
 
 def surucu_koy(test, surucu):
-    """Sahte sürücüyü `bellek.hosts.tarayici` yerine koyar. `patch.dict(sys.modules)` kullanılmaz: arada yüklenen bütün
-    modülleri çıkışta siler, sonraki testler kopya modüllerle çalışır."""
-    ad = "bellek.hosts.tarayici"
-    eski = sys.modules.get(ad)
-    sys.modules[ad] = surucu
-    test.addCleanup(lambda: sys.modules.pop(ad, None) if eski is None else sys.modules.__setitem__(ad, eski))
-    p = mock.patch.object(bellek.hosts, "tarayici", surucu, create=True)
-    p.start()
-    test.addCleanup(p.stop)
+    """Onaylı sürücünün yerine sahtesini koyar; kasa ve kopya gerekmez (onları `test_web_surucu` sınar)."""
+    for ad, deger in (("yukle", mock.Mock(return_value=surucu)), ("durum", mock.Mock(return_value={
+            "etkin": True, "ad": "sahte", "surum": "1.0.0", "neden": None, "yeni": None}))):
+        p = mock.patch.object(web_surucu, ad, deger)
+        p.start()
+        test.addCleanup(p.stop)
 
 
 GERCEK_ONAY_AL = sync._onay_al
@@ -283,6 +279,7 @@ class DonguTest(Temel):
         """Sürücü geç yüklenir, bütün ayarları alır; oturum kilidi ayrı bildirilir."""
         surucu = mock.MagicMock(TarayiciHatasi=TarayiciHatasi)
         surucu.hazir.return_value = (True, "hazır")
+        surucu.finans_sitesi.return_value = False
         surucu_koy(self, surucu)
         surucu.Tarayici.side_effect = OturumMesgul("başka koşu kullanıyor")
         r = web_gorev.calistir("g", ajan="claude", siteler=[SITE], oturum="posta", yetki="form", gorunur=True)
@@ -533,13 +530,11 @@ class IslemTest(Temel):
         self.assertEqual(r.extra["eylemler"][0]["sonuc"], "yapilmadi")
         self.assertFalse(r.extra["yan_etki"])
 
-    def test_sahte_surucu_gercek_imzayla_ayni(self):
-        """Sahte ile gerçek sürücü ayrışırsa bu testler geçer ama ürün çalışmaz."""
-        from bellek.hosts import tarayici
-        for ad in ("ac", "oku", "tikla", "ara", "kaydir", "islem", "siniflandir", "ekran", "onay_istegi", "onay_beklemesi"):
-            sahte, gercek = (list(inspect.signature(getattr(s, ad)).parameters.values())
-                             for s in (SahteTarayici, tarayici.Tarayici))
-            self.assertEqual([(p.name, p.kind) for p in sahte], [(p.name, p.kind) for p in gercek], ad)
+    def test_sahte_surucu_sozlesmeyle_ayni(self):
+        """Gerçek sürücü yüklenirken aynı sözleşmeyle denetlenir; sahtesi ayrışırsa bu testler geçer ama ürün çalışmaz."""
+        for ad, beklenen in web_surucu.SINIF.items():
+            if ad != "__init__":
+                self.assertEqual(tuple(p for p in inspect.signature(getattr(SahteTarayici, ad)).parameters if p != "self"), beklenen, ad)
 
     def test_reddedilen_yeniden_sorulmaz(self):
         onay = mock.Mock(return_value=False)
@@ -675,6 +670,7 @@ class KomutTest(unittest.TestCase):
         self.surucu.TarayiciHatasi = TarayiciHatasi
         self.surucu.hazir.return_value = (True, "hazır")
         self.surucu.oturum_liste.return_value = []
+        self.surucu.finans_sitesi.return_value = False
         surucu_koy(self, self.surucu)
         for p in (mock.patch("bellek.commands.context._interactive_human", return_value=False),
                   mock.patch("bellek.commands.context.find_vault", return_value=Path("/yok")),
@@ -752,9 +748,22 @@ class KomutTest(unittest.TestCase):
         self.assertEqual(self.kos("g", "--site", SITE, "--finans"), 0)
         self.assertIs(self.kosu["finans"], True)
 
-    def test_genis_uzanti_site_sayilmaz(self):
-        for s in ("com.tr", "co.uk", "github.io"):
-            self.assertEqual(self.kos("g", "--site", s), 2, s)
+    def test_site_kurallari_onaydan_once(self):
+        """Adı sürücü tanır, kararı motor verir; açılmayacak görev için kullanıcıya soru gitmez."""
+        self.surucu.finans_sitesi.return_value = True
+        self.assertEqual(self.kos("g", "--site", SITE, "--oturum", "x"), 2)
+        self.assertEqual(self.kos("oturum", "ac", "x", "--site", SITE), 2)
+        self.surucu.finans_sitesi.return_value = False
+        self.surucu.site_dogrula.side_effect = TarayiciHatasi("geniş uzantı")
+        self.assertEqual(self.kos("g", "--site", SITE), 2)
+        self.onay_al.assert_not_called()
+
+    def test_surucu_yoksa_soru_sorulmaz(self):
+        web_surucu.yukle.side_effect = web_surucu.SurucuYok(web_surucu.YOK)
+        for a in (["g", "--site", SITE, "--yetki", "tam"], ["oturum", "ac", "x", "--site", SITE], ["oturum", "liste"]):
+            self.assertEqual(self.kos(*a), 1, a)
+            self.assertIn("extra ara tarayici", self.err.getvalue())
+        self.onay_al.assert_not_called()
 
     def test_oturum_ile_baslayan_gorev(self):
         for a in (["oturum ac sayfasını özetle"], ["oturum"], ["oturum", "nasıl", "açılır"]):

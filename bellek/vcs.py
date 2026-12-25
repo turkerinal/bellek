@@ -31,6 +31,7 @@ IGNORES = (
     ".bellek/kaynak/", ".bellek/motor.prev/", ".bellek/motor.bad/", ".bellek/serve-token",
     ".bellek/live.json",  # S-72: canlı proje satırının HEAD sha'sına göre önbelleği (türetilmiş)
     ".bellek/extra/",  # S-116: ek paket klonu ve katalog notu (türetilmiş; vault git'ine girmez)
+    ".bellek/surucu/",  # S-195: bu cihazda onaylanan tarayıcı sürücüsü; her cihaz kendi onayını ister
 )
 TIMEOUT = 20
 FALLBACK_ID = ("-c", "user.name=bellek", "-c", "user.email=bellek@localhost")

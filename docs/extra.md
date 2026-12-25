@@ -114,6 +114,8 @@ note appears by itself within a day, without opening a terminal — and hooks st
 
 ### Other packages
 
+- **Browser for web tasks (`tarayici`):** used by `bellek web` and scheduled web tasks, Linux only. After installing it,
+  `./bellek web surucu ac` asks for your approval; an updated version asks again ([usage](automation.md)).
 - **OpenChamber quota extensions:** show LLM provider or `agy` (Gemini and Claude/GPT,
   5-hour and weekly) quota usage percentages on OpenChamber's Usage page.
 - **Local Turkish read-aloud (`ses`):** local EMA Lightning TTS server listening only on `127.0.0.1`

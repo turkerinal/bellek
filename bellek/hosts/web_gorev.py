@@ -35,7 +35,6 @@ import unicodedata
 from urllib.parse import unquote, urldefrag, urljoin, urlsplit
 
 from . import devir
-from . import tarayici_vekil as ag
 
 PARCA_KARAKTER = 14000    # bir turda gösterilen sayfa metni; uzun sayfa `oku` + `bolum` ile parça parça
 PARCA_OGE = 80
@@ -160,8 +159,6 @@ def siteleri_coz(siteler) -> list[str]:
             raise devir.DevirError(f"geçersiz site: {ham.strip()[:80]!r}; yalnız alan adı yazın, ör. ornek.com "
                                    "(https:// ve yol olmadan)")
         s = f"{s}:{int(kapi)}" if ayrac else s
-        if ag.genel_uzanti(s.partition(":")[0]):
-            raise devir.DevirError(f"{s}: bu bir site değil, binlerce siteyi kapsayan bir uzantı; tam alan adını yazın, ör. ornek.com")
         if s not in out:
             out.append(s)
     if not out:
@@ -841,11 +838,25 @@ class _Kosu:
         return devir.Sonuc(self.ajan, devir.caller(), ok, metin, None, kod, time.monotonic() - self.basla, ex)
 
 
+def siteleri_denetle(surucu, siteler: list[str], *, finans: bool = False, yetki: str = "oku") -> None:
+    """Geniş uzantı (`com.tr`) ve banka/yatırım/ödeme kuralı. Adları sürücü tanır, kararı motor verir."""
+    for s in siteler:
+        try:
+            surucu.site_dogrula(s)
+        except surucu.TarayiciHatasi as e:
+            raise devir.DevirError(str(e)) from None
+    parasal = [s for s in siteler if surucu.finans_sitesi(s.partition(":")[0])]
+    if parasal and not finans:
+        raise devir.DevirError(f"banka, yatırım ya da ödeme sitesi varsayılan olarak kapalı: {', '.join(parasal)}")
+    if finans and yetki != "oku":
+        raise devir.DevirError("banka, yatırım ve ödeme sitelerinde yetki yalnız `oku` olabilir")
+
+
 def calistir(istem: str, *, ajan: str, model: str | None = None, efor: str | None = None, siteler,
              sayfa_siniri: int = 20, sure_siniri: int = 600, onay=None, tarayici=None, yetki: str = "oku",
-             oturum: str | None = None, gorunur: bool = False, finans: bool = False) -> devir.Sonuc:
+             oturum: str | None = None, gorunur: bool = False, finans: bool = False, kasa=None) -> devir.Sonuc:
     """Web görevini koşar. `onay(eylem: dict) -> bool` yalnız `yetki="tam"`da sorulur; None = gözetimsiz: onay isteyen
-    eylem yapılmaz, `extra["onay_bekleyen"]`e yazılır. `tarayici`: açılmış `Tarayici` (test); açan kapatır. Kullanım hatası
+    eylem yapılmaz, `extra["onay_bekleyen"]`e yazılır. `kasa`: onaylı sürücünün bulunduğu kasa. `tarayici`: açılmış `Tarayici` (test); açan kapatır. Kullanım hatası
     `DevirError`, koşu hatası ok=False. `extra["yan_etki"]` varsa çağıran koşuyu yinelememeli, model değiştirmemelidir."""
     devir.aracsiz_denetle(ajan)
     siteler = siteleri_coz(siteler)
@@ -866,10 +877,12 @@ def calistir(istem: str, *, ajan: str, model: str | None = None, efor: str | Non
         return devir.Sonuc(ajan, devir.caller(), False, f"tarayıcı hazır değil: {neden}", None, 2, 0.0,
                            {"mode": "web", "sayfalar": [], "onay_bekleyen": [], "eylemler": [], "yan_etki": False, "yarim": "tarayıcı yok", **ek})
 
+    from .. import web_surucu
     try:
-        from . import tarayici as surucu
-    except ImportError:
-        return yok("tarayıcı sürücüsü bu sürümde yok")
+        surucu = web_surucu.yukle(kasa)
+    except web_surucu.SurucuYok as e:
+        return yok(str(e))
+    siteleri_denetle(surucu, siteler, finans=finans, yetki=yetki)
     hazir, neden = surucu.hazir()
     if not hazir:
         return yok(neden)

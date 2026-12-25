@@ -58,7 +58,7 @@ def safe_log_path(path: str, max_len: int = LOG_PATH_MAX) -> str:
 DEFAULT_POLICY = {
     "protected": [
         ".", "policy.json", "AGENTS.md", "CLAUDE.md", "GEMINI.md", "bellek",
-        "notes/**", "projects/**", "proposals/**", "skills/**", "log/**", "current/**", ".bellek/motor/**", ".bellek/motor.prev/**", ".bellek/motor.bad/**", ".bellek/serve-token",
+        "notes/**", "projects/**", "proposals/**", "skills/**", "log/**", "current/**", ".bellek/motor/**", ".bellek/motor.prev/**", ".bellek/motor.bad/**", ".bellek/surucu/**", ".bellek/serve-token",
         ".claude/settings*.json", ".codex/**", ".opencode/**", ".gemini/**", ".kiro/**", ".agents/hooks.json",
         ".pi/**", ".omp/**", ".hermes/**", ".claude/skills/bellek*/**", ".agents/skills/bellek*/**", ".git/**",
         ".index/**", ".locks/**",

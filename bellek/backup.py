@@ -24,7 +24,7 @@ EXCLUDE_TOP = {".index", ".locks", ".git"}
 # Yedek hafızayı taşır, motor geliştirmesini değil: kaynak depo (.git'iyle), eski/bozuk motor
 # kopyaları ve derleme önbelleği dışarıda. `serve-token` bir sırdır, yedeğe girmez (yeniden üretilir).
 # `.bellek/motor` KALIR: geri yüklenen vault `./bellek` ile çalışır.
-EXCLUDE_PREFIXES = (".bellek/kaynak", ".bellek/motor.prev", ".bellek/motor.bad", ".bellek/serve-token")
+EXCLUDE_PREFIXES = (".bellek/kaynak", ".bellek/motor.prev", ".bellek/motor.bad", ".bellek/surucu", ".bellek/serve-token")
 EXCLUDE_PARTS = {"__pycache__", ".git"}
 
 

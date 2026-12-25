@@ -9,20 +9,18 @@ from . import context as ctx
 from .sync import _onay_al
 
 
-def _hazir() -> tuple[bool, str]:
-    try:
-        from ..hosts import tarayici
-    except ImportError:
-        return False, "tarayıcı sürücüsü bu sürümde yok"
-    return tarayici.hazir()
-
-
 def _durum(args) -> int:
+    from .. import web_surucu
     from ..hosts import devir
-    ok, metin = _hazir()
+    root = ctx.find_vault(args.vault)
+    sd = web_surucu.durum(root)
+    ok, metin = web_surucu.yukle(root).hazir() if sd["etkin"] else (False, sd["neden"])
     ajanlar = {a: bool(shutil.which(a)) for a in devir.ARACSIZ_HEDEFLER}
-    d = {"hazir": ok and any(ajanlar.values()), "tarayici": {"hazir": ok, "aciklama": metin}, "ajanlar": ajanlar}
+    d = {"hazir": ok and any(ajanlar.values()), "tarayici": {"hazir": ok, "aciklama": metin}, "surucu": sd, "ajanlar": ajanlar}
+    yeni = sd["yeni"]
     ctx._out(args, d, "\n".join([f"tarayıcı: {'hazır' if ok else 'HAZIR DEĞİL'} · {metin}",
+                             *([f"sürücü: {sd['ad']} {sd['surum']}"] if sd["ad"] else []),
+                             *([f"onay bekleyen sürücü: {yeni['ad']} {yeni['surum']} · ./bellek web surucu ac"] if yeni else []),
                              *[f"{a}: {'kurulu' if v else 'yok'}" for a, v in ajanlar.items()]]))
     return 0 if d["hazir"] else 1
 
@@ -50,16 +48,52 @@ def _oturum_komutu(sozler: list[str]) -> bool:
     return len(sozler) >= 2 and sozler[0] == "oturum" and sozler[1] in OTURUM_OP
 
 
+def _surucu(args) -> int:
+    """`surucu ac|kapat`: ek paketin tarayıcı sürücüsünü bu kasada kullanıcının onayıyla açar ya da kapatır (S-195)."""
+    from .. import web_surucu
+    root = ctx.find_vault(args.vault)
+    try:
+        if args.gorev[1] == "kapat":
+            vardi = web_surucu.kapat(root)
+            ctx._out(args, {"kapandi": vardi}, "tarayıcı sürücüsü kapatıldı; oturumlar duruyor (`bellek web oturum sil <ad>`)"
+                     if vardi else "etkin sürücü yoktu")
+            return 0
+        a = web_surucu.aday(root)
+        try:
+            k = web_surucu.kayit(root)
+            if k and k["ozet"] == a["ozet"] and web_surucu.yukle(root):
+                ctx._out(args, {**k, "degisti": False}, f"{a['ad']} {a['surum']} zaten etkin")
+                return 0
+        except web_surucu.SurucuYok:
+            k = None  # bozuk ya da değiştirilmiş sürücü: yeniden onaylanır
+        if not _insan_izni(args, {"baslik": "bellek — tarayıcı sürücüsü", "eylem": "web", "metin":
+                                  f"Tarayıcı sürücüsü etkinleştirilsin mi? Bu kod web görevlerinin tarayıcısını yönetir ve açtığınız "
+                                  f"site oturumlarına erişir.\n\nPaket: {a['ad']} {a['surum'] or '?'}\n"
+                                  f"Kaynak: {a['kaynak'] or 'resmi bellek-extra'}\nKlasör: {a['hedef']}\n"
+                                  f"Şu an etkin: {(k or {}).get('surum') or 'yok'}\nİçerik özeti: {a['ozet'][:16]}\n\n"
+                                  "Onaylıyor musunuz?"}):
+            print("bellek web: onaylanmadı; hiçbir şey değişmedi", file=sys.stderr)
+            return 1
+        k = web_surucu.etkinlestir(root, a, ctx.utcnow())
+        ctx._out(args, {**k, "degisti": True}, f"tarayıcı sürücüsü etkin: {k['ad']} {k['surum']}")
+        return 0
+    except web_surucu.SurucuYok as e:
+        print(f"bellek web: {e}", file=sys.stderr)
+        return 1
+
+
 def _oturum(args) -> int:
     op = args.gorev[1]
     if len(args.gorev) != OTURUM_OP[op]:
         return _hata('kullanım: bellek web oturum ac <ad> --site ornek.com | oturum liste | oturum sil <ad>. Bu bir '
                      'görevse tırnak içinde yazın: bellek web "oturum ac ..." --site ornek.com')
+    from .. import web_surucu
     from ..hosts import devir, web_gorev
     try:
-        from ..hosts import tarayici
-    except ImportError:
-        return _hata("tarayıcı sürücüsü bu sürümde yok")
+        tarayici = web_surucu.yukle(ctx.find_vault(args.vault))
+    except web_surucu.SurucuYok as e:
+        print(f"bellek web: {e}", file=sys.stderr)
+        return 1
     try:
         if op == "liste":
             r = tarayici.oturum_liste()
@@ -75,6 +109,7 @@ def _oturum(args) -> int:
         if not args.site:
             return _hata("oturum ac: --site gerekli, ör. bellek web oturum ac posta --site ornek.com")
         siteler = web_gorev.siteleri_coz(args.site)
+        web_gorev.siteleri_denetle(tarayici, siteler, finans=args.finans)
         if not _insan_izni(args, {"baslik": "bellek — web oturumu", "eylem": "web", "metin":
                                   f"Web oturumu açılsın mı? Görünür bir tarayıcı penceresi açılır; girişi siz yaparsınız ve "
                                   f"oturum bu bilgisayarda saklanır.\n\nOturum: {ad}\nSiteler: {', '.join(siteler)}\n"
@@ -101,9 +136,12 @@ def _oturum(args) -> int:
 
 
 def cmd_web(args) -> int:
+    from .. import web_surucu
     from ..hosts import devir, web_gorev
     if args.durum:
         return _durum(args)
+    if len(args.gorev) == 2 and args.gorev[0] == "surucu" and args.gorev[1] in ("ac", "kapat"):
+        return _surucu(args)
     if _oturum_komutu(args.gorev):
         return _oturum(args)
     istem = " ".join(args.gorev).strip()
@@ -120,6 +158,12 @@ def cmd_web(args) -> int:
         return _hata("claude ya da opencode kurulu olmalı")
     try:
         siteler = web_gorev.siteleri_coz(args.site)
+        root = ctx.find_vault(args.vault)
+        try:  # onay sormadan önce: açılmayacak görev için kullanıcı rahatsız edilmez
+            web_gorev.siteleri_denetle(web_surucu.yukle(root), siteler, finans=args.finans, yetki=args.yetki)
+        except web_surucu.SurucuYok as e:
+            print(f"bellek web: {e}", file=sys.stderr)
+            return 1
         if args.finans and args.yetki != "oku":
             return _hata("--finans yalnız `oku` yetkisiyle çalışır")
         if args.yetki != "oku" or args.oturum or args.finans:
@@ -135,10 +179,10 @@ def cmd_web(args) -> int:
                 return 1
         if args.oturum:
             print(f"bellek web: {SAGLAYICI_NOTU.format(ajan)}", file=sys.stderr)
-        onay = web_gorev.uzak_onay(ctx.find_vault(args.vault), ctx.utcnow()) if args.yetki == "tam" else None
+        onay = web_gorev.uzak_onay(root, ctx.utcnow()) if args.yetki == "tam" else None
         res = web_gorev.calistir(istem, ajan=ajan, model=args.model, efor=args.efor, siteler=siteler,
                                  sayfa_siniri=args.sayfa, sure_siniri=args.sure, onay=onay, yetki=args.yetki,
-                                 oturum=args.oturum, gorunur=args.goster, finans=args.finans)
+                                 oturum=args.oturum, gorunur=args.goster, finans=args.finans, kasa=root)
     except devir.DevirError as e:
         return _hata(str(e))
     d = {"ajan": res.to, "ok": res.ok, "result": res.text, "exit_code": res.exit_code, "seconds": round(res.seconds, 1),

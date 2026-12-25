@@ -197,11 +197,6 @@ def site_coz(raw: str | None) -> list[str]:
         if s is None:
             raise ZamanlaError("--site yalnız alan adı alır (ör. ornek.com; adres, yol, port, IP ya da yerel ad değil): "
                                f"{ham!r}")
-        from . import tarayici, tarayici_vekil
-        if tarayici_vekil.genel_uzanti(s):
-            raise ZamanlaError(f"{s}: bu bir site değil, binlerce siteyi kapsayan bir uzantı; tam alan adını yazın")
-        if tarayici.finans_sitesi(s):
-            raise ZamanlaError(f"{s}: banka, yatırım ve ödeme siteleri zamanlanmış görevde açılmaz")
         if s not in out:
             out.append(s)
     return out
@@ -233,10 +228,16 @@ def _aralikta(ad: str, v: int | None, varsayilan: int, en_az: int, en_cok: int) 
     return v
 
 
-def _web_alani(site, sayfa, sure, yetki, oturum) -> dict:
+def _web_alani(vault, site, sayfa, sure, yetki, oturum) -> dict:
     siteler = site_coz(site)
     if not siteler:
         raise ZamanlaError("--web için --site gerekli (ör. --site ornek.com,ornek.org)")
+    from .. import web_surucu
+    from . import devir, web_gorev
+    try:  # sürücüsüz iş kurulmaz: ilk koşuda, gece düşerdi
+        web_gorev.siteleri_denetle(web_surucu.yukle(vault), siteler)
+    except (web_surucu.SurucuYok, devir.DevirError) as e:
+        raise ZamanlaError(str(e)) from None
     if yetki is not None and yetki not in YETKILER:
         raise ZamanlaError(f"--yetki: {', '.join(YETKILER)}")
     if oturum is not None and not AD_RE.fullmatch(oturum):
@@ -282,7 +283,7 @@ def hazirla(vault: Path, ad: str, istem: str, *, simdi: datetime, ajan: str | No
     return {"surum": 2, "istem": istem.strip(), "ajan": ajan, "mod": "web" if web else "yaz" if yaz else "oku",
             "vault": kasa, "takvim": t, "model": model or None, "efor": efor, "zincir": halkalar,
             "on_betik": betik_coz(on_betik) if on_betik is not None else None,
-            "web": _web_alani(site, sayfa, sure, yetki, oturum) if web else None, "bildirim": bildirim or "hata"}
+            "web": _web_alani(vault, site, sayfa, sure, yetki, oturum) if web else None, "bildirim": bildirim or "hata"}
 
 
 # ---------------------------------------------------------------- izin

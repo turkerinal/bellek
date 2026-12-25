@@ -61,7 +61,11 @@ A model without tools (no shell, files or network) reads pages that bellek opens
 model can only ask for a step; bellek checks it in code and performs it. Linux only; needs `agent-browser` and Firefox
 or Chromium. The agent can be claude or opencode.
 
+The browser part is an optional package. Without it, the rest of bellek and all other scheduled tasks work as usual.
+
 ```bash
+./bellek extra kur tarayici
+./bellek web surucu ac       # asks for your approval, then turns the browser driver on
 ./bellek web --durum
 ./bellek web "What is the latest release?" --site example.com
 ./bellek web oturum ac isim --site example.com    # you sign in yourself, in a visible window
@@ -76,6 +80,9 @@ or Chromium. The agent can be claude or opencode.
 | `form` | yes | yes | listed, not done |
 | `tam` | yes | yes | asks you every time, for that single step |
 
+- **The driver runs only as you approved it.** bellek copies it to a protected folder in the vault and checks it at every
+  start. If the package is updated, automatically or by you, the old driver keeps running until you approve the new one with
+  `web surucu ac`. `./bellek web surucu kapat` turns it off; sessions stay until you delete them.
 - **Never, at any level:** typing passwords, one-time codes or card details, uploading files, leaving the `--site` list.
 - **If a page looks incomplete or sign-in does not finish,** the site probably uses another domain (images, single sign-on).
   Add it to `--site`; `oturum ac` lists the names that were blocked.

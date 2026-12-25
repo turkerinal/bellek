@@ -1855,5 +1855,27 @@ canlı izlenebilen bir tarayıcıda yapabilsin.
   kullanıcının asıl tarayıcı profiline bağlanmak (bütün hesapları tek hatada açar). Oturumlu koşuda site sınırı ağ
   kafesiyle uygulanır; kafes kurulamazsa oturumlu koşu açılmaz.
 - **Banka/yatırım/ödeme** yalnız `--finans`, `oku` yetkisi ve her seferinde onayla; zamanlanmış görevde kapalı.
-- Testler: `test_zamanla`, `test_zamanla_kosu`, `test_zamanla_takvim`, `test_web_gorev`, `test_tarayici`,
-  `test_tarayici_vekil`, `test_web_uctan_uca` (gerçek tarayıcı, yerel sahte site).
+- Testler: `test_zamanla`, `test_zamanla_kosu`, `test_zamanla_takvim`, `test_web_gorev`. Sürücünün yeri: S-195.
+
+**S-195 — Tarayıcı sürücüsü ek pakette, yalnız onaylı kopyasından çalışır (2026-12-25)**
+
+Proje sahibinin kararı: "Ek pakete ayır". Motor herkeste sormadan güncellenir; tarayıcı ise ek program ister, yalnız
+Linux'ta çalışır ve hesap oturumlarına dokunur.
+
+- **Pakette** (`bellek-extra`, `tarayici`): sürücü, ağ süzgeci ve kafesi, oturum deposu, düğme sınıflandırması, banka ve
+  geniş uzantı adları. Sınıflandırma sayfanın yapısını okumayı gerektirir; sürücüden ayrılması iki tarafı da karmaşıklaştırırdı.
+- **Motorda:** görev döngüsü, araçsız model, `yetki` tablosu, PIN düzeyi ve onay sorusu, sınıfı yalnız yükselten ikinci
+  denetim, site ve banka kararı, zamanlama. Paket bozuk olsa da onay sorusunu motor sorar.
+- **Bağlantı geneldir:** motorda paket adı yoktur (S-116). `kur` kaydındaki bir paket `bellek-surucu.json` ile sürücü
+  sunduğunu bildirir; arayüz `web_surucu` içinde yazılıdır ve yüklerken denetlenir. Hata iletileri yalnız arama sözcüğü verir.
+- **Onaylı kopya:** paket klasörü projeler altındadır, ajan değiştirebilir ve `extra otomatik` (S-148) yeniler. Motor onu
+  çalıştırmaz: PIN onayıyla `.bellek/surucu/` altına (kapıda korunur, git'e ve yedeğe girmez, her cihaz ayrı onaylar)
+  kopyalar, her süreçte özeti karşılaştırır ve okuduğu baytları çalıştırır. Derlenmiş kopya okunmaz.
+- **Güncelleme:** `extra otomatik` paketi yeniler ama çalışan sürücü değişmez; kullanıcıya onay komutu bildirilir. Bedeli:
+  güvenlik düzeltmesi de kullanıcı onaylayana kadar bekler.
+- **Sürücüsüz motor:** `web` ve `zamanla --web` nedenini yazıp durur, iş kurulmaz, soru gitmez; öteki her şey çalışır.
+- **Reddedilen:** paketten doğrudan çalıştırmak (onay ve özet anlamsızlaşır); sürümü motorda sabitlemek (S-182 gibi; her
+  tarayıcı düzeltmesi motor sürümü isterdi ve motora paket adı girerdi).
+- Sınır: kapı her kabuk yazımını durduramaz (RESIDUAL-RISK); hem dosyayı hem özet kaydını değiştiren bir süreç yakalanmaz.
+  Motor dosyalarından farklı olarak bu klasör git'te izlenmediği için tur sonu taraması da görmez.
+- Testler: `test_web_surucu`; pakette `test_tarayici`, `test_tarayici_vekil`, `test_web_uctan_uca` (gerçek tarayıcı, yerel sahte site).

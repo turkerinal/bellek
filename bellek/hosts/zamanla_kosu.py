@@ -716,7 +716,8 @@ def _dagit(vault: Path, is_: dict, halka, istem: str, sure: float, kapi: _OnayKa
         ic = int(max(30, min(w.get("sure_sn") or 600, sure - 30)))
         return _sureli(lambda: web_gorev.calistir(
             istem, ajan=ajan, model=model, efor=efor, siteler=w.get("siteler") or [], sayfa_siniri=w.get("sayfa") or 20,
-            sure_siniri=ic, onay=kapi, yetki=w.get("yetki") or "oku", oturum=w.get("oturum")), ic + 30, kapi)
+            sure_siniri=ic, onay=kapi, yetki=w.get("yetki") or "oku", oturum=w.get("oturum"), kasa=vault),
+                       ic + 30, kapi)
     from . import devir
     return devir.run(ajan, is_["istem"], cwd=vault, model=model, efor=efor, mode=is_["mod"], prompt=istem,
                      timeout=int(sure - 30 if ajan == "agy" else sure))

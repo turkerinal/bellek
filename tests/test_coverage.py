@@ -198,7 +198,7 @@ class BackupScope(VaultCase):
     def test_excludes_dev_repo_secret_and_caches(self):
         self.w(draft("Kullanıcı kısa yanıt sever.", kind="preference"), draft("Vault tabanı seçildi.", kind="decision"))
         junk = [".bellek/kaynak/.git/objects/ab", ".bellek/kaynak/bellek/x.py", ".bellek/motor.prev/bin/bellek",
-                ".bellek/motor.bad/x", ".bellek/serve-token", ".bellek/motor/bellek/__pycache__/x.pyc",
+                ".bellek/motor.bad/x", ".bellek/surucu/web/x.py", ".bellek/serve-token", ".bellek/motor/bellek/__pycache__/x.pyc",
                 "docs/.git/HEAD"]
         keep = [".bellek/motor/bin/bellek", "pinned/Core.md"]
         for rel in junk + keep:

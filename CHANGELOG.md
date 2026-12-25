@@ -7,7 +7,9 @@
   paused, resumed and tested by hand. Failures are notified. A job that may already have changed something is never repeated.
 - **New `bellek web`:** a model without tools reads pages on the sites you name, through a browser that bellek controls.
   It reads only, unless you allow forms. Buying, deleting, publishing or sending is asked every time, even in autonomous
-  mode. Passwords, codes, card details and uploads are never typed. Linux only; needs `agent-browser` and Firefox or Chromium.
+  mode. Passwords, codes, card details and uploads are never typed.
+- **The browser itself is a separate optional package, `tarayici`** (Linux; needs `agent-browser` and Firefox or Chromium). Nobody gets it
+  by updating bellek. bellek runs it only after you approve it, from a protected copy, and asks again before using a newer version.
 - You can sign in to a site yourself in a visible window and let a task use that session, or watch the task live
   (`--goster`). **The text of pages in your account then goes to the model provider.** Banks, investment and payment
   sites stay closed unless you open one read-only.
