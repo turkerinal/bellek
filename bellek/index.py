@@ -81,7 +81,7 @@ CREATE TABLE IF NOT EXISTS future_schema(path TEXT PRIMARY KEY, id TEXT, schema 
 #     indeks kendiliğinden yeniden kurulur (0.75.0 tabloyu değiştirip sürümü 10'da bırakmıştı).
 # 12: notes_meta.tags (`cihaz:<ad>` gibi etiket kuralları için; satır sonuyla ayrılır).
 # 13: recall_log.hit_sources (S-190): `hit_ids` ile aynı sırada lexical / vector / both. NULL: kaynağı bilinmiyor (eski satır).
-# S-194: arama dizinleri (`ix_terms_term_id`, `ix_meta_action`) sürümü artırmaz: SCHEMA her açılışta çalışır, eski
+# S-196: arama dizinleri (`ix_terms_term_id`, `ix_meta_action`) sürümü artırmaz: SCHEMA her açılışta çalışır, eski
 #     indekste yerinde kurulur; satırlar değişmez.
 INDEX_VERSION = "13." + textnorm.terim_parmak_izi()
 RECALL_LOG_COLS = ("ts", "session", "query", "candidates", "returned", "omitted_budget", "omitted_threshold",

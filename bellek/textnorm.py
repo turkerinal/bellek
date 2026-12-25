@@ -144,7 +144,7 @@ def _stem_hesap(token: str) -> str:
     # sayısı aynı kelimenin farklı ekli biçimlerini farklı köke indiriyordu
     # (sertifikaların→sertifika, sertifikaları→sertifik); holdout h08 bunu gösterdi.
     for _ in range(4):
-        # Her uzunlukta en çok bir ek sona uyar: tabloyu gezmek yerine uzundan kısaya kuyruk kümede aranır (S-194).
+        # Her uzunlukta en çok bir ek sona uyar: tabloyu gezmek yerine uzundan kısaya kuyruk kümede aranır (S-196).
         for n in _EK_UZUNLUKLARI:
             suf = t[-n:]
             if suf in _EK_KUMESI and len(t) - n >= _MIN_STEM - (suf not in _UZUN_KOK_EKLERI):

@@ -1,4 +1,4 @@
-"""S-194: uzun mesajda arama hızlanır, sonuç değişmez. Süre ölçülmez; sayımlar eski sorgularla karşılaştırılır,
+"""S-196: uzun mesajda arama hızlanır, sonuç değişmez. Süre ölçülmez; sayımlar eski sorgularla karşılaştırılır,
 sorgu planının kayıt satırı okumadan dizinden yürüdüğü denetlenir."""
 
 import random

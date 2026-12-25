@@ -16,7 +16,7 @@ def _chunks(items: list, n: int = _IN_CHUNK):
         yield items[i:i + n]
 
 
-# Bu kadar terimden çoğunda sözlük bir kez okunur (terim başına 2 sorgu yerine). S-194: 64'tü; 5.000 kayıtta sözlüğü
+# Bu kadar terimden çoğunda sözlük bir kez okunur (terim başına 2 sorgu yerine). S-196: 64'tü; 5.000 kayıtta sözlüğü
 # okumak ≈50 ms, terim başına sorgu 780 terimde ≈10 ms.
 _GENISLET_TOPLU_ESIK = 512
 

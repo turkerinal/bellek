@@ -213,7 +213,7 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
     # Unutulan kayıt korpus sayısına da girmez: terimleri zaten indeksten silinmiştir, ama
     # df/n_docs oranları sızmasın (S-58).
     n_docs = sum(1 for v in state.values() if v not in ("meta", "forgotten")) or 1
-    # S-194: sayım yalnız ix_terms_term_id üzerinden yapılır; eşleşen her terim satırı için kayıt satırı okunmaz (uzun
+    # S-196: sayım yalnız ix_terms_term_id üzerinden yapılır; eşleşen her terim satırı için kayıt satırı okunmaz (uzun
     # mesajda on binlerce okumaydı). Karar kayıtları (action) ayrıca elenir.
     df = {r["term"]: r["c"] for part in _chunks(all_terms) for r in conn.execute(
         f"SELECT term, COUNT(*) c FROM terms WHERE term IN ({','.join('?' * len(part))}) "

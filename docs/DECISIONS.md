@@ -1560,7 +1560,7 @@ otomatik arama ve kart alıntıyı göstermez; bu özetler orada yarışınca il
 ("pin kodum …") ve biçimsiz rastgele dizi (sezgisel). Onaltılık dizi bilerek geçer: commit ve özetlerden ayırt edilemez. Kapanmamış `<private>` metnin sonuna dek
 çıkarılır; ters tırnak içindeki etiket sayılmaz.
 
-**Uzun mesajda terim sınırı yok; sayım dizinden yapılır (S-194, 2026-12-25).** Mesajdan çıkan terim sayısı sınırsızdır ve öyle kalır. Uzun mesajın süresi
+**Uzun mesajda terim sınırı yok; sayım dizinden yapılır (S-196, 2026-12-25).** Mesajdan çıkan terim sayısı sınırsızdır ve öyle kalır. Uzun mesajın süresi
 terim sayısından değil, eşleşen her terim satırı için kayıt satırının (gövdesiyle) iki kez okunmasından geliyordu. Artık belge sıklığı ve ortak terim sayısı
 yalnız `ix_terms_term_id (term, id)` dizininden sayılır, sonra kayıt başına bir satır okunur; karar kayıtları `ix_meta_action` ile elenir. Sözlüğü bütün okuma
 eşiği 64'ten 512 terime çıktı. `_stem_hesap` ek tablosunu gezmek yerine kuyruğu kümede arar. Sonuç, sıra, puan ve çıktı aynıdır. Dizinler `SCHEMA` ile
