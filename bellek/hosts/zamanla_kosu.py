@@ -34,7 +34,6 @@ import signal
 import subprocess
 import threading
 import time
-import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -58,7 +57,6 @@ YENIDEN_ILK = {"kota": 1800, "mesgul": 900}
 YENIDEN_EN_COK, YENIDEN_AZAMI = 4 * 3600, 6
 VERI_DEVIR_AZAMI = 3
 KUYRUK_AZAMI = 20
-ENGELLENEN_AZAMI = 20
 KACAN_AZAMI = 1000
 HIZLI_RET = 20         # `yaz`: bundan uzun süren başarısız koşu "hiç başlamadı" sayılmaz
 BOS_YANIT = "BULGU YOK"
@@ -359,22 +357,6 @@ def _temiz(metin, sinir: int) -> str:
     from .. import secretscan
     m = secretscan.redact(str(metin or "").replace("\x00", "")).strip()
     return m if len(m) <= sinir else m[:sinir] + " […]"
-
-
-def _engellenen_temiz(adlar) -> list[str]:
-    """Engellenen yan alan adları güvenilmez veridir: denetim karakterleri temizlenir, sayı sınırlıdır."""
-    if not isinstance(adlar, (list, tuple, set)):
-        return []
-    out: list[str] = []
-    for a in adlar:
-        s = "".join(" " if unicodedata.category(c) in ("Cc", "Zl", "Zp") else c for c in str(a or "")
-                    if unicodedata.category(c) not in ("Cf", "Co", "Cs"))
-        s = _temiz(" ".join(s.split()), 253)
-        if s and s not in out:
-            out.append(s)
-            if len(out) >= ENGELLENEN_AZAMI:
-                break
-    return out
 
 
 def _kuyruga(st: dict, t: float, tur: str, baslik: str, metin: str) -> str:
@@ -833,8 +815,9 @@ def _zincir(vault: Path, is_: dict, istem: str, bitis: float, kapi: _OnayKapisi 
             sinif, basladi, neden = ("tamam", True, "") if res.ok else _sonuc_sinifi(res, is_)
             bekleyen += [x for x in res.extra.get("onay_bekleyen") or [] if x not in bekleyen]
             sayfalar = res.extra.get("sayfalar") or sayfalar
-            for ad in _engellenen_temiz(res.extra.get("engellenen")):
-                if ad not in engellenen and len(engellenen) < ENGELLENEN_AZAMI:
+            from . import web_gorev
+            for ad in web_gorev._engellenen_temiz(res.extra.get("engellenen")):
+                if ad not in engellenen and len(engellenen) < web_gorev.ENGELLENEN_AZAMI:
                     engellenen.append(ad)
         denemeler.append({"ajan": kim, "sinif": sinif, "ozet": _temiz(" ".join(neden.split()), 200)})
         if sinif == "tamam":
@@ -1032,7 +1015,8 @@ def _bitir(vault: Path, ad: str, is_: dict, karar: dict, s: dict, saat, tam: dic
     """Sonucu kasaya, sonra duruma işler; bildirimi kuyruğa koyar."""
     metin, durum_, web = s.get("metin") or "", s["durum"], is_["mod"] == "web"
     kim = s.get("kullanilan") or is_.get("ajan") or "?"
-    engel = _engellenen_temiz(s.get("engellenen"))
+    from . import web_gorev
+    engel = web_gorev._engellenen_temiz(s.get("engellenen"))
     engel_not = f"\n\nEngellenen yan alan adları: {', '.join(engel)}" if engel else ""
     engel_ozet = (f" · engellenen alanlar: {', '.join(engel[:5])}" + (f" (+{len(engel) - 5})" if len(engel) > 5 else "")
                   if engel else "")

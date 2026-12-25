@@ -131,8 +131,8 @@ def normalle(is_: dict) -> dict:
         raise ZamanlaError("iş kaydının kipi geçersiz")
     if d["web"]:
         from . import web_gorev
-        d["web"] = {"siteler": [], "sayfa": getattr(web_gorev, "SAYFA_VARSAYILAN", 20),
-                    "sure_sn": getattr(web_gorev, "SURE_VARSAYILAN", 600), "yetki": "oku", "oturum": None, **d["web"]}
+        d["web"] = {"siteler": [], "sayfa": web_gorev.SAYFA_VARSAYILAN,
+                    "sure_sn": web_gorev.SURE_VARSAYILAN, "yetki": "oku", "oturum": None, **d["web"]}
         if d["web"]["yetki"] not in YETKILER:
             raise ZamanlaError("iş kaydının web yetkisi geçersiz")
     return d

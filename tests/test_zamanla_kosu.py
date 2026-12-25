@@ -71,6 +71,11 @@ class Taban(unittest.TestCase):
         takvim.TakvimError = _gercek_takvim.TakvimError
         self.modul("zamanla_takvim", takvim)
         self.web = types.ModuleType("bellek.hosts.web_gorev")
+        from bellek.hosts import web_gorev as _gercek_web
+        self.web._engellenen_temiz = _gercek_web._engellenen_temiz
+        self.web.ENGELLENEN_AZAMI = _gercek_web.ENGELLENEN_AZAMI
+        self.web.SAYFA_VARSAYILAN = _gercek_web.SAYFA_VARSAYILAN
+        self.web.SURE_VARSAYILAN = _gercek_web.SURE_VARSAYILAN
         self.web.calistir = mock.Mock(return_value=sonuc(sayfalar=[], onay_bekleyen=[]))
         self.onay = mock.Mock(return_value=False)
         self.web.uzak_onay = mock.Mock(return_value=self.onay)
@@ -695,7 +700,7 @@ class Web(Taban):
                             "bekleme_nedeni": "uzaktan sorulamayacak kadar uzun; bilgisayarda çalıştırın"}],
             engellenen=kirli)
         r = self.kos(self.web_is("tam", bildirim="sonuc"))
-        self.assertEqual(len(r["engellenen"]), K.ENGELLENEN_AZAMI)
+        self.assertEqual(len(r["engellenen"]), self.web.ENGELLENEN_AZAMI)
         self.assertEqual(r["engellenen"][0], "cdn.ornek.net Sahte [31m")
         self.assertFalse(any(ord(c) < 32 or c == "\u202e" for x in r["engellenen"] for c in x))
         self.assertIn("cdn.ornek.net", r["ozet"])
