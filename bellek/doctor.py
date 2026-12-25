@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -40,12 +41,7 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
     ids = _notlar(root, report)
     tampered = _degismezlik(root, report, ids)
     _yarim_tmp(root, now, report, fix_safe)
-    _indeksi_hazirla(root, now, report)
-    conn = index.connect(root)
-    try:
-        _indeks_denetimi(root, now, report, conn, ids, tampered)
-    finally:
-        conn.close()
+    _indeks(root, now, report, fix_safe, ids, tampered)
     _politika(root, report)
     _sayaclar(root, now, report)
     _ic_hatalar(root, report)
@@ -192,6 +188,10 @@ def _notlar(root: Path, report: dict) -> dict[str, str]:
     future: list[str] = []
     for p in paths:
         rel = index.rel_posix(p, root)
+        if index.kirik_bag(p):
+            report["errors"].append(f"kırık simgesel bağ {rel}: hedefi yok, not okunamadı. Hedefi geri getir ya da bağı sil "
+                                    "(doctor bağa dokunmaz)")
+            continue
         try:
             meta, body = frontmatter.parse(p.read_text(encoding="utf-8"))
             if schema.is_future(meta):
@@ -246,6 +246,40 @@ def _yarim_tmp(root: Path, now: str, report: dict, fix_safe: bool) -> None:
             for t in tmps:
                 (root / t).unlink(missing_ok=True)
             audit.count(root, now, "self_healed", kind="tmp", value=len(tmps))
+
+
+def _indeks(root: Path, now: str, report: dict, fix_safe: bool, ids: dict[str, str], tampered: list[str]) -> None:
+    """İndeksi hazırlar ve denetler. İndeks dosyası bozuksa bildirilir; `fix_safe` ise notlardan yeniden kurulup yeniden
+    denetlenir. Kilitli ya da izinsiz dosya bozuk sayılmaz, hatası yükselir."""
+    temiz = {"errors": list(report["errors"]), "warnings": list(report["warnings"]), "info": dict(report["info"])}
+    try:
+        return _indeks_kosusu(root, now, report, ids, tampered)
+    except sqlite3.DatabaseError as e:
+        if not index.bozuk_hatasi(e):
+            raise
+        hata = f"arama indeksi bozuk (.index/index.db: {e})"
+    report.update(temiz)  # yarım kalan denetimin satırları kalmasın
+    report["info"]["notes"] = len(ids)
+    if not fix_safe:
+        report["errors"].append(f"{hata}; indeks denetimleri yapılamadı. Kayıtlar (notes/) ayrı durur; "
+                                "`bellek doctor --fix-safe` indeksi onlardan yeniden kurar")
+        return
+    try:
+        index.onar(root, now)
+        report["warnings"].append(f"{hata}: notlardan yeniden kuruldu")
+        audit.count(root, now, "self_healed", kind="index")
+        _indeks_kosusu(root, now, report, ids, tampered)
+    except (OSError, ValueError, sqlite3.Error) as e:
+        report["errors"].append(f"{hata}; notlardan yeniden kurulamadı: {type(e).__name__}: {e}")
+
+
+def _indeks_kosusu(root: Path, now: str, report: dict, ids: dict[str, str], tampered: list[str]) -> None:
+    _indeksi_hazirla(root, now, report)
+    conn = index.connect(root)
+    try:
+        _indeks_denetimi(root, now, report, conn, ids, tampered)
+    finally:
+        conn.close()
 
 
 def _indeksi_hazirla(root: Path, now: str, report: dict) -> None:

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `bellek doctor` no longer crashes when the local search index is damaged (garbage or cut short). It reports the problem and finishes the
+  other checks. `bellek doctor --fix-safe` rebuilds the index from your notes; the notes are not changed, and the old file is put back if
+  the rebuild fails. A locked or unreadable index is not treated as damaged. The local search history kept in the index can be lost.
+- `bellek doctor` no longer stops at a note that is a symbolic link with a missing target. It names the link, leaves it as it is and
+  finishes the other checks.
+
 ## 0.134.0 — 2026-12-25
 
 - When a session changed files but saved no record, bellek writes a short summary by itself. **This summary now also quotes your first and
