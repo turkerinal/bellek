@@ -1058,6 +1058,14 @@ class OpenCodeDisaAktarim(DevirCase):
             r = devir.run("opencode", "gorev", cwd=self.root)
         self.assertEqual(r.extra.get("model"), "prov/deepseek-v4.1-flash")
 
+    def test_argv_sinirini_asan_istem_temiz_hata_verir(self):
+        import errno
+        with self.assertRaisesRegex(devir.DevirError, "komut satırı sınır"):
+            devir.command("claude", "a" * (devir.ARG_BAYT + 100), model=None, mode="oku", resume=None)
+        with mock.patch.object(devir, "_run_group", side_effect=OSError(errno.E2BIG, "Argument list too long")), \
+                self.assertRaisesRegex(devir.DevirError, "E2BIG"):
+            devir.run("claude", "kısa", cwd=self.root, allow_self=True)
+
 
 class SuruKacak(DevirCase):
     def test_trailing_comma_hepsi_stays_swarm(self):

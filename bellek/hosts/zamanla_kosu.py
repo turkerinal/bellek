@@ -34,6 +34,7 @@ import signal
 import subprocess
 import threading
 import time
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -57,6 +58,7 @@ YENIDEN_ILK = {"kota": 1800, "mesgul": 900}
 YENIDEN_EN_COK, YENIDEN_AZAMI = 4 * 3600, 6
 VERI_DEVIR_AZAMI = 3
 KUYRUK_AZAMI = 20
+ENGELLENEN_AZAMI = 20
 KACAN_AZAMI = 1000
 HIZLI_RET = 20         # `yaz`: bundan uzun süren başarısız koşu "hiç başlamadı" sayılmaz
 BOS_YANIT = "BULGU YOK"
@@ -357,6 +359,22 @@ def _temiz(metin, sinir: int) -> str:
     from .. import secretscan
     m = secretscan.redact(str(metin or "").replace("\x00", "")).strip()
     return m if len(m) <= sinir else m[:sinir] + " […]"
+
+
+def _engellenen_temiz(adlar) -> list[str]:
+    """Engellenen yan alan adları güvenilmez veridir: denetim karakterleri temizlenir, sayı sınırlıdır."""
+    if not isinstance(adlar, (list, tuple, set)):
+        return []
+    out: list[str] = []
+    for a in adlar:
+        s = "".join(" " if unicodedata.category(c) in ("Cc", "Zl", "Zp") else c for c in str(a or "")
+                    if unicodedata.category(c) not in ("Cf", "Co", "Cs"))
+        s = _temiz(" ".join(s.split()), 253)
+        if s and s not in out:
+            out.append(s)
+            if len(out) >= ENGELLENEN_AZAMI:
+                break
+    return out
 
 
 def _kuyruga(st: dict, t: float, tur: str, baslik: str, metin: str) -> str:
@@ -795,7 +813,7 @@ def _sonuc_sinifi(res, is_: dict) -> tuple[str, bool, str]:
 
 
 def _zincir(vault: Path, is_: dict, istem: str, bitis: float, kapi: _OnayKapisi | None, veri: str | None = None) -> dict:
-    halkalar, denemeler, bekleyen, sayfalar = _halkalar(is_), [], [], []
+    halkalar, denemeler, bekleyen, sayfalar, engellenen = _halkalar(is_), [], [], [], []
     ek, bakis, eksik, res, sinif = 0.0, False, "", None, ""
     for i, h in enumerate(halkalar):
         ek = kapi.toplam() if kapi else 0.0
@@ -815,11 +833,15 @@ def _zincir(vault: Path, is_: dict, istem: str, bitis: float, kapi: _OnayKapisi 
             sinif, basladi, neden = ("tamam", True, "") if res.ok else _sonuc_sinifi(res, is_)
             bekleyen += [x for x in res.extra.get("onay_bekleyen") or [] if x not in bekleyen]
             sayfalar = res.extra.get("sayfalar") or sayfalar
+            for ad in _engellenen_temiz(res.extra.get("engellenen")):
+                if ad not in engellenen and len(engellenen) < ENGELLENEN_AZAMI:
+                    engellenen.append(ad)
         denemeler.append({"ajan": kim, "sinif": sinif, "ozet": _temiz(" ".join(neden.split()), 200)})
         if sinif == "tamam":
             gercek = res.extra.get("model")
             return {"durum": "tamam", "metin": res.text or "", "kullanilan": f"{h[0]}:{gercek}" if gercek else kim,
-                    "yedek": i > 0, "denemeler": denemeler, "onay_bekleyen": bekleyen, "sayfalar": sayfalar}
+                    "yedek": i > 0, "denemeler": denemeler, "onay_bekleyen": bekleyen, "sayfalar": sayfalar,
+                    "engellenen": engellenen}
         bakis = basladi and (_etkili(is_) or is_["mod"] == "web")  # web + `oku`: yalnız bildirilen yan etkide
         if bakis or sinif in _GECILMEZ:
             if i < len(halkalar) - 1:
@@ -827,7 +849,7 @@ def _zincir(vault: Path, is_: dict, istem: str, bitis: float, kapi: _OnayKapisi 
                          "; başka model denenmedi")
             break
     if not denemeler:
-        return {"durum": "basarisiz", "sinif": "zaman_asimi", "metin": "süre model açılmadan doldu"}
+        return {"durum": "basarisiz", "sinif": "zaman_asimi", "metin": "süre model açılmadan doldu", "engellenen": []}
     siniflar = {d["sinif"] for d in denemeler}
     if sinif == "oturum_kilidi" and not bakis:
         durum_ = "mesgul"
@@ -841,7 +863,8 @@ def _zincir(vault: Path, is_: dict, istem: str, bitis: float, kapi: _OnayKapisi 
         ozet = (f"Site oturumu '{_web(is_).get('oturum')}' yok ya da süresi dolmuş. Yeniden giriş: "
                 f"bellek web oturum ac {_web(is_).get('oturum')}\n{ozet}")
     return {"durum": durum_, "metin": ozet, "sinif": f"{sinif}:{denemeler[-1]['ajan'].partition(':')[0]}",
-            "denemeler": denemeler, "onay_bekleyen": bekleyen, "sayfalar": sayfalar, "bakis": bakis,
+            "denemeler": denemeler, "onay_bekleyen": bekleyen, "sayfalar": sayfalar, "engellenen": engellenen,
+            "bakis": bakis,
             # Yarım web yanıtı duruma girmez; yalnız kasadaki arıza kaydına eklenir.
             "ayrinti": res.text if res is not None and is_["mod"] == "web" else ""}
 
@@ -857,7 +880,7 @@ def _yurut(vault: Path, ad: str, is_: dict, karar: dict, saat) -> dict:
     if not str(is_.get("istem") or "").strip():
         return dustu("yapilandirma", "iş kaydında istem yok")
     from . import zamanla
-    if zamanla.pin_gerekir(is_) and not zamanla.izin_var(vault, ad, is_):
+    if zamanla.onay_gerekir(is_) and not zamanla.izin_var(vault, ad, is_):
         return dustu("onay_yok", "iş, onayladığınız hâliyle aynı değil (kaydı sonradan değişmiş ya da onayı bu kasada yok); "
                                  f"çalıştırılmadı. Tanıma bakıp yeniden onaylayın: bellek zamanla surdur {ad}")
     veri = karar["veri"]
@@ -990,8 +1013,9 @@ def _onay_metni(bekleyen: list, sayfalar) -> tuple[str, str]:
         d = b if isinstance(b, dict) else {"aciklama": b}
         url = adres(b) if isinstance(b, dict) and adres(b) else son or "bilinmiyor"
         ne = d.get("aciklama") or d.get("etiket") or d.get("oge") or "eylem"
-        satir.append(f"- {' '.join(str(ne).split())[:300]}\n  Sayfa: {url}")
-        adresler.append(f"- {url}")
+        neden = " ".join(str(d.get("bekleme_nedeni") or "").split())[:300]
+        satir.append(f"- {' '.join(str(ne).split())[:300]}\n  Sayfa: {url}" + (f"\n  Neden: {neden}" if neden else ""))
+        adresler.append(f"- {url}" + (f" ({neden[:120]})" if neden else ""))
     if len(bekleyen) > 10:
         satir.append(f"- ve {len(bekleyen) - 10} eylem daha")
     bas = "Yapılmadı, sizin onayınızı bekliyor:\n"
@@ -1008,16 +1032,20 @@ def _bitir(vault: Path, ad: str, is_: dict, karar: dict, s: dict, saat, tam: dic
     """Sonucu kasaya, sonra duruma işler; bildirimi kuyruğa koyar."""
     metin, durum_, web = s.get("metin") or "", s["durum"], is_["mod"] == "web"
     kim = s.get("kullanilan") or is_.get("ajan") or "?"
+    engel = _engellenen_temiz(s.get("engellenen"))
+    engel_not = f"\n\nEngellenen yan alan adları: {', '.join(engel)}" if engel else ""
+    engel_ozet = (f" · engellenen alanlar: {', '.join(engel[:5])}" + (f" (+{len(engel) - 5})" if len(engel) > 5 else "")
+                  if engel else "")
     onay, onay_kisa = _onay_metni(s["onay_bekleyen"], s.get("sayfalar")) if s.get("onay_bekleyen") else ("", "")
     bos = durum_ == "tamam" and _bos_mu(metin)
     kayit, hata = None, ""
-    kayitlik = "\n\n".join(x for x in ("" if bos else metin, onay) if x)
     bulgu = (durum_ == "tamam" and not bos) or bool(onay)
+    kayitlik = "\n\n".join(x for x in ("" if bos else metin, onay) if x) + (engel_not if bulgu else "")
     if bulgu:
         kayit, hata = _kasaya(vault, ad, is_, saat(), "tamam" if durum_ == "tamam" else "BAŞARISIZ", kayitlik, kim)
     ozet = "bulgu yok" if bos else _temiz(" ".join(metin.split()), 300)
     kisa = f"web sonucu hazır (kayıt: {kayit or 'yazılamadı'})" if web and durum_ == "tamam" and not bos else ozet
-    ek = "".join((f" · onay bekleyen eylem: {len(s['onay_bekleyen'])}" if onay else "",
+    ek = "".join((f" · onay bekleyen eylem: {len(s['onay_bekleyen'])}" if onay else "", engel_ozet,
                   f" · kaçan koşu: {karar['kacan']}" if karar["kacan"] else "", " · kasaya YAZILAMADI" if hata else ""))
     t, yeni = saat(), False
     with _durum_ac(ad, t, yalniz_varsa=True) as st:
@@ -1030,13 +1058,13 @@ def _bitir(vault: Path, ad: str, is_: dict, karar: dict, s: dict, saat, tam: dic
                     _ariza(st, ad, "kota", f"En çok {YENIDEN_AZAMI} kez kendiliğinden yeniden denenecek. {metin}", t)
             else:
                 metin = f"{YENIDEN_AZAMI} yeniden denemede de açılmadı, bu koşudan vazgeçildi. {metin}"
-                yeni = _ariza(st, ad, f"vazgecildi:{durum_}", metin, t)
+                yeni = _ariza(st, ad, f"vazgecildi:{durum_}", metin + engel_not, t)
                 durum_ = "basarisiz"
         elif durum_ == "basarisiz":
-            yeni = _ariza(st, ad, s.get("sinif") or "beklenmeyen", metin, t, bildir=not s.get("bakis"))
+            yeni = _ariza(st, ad, s.get("sinif") or "beklenmeyen", metin + engel_not, t, bildir=not s.get("bakis"))
             if s.get("bakis"):
                 yeni = yeni or web
-                _bakis(st, ad, metin, t, bildir=yeni)
+                _bakis(st, ad, metin + engel_not, t, bildir=yeni)
         elif durum_ == "tamam" or all(str(g).startswith(("betik", "kesildi"))
                                       for g in (st["ariza"] or {}).get("gorulen") or []):
             # Atlanan koşu yalnız betik arızasının düzeldiğini gösterir; model denenmedi.
@@ -1053,16 +1081,16 @@ def _bitir(vault: Path, ad: str, is_: dict, karar: dict, s: dict, saat, tam: dic
             st["kayit_hatasi"] = None
         if onay:
             sonuc = f"\n\nSonuç:\n{_temiz(metin, 2000)}" if metin and not bos else ""
-            tam[_kuyruga(st, t, "onay", f"{ad}: onayınız bekleniyor", onay_kisa)] = _temiz(onay, 1500) + sonuc
+            tam[_kuyruga(st, t, "onay", f"{ad}: onayınız bekleniyor", onay_kisa)] = _temiz(onay, 1500) + sonuc + engel_not
         elif bulgu and not hata and is_.get("bildirim") == "sonuc":
-            uzun = _temiz(metin, 2500) + (f"\n\nKaçan koşu: {karar['kacan']}" if karar["kacan"] else "") + (
+            uzun = _temiz(metin, 2500) + engel_not + (f"\n\nKaçan koşu: {karar['kacan']}" if karar["kacan"] else "") + (
                 f"\n\nYedek model kullanıldı: {kim}" if s.get("yedek") else "")
             tam[_kuyruga(st, t, "sonuc", f"{ad}: sonuç", f"Sonuç hafızada: {kayit}" if web else uzun)] = uzun
     if yeni and not onay:
         ayrinti = s.get("ayrinti")
-        _olay_yaz(vault, ad, is_, saat, [metin + (f"\n\nYarım kalan yanıt (eksik):\n{ayrinti}" if ayrinti else "")], tam)
+        _olay_yaz(vault, ad, is_, saat, [metin + engel_not + (f"\n\nYarım kalan yanıt (eksik):\n{ayrinti}" if ayrinti else "")], tam)
     return {"durum": durum_, "ozet": ozet + ek, "kullanilan": s.get("kullanilan"), "deneme": len(s.get("denemeler") or []),
-            "denemeler": s.get("denemeler") or [], "kayit": kayit}
+            "denemeler": s.get("denemeler") or [], "kayit": kayit, **({"engellenen": engel} if web or engel else {})}
 
 
 def _yanit(ad: str, durum_: str, ozet: str, **ek) -> dict:

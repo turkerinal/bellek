@@ -162,10 +162,10 @@ def cmd_web(args) -> int:
         return _hata('görev metni gerekli: bellek web "<görev>" --site ornek.com')
     if not args.site:
         return _hata("--site gerekli: model yalnız sizin yazdığınız sitelerde gezer, ör. --site ornek.com,belge.ornek.org")
-    if not 1 <= args.sayfa <= 100:
-        return _hata("--sayfa 1-100 arası olmalı")
-    if not 30 <= args.sure <= 3600:
-        return _hata("--sure 30-3600 saniye arası olmalı")
+    if not web_gorev.SAYFA_EN_AZ <= args.sayfa <= web_gorev.SAYFA_EN_COK:
+        return _hata(f"--sayfa {web_gorev.SAYFA_EN_AZ}-{web_gorev.SAYFA_EN_COK} arası olmalı")
+    if not web_gorev.SURE_EN_AZ <= args.sure <= web_gorev.SURE_EN_COK:
+        return _hata(f"--sure {web_gorev.SURE_EN_AZ}-{web_gorev.SURE_EN_COK} saniye arası olmalı")
     ajan = args.ajan or next((a for a in devir.ARACSIZ_HEDEFLER if shutil.which(a)), None)
     if not ajan:
         return _hata("claude ya da opencode kurulu olmalı")
@@ -198,12 +198,16 @@ def cmd_web(args) -> int:
                                  oturum=args.oturum, gorunur=args.goster, finans=args.finans, kasa=root)
     except devir.DevirError as e:
         return _hata(str(e))
+    engel = web_gorev._engellenen_temiz(res.extra.get("engellenen"))
     d = {"ajan": res.to, "ok": res.ok, "result": res.text, "exit_code": res.exit_code, "seconds": round(res.seconds, 1),
-         **res.extra}
+         **res.extra, **({"engellenen": engel} if "engellenen" in res.extra else {})}
     ek = "".join(f"\nyapıldı{' (onaylı)' if e['onayli'] else ''}, sonuç {e['sonuc']}: «{e['oge']}» ({e['sayfa']})"
                  for e in res.extra.get("eylemler", []))
     ek += "".join(f"\nyapılmadı ({e['sinif']}): «{e['oge']}» ({e['url']})"
-                 for e in [*res.extra.get("onay_bekleyen", []), *res.extra.get("onay_reddedilen", [])])
+                  + (f" — {e['bekleme_nedeni']}" if e.get("bekleme_nedeni") else "")
+                  for e in [*res.extra.get("onay_bekleyen", []), *res.extra.get("onay_reddedilen", [])])
+    if engel:
+        ek += f"\nengellenen yan alan adları (gerekirse --site ile ekleyin): {', '.join(engel)}"
     ctx._out(args, d, f"{res.text}{ek}\n\n— web · {res.to} · {'tamam' if res.ok else 'BAŞARISIZ'} · model "
                   f"{res.extra.get('model') or args.model or '?'} · {len(res.extra['sayfalar'])} sayfa · {res.seconds:.0f} sn")
     return 0 if res.ok else (2 if res.exit_code == 2 else 1)

@@ -26,6 +26,7 @@ Her model çağrısı taze oturumdur, bağlam elle kurulur (görev + modelin not
 
 from __future__ import annotations
 
+import errno
 import ipaddress
 import json
 import re
@@ -54,6 +55,11 @@ CAGRI_SN = 150
 KAPANIS_SN = 45           # toplam sürenin sonunda son yanıta ayrılan pay
 TOPLAM_KARAKTER = 700_000
 ONAY_SORU_SINIRI = 5
+ENGELLENEN_AZAMI = 20
+SAYFA_VARSAYILAN, SAYFA_EN_AZ, SAYFA_EN_COK = 20, 1, 100
+SURE_VARSAYILAN, SURE_EN_AZ, SURE_EN_COK = 600, 30, 3600
+OTURUM_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
+ONAY_UZAK_UZUN = "uzaktan sorulamayacak kadar uzun; bilgisayarda çalıştırın"
 YETKILER = ("oku", "form", "tam")
 SINIFLAR = ("gezinme", "form", "geri_alinamaz", "yasak")  # başka her değer `belirsiz` sayılır (onay ister)
 
@@ -146,15 +152,16 @@ def siteleri_coz(siteler) -> list[str]:
         siteler = [siteler]
     out: list[str] = []
     for ham in (p for s in siteler or [] for p in str(s).split(",")):
-        s = ham.strip().lower().rstrip(".")
+        s = ham.strip().lower()
         if not s:
             continue
         s, ayrac, kapi = s.partition(":")
+        s = s.rstrip(".")
         try:
             s = s.encode("idna").decode("ascii")
         except UnicodeError:
             pass
-        kapi_iyi = not ayrac or (kapi.isascii() and kapi.isdigit() and 0 < int(kapi[:6]) < 65536)
+        kapi_iyi = not ayrac or (kapi.isascii() and kapi.isdigit() and len(kapi) <= 5 and 0 < int(kapi) < 65536)
         yerel = s.endswith((".local", ".localhost", ".internal", ".lan", ".home.arpa"))
         if not kapi_iyi or yerel or not _ALAN_RE.match(s):
             raise devir.DevirError(f"geçersiz site: {ham.strip()[:80]!r}; yalnız alan adı yazın, ör. ornek.com "
@@ -280,6 +287,20 @@ def _sayfa_temiz(s) -> str:
     s = "".join(c for c in str(s or "").replace("\r\n", "\n").replace("\r", "\n")
                 if c in "\n\t" or unicodedata.category(c) not in ("Cc", "Cf", "Co", "Cs"))
     return re.sub(r"<{3,}|>{3,}", "‹", s)
+
+
+def _engellenen_temiz(adlar) -> list[str]:
+    """Engellenen yan alan adları güvenilmez veridir: denetim karakterleri temizlenir, sayı sınırlıdır."""
+    if not isinstance(adlar, (list, tuple, set)):
+        return []
+    out: list[str] = []
+    for a in adlar:
+        s = _tek_satir(a, 253)
+        if s and s not in out:
+            out.append(s)
+            if len(out) >= ENGELLENEN_AZAMI:
+                break
+    return out
 
 
 def _kisa_metin(metin: str | None) -> str | None:
@@ -425,14 +446,25 @@ class _Kosu:
         """Bir model çağrısı. Kota/giriş dışındaki hata bir kez yinelenir (işlem yapıldıysa yinelenmez); sonuç yoksa
         `basarisiz_cagri` dolar."""
         from .devir_is import engel_turu
+        bayt = len(istem.encode("utf-8"))
+        if bayt > devir.ARG_BAYT:
+            raise _Coktu(f"istem komut satırı sınırını aşıyor ({bayt} bayt; sınır {devir.ARG_BAYT}); "
+                         "görevi ya da sayfa verisini daraltın")
         for _ in range(1 if self.yan_etki else 2):
             sure = min(CAGRI_SN, self.kalan())
             if sure < 5:
                 return None
             self.cagri += 1
             self.karakter += len(istem)
-            r = devir.run(self.ajan, self.istem, cwd=None, model=self.model, mode="aracsiz", efor=self.efor,
-                          timeout=int(sure), allow_self=True, prompt=istem)
+            try:
+                r = devir.run(self.ajan, self.istem, cwd=None, model=self.model, mode="aracsiz", efor=self.efor,
+                              timeout=int(sure), allow_self=True, prompt=istem)
+            except devir.DevirError as e:
+                raise _Coktu(_tek_satir(e, 300)) from None
+            except OSError as e:
+                if e.errno == errno.E2BIG:
+                    raise _Coktu("istem komut satırı sınırını aşıyor (E2BIG); görevi ya da sayfa verisini daraltın") from None
+                raise
             for k in self.token:
                 self.token[k] += (r.extra.get("tokens") or {}).get(k, 0)
             if isinstance(r.extra.get("total_cost_usd"), (int, float)):
@@ -619,6 +651,8 @@ class _Kosu:
         hemen önce hepsini yeniden karşılaştırır."""
         if self._var(self.reddedilen, eylem):
             raise _Red("kullanıcı bu eylemi onaylamadı; yeniden sorulmaz")
+        if self._var(self.bekleyen, eylem):
+            raise _Red("bu eylem zaten onay bekleyenler listesinde; yeniden sorulmaz")
         if self.onay_soru >= ONAY_SORU_SINIRI:
             raise _Red("bu koşuda sorulabilecek onay sayısı doldu")
         istek = self.t.onay_istegi(eylem["ref"], eylem["metin"])
@@ -629,15 +663,22 @@ class _Kosu:
         except Exception as e:  # noqa: BLE001 — görüntü alınamazsa soru yine gider, metinde "alınamadı" yazar
             self.extra["ekran_hatasi"] = _tek_satir(e)
             ekran = None
+        soru = {**eylem, "ekran": ekran, "alanlar": alanlar, "form": istek.ozet.get("form")}
         t0 = time.monotonic()
         try:
             with self.t.onay_beklemesi():
-                izin = self.onay({**eylem, "ekran": ekran, "alanlar": alanlar, "form": istek.ozet.get("form")}) is True
+                izin = self.onay(soru) is True
         except Exception as e:  # noqa: BLE001 — onay yolu hatası hayır sayılır, sonuçta görünür
             self.extra["onay_hatasi"] = f"{type(e).__name__}: {_tek_satir(e)}"
             izin = False
         self.onay_bekledi += time.monotonic() - t0
         if not izin:
+            bekleme = soru.get("bekleme_nedeni")
+            if bekleme:
+                kayit = {**self._liste_kaydi(eylem), "bekleme_nedeni": _tek_satir(bekleme, 200)}
+                if not self._var(self.bekleyen, eylem):
+                    self.bekleyen.append(kayit)
+                raise _Red(f"eylem yapılmadı ({kayit['bekleme_nedeni']}); listeye yazıldı. Okunabilenle devam et")
             self.reddedilen.append(self._liste_kaydi(eylem))
             raise _Red("kullanıcı onaylamadı ya da yanıt gelmedi; eylem yapılmadı. Okunabilenle devam et")
         # Beklerken sayfa değişmiş olabilir: öğe ya da sınıf onaylananla aynı değilse onay boşa gider.
@@ -826,10 +867,17 @@ class _Kosu:
                                1, "hiç sayfa açılamadı")
         return self._sonuc(True, self._yanit(d), 0)
 
+    def _engellenen(self) -> list[str]:
+        try:
+            ham = getattr(self.t, "engellenen", None)
+        except Exception:  # noqa: BLE001 — sürücü özelliği hata verirse görev sonucu düşmesin
+            return []
+        return _engellenen_temiz(ham)
+
     def _sonuc(self, ok: bool, metin: str, kod: int, neden: str | None = None) -> devir.Sonuc:
         ex = {"mode": "web", "sayfalar": list(dict.fromkeys(self.ziyaret.values())), "onay_bekleyen": self.bekleyen,
-              "onay_reddedilen": self.reddedilen, "eylemler": self.eylemler, "yan_etki": self.yan_etki, "yetki": self.yetki,
-              "adim": self.adim,
+              "onay_reddedilen": self.reddedilen, "eylemler": self.eylemler, "engellenen": self._engellenen(),
+              "yan_etki": self.yan_etki, "yetki": self.yetki, "adim": self.adim,
               "model_cagrisi": self.cagri, "gonderilen_karakter": self.karakter, "tokens": self.token, **self.extra}
         if self.ucret:
             ex["total_cost_usd"] = round(self.ucret, 6)
@@ -857,8 +905,8 @@ def siteleri_denetle(surucu, siteler: list[str], *, finans: bool = False, yetki:
 
 
 def calistir(istem: str, *, ajan: str, model: str | None = None, efor: str | None = None, siteler,
-             sayfa_siniri: int = 20, sure_siniri: int = 600, onay=None, tarayici=None, yetki: str = "oku",
-             oturum: str | None = None, gorunur: bool = False, finans: bool = False, kasa=None,
+             sayfa_siniri: int = SAYFA_VARSAYILAN, sure_siniri: int = SURE_VARSAYILAN, onay=None, tarayici=None,
+             yetki: str = "oku", oturum: str | None = None, gorunur: bool = False, finans: bool = False, kasa=None,
              veri: str | None = None) -> devir.Sonuc:
     """Web görevini koşar. `onay(eylem: dict) -> bool` yalnız `yetki="tam"`da sorulur; None = gözetimsiz: onay isteyen
     eylem yapılmaz, `extra["onay_bekleyen"]`e yazılır. `kasa`: onaylı sürücünün bulunduğu kasa. `veri`: ön betiğin çıktısı; görev değil, sayfa
@@ -881,7 +929,8 @@ def calistir(istem: str, *, ajan: str, model: str | None = None, efor: str | Non
 
     def yok(neden: str, **ek) -> devir.Sonuc:
         return devir.Sonuc(ajan, devir.caller(), False, f"tarayıcı hazır değil: {neden}", None, 2, 0.0,
-                           {"mode": "web", "sayfalar": [], "onay_bekleyen": [], "eylemler": [], "yan_etki": False, "yarim": "tarayıcı yok", **ek})
+                           {"mode": "web", "sayfalar": [], "onay_bekleyen": [], "eylemler": [], "engellenen": [],
+                            "yan_etki": False, "yarim": "tarayıcı yok", **ek})
 
     from .. import web_surucu
     try:
@@ -954,9 +1003,15 @@ def uzak_onay(root, now: str):
         from .. import uzakonay
         from ..commands import context, sync
         try:
-            istek = {"baslik": "bellek — web işlemi", "metin": onay_metni(eylem), "eylem": "web", "duzey": "pin"}
+            metin = onay_metni(eylem)
+            istek = {"baslik": "bellek — web işlemi", "metin": metin, "eylem": "web", "duzey": "pin"}
             if context._interactive_human():
                 return sync._onay_al(root, now, istek) is True
+            # Onay metni kısaltılmaz ve uzak kanal sınırı gevşetilmez: sığmayan işlem yapılmaz, kullanıcıya bildirilir.
+            if len(metin) > uzakonay.METIN_AZAMI:
+                eylem["bekleme_nedeni"] = ONAY_UZAK_UZUN
+                print(f"bellek web: onay alınamadı ({ONAY_UZAK_UZUN})", file=sys.stderr)
+                return False
             # Sohbet kodu komutu yeniden çalıştırmayı ister, web koşusu ise yinelenemez: yalnız uzak kanaldan sorulur.
             return uzakonay.sor(istek["baslik"], istek["metin"], {"tur": "onay", "eylem": "web", "duzey": "pin"},
                                 timeout=uzakonay.omur(), root=root) is True

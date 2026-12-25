@@ -42,8 +42,10 @@ Bir ajan istemini zamanında (Linux `systemd --user`, Windows Görev Zamanlayıc
 - **Ne zaman:** `--saat` her gün; `--gun` ile seçilen günlerde, `--tarih` ile bir kez. `--her N`, gece yarısından
   sayarak N dakikada bir (15-1440). `ekle` var olan bir adla çağrılırsa bütün tanımı değiştirir.
 - **Onay:** `--yaz`, `--web` ve `--on-betik` işini ajan oturumu eklerken, değiştirirken ve sürdürürken onayınız gerekir.
-  Oturumlu ya da `form`/`tam` yetkili `--web` işinde otonom mod sizin yerinize yanıt vermez. Böyle bir iş
-  yalnız onayladığınız hâliyle çalışır: kayıtlı tanımı elle değiştirildiyse durur ve `zamanla surdur AD` ister.
+  Oturumlu ya da `form`/`tam` yetkili `--web` işinde otonom mod sizin yerinize yanıt vermez. Onay gerektiren her iş
+  (`--yaz`, `--on-betik` ve bütün `--web` işleri) yalnız onayladığınız hâliyle çalışır: kayıtlı tanımı elle
+  değiştirildiyse, salt okunur bir iş onaysız genişletildiyse ya da henüz onay izi yoksa durur ve `zamanla surdur AD`
+  ister. `ekle` sırasında onay izi yazılamazsa zamanlayıcı kurulu kalmaz.
 - **Yedek:** ajanın kotası dolduysa, girişi düştüyse ya da hata veriyorsa `--zincir`deki modeller sırayla denenir. Bir şeyi
   değiştirmiş olabilecek iş başka modelle yinelenmez; size bildirilir.
 - **Kaçan koşu:** bilgisayar kapalıysa ortak nöbet (`zamanla yokla`, zamanlayıcı çağırır) işi bir kez çalıştırır, kaçan her
@@ -54,7 +56,11 @@ Bir ajan istemini zamanında (Linux `systemd --user`, Windows Görev Zamanlayıc
 - **Ön betik:** `--on-betik` önce bir komut çalıştırır (kabuksuz). Çıkış 0 çıktısını modele veri olarak verir, 75 "iş yok"
   demektir ve model açılmaz, diğerleri hatadır. Betik dosyası sonradan değişirse yeniden onay istenmez.
   `--web` işinde bu çıktı izin vermez: yalnız orada geçen e-posta ya da dış adres sayfaya yazılmaz.
-- Eski sürümle eklenen işler olduğu gibi çalışır; yeni zamanlayıcı ayarları için bir kez `zamanla surdur AD` çalıştırın.
+- Eski sürümle eklenen salt okunur (`--on-betik`siz) işler olduğu gibi çalışır; onay izi olmayan eski `--yaz`,
+  `--on-betik` veya `--web` işleri durur ve bir kez `zamanla surdur AD` ile onay ister (aynı komut zamanlayıcıyı da
+  yeniler).
+- `--web` seçenek kuralları (`--site`, `--sayfa` 1-100, `--sure` 30-3600 ve `_` içeren `--oturum` adları) `bellek web`
+  ile ortaktır.
 - `BELLEK_GECE_ZAMANLAYICI=0` bellek'in bütün zamanlayıcıları yazmasını kapatır, bunlar dahil.
 
 ## Web görevleri (`bellek web`)
@@ -82,16 +88,21 @@ Tarayıcı kısmı isteğe bağlı bir ek pakettir. O olmadan bellek'in geri kal
 | `form` | evet | evet | listelenir, yapılmaz |
 | `tam` | evet | evet | her seferinde, yalnız o adım için size sorar |
 
-Formu kendiliğinden gönderen seçim kutusu ya da alan, belirsiz düğme sayılır. Soruda formun gideceği yer, dolu alanlar ve
-işaretli kutular görünür.
+Formu kendiliğinden gönderen seçim kutusu ya da alan, belirsiz düğme sayılır. Sıradan düğmelerde ("Devam", "İleri",
+"Uygula") risk araması form dışındaki yakın bağlamı (`h2`/`h3`, üst kapsayıcı metni) ve üst öğelerdeki `onclick`
+özniteliklerini de denetler; betikle eklenen `addEventListener` dinleyicileri HTML'den görülemez. Onay sorusunda formun
+gideceği yer, dolu alanlar ve işaretli kutular görünür; metin kısaltılmaz ve uzak kanala (Telegram) sığmayacak kadar
+uzunsa işlem yapılmaz, nedeniyle birlikte bekleyenler listesine yazılır (bilgisayarda çalıştırabilirsiniz).
 
 - **Sürücü yalnız onayladığınız hâliyle çalışır.** bellek onu kasada korunan bir klasöre kopyalar ve her başlangıçta
   denetler. Paket kendiliğinden ya da sizin isteğinizle güncellenirse, yenisini `web surucu ac` ile onaylayana kadar eski
-  sürücü çalışır. `./bellek web surucu kapat` kapatır. Saklanan oturumları önce silin; yoksa dururlar.
-- **Hiçbir yetkide yapılmaz:** parola, doğrulama kodu ya da kart bilgisi yazma, dosya yükleme, `--site` listesinin dışına
-  çıkma.
+  sürücü çalışır (yeni sürücü doğrulamadan geçemezse eski dosyalar ve kayıt aynen korunur). `./bellek web surucu kapat`
+  kapatır. Saklanan oturumları önce silin; yoksa dururlar.
+- **Hiçbir yetkide yapılmaz:** parola, doğrulama kodu ya da kart bilgisi yazma (`contenteditable` alanlar dahil), dosya
+  yükleme, `--site` listesinin dışına çıkma.
 - **Sayfa eksik görünüyorsa ya da giriş tamamlanmıyorsa** site büyük olasılıkla başka bir alan adı da kullanıyordur
-  (görseller, ortak giriş). Onu `--site`a ekleyin; `oturum ac` engellenen adları yazar.
+  (görseller, ortak giriş). Onu `--site`a ekleyin; `oturum ac`, `bellek web` ve zamanlanmış web görev raporları
+  engellenen yan alan adlarını listeler.
 - **Henüz yapılamaz:** sitenin kendi "emin misiniz?" kutusunu açtığı adımlar ve gömülü çerçevelerin içi.
 - **Canlı izleme:** `--goster` çalışırken tarayıcı penceresini gösterir.
 - **Oturumlar** bu bilgisayarda `~/.local/share/bellek/tarayici/` altında, kendi tarayıcınızdan ve kasadan ayrı durur.

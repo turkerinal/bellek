@@ -179,12 +179,31 @@ class Kayit(Ortam):
             self.assertEqual(self.cli(op, "../kacak" if op == "sil" else "yok")[0], 2)
 
     def test_site_yalniz_alan_adi(self):
-        self.assertEqual(zamanla.site_coz("Ornek.com, www.ornek.org,ornek.com"), ["ornek.com", "www.ornek.org"])
+        from bellek.hosts import web_gorev
+        self.assertEqual(zamanla.site_coz("Ornek.com., www.ornek.org:8443,ornek.com"), ["ornek.com", "www.ornek.org:8443"])
+        self.assertEqual(zamanla.site_coz("Ornek.com.:8443"), web_gorev.siteleri_coz("Ornek.com.:8443"))
         self.assertTrue(zamanla.site_coz("çiçek.com")[0].startswith("xn--"))
-        for s in ("https://ornek.com", "ornek.com/a", "ornek.com:80", "127.0.0.1", "::1", "localhost", "yazici.local",
-                  "*.ornek.com", "*", "ornek", "a@ornek.com", "-a.com"):
+        for s in ("https://ornek.com", "ornek.com/a", "ornek.com:0", "ornek.com:99999", "ornek.com:x",
+                  "127.0.0.1", "::1", "localhost", "yazici.local", "*.ornek.com", "*", "ornek", "a@ornek.com", "-a.com"):
             with self.subTest(s), self.assertRaises(zamanla.ZamanlaError):
                 zamanla.site_coz(s)
+
+    def test_web_oturum_alt_cizgi_ve_tek_kaynak_sinirlar(self):
+        from bellek.hosts import web_gorev
+        self.assertEqual((zamanla.SAYFA, zamanla.SAYFA_EN_AZ, zamanla.SAYFA_EN_COK),
+                         (web_gorev.SAYFA_VARSAYILAN, web_gorev.SAYFA_EN_AZ, web_gorev.SAYFA_EN_COK))
+        self.assertEqual((zamanla.SURE, zamanla.SURE_EN_AZ, zamanla.SURE_EN_COK),
+                         (web_gorev.SURE_VARSAYILAN, web_gorev.SURE_EN_AZ, web_gorev.SURE_EN_COK))
+        self.onay.return_value = True
+        rc, _, err = self.cli("ekle", "altcizgi", *TEMEL, "--her", "60", "--web", "--site", "ornek.com:8443",
+                              "--oturum", "is_hesabi_1", "--sayfa", "100", "--sure", "30")
+        self.assertEqual(rc, 0, err)
+        w = zamanla.yukle()["altcizgi"]["web"]
+        self.assertEqual((w["oturum"], w["siteler"], w["sayfa"], w["sure_sn"]),
+                         ("is_hesabi_1", ["ornek.com:8443"], 100, 30))
+        for kotu in (("--sayfa", "101"), ("--sayfa", "0"), ("--sure", "29"), ("--sure", "3601"), ("--oturum", "_basta")):
+            with self.subTest(kotu):
+                self.assertEqual(self.cli("ekle", "k", *TEMEL, "--her", "60", "--web", "--site", "ornek.com", *kotu)[0], 2)
 
     def test_web_isi_surucu_ve_site_kuralina_bagli(self):
         a = ("ekle", "a", *TEMEL, "--saat", "08:00", "--web", "--site")
@@ -298,6 +317,52 @@ class Izin(Ortam):
         with mock.patch.object(cli.context, "_interactive_human", return_value=True):
             self.assertEqual(self.cli(*w, "--oturum", "o")[0], 0)
         self.assertTrue(izinli(), "kullanıcının kendi terminali de onaydır")
+
+    def test_onay_izi_butun_onayli_isleri_kapsar_ve_pin_ayni_kalir(self):
+        for ad, ek, pin in (("w-yaz", ("--yaz",), False), ("w-betik", ("--on-betik", sys.executable), False),
+                            ("w-web", ("--web", "--site", "ornek.com"), False),
+                            ("w-form", ("--web", "--site", "ornek.com", "--yetki", "form"), True)):
+            with self.subTest(ad):
+                self.onayli("ekle", ad, *TEMEL, "--her", "60", *ek)
+                istek = self.onay.call_args.args[2]
+                self.assertEqual(istek.get("duzey") == "pin", pin)
+                is_ = zamanla.is_oku(ad)
+                self.assertEqual(zamanla.pin_gerekir(is_), pin)
+                self.assertTrue(zamanla.izin_var(self.root, ad, is_))
+        # Eski kayıt (gorevler.json'da izi yok): izin_var False, listede arıza görünür; surdur onay ister ve izi yazar.
+        (self.root / zamanla.IZIN_REL).unlink()
+        for ad in ("w-yaz", "w-betik", "w-web"):
+            self.assertFalse(zamanla.izin_var(self.root, ad, zamanla.is_oku(ad)))
+        self.assertIn("onay kaydı yok", self.cli("liste")[1])
+        self.onayli("surdur", "w-yaz", cevap=False)
+        self.assertFalse(zamanla.izin_var(self.root, "w-yaz", zamanla.is_oku("w-yaz")))
+        self.onayli("surdur", "w-yaz", cevap=True)
+        self.assertTrue(zamanla.izin_var(self.root, "w-yaz", zamanla.is_oku("w-yaz")))
+        # Salt okunura indirilen işin eski izi silinir.
+        self.ekle("w-yaz")
+        self.assertFalse(zamanla.izin_var(self.root, "w-yaz", {**zamanla.is_oku("w-yaz"), "mod": "yaz"}))
+
+    def test_iz_yazilamazsa_zamanlayici_kurulu_kalmaz(self):
+        self.onay.return_value = True
+        with mock.patch.object(zamanla, "izin_yaz", side_effect=zamanla.ZamanlaError("sembolik bağ; onay kaydedilmedi")):
+            rc, _, err = self.cli("ekle", "yeni", *TEMEL, "--her", "60", "--yaz")
+        self.assertEqual(rc, 2)
+        self.assertIn("iş kurulmadı", err)
+        self.assertEqual((zamanla.yukle(), self.etkin), ({}, set()))
+        # Var olan işin güncellemesinde iz yazılamazsa eski tanım ve zamanlayıcı korunur.
+        self.ekle("mevcut")
+        onceki = zamanla.yukle()
+        with mock.patch.object(zamanla, "izin_yaz", side_effect=OSError("salt okunur")):
+            rc, _, err = self.cli("ekle", "mevcut", *TEMEL, "--her", "60", "--yaz")
+        self.assertEqual(rc, 2)
+        self.assertIn("önceki tanım geçerli", err)
+        self.assertEqual(zamanla.yukle(), onceki)
+        self.assertEqual(self.etkin, {"bellek-zamanla-mevcut.timer", "bellek-zamanla-nobet.timer"})
+        # İz yazılıp zamanlayıcı kurulumu düşerse onay izi de geri alınır.
+        self.boz = lambda argv: "enable" in argv and "bellek-zamanla-geri" in argv[-1]
+        rc, _, _ = self.cli("ekle", "geri", *TEMEL, "--her", "60", "--yaz")
+        self.assertEqual(rc, 2)
+        self.assertNotIn("geri", zamanla._izinler(self.root))
 
     def test_genisleyen_degisiklik_acikca_sorulur(self):
         w = ("ekle", "a", *TEMEL, "--her", "60", "--web", "--site")
@@ -465,7 +530,8 @@ class SystemdBirimi(Ortam):
                            capture_output=True, text=True, encoding="utf-8",
                            env={**os.environ, "LC_ALL": "C", "XDG_RUNTIME_DIR": str(self.tmp)})
         self.assertNotIn(str(d), r.stderr)
-        self.assertNotIn("bellek-zamanla", r.stderr)
+        for y in yollar:  # geçici klasörün adı da "bellek-zamanla" içerir; başka birimlerin uyarısı bizi ilgilendirmez
+            self.assertNotIn(y.name, r.stderr)
 
 
 class Metinler(Ortam):

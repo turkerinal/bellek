@@ -386,8 +386,8 @@ def _delegation(p) -> None:
                    "çıktısı modele veri olarak gider, 75 = iş yok, model açılmaz, diğeri = başarısız")
     s.add_argument("--web", action="store_true", help="tarayıcıyla web görevi (--site gerekli; onay ister)")
     s.add_argument("--site", metavar="ALAN,…", help="--web: gidilebilecek alan adları")
-    s.add_argument("--sayfa", type=int, metavar="N", help="--web: en çok sayfa (varsayılan 20)")
-    s.add_argument("--sure", type=int, metavar="SN", help="--web: en çok süre, saniye (varsayılan 600)")
+    s.add_argument("--sayfa", type=int, metavar="N", help="--web: en çok sayfa (1-100, varsayılan 20)")
+    s.add_argument("--sure", type=int, metavar="SN", help="--web: en çok süre, saniye (30-3600, varsayılan 600)")
     s.add_argument("--yetki", choices=("oku", "form", "tam"),
                    help="--web: oku (varsayılan) | form (form doldurur, sıradan düğmeye basar) | tam (geri alınamaz adımı "
                         "her seferinde size sorar)")

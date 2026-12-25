@@ -58,7 +58,6 @@ def cmd_zamanla(args) -> int:
                 print("bellek zamanla: onaylanmadı; hiçbir şey değişmedi", file=sys.stderr)
                 return 1
         r = zamanla.surdur(args.ad, is_, now) if surdur else zamanla.kur(args.ad, is_, now)
-        zamanla.izin_yaz(Path(is_["vault"]), args.ad, is_)  # koşu, onaylanan kaydın değişmediğini buradan bilir
     except zamanla.ZamanlaError as e:
         print(f"bellek zamanla: {e}", file=sys.stderr)
         return 2

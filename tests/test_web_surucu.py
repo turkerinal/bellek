@@ -197,6 +197,29 @@ class SurucuTest(unittest.TestCase):
         with self.assertRaisesRegex(web_surucu.SurucuYok, "kurulu paket yok"):
             web_surucu.aday(self.root)
 
+    def test_bozuk_yeni_surucu_eskiyi_silmez(self):
+        self.assertEqual(self.web("surucu", "ac"), 0)
+        eski_kayit = web_surucu.kayit(self.root)
+        eski_dosyalar = {p.name: p.read_bytes() for p in (self.root / web_surucu.DIZIN_REL).iterdir()}
+        for bozuk in ("1/0\n", "def bozuk(:\n", SURUCU.replace("def oku(self)", "def oku(self, x)")):
+            with self.subTest(bozuk=bozuk[:20]):
+                self.yaz(bozuk)
+                self.assertEqual(self.web("surucu", "ac"), 1)
+                self.assertEqual(web_surucu.kayit(self.root), eski_kayit)
+                self.assertEqual({p.name: p.read_bytes() for p in (self.root / web_surucu.DIZIN_REL).iterdir()}, eski_dosyalar)
+                # Önbellek temizlenip diskten yeniden yüklendiğinde eski sürücü aynen çalışır.
+                for ad in [k for k in list(os.sys.modules) if k.startswith(web_surucu.PAKET)]:
+                    del os.sys.modules[ad]
+                self.assertEqual(web_surucu.yukle(self.root).SURUM, "bir")
+        # Kayıt yazımı (swap aşaması) başarısız olursa da eski dosyalar ve kayıt geri gelir.
+        self.yaz(SURUCU.replace('"bir"', '"iki"'))
+        a = web_surucu.aday(self.root)
+        with mock.patch.object(extra, "_yaz", side_effect=OSError("disk dolu")), self.assertRaises(OSError):
+            web_surucu.etkinlestir(self.root, a, NOW)
+        self.assertEqual(web_surucu.kayit(self.root), eski_kayit)
+        self.assertEqual({p.name: p.read_bytes() for p in (self.root / web_surucu.DIZIN_REL).iterdir()}, eski_dosyalar)
+        self.assertEqual(web_surucu.yukle(self.root).SURUM, "bir")
+
     def test_durum_ve_surucusuz_motor(self):
         self.assertEqual(self.web("--durum", "--json"), 1)
         d = json.loads(self.out.getvalue())

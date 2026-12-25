@@ -297,6 +297,29 @@ class DonguTest(Temel):
         self.assertIn("PART 1 of 2", self.istemler[0])
         self.assertIn("SONKISIM", self.istemler[1])
 
+    def test_engellenen_alanlar_extra_ve_temizlik(self):
+        t = SahteTarayici()
+        t.engellenen = ["cdn.ornek.net\nSahte\x1b[31m\u202e", "api.ornek.org", "api.ornek.org",
+                        *[f"yan{i}.ornek.net" for i in range(30)]]
+        r = self.kos([BITTI], t=t)
+        self.assertTrue(r.ok)
+        self.assertEqual(len(r.extra["engellenen"]), web_gorev.ENGELLENEN_AZAMI)
+        self.assertEqual(r.extra["engellenen"][0], "cdn.ornek.net Sahte [31m")
+        self.assertFalse(any(ord(c) < 32 or c == "\u202e" for x in r.extra["engellenen"] for c in x))
+
+    def test_argv_sinirini_asan_istem_ham_istisna_cikarmaz(self):
+        import errno
+        ogeler = [oge(f"e{i}", ad="ş" * 110, hedef=f"/{i}/" + "a" * 450) for i in range(80)]
+        t = SahteTarayici({KOK: Sayfa(KOK, "Büyük", "ş" * web_gorev.PARCA_KARAKTER, ogeler)})
+        r = self.kos([BITTI], istem="ğ" * web_gorev.GOREV_AZAMI, veri="ü" * web_gorev.VERI_AZAMI, t=t)
+        self.assertFalse(r.ok)
+        self.assertIn("komut satırı sınır", r.text)
+        self.assertEqual(self.istemler, [])
+        with mock.patch.object(devir, "run", side_effect=OSError(errno.E2BIG, "Argument list too long")):
+            r2 = web_gorev.calistir("Fiyat ne?", ajan="claude", siteler=[SITE], tarayici=SahteTarayici())
+        self.assertFalse(r2.ok)
+        self.assertIn("komut satırı sınır", r2.text)
+
 
 class ProtokolTest(Temel):
     def test_bozuk_yanitlar(self):
@@ -639,6 +662,32 @@ class IslemTest(Temel):
         self.assertEqual(r.extra["eylemler"][0]["sonuc"], "belirsiz")
         self.assertTrue(r.extra["yan_etki"])
 
+    def test_uzun_onay_metni_kisaltilmaz_uzaktan_sorulmaz_listelenir(self):
+        from bellek import uzakonay
+        t = form_tarayici()
+        t.alanlar = [{"ad": f"Alan {i}", "deger": f"DEGER-{i}-" + "x" * 1200} for i in range(15)]
+        onay = web_gorev.uzak_onay(Path("/yok"), "2026-12-25T00:00:00Z")
+        with mock.patch("bellek.commands.context._interactive_human", return_value=False), \
+                contextlib.redirect_stderr(io.StringIO()):
+            r = self.kos([j("islem", ref="b2"), j("islem", ref="b2"), BITTI], yetki="tam", onay=onay, t=t)
+        self.assertTrue(r.ok)
+        self.assertEqual(self.islemler(), [])
+        self.assertFalse(r.extra["yan_etki"])
+        self.assertEqual(r.extra["onay_reddedilen"], [])
+        self.assertEqual(len(r.extra["onay_bekleyen"]), 1)
+        self.assertEqual(r.extra["onay_bekleyen"][0]["bekleme_nedeni"],
+                         "uzaktan sorulamayacak kadar uzun; bilgisayarda çalıştırın")
+        self.uzak_sor.assert_not_called()
+        # Bilgisayarda (etkileşimli terminalde) metin kısaltılmadan sorulur.
+        self.assertEqual(uzakonay.METIN_AZAMI, 14000)
+        self.onay_al.side_effect = [True]
+        with mock.patch("bellek.commands.context._interactive_human", return_value=True):
+            r2 = self.kos([j("islem", ref="b2"), BITTI], yetki="tam", onay=onay, t=t)
+        self.assertEqual(len(self.islemler()), 1)
+        tam_metin = self.onay_al.call_args.args[2]["metin"]
+        self.assertGreater(len(tam_metin), uzakonay.METIN_AZAMI)
+        self.assertIn("DEGER-14-", tam_metin)
+
 
 class UzakOnayTest(unittest.TestCase):
     EYLEM = {"url": FORM, "sayfa": "S", "ref": "b4", "rol": "button", "oge": "Gönder", "etiket": "Gönder", "hedef": None,
@@ -798,6 +847,21 @@ class KomutTest(unittest.TestCase):
             self.assertEqual(self.kos(*a, "--site", SITE), 0)
             self.assertEqual(self.kosu["istem"], " ".join(a))
         self.surucu.oturum_ac.assert_not_called()
+
+    def test_engellenen_ve_uzun_onay_nedeni_ciktida_gorunur(self):
+        sonuc = devir.Sonuc("claude", "terminal", True, "yanıt", None, 0, 1.0, {
+            "sayfalar": [KOK],
+            "engellenen": ["cdn.ornek.net\n\x1b[31m", "api.ornek.org"],
+            "onay_bekleyen": [{"sinif": "geri_alinamaz", "oge": "Satın al", "url": KOK,
+                               "bekleme_nedeni": "uzaktan sorulamayacak kadar uzun; bilgisayarda çalıştırın"}]})
+        with mock.patch.object(web_gorev, "calistir", return_value=sonuc):
+            self.assertEqual(self.kos("fiyat", "--site", SITE), 0)
+            metin = self.out.getvalue()
+            self.assertIn("engellenen yan alan adları", metin)
+            self.assertIn("cdn.ornek.net [31m, api.ornek.org", metin)
+            self.assertIn("uzaktan sorulamayacak kadar uzun; bilgisayarda çalıştırın", metin)
+            self.assertEqual(self.kos("fiyat", "--site", SITE, "--json"), 0)
+            self.assertEqual(json.loads(self.out.getvalue())["engellenen"], ["cdn.ornek.net [31m", "api.ornek.org"])
 
 
 SAHTE = r'''import json, os, sys

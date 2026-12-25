@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import inspect
 import json
+import os
 import re
 import sys
 import types
@@ -143,25 +144,96 @@ def kayit(root: Path) -> dict | None:
     return d
 
 
+def _dizin_oku(d: Path, k: dict) -> dict[str, bytes]:
+    try:
+        icerik = list(d.iterdir())
+        if any(p.is_symlink() or not p.is_file() for p in icerik):
+            raise SurucuYok("etkin sürücüde beklenmeyen dosya var; `./bellek web surucu ac` ile yeniden onaylayın")
+        veri = {p.name: p.read_bytes() for p in icerik}
+    except OSError as e:
+        raise SurucuYok(f"etkin sürücü okunamadı: {type(e).__name__}; `./bellek web surucu ac` ile yeniden etkinleştirin") from None
+    if ozet(veri) != k["ozet"]:
+        raise SurucuYok("etkin sürücünün dosyaları onayladığınız hâlinden farklı; çalıştırılmadı. `./bellek web surucu ac` ile "
+                        "yeniden onaylayın")
+    return veri
+
+
+def _calistir_moduller(kok: Path, ad: str, k: dict, veri: dict[str, bytes]):
+    paket = types.ModuleType(ad)
+    paket.__path__ = []  # alt modüller diskten aranmaz: yalnız aşağıda, özeti doğrulanmış baytlardan kurulur
+    sys.modules[ad] = paket
+    try:
+        for x in k["sira"]:
+            alt = types.ModuleType(f"{ad}.{x[:-3]}")
+            alt.__file__, alt.__package__ = str(kok / x), ad
+            alt.__kaynak__ = veri[x]  # ayrı süreç açan sürücü diski yeniden okumaz, bu baytları verir
+            sys.modules[alt.__name__] = alt
+            exec(compile(veri[x], alt.__file__, "exec", dont_inherit=True), alt.__dict__)  # noqa: S102 — onaylı, özeti tutan kod
+            setattr(paket, x[:-3], alt)
+        m = sys.modules[f"{ad}.{k['modul']}"]
+        _denetle(m)
+        return m
+    except Exception as e:  # noqa: BLE001 — sürücü yabancı koddur; ne verirse versin web görevi açık nedenle kapalı kalır
+        for x in [x for x in sys.modules if x == ad or x.startswith(ad + ".")]:
+            del sys.modules[x]
+        if isinstance(e, SurucuYok):
+            raise
+        raise SurucuYok(f"sürücü yüklenemedi: {type(e).__name__}: {str(e)[:200]}") from e
+
+
 def etkinlestir(root: Path, a: dict, now: str) -> dict:
-    """`aday` çıktısını korunan yere yazar. ONAY ÇAĞIRANINDIR. Eski sürücü ancak yenisi tam yazılınca bırakılır."""
+    """`aday` çıktısını korunan yere yazar. ONAY ÇAĞIRANINDIR. Yeni sürücü yüklenip doğrulanmadan eski sürücü
+    bırakılmaz; hata olursa eski dosyalar ve kayıt aynen kalır."""
     root = Path(root)
-    hedef, yeni = root / DIZIN_REL, root / (DIZIN_REL + ".yeni")
+    hedef, yeni, eski = root / DIZIN_REL, root / (DIZIN_REL + ".yeni"), root / (DIZIN_REL + ".eski")
+    kayit_yolu = root / KAYIT_REL
     _bagsiz(root)
-    kapat(root)
-    _io.rmtree(yeni, ignore_errors=True)
-    yeni.mkdir(parents=True)
-    for ad, veri in a["dosyalar"].items():
-        (yeni / ad).write_bytes(veri)
-    yeni.rename(hedef)
+    for p in (yeni, eski, kayit_yolu):
+        if p.is_symlink():
+            raise SurucuYok(f"{p} sembolik bağ; bağı kaldırıp `./bellek web surucu ac` ile yeniden etkinleştirin")
     k = {"ad": a["ad"], "surum": a["surum"], "kaynak": a["kaynak"], "modul": a["modul"], "sira": list(a["dosyalar"]),
          "ozet": a["ozet"], "onaylandi": now}
-    extra._yaz(root / KAYIT_REL, k)
+    _io.rmtree(yeni, ignore_errors=True)
+    yeni.mkdir(parents=True)
     try:
-        yukle(root)
-    except SurucuYok:
-        kapat(root)
+        for ad, veri in a["dosyalar"].items():
+            (yeni / ad).write_bytes(veri)
+        veri = _dizin_oku(yeni, k)
+        sinama = f"{PAKET}_sinama_{k['ozet'][:16]}"
+        try:
+            _calistir_moduller(yeni.resolve(), sinama, k, veri)
+        finally:
+            for x in [x for x in sys.modules if x == sinama or x.startswith(sinama + ".")]:
+                del sys.modules[x]
+    except BaseException:
+        _io.rmtree(yeni, ignore_errors=True)
         raise
+    _io.rmtree(eski, ignore_errors=True)
+    eski_kayit = kayit_yolu.read_bytes() if kayit_yolu.is_file() else None
+    eski_tasindi = False
+    try:
+        if hedef.exists():
+            hedef.rename(eski)
+            eski_tasindi = True
+        yeni.rename(hedef)
+        extra._yaz(kayit_yolu, k)
+        yukle(root)
+    except BaseException:
+        _io.rmtree(hedef, ignore_errors=True)
+        _io.rmtree(yeni, ignore_errors=True)
+        if eski_tasindi and eski.exists():
+            eski.rename(hedef)
+        if eski_kayit is not None:
+            gecici = kayit_yolu.with_name(f".{kayit_yolu.name}.{os.getpid()}.geri.tmp")
+            try:
+                gecici.write_bytes(eski_kayit)
+                os.replace(gecici, kayit_yolu)
+            finally:
+                gecici.unlink(missing_ok=True)
+        else:
+            kayit_yolu.unlink(missing_ok=True)
+        raise
+    _io.rmtree(eski, ignore_errors=True)
     return k
 
 
@@ -177,19 +249,8 @@ def kapat(root: Path) -> bool:
 
 
 def _dogrulanmis(root: Path, k: dict) -> dict[str, bytes]:
-    d = Path(root) / DIZIN_REL
     _bagsiz(root)
-    try:
-        icerik = list(d.iterdir())
-        if any(p.is_symlink() or not p.is_file() for p in icerik):
-            raise SurucuYok("etkin sürücüde beklenmeyen dosya var; `./bellek web surucu ac` ile yeniden onaylayın")
-        veri = {p.name: p.read_bytes() for p in icerik}
-    except OSError as e:
-        raise SurucuYok(f"etkin sürücü okunamadı: {type(e).__name__}; `./bellek web surucu ac` ile yeniden etkinleştirin") from None
-    if ozet(veri) != k["ozet"]:
-        raise SurucuYok("etkin sürücünün dosyaları onayladığınız hâlinden farklı; çalıştırılmadı. `./bellek web surucu ac` ile "
-                        "yeniden onaylayın")
-    return veri
+    return _dizin_oku(Path(root) / DIZIN_REL, k)
 
 
 def _denetle(m) -> None:
@@ -214,26 +275,7 @@ def yukle(root: Path):
     tam = f"{ad}.{k['modul']}"
     if tam in sys.modules:
         return sys.modules[tam]
-    paket = types.ModuleType(ad)
-    paket.__path__ = []  # alt modüller diskten aranmaz: yalnız aşağıda, özeti doğrulanmış baytlardan kurulur
-    sys.modules[ad] = paket
-    try:
-        for x in k["sira"]:
-            alt = types.ModuleType(f"{ad}.{x[:-3]}")
-            alt.__file__, alt.__package__ = str(Path(root).resolve() / DIZIN_REL / x), ad
-            alt.__kaynak__ = veri[x]  # ayrı süreç açan sürücü diski yeniden okumaz, bu baytları verir
-            sys.modules[alt.__name__] = alt
-            exec(compile(veri[x], alt.__file__, "exec", dont_inherit=True), alt.__dict__)  # noqa: S102 — onaylı, özeti tutan kod
-            setattr(paket, x[:-3], alt)
-        m = sys.modules[tam]
-        _denetle(m)
-    except Exception as e:  # noqa: BLE001 — sürücü yabancı koddur; ne verirse versin web görevi açık nedenle kapalı kalır
-        for x in [x for x in sys.modules if x == ad or x.startswith(ad + ".")]:
-            del sys.modules[x]
-        if isinstance(e, SurucuYok):
-            raise
-        raise SurucuYok(f"sürücü yüklenemedi: {type(e).__name__}: {str(e)[:200]}") from e
-    return m
+    return _calistir_moduller(Path(root).resolve() / DIZIN_REL, ad, k, veri)
 
 
 def durum(root: Path) -> dict:

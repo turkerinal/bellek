@@ -41,8 +41,10 @@ vault. OpenChamber does not need to be open. Read-only unless you widen it. The 
   counted from midnight. `ekle` with an existing name replaces the whole definition.
 - **Approval:** `--yaz`, `--web` and `--on-betik` jobs need your approval when an agent session adds, changes or resumes
   them. For `--web` with a session or with `form`/`tam`, autonomous mode does not answer for you.
-  Such a job runs only as you approved it: if its saved definition was edited by hand, it stops and asks you to run
-  `zamanla surdur NAME`.
+  Every job that needs approval (`--yaz`, `--on-betik`, and every `--web` job) runs only as you approved it: if its
+  saved definition was edited by hand, an `oku` job was widened without approval, or no approval record exists yet, it
+  stops and asks you to run `zamanla surdur NAME`. If the approval record cannot be written during `ekle`, no timer is
+  left installed.
 - **Fallback:** if the agent is out of quota, signed out or failing, `--zincir` models are tried in order. A job that may
   already have changed something is never repeated with another model; it is reported instead.
 - **Missed runs:** if the computer was off, the shared watch (`zamanla yokla`, called by the timer) runs the job once,
@@ -55,7 +57,10 @@ vault. OpenChamber does not need to be open. Read-only unless you widen it. The 
   means "nothing to do" and no model is called, anything else is a failure. Changing the script file later does not ask
   for approval again. In a `--web` job the output cannot give permission: an e-mail or outside address that appears only
   there is not typed into a page.
-- Jobs added by an older version run as before; run `zamanla surdur NAME` once to get the new timer settings.
+- Read-only jobs without `--on-betik` added by an older version run as before; older `--yaz`, `--on-betik` or `--web`
+  jobs without an approval record stop until approved once with `zamanla surdur NAME` (which also updates the timer).
+- `--web` option rules (`--site`, `--sayfa` 1-100, `--sure` 30-3600, and `--oturum` names including `_`) are shared with
+  `bellek web`.
 - `BELLEK_GECE_ZAMANLAYICI=0` stops bellek from writing any timer, including these.
 
 ## Web tasks (`bellek web`)
@@ -83,15 +88,20 @@ The browser part is an optional package. Without it, the rest of bellek and all 
 | `form` | yes | yes | listed, not done |
 | `tam` | yes | yes | asks you every time, for that single step |
 
-A choice box or field that submits its form by itself counts as an unclear button. The question shows where the form goes,
-the filled fields and the ticked boxes.
+A choice box or field that submits its form by itself counts as an unclear button. For ordinary buttons ("Continue",
+"Next", "Apply"), risk detection also inspects nearby context outside the form (`h2`/`h3`, enclosing container text) and
+ancestor `onclick` attributes; JavaScript `addEventListener` handlers cannot be seen from HTML. The approval question
+shows where the form goes, the filled fields and the ticked boxes; it is never shortened, and if it does not fit the
+remote channel (Telegram), the step is not performed and is listed as pending so you can run it at the computer.
 
 - **The driver runs only as you approved it.** bellek copies it to a protected folder in the vault and checks it at every
   start. If the package is updated, automatically or by you, the old driver keeps running until you approve the new one with
-  `web surucu ac`. `./bellek web surucu kapat` turns it off. Delete saved sessions first; they stay otherwise.
-- **Never, at any level:** typing passwords, one-time codes or card details, uploading files, leaving the `--site` list.
+  `web surucu ac` (if enabling the new driver fails verification, the old driver stays intact). `./bellek web surucu kapat`
+  turns it off. Delete saved sessions first; they stay otherwise.
+- **Never, at any level:** typing passwords, one-time codes or card details (including `contenteditable` fields),
+  uploading files, leaving the `--site` list.
 - **If a page looks incomplete or sign-in does not finish,** the site probably uses another domain (images, single sign-on).
-  Add it to `--site`; `oturum ac` lists the names that were blocked.
+  Add it to `--site`; `oturum ac`, `bellek web` and scheduled web job reports list the blocked side domains.
 - **Not possible yet:** steps where the site opens its own "are you sure?" box, and content inside embedded frames.
 - **Watching live:** `--goster` shows the browser window while it works.
 - **Sessions** are kept in `~/.local/share/bellek/tarayici/` on this computer, separate from your own browser and from the

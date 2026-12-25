@@ -18,7 +18,6 @@ silinince kalkar.
 from __future__ import annotations
 
 import hashlib
-import ipaddress
 import json
 import os
 import plistlib
@@ -44,8 +43,6 @@ ZAMAN_ASIMI = 1800  # tek ajan denemesi (sn)
 ON_BETIK_SURESI = 600
 ONAY_BEKLEME = 3600  # `--yetki tam`: bir koşudaki onay beklemelerinin toplam payı (sn)
 ZINCIR_EN_COK = 5
-SAYFA, SAYFA_EN_COK = 20, 200
-SURE, SURE_EN_AZ, SURE_EN_COK = 600, 60, 3600
 NOBET = "nobet"
 NOBET_DK = 15
 # Çıkış kodu: kota ve meşgul sonradan yeniden denenir, bildirimini motor yapar. systemd bunu başarı sayar
@@ -53,8 +50,17 @@ NOBET_DK = 15
 GECICI_CIKIS = 75
 CIKIS = {"tamam": 0, "atlandi": 0, "kota": GECICI_CIKIS, "mesgul": GECICI_CIKIS}
 _MODEL_RE = re.compile(r"[A-Za-z0-9][^\s,]{0,199}")
-_ALAN_RE = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]")
-_YEREL_ALAN = (".local", ".localhost", ".internal", ".lan", ".home.arpa")
+_WEB_SABIT = {
+    "SAYFA": "SAYFA_VARSAYILAN", "SAYFA_EN_AZ": "SAYFA_EN_AZ", "SAYFA_EN_COK": "SAYFA_EN_COK",
+    "SURE": "SURE_VARSAYILAN", "SURE_EN_AZ": "SURE_EN_AZ", "SURE_EN_COK": "SURE_EN_COK",
+}
+
+
+def __getattr__(name: str):
+    if name in _WEB_SABIT:
+        from . import web_gorev
+        return getattr(web_gorev, _WEB_SABIT[name])
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class ZamanlaError(ValueError):
@@ -124,7 +130,9 @@ def normalle(is_: dict) -> dict:
     if d["mod"] not in ("oku", "yaz", "web") or (d["mod"] == "web") != isinstance(d["web"], dict):
         raise ZamanlaError("iş kaydının kipi geçersiz")
     if d["web"]:
-        d["web"] = {"siteler": [], "sayfa": SAYFA, "sure_sn": SURE, "yetki": "oku", "oturum": None, **d["web"]}
+        from . import web_gorev
+        d["web"] = {"siteler": [], "sayfa": getattr(web_gorev, "SAYFA_VARSAYILAN", 20),
+                    "sure_sn": getattr(web_gorev, "SURE_VARSAYILAN", 600), "yetki": "oku", "oturum": None, **d["web"]}
         if d["web"]["yetki"] not in YETKILER:
             raise ZamanlaError("iş kaydının web yetkisi geçersiz")
     return d
@@ -176,32 +184,14 @@ def zincir_coz(raw: str | None, *, web: bool = False) -> list[str]:
     return out
 
 
-def _alan_adi(ham: str) -> str | None:
-    s = ham.lower()
-    try:
-        s = s if s.isascii() else s.encode("idna").decode("ascii")
-    except UnicodeError:
-        return None
-    try:
-        ipaddress.ip_address(s)
-        return None
-    except ValueError:
-        pass
-    return s if len(s) <= 253 and _ALAN_RE.fullmatch(s) and not s.endswith(_YEREL_ALAN) else None
-
-
 def site_coz(raw: str | None) -> list[str]:
-    out: list[str] = []
-    for ham in (p.strip() for p in (raw or "").split(",")):
-        if not ham:
-            continue
-        s = _alan_adi(ham)
-        if s is None:
-            raise ZamanlaError("--site yalnız alan adı alır (ör. ornek.com; adres, yol, port, IP ya da yerel ad değil): "
-                               f"{ham!r}")
-        if s not in out:
-            out.append(s)
-    return out
+    if not (raw or "").strip():
+        return []
+    from . import devir, web_gorev
+    try:
+        return web_gorev.siteleri_coz(raw)
+    except devir.DevirError as e:
+        raise ZamanlaError(str(e)) from None
 
 
 def betik_coz(raw: str) -> list[str]:
@@ -242,11 +232,12 @@ def _web_alani(vault, site, sayfa, sure, yetki, oturum) -> dict:
         raise ZamanlaError(str(e)) from None
     if yetki is not None and yetki not in YETKILER:
         raise ZamanlaError(f"--yetki: {', '.join(YETKILER)}")
-    if oturum is not None and not AD_RE.fullmatch(oturum):
-        raise ZamanlaError("--oturum: küçük harf, rakam ve '-' (en çok 40 karakter)")
-    return {"siteler": siteler, "sayfa": _aralikta("--sayfa", sayfa, SAYFA, 1, SAYFA_EN_COK),
-            "sure_sn": _aralikta("--sure", sure, SURE, SURE_EN_AZ, SURE_EN_COK), "yetki": yetki or "oku",
-            "oturum": oturum}
+    if oturum is not None and not web_gorev.OTURUM_RE.fullmatch(oturum):
+        raise ZamanlaError("--oturum: küçük harf, rakam, '-' ve '_' (en çok 40 karakter)")
+    return {"siteler": siteler,
+            "sayfa": _aralikta("--sayfa", sayfa, web_gorev.SAYFA_VARSAYILAN, web_gorev.SAYFA_EN_AZ, web_gorev.SAYFA_EN_COK),
+            "sure_sn": _aralikta("--sure", sure, web_gorev.SURE_VARSAYILAN, web_gorev.SURE_EN_AZ, web_gorev.SURE_EN_COK),
+            "yetki": yetki or "oku", "oturum": oturum}
 
 
 def hazirla(vault: Path, ad: str, istem: str, *, simdi: datetime, ajan: str | None = None, saat: str | None = None,
@@ -325,16 +316,20 @@ def izin_var(vault: Path, ad: str, is_: dict) -> bool:
     return _izinler(vault).get(ad) == _izin_ozeti(is_)
 
 
-def izin_yaz(vault: Path, ad: str, is_: dict | None) -> None:
-    """Onaylanan işin özetini saklar; `is_` None ya da PIN gerektirmeyen iş: izi siler. ONAY ÇAĞIRANINDIR."""
+def _izin_kaydet(vault: Path, ad: str, ozet: str | None) -> None:
     p = Path(vault) / IZIN_REL
     d = _izinler(vault)
-    yeni = {k: v for k, v in d.items() if k != ad} | ({ad: _izin_ozeti(is_)} if is_ and pin_gerekir(is_) else {})
+    yeni = {k: v for k, v in d.items() if k != ad} | ({ad: ozet} if ozet else {})
     if yeni != d:
-        if p.parent.is_symlink():
+        if p.parent.is_symlink() or p.is_symlink():
             raise ZamanlaError(f"{p.parent} sembolik bağ; onay kaydedilmedi")
         p.parent.mkdir(parents=True, exist_ok=True)
         extra._yaz(p, yeni)
+
+
+def izin_yaz(vault: Path, ad: str, is_: dict | None) -> None:
+    """Onaylanan işin özetini saklar; `is_` None ya da onay gerektirmeyen iş: izi siler. ONAY ÇAĞIRANINDIR."""
+    _izin_kaydet(vault, ad, _izin_ozeti(is_) if is_ and onay_gerekir(is_) else None)
 
 
 _YETKI_METNI = {"oku": "yalnız okur; form doldurmaz, düğmeye basmaz",
@@ -641,12 +636,19 @@ def _nobet_esitle(isler: dict) -> list[str]:
 
 
 def kur(ad: str, is_: dict, now: str) -> dict:
-    """İşi kaydeder; zamanlayıcısını ve ortak nöbeti kurar. Herhangi biri kurulamazsa önceki duruma dönülür (yeni iş
-    silinir, eski tanım yeniden kurulur) ve ZamanlaError."""
+    """İşi kaydeder, onay izini yazar, zamanlayıcısını ve ortak nöbeti kurar. ONAY ÇAĞIRANINDIR. Herhangi biri
+    kurulamazsa önceki duruma dönülür (yeni iş silinir, eski tanım yeniden kurulur) ve ZamanlaError."""
     with _kilit():
         isler = _oku()
         eski = isler.get(ad)
         yeni = {k: v for k, v in is_.items() if k != "durakladi"}
+        kasa = Path(yeni["vault"])
+        eski_iz = _izinler(kasa).get(ad)
+        try:
+            izin_yaz(kasa, ad, yeni)
+        except (ZamanlaError, OSError) as e:
+            sonuc = "iş kurulmadı" if eski is None else "önceki tanım geçerli"
+            raise ZamanlaError(f"{e}; {sonuc}") from e
         # `baslangic`: bundan önceki planlı anlar kaçmış sayılmaz (koşu motoru için).
         yeni.update(baslangic=now, zamanlayici="kuruluyor")
         isler[ad] = yeni
@@ -656,17 +658,22 @@ def kur(ad: str, is_: dict, now: str) -> dict:
             _nobet_esitle(isler)
             _kaydet(isler)
         except BaseException as e:  # noqa: BLE001 — geri alınır ve yeniden yükselir
-            sorun = _geri_al(isler, ad, eski)
+            sorun = _geri_al(isler, ad, eski, kasa, eski_iz)
             if isinstance(e, (ZamanlaError, OSError)):
                 sonuc = "iş kurulmadı" if eski is None else "değişiklik geri alındı, önceki tanım geçerli"
                 raise ZamanlaError("; ".join(x for x in (str(e), sonuc, sorun) if x)) from e
             raise
+        if eski and eski.get("vault") and str(eski["vault"]) != str(kasa):
+            try:
+                izin_yaz(Path(eski["vault"]), ad, None)
+            except (ZamanlaError, OSError):
+                pass
     uyarilar += [f"{p} bu cihazda bulunamadı; kurulana dek onu kullanan koşu başarısız olur"
                  for p in _programlar(yeni) if not shutil.which(p)]
     return {"ad": ad, **yeni, "uyarilar": uyarilar}
 
 
-def _geri_al(isler: dict, ad: str, eski: dict | None) -> str:
+def _geri_al(isler: dict, ad: str, eski: dict | None, kasa: Path | None = None, eski_iz: str | None = None) -> str:
     """Başarısız kurulumdan sonra önceki durum. Kayıt her durumda gerçeği söyler; geri alınamayan kısım döner."""
     sorun = []
     if eski is None:
@@ -674,6 +681,11 @@ def _geri_al(isler: dict, ad: str, eski: dict | None) -> str:
     else:
         isler[ad] = eski
     _kaydet(isler)
+    if kasa is not None:
+        try:
+            _izin_kaydet(kasa, ad, eski_iz)
+        except (ZamanlaError, OSError) as e:
+            sorun.append(f"onay kaydı geri alınamadı ({e})")
     try:
         _kaldir(ad)
         if eski is not None and not eski.get("durakladi"):
@@ -851,6 +863,8 @@ def liste(now: str) -> dict[str, dict]:
                 arizalar.append(f"ortak nöbet kurulu değil, kaçan koşu telafi edilmez {care}")
         if not Path(i["vault"]).is_dir():
             arizalar.append(f"kasa bulunamadı: {i['vault']}")
+        elif onay_gerekir(i) and not izin_var(Path(i["vault"]), ad, i):
+            arizalar.append(f"onay kaydı yok ya da tanım değişmiş, çalışmaz (`bellek zamanla surdur {ad}`)")
         try:
             son = _kosu().durum(ad) or {}
             arizalar += _kosu_arizalari(son)

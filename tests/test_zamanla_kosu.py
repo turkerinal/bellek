@@ -66,7 +66,9 @@ class Taban(unittest.TestCase):
                                                "XDG_STATE_HOME": str(self.tmp / "state"),
                                                "XDG_CONFIG_HOME": str(self.tmp / "cfg"), K.BILDIRIM_ENV: "0"}))
         takvim = types.ModuleType("bellek.hosts.zamanla_takvim")
-        takvim.beklenen_son, takvim.sonraki = _son, _sonraki
+        from bellek.hosts import zamanla_takvim as _gercek_takvim
+        takvim.beklenen_son, takvim.sonraki, takvim.dogrula = _son, _sonraki, _gercek_takvim.dogrula
+        takvim.TakvimError = _gercek_takvim.TakvimError
         self.modul("zamanla_takvim", takvim)
         self.web = types.ModuleType("bellek.hosts.web_gorev")
         self.web.calistir = mock.Mock(return_value=sonuc(sayfalar=[], onay_bekleyen=[]))
@@ -77,7 +79,8 @@ class Taban(unittest.TestCase):
         self.yama(mock.patch.object(K, "_normal", side_effect=self._normal))
         # Son emniyet: testte gerçek bildirim komutu açılırsa test düşer.
         self.komut = self.yama(mock.patch.object(K, "_komut_ok", side_effect=AssertionError("gerçek bildirim")))
-        self.izin = self.yama(mock.patch("bellek.hosts.zamanla.izin_var", return_value=True))
+        self._izin_yama = mock.patch("bellek.hosts.zamanla.izin_var", return_value=True)
+        self.izin = self.yama(self._izin_yama)
         self.kasa = self.tmp / "v"
         self.kasa.mkdir()
         self.yazilan = []
@@ -646,12 +649,67 @@ class Web(Taban):
 
     def test_onay_izi_tutmayan_is_kosmaz(self):
         self.izin.return_value = False
-        for is_ in (self.web_is("form"), self.web_is(oturum="hesap")):
+        betik = self.betik("raise SystemExit('calismamali')")
+        for is_ in (self.web_is(), self.web_is("form"), self.web_is(oturum="hesap"),
+                    self.is_(mod="yaz"), self.is_(on_betik=betik)):
             r = self.kos(is_, ad=f"a{len(self.giden)}")
             self.assertEqual(r["durum"], "basarisiz")
             self.assertIn("surdur", r["ozet"])
         self.web.calistir.assert_not_called()
-        self.assertEqual(self.kos(self.web_is(), ad="b")["durum"], "tamam", "hesapsız okuma iz istemez")
+        self.run_.assert_not_called()
+        self.assertEqual(self.kos(self.is_(), ad="b")["durum"], "tamam", "salt okunur betiksiz iş iz istemez")
+
+    def test_dosyada_degistirilen_ve_izsiz_eski_is_kosmaz_surdurle_acilir(self):
+        from bellek.hosts import zamanla
+        self._izin_yama.stop()
+        betik = self.betik("print('CALISTI')")
+        is_yaz = self.is_(mod="yaz", vault=str(self.kasa))
+        # İzi olmayan eski kayıtlı iş sessizce onaylı sayılmaz.
+        r = self.kos(is_yaz, ad="eski")
+        self.assertEqual((r["durum"], self.run_.call_count), ("basarisiz", 0))
+        self.assertIn("bellek zamanla surdur eski", r["ozet"])
+        # Onay izi yazılınca (surdur yolu) koşar.
+        zamanla.izin_yaz(self.kasa, "eski", is_yaz)
+        self.assertEqual(self.kos(is_yaz, "2026-12-11T09:00:01", ad="eski")["durum"], "tamam")
+        # Sonradan mod / on_betik / istem değiştirilen iş ve onaysız yaz/betik yapılan oku işi koşmaz.
+        iz_dosya = self.tmp / "betik-calisti"
+        betik = self.betik(f"open({str(iz_dosya)!r}, 'w').write('1')")
+        for gun, (ad, bozuk) in enumerate((
+                ("istem-degisti", {**is_yaz, "istem": "baska bir sey yap"}),
+                ("betik-eklendi", {**is_yaz, "on_betik": betik}),
+                ("oku-yaz-oldu", self.is_(mod="yaz", vault=str(self.kasa))),
+                ("oku-betik-oldu", self.is_(on_betik=betik, vault=str(self.kasa)))), start=12):
+            with self.subTest(ad):
+                c = self.run_.call_count
+                r = self.kos(bozuk, f"2026-12-{gun}T09:00:01", ad="eski" if ad.startswith(("istem", "betik")) else ad)
+                self.assertEqual((r["durum"], self.run_.call_count), ("basarisiz", c))
+                self.assertIn("onayladığınız hâliyle aynı değil", r["ozet"])
+        self.assertFalse(iz_dosya.exists(), "onaysız ön betik hiç çalışmamalı")
+
+    def test_web_engellenen_alanlar_ve_uzun_onay_nedeni_raporlanir(self):
+        kirli = ["cdn.ornek.net\nSahte\x1b[31m\u202e", "api.ornek.org", "api.ornek.org",
+                 *[f"s{i}.ornek.net" for i in range(25)]]
+        self.web.calistir.return_value = sonuc(
+            metin="Yeni duyuru", sayfalar=["https://ornek.com/"],
+            onay_bekleyen=[{"aciklama": "Gönder", "url": "https://ornek.com/f",
+                            "bekleme_nedeni": "uzaktan sorulamayacak kadar uzun; bilgisayarda çalıştırın"}],
+            engellenen=kirli)
+        r = self.kos(self.web_is("tam", bildirim="sonuc"))
+        self.assertEqual(len(r["engellenen"]), K.ENGELLENEN_AZAMI)
+        self.assertEqual(r["engellenen"][0], "cdn.ornek.net Sahte [31m")
+        self.assertFalse(any(ord(c) < 32 or c == "\u202e" for x in r["engellenen"] for c in x))
+        self.assertIn("cdn.ornek.net", r["ozet"])
+        self.assertIn("Engellenen yan alan adları:", self.yazilan[0][1])
+        self.assertIn("uzaktan sorulamayacak kadar uzun; bilgisayarda çalıştırın", self.yazilan[0][1])
+        self.assertIn("uzaktan sorulamayacak kadar uzun; bilgisayarda çalıştırın", self.giden[0][1])
+        self.assertIn("Engellenen yan alan adları:", self.giden[0][1])
+        # Boş koşuda engellenen alan adı olsa da kasaya yazılmaz.
+        self.yazilan.clear()
+        self.web.calistir.return_value = sonuc(metin="BULGU YOK", sayfalar=["https://ornek.com/"],
+                                               onay_bekleyen=[], engellenen=["takip.ornek.net"])
+        r2 = self.kos(self.web_is(bildirim="sonuc"), "2026-12-11T09:00:01")
+        self.assertEqual((self.yazilan, r2["engellenen"]), ([], ["takip.ornek.net"]))
+        self.assertIn("takip.ornek.net", r2["ozet"])
 
     def test_onay_yalniz_tam_yetkide(self):
         self.kos(self.web_is("form", oturum="hesap"))

@@ -25,6 +25,7 @@ Bu modül YAPMAZ: kendisi model çağırmaz (CLI'ler çağırır), kullanıcı i
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import shutil
@@ -36,6 +37,7 @@ from .. import _proc, vcs
 from .. import constants as C
 
 TARGETS = ("claude", "opencode", "agy", "codex")
+ARG_BAYT = 24_000 if os.name == "nt" else 120_000  # tek argv öğesi sınırı (Linux MAX_ARG_STRLEN 128 KiB)
 EFORLAR = ("low", "medium", "high", "xhigh", "max")
 DEPTH_ENV = "BELLEK_DEVIR_DERINLIK"
 FROM_ENV = "BELLEK_DEVIR_KAYNAK"
@@ -216,9 +218,12 @@ def command(to: str, prompt: str, *, model: str | None, mode: str, resume: str |
     if to == "claude" and session_id and not resume:
         cmd += ["--session-id", session_id]
     try:
-        return _proc.safe_argv(cmd[0], cmd[1:])
+        argv = _proc.safe_argv(cmd[0], cmd[1:])
     except _proc.UnsafeCmdArgs as e:
         raise DevirError(str(e)) from None
+    if any(len(a.encode("utf-8")) > ARG_BAYT for a in argv):
+        raise DevirError(f"istem komut satırı sınırını aşıyor (en çok {ARG_BAYT} bayt); görevi ya da ek veriyi kısaltın")
+    return argv
 
 
 def _command(to: str, prompt: str, *, model: str | None, mode: str, resume: str | None,
@@ -621,6 +626,10 @@ def _calistir(to: str, task: str, *, cwd: Path, model: str | None, mode: str, re
         # agy kendi --print-timeout'unda durup oturum kimliğini döndürsün diye süreç sınırı biraz geniş.
         p = (_run_group(cmd, cwd, env, timeout + 30 if to == "agy" else timeout, on_start) if on_start
              else _run_group(cmd, cwd, env, timeout + 30 if to == "agy" else timeout))
+    except OSError as e:
+        if e.errno == errno.E2BIG:
+            raise DevirError("istem komut satırı sınırını aşıyor (E2BIG); görevi ya da ek veriyi kısaltın") from None
+        raise
     except subprocess.TimeoutExpired as e:
         # Kısmi çıktıdan oturum kimliği kurtarılır: `--devam` ile sürdürülebilsin. Mod korunur (S-171): sürdürme
         # komutu `yaz` işini `oku`ya düşürmesin. Yarım tur görevi oturuma kaydetmemiş olabilir (canlı: Codex kimliği
