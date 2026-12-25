@@ -35,86 +35,12 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
     # 0. git takibi — doctor'un kendi yazdığı sayaçlardan ÖNCE bakılır: yoksa doctor her koşuda
     #    kendi sayaç satırını "commit edilmemiş" diye bildirirdi.
     _git_denetimi(root, now, report)
-    # S-191: derlenmiş motor kopyaları git'te görünmez; başlatıcı doctor'u onları kullanmadan çalıştırır. Salt okunur.
-    sahte = derleme.denetle(root / derleme.MOTOR_REL)
-    eksik = derleme.eksikler(root / derleme.MOTOR_REL)
-    report["info"]["derleme"] = {"sahte": sahte, "eksik": len(eksik)}
-    if sahte:
-        report["errors"].append(f"derlenmiş motor dosyası kaynağıyla tutmuyor ve onun yerine çalışır: {sahte[:5]} — "
-                                "`./bellek install --refresh` hepsini kaynaktan yeniler")
-    if eksik:
-        report["warnings"].append(f"motorun {len(eksik)} dosyasının bu Python için derlenmiş kopyası yok; kancalar yavaş açılır "
-                                  "(sıradaki tur sonunda kendiliğinden yenilenir; hemen: `./bellek install --refresh`)")
-    # 0b. şema kapısı (M22): daha yeni motorun vault'u/notları bu motorca YAZILMAZ; görünür olmalı.
-    from . import SCHEMA_VERSION, vault as _vault
-    vs = _vault.vault_schema(root)
-    report["info"]["schema"] = {"vault": vs, "engine": SCHEMA_VERSION}
-    if vs is None:
-        report["errors"].append("vault şema damgası (.bellek-vault) okunamadı; yazma reddedilir")
-    elif vs > SCHEMA_VERSION:
-        report["errors"].append(f"vault şeması {vs} > motorun şeması {SCHEMA_VERSION}: yazma reddedilir — "
-                                "motoru güncelle (`bellek update`)")
-    # 1. notlar: parse + şema + id/yol uyumu
-    paths = index.note_paths(root)
-    ids: dict[str, str] = {}
-    future: list[str] = []
-    for p in paths:
-        rel = index.rel_posix(p, root)
-        try:
-            meta, body = frontmatter.parse(p.read_text(encoding="utf-8"))
-            if schema.is_future(meta):
-                future.append(rel)  # yorumlanmaz; aşağıda uyarı olarak bildirilir (hata/tahrifat değil)
-                continue
-            schema.validate(meta, body)
-        except (frontmatter.FrontmatterError, schema.ValidationError, UnicodeDecodeError) as e:
-            report["errors"].append(f"geçersiz not {rel}: {e}")
-            continue
-        if p.stem != meta["id"]:
-            report["errors"].append(f"id/dosya adı uyuşmuyor: {rel} ↔ {meta['id']}")
-        if meta["id"] in ids:
-            report["errors"].append(f"yinelenen id: {meta['id']} ({ids[meta['id']]}, {rel})")
-        ids[meta["id"]] = rel
-    # 1b. değişmezlik (D14): yazımdan sonra değişen authored kayıt. Kapı yalnız dosya araçlarını
-    #     görür (Bash, editör, betik görmez); bu kontrol aracı bilmeden içerikten yakalar.
-    #     Yeni kayıtlar dosyanın bayt özetiyle, eskiler anlamsal içerik özetiyle karşılaştırılır.
-    tampered = []
-    by_id = {row.get("id"): row for row in audit.iter_log(root) if row.get("op") in ("write", "adopt")}
-    for nid, rel in ids.items():
-        row = by_id.get(nid)
-        if not row or row.get("path") != rel:
-            continue
-        data = (root / rel).read_bytes()  # bayt: read_text CRLF'yi LF'ye çevirip tahrifatı gizlerdi (index bayta bakar)
-        raw = data.decode("utf-8", errors="replace")
-        if row.get("file_sha256"):
-            same = hashlib.sha256(data).hexdigest() == row["file_sha256"]
-        else:
-            meta, body = frontmatter.parse(raw)
-            same = schema.content_hash(meta, body) == row.get("content_hash")
-        if not same:
-            tampered.append(rel)
-    report["info"]["tampered"] = tampered
-    if tampered:
-        report["errors"].append(f"authored kayıt yazımdan sonra değişmiş (D14): {tampered[:5]} — "
-                                "`bellek commit --geri-al <yol>` ile geri al (commit'lenmiş olsa da; ajan da "
-                                "çalıştırabilir); düzeltme yeni kayıtla (`--supersedes`) yapılır")
-    # `_atomic_write_new` artıkları yalnız notes/'ta değil, öneri ve reddedilen skill dizinlerinde de kalır.
-    tmps = sorted(p.relative_to(root).as_posix() for sub in ("notes", "proposals", "skills") if (root / sub).is_dir()
-                  for p in (root / sub).rglob(".*.tmp"))
-    if tmps:
-        report["warnings"].append(f"yarım tmp dosyası: {len(tmps)}")
-        if fix_safe:
-            for t in tmps:
-                (root / t).unlink(missing_ok=True)
-            audit.count(root, now, "self_healed", kind="tmp", value=len(tmps))
-    # 3. indeks: yeniden kurulabilir ve not sayısı tutar mı
-    if not index.exists(root):
-        # İndeks türetilmiştir (D13): yoksa (ör. yeni cihazdaki taze klon, `.index` gitignore'da) kurulur;
-        # kurmadan saymak "indeks 0 not" diye sahte hata veriyordu.
-        report["warnings"].append("indeks yoktu: notlardan kuruldu")
-        index.rebuild(root, now)
-        audit.count(root, now, "self_healed", kind="index")
-    else:
-        index.catch_up(root, now)
+    _derlenmis_motor(root, report)
+    _sema(root, report)
+    ids = _notlar(root, report)
+    tampered = _degismezlik(root, report, ids)
+    _yarim_tmp(root, now, report, fix_safe)
+    _indeksi_hazirla(root, now, report)
     conn = index.connect(root)
     try:
         n_idx = conn.execute("SELECT COUNT(*) FROM notes_meta WHERE kind != 'doc'").fetchone()[0]
@@ -133,6 +59,7 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
                 f"{[u['path'] + ' (' + u['reason'] + ')' for u in shown[:5]]}. Bunlar indekslenmedi; karta, "
                 "recall'a ve görünümlere GİRMEZ. Sen yazmadıysan dosyayı sil; yazım çöküşünden kalan kendi kaydınsa "
                 "terminalden `bellek doctor --adopt <id>` ile benimse")
+        from . import SCHEMA_VERSION
         fut = index.future_schema(conn)
         report["info"]["future_schema"] = fut
         if fut:
@@ -487,6 +414,106 @@ def _git_kancalar(root: Path, report: dict) -> None:
         report["warnings"].append(
             f"vault deposunda kod çalıştıran git ayarı/kancası: {hz[:5]} — motorun commit'leri bunları çalıştırmaz, "
             "senin `git` komutların çalıştırır; sen koymadıysan kaldır")
+
+
+def _derlenmis_motor(root: Path, report: dict) -> None:
+    """S-191: derlenmiş motor kopyaları git'te görünmez; başlatıcı doctor'u onları kullanmadan çalıştırır. Salt okunur."""
+    sahte = derleme.denetle(root / derleme.MOTOR_REL)
+    eksik = derleme.eksikler(root / derleme.MOTOR_REL)
+    report["info"]["derleme"] = {"sahte": sahte, "eksik": len(eksik)}
+    if sahte:
+        report["errors"].append(f"derlenmiş motor dosyası kaynağıyla tutmuyor ve onun yerine çalışır: {sahte[:5]} — "
+                                "`./bellek install --refresh` hepsini kaynaktan yeniler")
+    if eksik:
+        report["warnings"].append(f"motorun {len(eksik)} dosyasının bu Python için derlenmiş kopyası yok; kancalar yavaş açılır "
+                                  "(sıradaki tur sonunda kendiliğinden yenilenir; hemen: `./bellek install --refresh`)")
+
+
+def _sema(root: Path, report: dict) -> None:
+    """Şema kapısı (M22): daha yeni motorun vault'u/notları bu motorca YAZILMAZ; görünür olmalı."""
+    from . import SCHEMA_VERSION, vault as _vault
+    vs = _vault.vault_schema(root)
+    report["info"]["schema"] = {"vault": vs, "engine": SCHEMA_VERSION}
+    if vs is None:
+        report["errors"].append("vault şema damgası (.bellek-vault) okunamadı; yazma reddedilir")
+    elif vs > SCHEMA_VERSION:
+        report["errors"].append(f"vault şeması {vs} > motorun şeması {SCHEMA_VERSION}: yazma reddedilir — "
+                                "motoru güncelle (`bellek update`)")
+
+
+def _notlar(root: Path, report: dict) -> dict[str, str]:
+    """Notlar: parse + şema + id/yol uyumu. Geçerli notların `id → göreli yol` eşlemesi döner."""
+    paths = index.note_paths(root)
+    ids: dict[str, str] = {}
+    future: list[str] = []
+    for p in paths:
+        rel = index.rel_posix(p, root)
+        try:
+            meta, body = frontmatter.parse(p.read_text(encoding="utf-8"))
+            if schema.is_future(meta):
+                future.append(rel)  # yorumlanmaz; aşağıda uyarı olarak bildirilir (hata/tahrifat değil)
+                continue
+            schema.validate(meta, body)
+        except (frontmatter.FrontmatterError, schema.ValidationError, UnicodeDecodeError) as e:
+            report["errors"].append(f"geçersiz not {rel}: {e}")
+            continue
+        if p.stem != meta["id"]:
+            report["errors"].append(f"id/dosya adı uyuşmuyor: {rel} ↔ {meta['id']}")
+        if meta["id"] in ids:
+            report["errors"].append(f"yinelenen id: {meta['id']} ({ids[meta['id']]}, {rel})")
+        ids[meta["id"]] = rel
+    return ids
+
+
+def _degismezlik(root: Path, report: dict, ids: dict[str, str]) -> list[str]:
+    """Değişmezlik (D14): yazımdan sonra değişen authored kayıt; değişen yollar döner. Kapı yalnız dosya araçlarını
+    görür (Bash, editör, betik görmez); bu kontrol aracı bilmeden içerikten yakalar.
+    Yeni kayıtlar dosyanın bayt özetiyle, eskiler anlamsal içerik özetiyle karşılaştırılır."""
+    tampered = []
+    by_id = {row.get("id"): row for row in audit.iter_log(root) if row.get("op") in ("write", "adopt")}
+    for nid, rel in ids.items():
+        row = by_id.get(nid)
+        if not row or row.get("path") != rel:
+            continue
+        data = (root / rel).read_bytes()  # bayt: read_text CRLF'yi LF'ye çevirip tahrifatı gizlerdi (index bayta bakar)
+        raw = data.decode("utf-8", errors="replace")
+        if row.get("file_sha256"):
+            same = hashlib.sha256(data).hexdigest() == row["file_sha256"]
+        else:
+            meta, body = frontmatter.parse(raw)
+            same = schema.content_hash(meta, body) == row.get("content_hash")
+        if not same:
+            tampered.append(rel)
+    report["info"]["tampered"] = tampered
+    if tampered:
+        report["errors"].append(f"authored kayıt yazımdan sonra değişmiş (D14): {tampered[:5]} — "
+                                "`bellek commit --geri-al <yol>` ile geri al (commit'lenmiş olsa da; ajan da "
+                                "çalıştırabilir); düzeltme yeni kayıtla (`--supersedes`) yapılır")
+    return tampered
+
+
+def _yarim_tmp(root: Path, now: str, report: dict, fix_safe: bool) -> None:
+    """`_atomic_write_new` artıkları yalnız notes/'ta değil, öneri ve reddedilen skill dizinlerinde de kalır."""
+    tmps = sorted(p.relative_to(root).as_posix() for sub in ("notes", "proposals", "skills") if (root / sub).is_dir()
+                  for p in (root / sub).rglob(".*.tmp"))
+    if tmps:
+        report["warnings"].append(f"yarım tmp dosyası: {len(tmps)}")
+        if fix_safe:
+            for t in tmps:
+                (root / t).unlink(missing_ok=True)
+            audit.count(root, now, "self_healed", kind="tmp", value=len(tmps))
+
+
+def _indeksi_hazirla(root: Path, now: str, report: dict) -> None:
+    """İndeks yoksa notlardan kurulur, varsa diskteki değişiklikler işlenir."""
+    if not index.exists(root):
+        # İndeks türetilmiştir (D13): yoksa (ör. yeni cihazdaki taze klon, `.index` gitignore'da) kurulur;
+        # kurmadan saymak "indeks 0 not" diye sahte hata veriyordu.
+        report["warnings"].append("indeks yoktu: notlardan kuruldu")
+        index.rebuild(root, now)
+        audit.count(root, now, "self_healed", kind="index")
+    else:
+        index.catch_up(root, now)
 
 
 ESKI_PIN = ("/usr/local/libexec/bellek-pin", "/etc/sudoers.d/bellek-pin", "/etc/bellek-pin.json", "/var/lib/bellek-pin")
