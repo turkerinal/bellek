@@ -86,8 +86,8 @@ Run these in the vault folder:
 - **Secrets are refused:** text that looks like an API key or token is rejected at write time.
 - **Three approval levels:** agent commands run freely, need one tap, or always ask you
   ([approvals and Telegram](docs/uzak-onay.md)).
-- **Nightly review and scheduled tasks:** duplicates are reviewed at night, and you can schedule your own agent prompts
-  ([automation](docs/automation.md)).
+- **Nightly review, scheduled tasks and web tasks:** duplicates are reviewed at night, and you can schedule agent
+  prompts or run read-only watched web tasks (`bellek web izle`) ([automation](docs/automation.md)).
 - **Work across agents:** hand a job to another agent, get a [fresh-context review](docs/review.md), or run
   [parallel worktrees](docs/automation.md#parallel-worktrees-bellek-devret---worktree).
 - **Development mode:** reminds the agent to run tests after code changes ([details](docs/development-mode.md)).

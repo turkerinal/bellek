@@ -394,10 +394,11 @@ def _delegation(p) -> None:
     s.add_argument("--oturum", metavar="AD", help="--web: önceden açtığınız tarayıcı oturumu (varsayılan: hesapsız)")
     s.add_argument("--bildirim", choices=("sonuc", "hata"), help="sonuc: bulgu da bildirilir | hata (varsayılan)")
     s = p("web", web.cmd_web, "web görevi: araçsız model yalnız izinli sitelerde gezer ve okur; form ve düğme "
-          "--yetki ister")
+          "--yetki ister; çalışan işi salt okunur izlemek için `web izle`")
     s.add_argument("gorev", nargs="*", metavar="GÖREV",
-                   help="tırnak içinde görev metni; ya da ayrı sözcüklerle: surucu ac | surucu kapat (ek "
-                        "paketin tarayıcısını onaylar), oturum ac AD --site …, oturum liste, oturum sil AD")
+                   help="tırnak içinde görev metni; ya da ayrı sözcüklerle: izle [AD|KOŞU] (çalışan web işini salt "
+                        "okunur izle), surucu ac | surucu kapat (ek paketin tarayıcısını onaylar), oturum ac AD "
+                        "--site …, oturum liste, oturum sil AD")
     s.add_argument("--site", action="append", default=[], metavar="ALAN,…",
                    help="izinli site alan adları (zorunlu), ör. ornek.com,belge.ornek.org; alt alanlar dahildir")
     s.add_argument("--ajan", choices=("claude", "opencode"), help="varsayılan: kurulu ilk CLI (claude, opencode)")
@@ -407,6 +408,7 @@ def _delegation(p) -> None:
     s.add_argument("--sayfa", type=int, default=20, metavar="N", help="en çok kaç sayfa açılır (1-100, varsayılan 20)")
     s.add_argument("--sure", type=int, default=600, metavar="SN", help="toplam süre sınırı, saniye (30-3600, varsayılan 600)")
     s.add_argument("--goster", action="store_true", help="tarayıcı penceresini görünür aç")
+    s.add_argument("--acma", action="store_true", help="izle: yerel adresi tarayıcıda kendiliğinden açma")
     s.add_argument("--oturum", metavar="AD", help="`oturum ac` ile saklanan girişle çalış; hesabınızdaki sayfa metinleri "
                                                     "model sağlayıcısına gider (insan onayı ister)")
     s.add_argument("--yetki", choices=("oku", "form", "tam"), default="oku",

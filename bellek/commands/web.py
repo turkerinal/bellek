@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import sys
+import webbrowser
 
 from . import context as ctx
 from .sync import _onay_al
@@ -52,6 +54,50 @@ OTURUM_OP = {"ac": 3, "liste": 2, "sil": 3}
 def _oturum_komutu(sozler: list[str]) -> bool:
     """`oturum ac|liste|sil` AYRI sözcüklerse alt komuttur. Tırnaklı görev tek argümandır, "oturum" diye başlasa da görevdir."""
     return len(sozler) >= 2 and sozler[0] == "oturum" and sozler[1] in OTURUM_OP
+
+
+def _izle_komutu(sozler: list[str], *, site: list | None = None) -> bool:
+    """`izle [ad|koşu no]` AYRI sözcükse alt komuttur; tırnaklı görev ya da `--site`lı çağrı görev kalır."""
+    return bool(sozler) and sozler[0] == "izle" and not site
+
+
+def _ekran_var() -> bool:
+    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY") or sys.platform == "darwin")
+
+
+def _izle(args) -> int:
+    """`bellek web izle [ad|koşu no]`: çalışan ya da başlayacak web işini salt okunur yerel sayfada izler."""
+    if len(args.gorev) > 2:
+        return _hata('kullanım: bellek web izle [ad|koşu no] [--acma] [--json]. Bu bir görevse tırnak içinde yazın: '
+                     'bellek web "izle ..." --site ornek.com')
+    from ..hosts import web_canli, web_izle
+    if not web_canli.destekleniyor():
+        print("bellek web: canlı izleme bu sistemde desteklenmiyor (Unix soketi / AF_UNIX gerekir)", file=sys.stderr)
+        return 1
+    hedef = args.gorev[1] if len(args.gorev) == 2 else None
+    if args.json:
+        kosular = web_canli.listele()
+        if hedef:
+            kosular = [k for k in kosular if k.get("kosu_no") == hedef or k.get("is_adi") == hedef]
+        ctx._out(args, {"kosular": kosular})
+        return 0
+    srv = web_izle.IzleSunucu(hedef=hedef)
+    try:
+        url = srv.baslat()
+        print(f"Canlı izleme (salt okunur, yalnız bu bilgisayar): {url}", flush=True)
+        print("Kapatmak için Ctrl-C (izleyicisiz 30 dk sonra kendiliğinden kapanır).", flush=True)
+        if not args.acma and ctx._interactive_human() and _ekran_var():
+            try:
+                webbrowser.open_new_tab(url)
+            except Exception:  # noqa: BLE001 — tarayıcı açılamazsa adres zaten terminalde yazıyor
+                pass
+        srv.bekle()
+    except OSError as e:
+        print(f"bellek web: izleme sunucusu açılamadı ({type(e).__name__}: {e})", file=sys.stderr)
+        return 1
+    finally:
+        srv.kapat()
+    return 0
 
 
 def _surucu(args) -> int:
@@ -157,6 +203,8 @@ def cmd_web(args) -> int:
         return _surucu(args)
     if _oturum_komutu(args.gorev):
         return _oturum(args)
+    if _izle_komutu(args.gorev, site=args.site):
+        return _izle(args)
     istem = " ".join(args.gorev).strip()
     if not istem:
         return _hata('görev metni gerekli: bellek web "<görev>" --site ornek.com')

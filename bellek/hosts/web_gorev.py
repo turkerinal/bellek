@@ -320,10 +320,11 @@ def _hata_turu(e: BaseException) -> set[str]:
 
 class _Kosu:
     def __init__(self, istem, *, ajan, model, efor, siteler, sayfa_siniri, sure_siniri, onay, tarayici,
-                 yetki, oturum, veri=None):
+                 yetki, oturum, veri=None, canli=None):
         self.istem, self.ajan, self.model, self.efor = istem.strip(), ajan, model, efor
         self.siteler, self.sayfa_siniri, self.sure_siniri = siteler, sayfa_siniri, sure_siniri
         self.onay, self.t, self.yetki, self.oturum = onay, tarayici, yetki, oturum
+        self.canli = canli
         self.adim_siniri = 2 * sayfa_siniri + 10
         self.veri = None if veri is None else _sayfa_temiz(veri[:VERI_AZAMI]) + (
             "\n[…data truncated; it is INCOMPLETE]" if len(veri) > VERI_AZAMI else "")
@@ -394,6 +395,12 @@ class _Kosu:
         for u in [sayfa.url, *adresler]:
             if u and len(u) <= URL_AZAMI and site_izinli(u, self.siteler):
                 self.gorulen.setdefault(_duz(u))
+        if self.canli is not None:
+            yeni_sayfa = eski is None or _duz(eski.url) != _duz(sayfa.url) or bool(istenen)
+            if yeni_sayfa:
+                self.canli.olay("sayfa", f"Sayfa açıldı: {_tek_satir(sayfa.baslik) or _tek_satir(sayfa.url, 120)}",
+                                url=str(sayfa.url), baslik=str(sayfa.baslik or ""))
+            self.canli.engellenen_guncelle(self._engellenen())
 
     def _parca_sayisi(self) -> int:
         n = max(1, -(-len(_sayfa_temiz(self.sayfa.metin)) // PARCA_KARAKTER))
@@ -533,15 +540,21 @@ class _Kosu:
             if b is None:
                 self._al(self.t.oku())
                 self.bolum = 1
+                if self.canli is not None:
+                    self.canli.olay("oku", "Sayfa yeniden okundu", url=str(self.sayfa.url), baslik=str(self.sayfa.baslik or ""))
                 return "read again"
             if self.sayfa is None or not 1 <= b <= self._parca_sayisi():
                 raise _Red("böyle bir bölüm yok")
             self.bolum = b
+            if self.canli is not None:
+                self.canli.olay("oku", f"Sayfa okundu (bölüm {b})", url=str(self.sayfa.url))
             return f"showing part {b}"
         if ad == "kaydir":
             if self.sayfa is None:
                 raise _Red("açık sayfa yok; önce `ac`")
             self._al(self.t.kaydir(d["yon"]))
+            if self.canli is not None:
+                self.canli.olay("oku", "Sayfa kaydırıldı (" + ("aşağı" if d["yon"] == "asagi" else "yukarı") + ")", url=str(self.sayfa.url))
             return f"scrolled {d['yon']}"
         oge = self._oge(d["ref"])
         rol, etiket = str(oge.get("rol") or "").lower(), _tek_satir(oge.get("ad"), 80)
@@ -570,6 +583,9 @@ class _Kosu:
             if sinif["tur"] != "gezinme" and not (sinif["tur"] == "form" and arama):
                 raise _Red("bu alan arama kutusu sayılmadı; gerekiyorsa `islem` kullan")
             self._yukle(self.t.ara, d["ref"], metin)
+            if self.canli is not None:
+                self.canli.olay("eylem", f"Arama kutusu kullanıldı: «{etiket or 'arama'}»",
+                                url=str(self.sayfa.url), eylem_durum="yapildi")
             return f"searched \"{metin}\", now at {self.sayfa.url}"
         return self._islem(d, oge)
 
@@ -630,6 +646,9 @@ class _Kosu:
         if self.yetki != "tam" or self.onay is None:
             if not self._var(self.bekleyen, eylem):
                 self.bekleyen.append(self._liste_kaydi(eylem))
+            if self.canli is not None:
+                self.canli.olay("eylem", f"Eylem yapılmadı ({tur.replace('geri_alinamaz', 'geri alınamaz')}): «{eylem['oge'] or '(adsız)'}»",
+                                url=eylem["url"], eylem_durum="yapilmadi")
             return "NOT performed: it was listed for the user. Continue with what can be read"
         return self._yap(eylem, onayli=True, onay=self._onay_al(eylem))
 
@@ -665,12 +684,17 @@ class _Kosu:
             ekran = None
         soru = {**eylem, "ekran": ekran, "alanlar": alanlar, "form": istek.ozet.get("form")}
         t0 = time.monotonic()
+        if self.canli is not None:
+            self.canli.onay_bekliyor(eylem)
         try:
             with self.t.onay_beklemesi():
                 izin = self.onay(soru) is True
         except Exception as e:  # noqa: BLE001 — onay yolu hatası hayır sayılır, sonuçta görünür
             self.extra["onay_hatasi"] = f"{type(e).__name__}: {_tek_satir(e)}"
             izin = False
+        finally:
+            if self.canli is not None:
+                self.canli.onay_bitti()
         self.onay_bekledi += time.monotonic() - t0
         if not izin:
             bekleme = soru.get("bekleme_nedeni")
@@ -678,8 +702,14 @@ class _Kosu:
                 kayit = {**self._liste_kaydi(eylem), "bekleme_nedeni": _tek_satir(bekleme, 200)}
                 if not self._var(self.bekleyen, eylem):
                     self.bekleyen.append(kayit)
+                if self.canli is not None:
+                    self.canli.olay("eylem", f"Onay alınamadı ({kayit['bekleme_nedeni']}): «{eylem['oge'] or '(adsız)'}»",
+                                    url=eylem["url"], eylem_durum="yapilmadi")
                 raise _Red(f"eylem yapılmadı ({kayit['bekleme_nedeni']}); listeye yazıldı. Okunabilenle devam et")
             self.reddedilen.append(self._liste_kaydi(eylem))
+            if self.canli is not None:
+                self.canli.olay("eylem", f"Onay reddedildi: «{eylem['oge'] or '(adsız)'}»",
+                                url=eylem["url"], eylem_durum="reddedildi")
             raise _Red("kullanıcı onaylamadı ya da yanıt gelmedi; eylem yapılmadı. Okunabilenle devam et")
         # Beklerken sayfa değişmiş olabilir: öğe ya da sınıf onaylananla aynı değilse onay boşa gider.
         onceki = _duz(eylem["url"])
@@ -714,10 +744,17 @@ class _Kosu:
             if "EylemYasak" in _hata_turu(e):  # sürücü öğeye dokunmadan reddetti (ör. form onaydan sonra değişti)
                 kayit["sonuc"], self.yan_etki = "yapilmadi", onceki_etki
                 self.belirsiz.remove(eylem)
+            if self.canli is not None:
+                self.canli.olay("eylem", f"Eylem tamamlanamadı ({kayit['sinif']}): «{kayit['oge'] or '(adsız)'}»",
+                                url=eylem["url"], eylem_durum=kayit["sonuc"])
             raise
         kayit["sonuc"] = "yapildi"
         self.belirsiz.remove(eylem)
         self._al(sayfa)
+        if self.canli is not None:
+            onay_ek = " (onaylı)" if onayli else ""
+            self.canli.olay("eylem", f"Eylem yapıldı{onay_ek} ({kayit['sinif']}): «{kayit['oge'] or '(adsız)'}»",
+                            url=str(self.sayfa.url), eylem_durum="yapildi")
         if _duz(self.sayfa.url) != onceki:
             self.sayfa_sayisi += 1
         ne = f"typed \"{_tek_satir(eylem['metin'], 80)}\" into" if eylem["metin"] else "used"
@@ -734,6 +771,9 @@ class _Kosu:
         except _Red as e:
             sonuc = self.uyari = f"REFUSED: {e}"
             self.hata_art += 1
+            if self.canli is not None and not str(e).startswith(("kullanıcı onaylamadı", "eylem yapılmadı")):
+                self.canli.olay("eylem", f"Eylem reddedildi ({ad}): {_tek_satir(e, 140)}",
+                                url=str(self.sayfa.url) if self.sayfa is not None else "", eylem_durum="yapilmadi")
         except _Sinir:
             raise
         except Exception as e:  # noqa: BLE001 — sürücü hatası modele ya da sonuca yazılır, sessiz kalmaz
@@ -875,8 +915,12 @@ class _Kosu:
         return _engellenen_temiz(ham)
 
     def _sonuc(self, ok: bool, metin: str, kod: int, neden: str | None = None) -> devir.Sonuc:
+        engellenen = self._engellenen()
+        if self.canli is not None:
+            self.canli.engellenen_guncelle(engellenen)
+            self.canli.bitir(ok=ok, neden=neden or "")
         ex = {"mode": "web", "sayfalar": list(dict.fromkeys(self.ziyaret.values())), "onay_bekleyen": self.bekleyen,
-              "onay_reddedilen": self.reddedilen, "eylemler": self.eylemler, "engellenen": self._engellenen(),
+              "onay_reddedilen": self.reddedilen, "eylemler": self.eylemler, "engellenen": engellenen,
               "yan_etki": self.yan_etki, "yetki": self.yetki, "adim": self.adim,
               "model_cagrisi": self.cagri, "gonderilen_karakter": self.karakter, "tokens": self.token, **self.extra}
         if self.ucret:
@@ -907,7 +951,7 @@ def siteleri_denetle(surucu, siteler: list[str], *, finans: bool = False, yetki:
 def calistir(istem: str, *, ajan: str, model: str | None = None, efor: str | None = None, siteler,
              sayfa_siniri: int = SAYFA_VARSAYILAN, sure_siniri: int = SURE_VARSAYILAN, onay=None, tarayici=None,
              yetki: str = "oku", oturum: str | None = None, gorunur: bool = False, finans: bool = False, kasa=None,
-             veri: str | None = None) -> devir.Sonuc:
+             veri: str | None = None, is_adi: str | None = None, _canli_dizin=None, _temizle=None) -> devir.Sonuc:
     """Web görevini koşar. `onay(eylem: dict) -> bool` yalnız `yetki="tam"`da sorulur; None = gözetimsiz: onay isteyen
     eylem yapılmaz, `extra["onay_bekleyen"]`e yazılır. `kasa`: onaylı sürücünün bulunduğu kasa. `veri`: ön betiğin çıktısı; görev değil, sayfa
     gibi güvenilmeyen metindir (yönerge ya da yazılacak adres izni sayılmaz). `tarayici`: açılmış `Tarayici` (test); açan kapatır. Kullanım hatası
@@ -924,8 +968,27 @@ def calistir(istem: str, *, ajan: str, model: str | None = None, efor: str | Non
         raise devir.DevirError("sayfa ve süre sınırı pozitif olmalı")
     ortak = dict(ajan=ajan, model=model, efor=efor, siteler=siteler, sayfa_siniri=sayfa_siniri, sure_siniri=sure_siniri,
                  onay=onay, yetki=yetki, oturum=oturum, veri=veri)
+
+    def _kos_canli(t):
+        from . import web_canli
+        canli = None
+        try:
+            c = web_canli.CanliSunucu(tarayici=t, ajan=ajan, siteler=siteler, yetki=yetki,
+                                      is_adi=is_adi, dizin=_canli_dizin)
+            if c.baslat():
+                canli = c
+                if isinstance(_temizle, list):
+                    _temizle.append(c.kapat)
+        except Exception:  # noqa: BLE001 — izleme açılamazsa koşu aynen sürer
+            canli = None
+        try:
+            return _Kosu(istem, tarayici=t, canli=canli, **ortak).kos()
+        finally:
+            if canli is not None:
+                canli.kapat()
+
     if tarayici is not None:
-        return _Kosu(istem, tarayici=tarayici, **ortak).kos()
+        return _kos_canli(tarayici)
 
     def yok(neden: str, **ek) -> devir.Sonuc:
         return devir.Sonuc(ajan, devir.caller(), False, f"tarayıcı hazır değil: {neden}", None, 2, 0.0,
@@ -945,7 +1008,7 @@ def calistir(istem: str, *, ajan: str, model: str | None = None, efor: str | Non
     try:
         with surucu.Tarayici(siteler, sayfa_siniri=sayfa_siniri, sure_siniri=sure_siniri, yetki=yetki,
                               oturum=oturum, gorunur=gorunur, finans=finans) as t:
-            sonuc = _Kosu(istem, tarayici=t, **ortak).kos()
+            sonuc = _kos_canli(t)
     except surucu.TarayiciHatasi as e:
         if sonuc is None:
             # Oturum hataları (`Oturum…` sınıfları) ayrı bildirilir: zamanlayıcı yeniden giriş ya da bekleme kararı verir.

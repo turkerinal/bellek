@@ -86,8 +86,9 @@ Kasa klasöründe çalıştırın:
 - **Gizli bilgi reddedilir:** API anahtarına ya da belirtece benzeyen metin yazılırken geri çevrilir.
 - **Üç onay düzeyi:** ajan komutları serbest çalışır, tek dokunuş ister ya da size her zaman sorulur
   ([onaylar ve Telegram](docs/uzak-onay.tr.md)).
-- **Gece denetimi ve zamanlanmış görevler:** yinelenen kayıtlar gece incelenir; kendi ajan istemlerinizi de
-  zamanlayabilirsiniz ([otomasyon](docs/automation.tr.md)).
+- **Gece denetimi, zamanlanmış ve web görevleri:** yinelenen kayıtlar gece incelenir; kendi ajan istemlerinizi
+  zamanlayabilir ya da çalışan web işlerini salt okunur izleyebilirsiniz (`bellek web izle`)
+  ([otomasyon](docs/automation.tr.md)).
 - **Ajanlar arası çalışma:** işi başka ajana devredin, [taze bağlamda inceletin](docs/review.tr.md) ya da
   [paralel worktree'lerde](docs/automation.tr.md#paralel-worktree-bellek-devret---worktree) çalıştırın.
 - **Geliştirme modu:** kod değişince ajana testleri koşmasını hatırlatır ([ayrıntı](docs/development-mode.tr.md)).

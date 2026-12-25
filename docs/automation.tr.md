@@ -78,6 +78,9 @@ Tarayıcı kısmı isteğe bağlı bir ek pakettir. O olmadan bellek'in geri kal
 ./bellek web "Son sürüm hangisi?" --site example.com
 ./bellek web oturum ac isim --site example.com    # görünür pencerede girişi siz yaparsınız
 ./bellek web "Yeni ileti var mı?" --site example.com --oturum isim --goster
+./bellek web izle                                 # çalışan web işlerini salt okunur yerelde izle
+./bellek web izle --acma                          # tek kullanımlık adresi yazdır, tarayıcıyı açma
+./bellek web izle --json                          # çalışan web koşularını JSON listele
 ./bellek web oturum liste
 ./bellek web oturum sil isim
 ```
@@ -104,7 +107,11 @@ uzunsa işlem yapılmaz, nedeniyle birlikte bekleyenler listesine yazılır (bil
   (görseller, ortak giriş). Onu `--site`a ekleyin; `oturum ac`, `bellek web` ve zamanlanmış web görev raporları
   engellenen yan alan adlarını listeler.
 - **Henüz yapılamaz:** sitenin kendi "emin misiniz?" kutusunu açtığı adımlar ve gömülü çerçevelerin içi.
-- **Canlı izleme:** `--goster` çalışırken tarayıcı penceresini gösterir.
+- **Canlı izleme:** `./bellek web izle [ad|koşu]` yalnız `127.0.0.1` üzerinde, tek kullanımlık adresli, salt okunur bir
+  yerel sayfa açar; süren tek seferlik ya da zamanlanmış işe sonradan bağlanabilir ya da başlamasını bekleyebilirsiniz.
+  Görüntü yalnız izleyen varken akar (sayfa kapanınca 5 sn içinde durur) ve Linux ağ kafesi yoksa güvenlik nedeniyle
+  açılmaz (yalnız adımlar görünür). Görev metni, oturum adı, yazılan metin ve form değerleri sayfaya girmez. Tek
+  seferlik iş için `--goster` görünür penceresi de durur.
 - **Oturumlar** bu bilgisayarda `~/.local/share/bellek/tarayici/` altında, kendi tarayıcınızdan ve kasadan ayrı durur.
   Girişte "beni hatırla"yı seçin, bitince pencereyi kapatın. bellek yazdıklarınızı okumaz.
 - **Oturum açıkken hesabınızdaki sayfaların metni model sağlayıcısına gider.**

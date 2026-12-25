@@ -679,8 +679,8 @@ class _OnayKapisi:
         return izin and not self.kapali
 
 
-def _sureli(fn, sn: float, kapi: _OnayKapisi | None):
-    """`fn`i en çok `sn` saniye (artı onay beklemesi) bekler; aşılırsa açtığı süreçler öldürülür, `_SureDoldu`."""
+def _sureli(fn, sn: float, kapi: _OnayKapisi | None, *, temizle=None):
+    """`fn`i en çok `sn` saniye (artı onay beklemesi) bekler; aşılırsa açtığı süreçler ve temizlik kancaları kapanır."""
     kutu: dict = {}
     onceki, t0, once = _cocuklar(), time.monotonic(), kapi.toplam() if kapi else 0.0
 
@@ -697,6 +697,11 @@ def _sureli(fn, sn: float, kapi: _OnayKapisi | None):
         if kalan <= 0:
             if kapi:
                 kapi.kapali = True
+            for kanca in list(temizle or ()):
+                try:
+                    kanca()
+                except Exception:  # noqa: BLE001 — süre aşımı temizliği hata yüzünden yarım kalmaz
+                    pass
             _cocuklari_oldur(onceki)
             raise _SureDoldu(f"zaman aşımı ({int(sn)} sn)")
         p.join(min(kalan, 1.0))
@@ -705,17 +710,19 @@ def _sureli(fn, sn: float, kapi: _OnayKapisi | None):
     return kutu["r"]
 
 
-def _dagit(vault: Path, is_: dict, halka, istem: str, sure: float, kapi: _OnayKapisi | None, veri: str | None = None):
+def _dagit(vault: Path, is_: dict, halka, istem: str, sure: float, kapi: _OnayKapisi | None, veri: str | None = None,
+           *, is_adi: str | None = None):
     ajan, model, efor = halka
     if is_["mod"] == "web":
         from . import web_gorev
         w = _web(is_)
         ic = int(max(30, min(w.get("sure_sn") or 600, sure - 30)))
+        temizle: list = []
         return _sureli(lambda: web_gorev.calistir(
             istem, ajan=ajan, model=model, efor=efor, siteler=w.get("siteler") or [], sayfa_siniri=w.get("sayfa") or 20,
             sure_siniri=ic, onay=kapi, yetki=w.get("yetki") or "oku", oturum=w.get("oturum"), kasa=vault,
-            veri=veri),
-                       ic + 30, kapi)
+            veri=veri, is_adi=is_adi, _temizle=temizle),
+                       ic + 30, kapi, temizle=temizle)
     from . import devir
     return devir.run(ajan, is_["istem"], cwd=vault, model=model, efor=efor, mode=is_["mod"], prompt=istem,
                      timeout=int(sure - 30 if ajan == "agy" else sure))
@@ -794,7 +801,8 @@ def _sonuc_sinifi(res, is_: dict) -> tuple[str, bool, str]:
     return sinif, etki, neden or f"çıkış {res.exit_code}"
 
 
-def _zincir(vault: Path, is_: dict, istem: str, bitis: float, kapi: _OnayKapisi | None, veri: str | None = None) -> dict:
+def _zincir(vault: Path, is_: dict, istem: str, bitis: float, kapi: _OnayKapisi | None, veri: str | None = None,
+            *, is_adi: str | None = None) -> dict:
     halkalar, denemeler, bekleyen, sayfalar, engellenen = _halkalar(is_), [], [], [], []
     ek, bakis, eksik, res, sinif = 0.0, False, "", None, ""
     for i, h in enumerate(halkalar):
@@ -807,7 +815,7 @@ def _zincir(vault: Path, is_: dict, istem: str, bitis: float, kapi: _OnayKapisi 
         sure = kalan if i == len(halkalar) - 1 or is_["mod"] != "oku" else kalan * 0.6
         kim, res = f"{h[0]}:{h[1]}" if h[1] else h[0], None
         try:
-            res = _dagit(vault, is_, h, istem, sure, kapi, veri)
+            res = _dagit(vault, is_, h, istem, sure, kapi, veri, is_adi=is_adi)
         except Exception as e:  # noqa: BLE001 — sınıflanır, denemeler listesinde ve arıza özetinde görünür
             sinif, basladi, neden = _istisna_sinifi(e, is_)
             basladi = basladi and _etkili(is_)
@@ -889,7 +897,7 @@ def _yurut(vault: Path, ad: str, is_: dict, karar: dict, saat) -> dict:
         from . import web_gorev
         kapi = _OnayKapisi(web_gorev.uzak_onay(vault, _iso(saat())), karar.get("ortam"))
     veri = veri if is_.get("on_betik") else None
-    return _zincir(vault, is_, _istem(ad, is_, veri), bitis, kapi, veri)
+    return _zincir(vault, is_, _istem(ad, is_, veri), bitis, kapi, veri, is_adi=ad)
 
 
 # ---------------------------------------------------------------- kasa kaydı

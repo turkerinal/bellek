@@ -78,6 +78,9 @@ The browser part is an optional package. Without it, the rest of bellek and all 
 ./bellek web "What is the latest release?" --site example.com
 ./bellek web oturum ac isim --site example.com    # you sign in yourself, in a visible window
 ./bellek web "Any new messages?" --site example.com --oturum isim --goster
+./bellek web izle                                 # read-only local live view of running web tasks
+./bellek web izle --acma                          # print the one-time URL without opening a browser
+./bellek web izle --json                          # list active web runs as JSON
 ./bellek web oturum liste
 ./bellek web oturum sil isim
 ```
@@ -103,7 +106,11 @@ remote channel (Telegram), the step is not performed and is listed as pending so
 - **If a page looks incomplete or sign-in does not finish,** the site probably uses another domain (images, single sign-on).
   Add it to `--site`; `oturum ac`, `bellek web` and scheduled web job reports list the blocked side domains.
 - **Not possible yet:** steps where the site opens its own "are you sure?" box, and content inside embedded frames.
-- **Watching live:** `--goster` shows the browser window while it works.
+- **Watching live:** `./bellek web izle [name|run-id]` opens a read-only local page on `127.0.0.1` (one-time link,
+  no action or approval buttons) to watch any running one-off or scheduled web task, or wait for one to start. Video
+  streams only while watched (stops within 5 seconds when closed) and stays off without the Linux network cage (steps
+  still show). Task text, session names, typed text and form values never appear. `--goster` still opens a visible
+  window for a one-off run.
 - **Sessions** are kept in `~/.local/share/bellek/tarayici/` on this computer, separate from your own browser and from the
   vault. Choose "remember me" when you sign in; close the window when done. bellek does not read what you type.
 - **With a session, the text of your account's pages goes to the model provider.**

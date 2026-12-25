@@ -79,6 +79,12 @@ class Static(unittest.TestCase):
     # `urllib.parse` yalnız adres metnini çözer, bağlantı açmaz: web görevinin site denetimi kullanır.
     ADRES_COZEN = {"web_gorev.py"}
 
+    # Canlı web izleme (yalnız AF_UNIX + 127.0.0.1 yerel HTTP sunucusu; dış ağ istemcisi yok).
+    WEB_IZLE_IZIN = {
+        "web_canli.py": {"socket"},
+        "web_izle.py": {"socket", "http.server", "http.cookies", "urllib.parse"},
+    }
+
     def test_core_does_not_import_hosts(self):  # Ö9, D11
         for p in CORE:
             for m in imports(p):
@@ -106,12 +112,33 @@ class Static(unittest.TestCase):
     def test_vcredist_has_no_network_import(self):  # indirme PowerShell'de; Python tarafı ağ modülü yüklemez
         self.assertEqual({m.split(".")[0] for m in imports(PKG / "vcredist.py")} & NETWORK, set())
 
+    def test_web_canli_izle_is_local_only(self):  # D2: yalnız AF_UNIX + 127.0.0.1 yerel sunucu
+        canli_src = (PKG / "hosts" / "web_canli.py").read_text(encoding="utf-8")
+        self.assertIn("AF_UNIX", canli_src)
+        self.assertIn("SO_PEERCRED", canli_src)
+        for bad in ("AF_INET", "AF_INET6", "0.0.0.0", "INADDR_ANY", "SO_REUSEADDR",
+                    "create_connection", "urlopen", "getaddrinfo", "gethostbyname"):
+            self.assertNotIn(bad, canli_src, f"web_canli.py: {bad}")
+
+        izle_src = (PKG / "hosts" / "web_izle.py").read_text(encoding="utf-8")
+        self.assertIn('LOOPBACK = "127.0.0.1"', izle_src)
+        self.assertIn("allow_reuse_address = False", izle_src)
+        self.assertIn("((LOOPBACK, 0),", izle_src)
+        for bad in ("0.0.0.0", "INADDR_ANY", "AF_INET6", "SO_REUSEADDR",
+                    "create_connection", "urlopen", "getaddrinfo", "gethostbyname",
+                    "http.client", "urllib.request", "innerHTML", "outerHTML", "insertAdjacentHTML",
+                    "document.write", "eval("):
+            self.assertNotIn(bad, izle_src, f"web_izle.py: {bad}")
+
     def test_no_network_in_core(self):  # D2
         for p in CORE + sorted((PKG / "hosts").glob("*.py")):
             if p.name in self.NETWORK_MODULES or p.name in self.LOCAL_IPC_MODULES:
                 continue
+            izinli = self.WEB_IZLE_IZIN.get(p.name, set())
             for m in imports(p):
                 if m == "urllib.parse" and p.name in self.ADRES_COZEN:
+                    continue
+                if m in izinli:
                     continue
                 self.assertNotIn(m.split(".")[0], NETWORK, f"{p.name} ağ modülü import ediyor: {m}")
 

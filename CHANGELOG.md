@@ -14,6 +14,11 @@
 - You can sign in to a site yourself in a visible window and let a task use that session, or watch the task live
   (`--goster`). **The text of pages in your account then goes to the model provider.** Banks, investment and payment
   sites stay closed unless you open one read-only.
+- **Read-only live watch (`bellek web izle [name|run-id]`):** connect at any time to a running one-off or scheduled web
+  task from a local, loopback-only (`127.0.0.1`) read-only page with a one-time entry link (`--acma` skips opening the
+  browser; `--json` lists active runs). Live frames stream only while watched (max 5 fps, stops within 5 s after the
+  last viewer leaves) and stay off when the Linux network cage is unavailable. No task prompt, session name, typed text
+  or form values appear on the watch page.
 - `bellek istatistik --gun N` works again; the value was silently ignored.
 
 ## 0.134.1 — 2026-12-25
