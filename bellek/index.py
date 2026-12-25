@@ -11,8 +11,10 @@ Bu modül YAPMAZ: authored dosyaya yazmaz, skor hesaplamaz (recall.py), karar ve
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import os
+import shutil
 import sqlite3
 import sys
 import time
@@ -242,7 +244,11 @@ def connect(vault: Path) -> sqlite3.Connection:
     p = db_path(vault)
     _create_private(p)
     conn = _open(p)
-    row = conn.execute("SELECT value FROM meta WHERE key='version'").fetchone()
+    try:
+        row = conn.execute("SELECT value FROM meta WHERE key='version'").fetchone()
+    except sqlite3.DatabaseError:
+        conn.close()
+        raise
     if row is None:
         conn.execute("INSERT OR IGNORE INTO meta(key, value) VALUES('version', ?)", (INDEX_VERSION,))
         conn.commit()
@@ -343,6 +349,8 @@ def _disk_rels(vault: Path, paths: list[Path]) -> dict[str, Path]:
 
     out: dict[str, Path] = {}
     for pth in paths:
+        if kirik_bag(pth):
+            continue  # hedefi yok: silinmiş not gibi; doctor bildirir
         r = rel_posix(pth, nd)
         d = r.rpartition("/")[0]
         if pth.is_symlink() or (d and _dizin_bag(d)):
@@ -354,6 +362,17 @@ def _disk_rels(vault: Path, paths: list[Path]) -> dict[str, Path]:
 
 def _gizli_parca(rel: str) -> bool:
     return rel.startswith(".") or "/." in rel
+
+
+def kirik_bag(p: Path) -> bool:
+    """Hedefi olmayan (ya da kendine dönen) simgesel bağ. Erişilemeyen hedef kırık sayılmaz."""
+    if not p.is_symlink():
+        return False
+    try:
+        p.stat()
+    except OSError as e:
+        return e.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP)
+    return False
 
 
 def note_paths(vault: Path) -> list[Path]:
@@ -613,6 +632,48 @@ def rebuild(vault: Path, now: str) -> dict:
         return _rebuild(vault, now)
 
 
+def bozuk_hatasi(e: BaseException) -> bool:
+    """İndeks dosyası bozuk mu (çöp ya da kesik)? Kilit, izin, dolu disk `OperationalError`dır ve bozukluk sayılmaz:
+    sqlite3 yalnız SQLITE_CORRUPT ve SQLITE_NOTADB'yi düz `DatabaseError` olarak yükseltir."""
+    return type(e) is sqlite3.DatabaseError
+
+
+def _bozuk(p: Path) -> bool:
+    conn = sqlite3.connect(p, timeout=5.0)
+    try:
+        return conn.execute("PRAGMA quick_check(1)").fetchone()[0] != "ok"
+    except sqlite3.DatabaseError as e:
+        if not bozuk_hatasi(e):
+            raise
+        return True
+    finally:
+        conn.close()
+
+
+def onar(vault: Path, now: str) -> dict | None:
+    """Bozuk indeksi notlardan yeniden kurar; sağlamsa (başka süreç kurmuşsa) dokunmaz ve None döner. Kurma
+    başarısız olursa eldeki dosyalar geri konur ve hata yükselir."""
+    p = db_path(vault)
+    with rebuild_lock(vault):
+        if p.exists() and not _bozuk(p):
+            return None
+        yedek = [(q, Path(f"{q}.onarim")) for q in (p, Path(f"{p}-wal")) if q.exists()]
+        try:
+            for q, y in yedek:
+                shutil.copy2(q, y)
+            try:
+                return _rebuild(vault, now)
+            except BaseException:
+                for s in ("-wal", "-shm"):
+                    Path(f"{p}{s}").unlink(missing_ok=True)
+                for q, y in yedek:
+                    os.replace(y, q)
+                raise
+        finally:
+            for _, y in yedek:
+                y.unlink(missing_ok=True)
+
+
 def _rebuild(vault: Path, now: str) -> dict:
     p = db_path(vault)
     keep = _read_injections(p)
@@ -623,7 +684,9 @@ def _rebuild(vault: Path, now: str) -> dict:
         sync_provenance(conn, vault)
         n_ok = n_none = 0
         for path in note_paths(vault):
-            if index_note(conn, vault, path, now):
+            if kirik_bag(path):
+                n_none += 1
+            elif index_note(conn, vault, path, now):
                 n_ok += 1
             else:
                 n_none += 1
