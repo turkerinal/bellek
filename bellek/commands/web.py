@@ -28,6 +28,12 @@ def _durum(args) -> int:
 SAGLAYICI_NOTU = "oturum açıkken hesabınızdaki sayfa metinleri model sağlayıcısına ({}) gönderilir"
 
 
+def _onayda(istem: str) -> str:
+    """Onay metnindeki görev: satırları içeri alınır (onayın kendi satırları taklit edilemez), görünmez karakter `\\uXXXX`."""
+    s = "".join(c if c == "\n" or c.isprintable() else f"\\u{ord(c):04x}" for c in istem)
+    return s.replace("\n", "\n  | ")
+
+
 def _hata(m: str) -> int:
     print(f"bellek web: {m}", file=sys.stderr)
     return 2
@@ -51,6 +57,7 @@ def _oturum_komutu(sozler: list[str]) -> bool:
 def _surucu(args) -> int:
     """`surucu ac|kapat`: ek paketin tarayıcı sürücüsünü bu kasada kullanıcının onayıyla açar ya da kapatır (S-195)."""
     from .. import web_surucu
+    from ..hosts.web_gorev import _tek_satir
     root = ctx.find_vault(args.vault)
     try:
         if args.gorev[1] == "kapat":
@@ -73,9 +80,10 @@ def _surucu(args) -> int:
             k = None  # bozuk ya da değiştirilmiş sürücü: yeniden onaylanır
         if not _insan_izni(args, {"baslik": "bellek — tarayıcı sürücüsü", "eylem": "web", "metin":
                                   f"Tarayıcı sürücüsü etkinleştirilsin mi? Bu kod web görevlerinin tarayıcısını yönetir ve açtığınız "
-                                  f"site oturumlarına erişir.\n\nPaket: {a['ad']} {a['surum'] or '?'}\n"
-                                  f"Kaynak: {a['kaynak'] or 'resmi bellek-extra'}\nKlasör: {a['hedef']}\n"
-                                  f"Şu an etkin: {(k or {}).get('surum') or 'yok'}\nİçerik özeti: {a['ozet'][:16]}\n\n"
+                                  f"site oturumlarına erişir.\n\nPaket: {_tek_satir(a['ad'])} {_tek_satir(a['surum'] or '?')}\n"
+                                  f"Kaynak (kurulum kaydına göre): {_tek_satir(a['kaynak'] or 'resmi bellek-extra')}\n"
+                                  f"Dosyalar: {web_surucu.katalog_farki(root, a)}\nKlasör: {_tek_satir(a['hedef'], 500)}\n"
+                                  f"Şu an etkin: {_tek_satir((k or {}).get('surum') or 'yok')}\nİçerik özeti: {a['ozet'][:16]}\n\n"
                                   "Onaylıyor musunuz?"}):
             print("bellek web: onaylanmadı; hiçbir şey değişmedi", file=sys.stderr)
             return 1
@@ -117,7 +125,7 @@ def _oturum(args) -> int:
         web_gorev.siteleri_denetle(tarayici, siteler, finans=args.finans)
         if not _insan_izni(args, {"baslik": "bellek — web oturumu", "eylem": "web", "metin":
                                   f"Web oturumu açılsın mı? Görünür bir tarayıcı penceresi açılır; girişi siz yaparsınız ve "
-                                  f"oturum bu bilgisayarda saklanır.\n\nOturum: {ad}\nSiteler: {', '.join(siteler)}\n"
+                                  f"oturum bu bilgisayarda saklanır.\n\nOturum: {web_gorev._tek_satir(ad)}\nSiteler: {', '.join(siteler)}\n"
                                   + ("Banka, yatırım ya da ödeme sitesi: yalnız okunur.\n" if args.finans else "") + "\n"
                                   "Onaylıyor musunuz?"}):
             print("bellek web: onaylanmadı; oturum açılmadı", file=sys.stderr)
@@ -176,9 +184,9 @@ def cmd_web(args) -> int:
                      "tam": "form adımlarını yapar, geri alınamaz her işlemi ayrıca sorar"}[args.yetki]
             if not _insan_izni(args, {"baslik": "bellek — web yetkisi", "eylem": "web", "metin":
                                       f"Bu web görevi çalışsın mı?\n\nYetki: {args.yetki} ({anlam})\n"
-                                      f"Siteler: {', '.join(siteler)}\nOturum: {args.oturum or 'yok'}\n"
+                                      f"Siteler: {', '.join(siteler)}\nOturum: {web_gorev._tek_satir(args.oturum or 'yok')}\n"
                                       f"Banka/yatırım/ödeme sitesi: {'evet, yalnız okunur' if args.finans else 'hayır'}\n"
-                                      f"Ajan: {ajan}\nGörev (tam metin): {istem}\n\n"
+                                      f"Ajan: {ajan}\nGörev (tam metin): {_onayda(istem)}\n\n"
                                       "Onaylıyor musunuz?"}):
                 print("bellek web: onaylanmadı; hiçbir şey yapılmadı", file=sys.stderr)
                 return 1

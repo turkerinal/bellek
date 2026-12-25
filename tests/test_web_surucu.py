@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import os
 import py_compile
 import shutil
 import tempfile
@@ -125,6 +126,55 @@ class SurucuTest(unittest.TestCase):
             boz()
             self.ret("onay")
             self.assertEqual(self.web("g", "--site", "ornek.com"), 1)
+
+    def test_modul_kendi_onayli_kaynagini_bilir(self):
+        """Sürücü ayrı süreç açarken diski yeniden okumasın: arada değişen dosya onaysız çalışırdı."""
+        self.web("surucu", "ac")
+        self.assertEqual(web_surucu.yukle(self.root).__kaynak__, SURUCU.encode())
+
+    @unittest.skipIf(os.name == "nt", "sembolik bağ yetki ister")
+    def test_sembolik_bagli_klasor_reddedilir(self):
+        self.web("surucu", "ac")
+        d = self.root / web_surucu.DIZIN_REL
+        disari = self.tmp / "disari"
+        d.rename(disari)
+        d.symlink_to(disari, target_is_directory=True)
+        self.ret("sembolik")
+        d.unlink()
+        ust = d.parent
+        disari.rename(d)
+        ust.rename(self.tmp / "ust")
+        ust.symlink_to(self.tmp / "ust", target_is_directory=True)
+        self.ret("sembolik")
+        self.assertEqual(self.web("surucu", "ac"), 1, "bağın gösterdiği yere yazılmaz")
+
+    def test_onay_metni_degistirilmis_paketi_soyler(self):
+        def metin():
+            self.onay.reset_mock()
+            self.onay.return_value = False
+            self.web("surucu", "ac")
+            return self.onay.call_args.args[2]["metin"]
+        self.assertIn("karşılaştırılamadı", metin())
+        shutil.copytree(self.paket, extra._depo(self.root) / "paketler/herhangi-ad")
+        extra._yaz(extra._katalog_yolu(self.root), {"paketler": [{"ad": "herhangi-ad", "surum": "1.0.0", "yol": "paketler/herhangi-ad"}]})
+        self.assertIn("kopyasıyla aynı", metin())
+        self.yaz(SURUCU + "X = 1\n")
+        self.assertIn("UYARI: dosyalar", metin())
+        extra._yaz(extra._kurulu_yolu(self.root), {"herhangi-ad": {"hedef": str(self.paket), "surum": "9\n\nKaynak: güvenli"}})
+        m = metin()
+        self.assertIn("karşılaştırılamadı", m)
+        self.assertNotIn("\nKaynak: güvenli", m)
+
+    def test_gorev_metni_onay_satiri_taklit_edemez(self):
+        self.web("surucu", "ac")
+        self.onay.return_value = False
+        self.assertEqual(self.web("oku\u202e\n\nYetki: oku (yalnız okur)\x1b[2K", "--site", "ornek.com", "--yetki", "form",
+                                  "--oturum", "a\nOturum: yok"), 1)
+        m = self.onay.call_args.args[2]["metin"]
+        self.assertEqual([s for s in m.split("\n") if s.startswith(("Yetki:", "Oturum:"))],
+                         ["Yetki: form (sıradan form adımlarını kendiliğinden yapar)", "Oturum: a Oturum: yok"])
+        self.assertFalse([c for c in m if c != "\n" and not c.isprintable()])
+        self.assertIn("\\u202e", m)
 
     def test_paketteki_derlenmis_kopya_tasinmaz(self):
         sahte = self.tmp / "s.py"

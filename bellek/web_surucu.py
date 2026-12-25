@@ -98,6 +98,28 @@ def _paket_oku(ad: str, kayit: dict) -> dict | None:
             "dosyalar": veri, "ozet": ozet(veri)}
 
 
+def katalog_farki(root: Path, a: dict) -> str:
+    """Paket klasörü ve kurulum kaydı korunmaz, ajan ikisini de değiştirebilir: onay metni dosyaları indirilen katalog
+    kopyasıyla karşılaştırıp söyler. O kopya da bu bilgisayardadır; sonuç kanıt değil, uyarıdır."""
+    p = extra.bul((extra.katalog(root) or {}).get("paketler", []), a["ad"])
+    try:
+        b = _paket_oku(a["ad"], {"hedef": str(extra._depo(root) / p["yol"])}) if p and p.get("surum") == a["surum"] else None
+    except (SurucuYok, KeyError, TypeError):
+        b = None
+    if b is None:
+        return "karşılaştırılamadı (bu sürümün katalog kopyası bu bilgisayarda yok)"
+    if (a["ozet"], a["modul"]) == (b["ozet"], b["modul"]):
+        return "indirilen katalog kopyasıyla aynı"
+    return "UYARI: dosyalar indirilen katalog kopyasından FARKLI; kurulduktan sonra değiştirilmiş"
+
+
+def _bagsiz(root: Path) -> None:
+    """Kapı yolları korur; sembolik bağ sürücüyü korunmayan bir klasöre taşırdı."""
+    for p in (Path(root) / DIZIN_REL, (Path(root) / DIZIN_REL).parent):
+        if p.is_symlink():
+            raise SurucuYok(f"{p} sembolik bağ; bağı kaldırıp `./bellek web surucu ac` ile yeniden etkinleştirin")
+
+
 def aday(root: Path) -> dict:
     """Kurulu paketlerden sürücü sunan tek paket."""
     adaylar = [a for ad, k in sorted(extra.kurulu_kayitlar(root).items()) if (a := _paket_oku(ad, k))]
@@ -125,6 +147,7 @@ def etkinlestir(root: Path, a: dict, now: str) -> dict:
     """`aday` çıktısını korunan yere yazar. ONAY ÇAĞIRANINDIR. Eski sürücü ancak yenisi tam yazılınca bırakılır."""
     root = Path(root)
     hedef, yeni = root / DIZIN_REL, root / (DIZIN_REL + ".yeni")
+    _bagsiz(root)
     kapat(root)
     _io.rmtree(yeni, ignore_errors=True)
     yeni.mkdir(parents=True)
@@ -155,6 +178,7 @@ def kapat(root: Path) -> bool:
 
 def _dogrulanmis(root: Path, k: dict) -> dict[str, bytes]:
     d = Path(root) / DIZIN_REL
+    _bagsiz(root)
     try:
         icerik = list(d.iterdir())
         if any(p.is_symlink() or not p.is_file() for p in icerik):
@@ -197,6 +221,7 @@ def yukle(root: Path):
         for x in k["sira"]:
             alt = types.ModuleType(f"{ad}.{x[:-3]}")
             alt.__file__, alt.__package__ = str(Path(root).resolve() / DIZIN_REL / x), ad
+            alt.__kaynak__ = veri[x]  # ayrı süreç açan sürücü diski yeniden okumaz, bu baytları verir
             sys.modules[alt.__name__] = alt
             exec(compile(veri[x], alt.__file__, "exec", dont_inherit=True), alt.__dict__)  # noqa: S102 — onaylı, özeti tutan kod
             setattr(paket, x[:-3], alt)

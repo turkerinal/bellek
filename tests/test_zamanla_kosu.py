@@ -77,6 +77,7 @@ class Taban(unittest.TestCase):
         self.yama(mock.patch.object(K, "_normal", side_effect=self._normal))
         # Son emniyet: testte gerçek bildirim komutu açılırsa test düşer.
         self.komut = self.yama(mock.patch.object(K, "_komut_ok", side_effect=AssertionError("gerçek bildirim")))
+        self.izin = self.yama(mock.patch("bellek.hosts.zamanla.izin_var", return_value=True))
         self.kasa = self.tmp / "v"
         self.kasa.mkdir()
         self.yazilan = []
@@ -286,8 +287,7 @@ class Betik(Taban):
         self.assertEqual(rc, 0)
         self.assertLess(len(cikti), K.BETIK_BAYT + 200)
         self.assertIn("INCOMPLETE", cikti)
-        for mod, sinir in (("oku", K.ISTEM_BAYT), ("web", K.WEB_ISTEM_BAYT)):
-            self.assertLessEqual(len(K._istem("a", {"mod": mod, "istem": "i"}, "ş" * 200_000).encode()), sinir)
+        self.assertLessEqual(len(K._istem("a", {"mod": "oku", "istem": "i"}, "ş" * 200_000).encode()), K.ISTEM_BAYT)
 
     def test_kabuk_ve_bozuk_argv(self):
         with self.assertRaises(ValueError):
@@ -635,6 +635,23 @@ class Web(Taban):
         self.assertEqual((k["yetki"], k["oturum"], k["onay"], k["siteler"], k["sayfa_siniri"], k["sure_siniri"]),
                          ("oku", None, None, ["ornek.com"], 5, 120))
         self.run_.assert_not_called()
+
+    def test_betik_verisi_gorevden_ayri_gider(self):
+        self.kos(self.web_is(on_betik=[sys.executable, "-c", "print('SAYFADAN GELEN')"]))
+        c = self.web.calistir.call_args
+        self.assertNotIn("SAYFADAN", c.args[0])
+        self.assertIn("SAYFADAN", c.kwargs["veri"])
+        self.kos(self.web_is(), "2026-12-11T09:00:01")
+        self.assertIsNone(self.web.calistir.call_args.kwargs["veri"])
+
+    def test_onay_izi_tutmayan_is_kosmaz(self):
+        self.izin.return_value = False
+        for is_ in (self.web_is("form"), self.web_is(oturum="hesap")):
+            r = self.kos(is_, ad=f"a{len(self.giden)}")
+            self.assertEqual(r["durum"], "basarisiz")
+            self.assertIn("surdur", r["ozet"])
+        self.web.calistir.assert_not_called()
+        self.assertEqual(self.kos(self.web_is(), ad="b")["durum"], "tamam", "hesapsız okuma iz istemez")
 
     def test_onay_yalniz_tam_yetkide(self):
         self.kos(self.web_is("form", oturum="hesap"))

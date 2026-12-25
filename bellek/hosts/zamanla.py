@@ -17,6 +17,7 @@ silinince kalkar.
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
 import os
@@ -30,6 +31,7 @@ from datetime import datetime
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+from .. import extra
 from . import zamanla_takvim as takvim_
 
 AD_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
@@ -295,6 +297,46 @@ def onay_gerekir(is_: dict) -> bool:
     return is_["mod"] != "oku" or bool(is_["on_betik"])
 
 
+IZIN_REL = ".bellek/surucu/gorevler.json"  # kapının koruduğu klasör; git'e girmez
+
+
+def pin_gerekir(is_: dict) -> bool:
+    """Açık hesapla ya da form/düğme yetkisiyle gözetimsiz web işi: otonom modda da kullanıcıya sorulur."""
+    w = is_.get("web") or {}
+    return bool(w.get("oturum")) or w.get("yetki", "oku") != "oku"
+
+
+def _izin_ozeti(is_: dict) -> str:
+    d = normalle(is_)
+    d = {k: d[k] for k in ("istem", "ajan", "model", "efor", "zincir", "on_betik", "mod", "web", "vault")}
+    return hashlib.sha256(json.dumps(d, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def _izinler(vault: Path) -> dict:
+    try:
+        d = json.loads((Path(vault) / IZIN_REL).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}  # okunamayan iz onay sayılmaz
+    return d if isinstance(d, dict) else {}
+
+
+def izin_var(vault: Path, ad: str, is_: dict) -> bool:
+    """Koşacak kayıt onaylanan kayıtla aynı mı? İş dosyası ev klasöründedir, onu her ajan düzenleyebilir."""
+    return _izinler(vault).get(ad) == _izin_ozeti(is_)
+
+
+def izin_yaz(vault: Path, ad: str, is_: dict | None) -> None:
+    """Onaylanan işin özetini saklar; `is_` None ya da PIN gerektirmeyen iş: izi siler. ONAY ÇAĞIRANINDIR."""
+    p = Path(vault) / IZIN_REL
+    d = _izinler(vault)
+    yeni = {k: v for k, v in d.items() if k != ad} | ({ad: _izin_ozeti(is_)} if is_ and pin_gerekir(is_) else {})
+    if yeni != d:
+        if p.parent.is_symlink():
+            raise ZamanlaError(f"{p.parent} sembolik bağ; onay kaydedilmedi")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        extra._yaz(p, yeni)
+
+
 _YETKI_METNI = {"oku": "yalnız okur; form doldurmaz, düğmeye basmaz",
                 "form": "form doldurur ve sıradan düğmelere KENDİLİĞİNDEN basar",
                 "tam": "form doldurur, düğmelere basar; geri alınamaz her adımı size ayrıca sorar"}
@@ -353,9 +395,7 @@ def onay_istegi(ad: str, is_: dict, eski: dict | None = None, *, surdur: bool = 
     g = [] if surdur else genisleme(eski, is_)
     if g:
         s.append(f"Var olan işin yetkisi GENİŞLİYOR: {'; '.join(g)}")
-    web = is_["web"] or {}
-    # Hesapla ya da form/düğme yetkisiyle gözetimsiz çalışma izni otonom modda da kullanıcıya sorulur.
-    pin = {"duzey": "pin"} if web.get("oturum") or web.get("yetki", "oku") != "oku" else {}
+    pin = {"duzey": "pin"} if pin_gerekir(is_) else {}
     return {"baslik": "bellek — zamanlanmış görev yetkisi", "eylem": "zamanla", **pin,
             "metin": "\n".join(s) + f"\n\nİstem:\n{istem}\n\nOnaylıyor musunuz?"}
 
@@ -664,9 +704,14 @@ def sil(ad: str) -> dict:
         if ad == NOBET and ad not in isler:
             raise ZamanlaError("ortak nöbet son iş silinince kendiliğinden kalkar")
         kaldirilan = _kaldir(ad)  # önce zamanlayıcı: kalkmazsa kayıt durur, iş sahipsiz tetiklenmez
-        vardi = isler.pop(ad, None) is not None
+        eski = isler.pop(ad, None)
+        vardi = eski is not None
         if vardi:
             _kaydet(isler)
+            try:
+                izin_yaz(eski["vault"], ad, None)
+            except (ZamanlaError, OSError, KeyError, TypeError) as e:
+                uyarilar.append(f"işin onay kaydı silinemedi: {type(e).__name__}")
         try:
             kaldirilan += _nobet_esitle(isler)
         except (ZamanlaError, OSError) as e:

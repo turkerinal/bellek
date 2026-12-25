@@ -272,6 +272,33 @@ class Izin(Ortam):
         for w in ({"yetki": "form"}, {"yetki": "tam"}, {"oturum": "x"}):
             self.assertEqual(istek(**w)["duzey"], "pin")
 
+    def test_yetkili_web_isi_onaylanan_haliyle_izlenir(self):
+        """İş dosyası ev klasöründedir: elle genişletilen iş, onaylanan işin yerine geçmemeli."""
+        def izinli():
+            i = zamanla.is_oku("a")
+            return zamanla.izin_var(self.root, "a", i)
+        w = ("ekle", "a", *TEMEL, "--her", "60", "--web", "--site", "ornek.com")
+        self.onayli(*w, "--yetki", "form", cevap=False)
+        self.assertFalse((self.root / zamanla.IZIN_REL).exists())
+        self.onayli(*w, "--yetki", "form")
+        self.assertTrue(izinli())
+        ham = json.loads(zamanla.config_path().read_text(encoding="utf-8"))
+        for degis in ({"istem": "başka"}, {"on_betik": ["/bin/true"]}, {"model": "x"}, {"zincir": ["opencode"]},
+                      {"web": {**ham["isler"]["a"]["web"], "yetki": "tam"}}, {"web": {**ham["isler"]["a"]["web"], "oturum": "o"}},
+                      {"web": {**ham["isler"]["a"]["web"], "siteler": ["ornek.org"]}}):
+            with self.subTest(degis):
+                zamanla.config_path().write_text(json.dumps({**ham, "isler": {"a": {**ham["isler"]["a"], **degis}}}),
+                                                 encoding="utf-8", newline="")
+                self.assertFalse(izinli())
+        self.onayli("surdur", "a")
+        self.assertTrue(izinli())
+        is_ = zamanla.is_oku("a")
+        self.cli("sil", "a")
+        self.assertFalse(zamanla.izin_var(self.root, "a", is_))
+        with mock.patch.object(cli.context, "_interactive_human", return_value=True):
+            self.assertEqual(self.cli(*w, "--oturum", "o")[0], 0)
+        self.assertTrue(izinli(), "kullanıcının kendi terminali de onaydır")
+
     def test_genisleyen_degisiklik_acikca_sorulur(self):
         w = ("ekle", "a", *TEMEL, "--her", "60", "--web", "--site")
         self.assertNotIn("GENİŞLİYOR", self.onayli(*w, "ornek.com")[0])
