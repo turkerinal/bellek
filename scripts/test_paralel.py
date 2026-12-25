@@ -42,6 +42,13 @@ YALNIZ_SINIFLAR = (
     "tests.test_onbellek.OpenCodePluginEntries",
 )
 
+# İşçinin komut satırında yol yoktur (`python -m unittest` gibi): `bellek devret --durdur` süreci komut satırında CLI
+# adını arayarak tanır; "claude" geçen bir yol, işçiyi kendi testine öldürtüyordu. Görev ortamdan gelir, hemen silinir.
+ISCI_KODU = """import os
+p, g = os.environ.pop("BELLEK_PARALEL_BETIK"), {"__name__": "bellek_test_paralel"}
+exec(compile(open(p, encoding="utf-8").read(), p, "exec"), g)
+raise SystemExit(g["_isci"](os.environ.pop("BELLEK_PARALEL_GOREV")))"""
+
 
 # --- İşçi süreç -------------------------------------------------------------------------------------------------------
 
@@ -78,7 +85,7 @@ def _yukle(desen: str = "test*.py"):
 def _isci(gorev_yolu: str) -> int:
     gorev = json.loads(Path(gorev_yolu).read_text(encoding="utf-8"))
     os.chdir(gorev["kok"])
-    sys.path[0] = gorev["kok"]  # `python -m unittest` gibi: betiğin dizini değil, ağacın kökü
+    sys.path[0] = gorev["kok"]  # `python -m unittest` gibi: ağacın kökü
     akis = open(gorev["olay"], "a", encoding="utf-8", buffering=1)
 
     def yaz(**olay):
@@ -182,14 +189,14 @@ class _Birim:
         gorev = self.dizin / "gorev.json"
         gorev.write_text(json.dumps({"kok": str(kok), "modul": self.modul, "sinif": self.sinif, "kesif": self.kesif,
                                      "olay": str(self.olay)}), encoding="utf-8")
-        cevre = {**os.environ, "HOME": str(self.ev), "XDG_RUNTIME_DIR": str(xdg), "TMPDIR": str(tmp)}
+        cevre = {**os.environ, "HOME": str(self.ev), "XDG_RUNTIME_DIR": str(xdg), "TMPDIR": str(tmp),
+                 "BELLEK_PARALEL_BETIK": str(Path(__file__).resolve()), "BELLEK_PARALEL_GOREV": str(gorev)}
         if os.name == "nt":
             cevre.update(USERPROFILE=str(self.ev), TEMP=str(tmp), TMP=str(tmp))
         self.basladi = time.monotonic()
         with open(self.gunluk, "wb") as g:
-            self.surec = subprocess.Popen([sys.executable, "-B", str(Path(__file__).resolve()), "--isci", str(gorev)],
-                                          cwd=kok, env=cevre, stdin=subprocess.DEVNULL, stdout=g, stderr=g,
-                                          start_new_session=True)
+            self.surec = subprocess.Popen([sys.executable, "-B", "-c", ISCI_KODU], cwd=kok, env=cevre,
+                                          stdin=subprocess.DEVNULL, stdout=g, stderr=g, start_new_session=True)
 
     def durdur(self):
         """İşçiyi ve onun süreç grubundaki alt süreçleri öldürür."""
@@ -333,12 +340,16 @@ _kos.no = 0
 
 
 def _ev_koku(istenen) -> Path:
+    """HOME'ların üst dizini. Geçici dizindeyse durur; `--ev-koku` ile açıkça istenmişse yalnız uyarır."""
     ust = Path(istenen) if istenen else Path.home() / ".cache"
     ust.mkdir(parents=True, exist_ok=True)
     ust = ust.resolve()
-    for g in {"/tmp", "/var/tmp", "/dev/shm", tempfile.gettempdir()}:
-        if os.name != "nt" and ust.is_relative_to(Path(g).resolve()):
-            raise SystemExit(f"HOME geçici dizin altında olamaz: {ust} (--ev-koku ile başka dizin verin)")
+    gecici = {"/tmp", "/var/tmp", "/dev/shm", tempfile.gettempdir()}
+    if os.name != "nt" and any(ust.is_relative_to(Path(g).resolve()) for g in gecici):
+        metin = f"HOME geçici dizin altında ({ust}); bellek testlerinden bir bölümü yanlış düşer"
+        print(f"{'uyarı' if istenen else 'HATA'}: {metin}. --ev-koku ile başka dizin verin.", file=sys.stderr)
+        if not istenen:
+            raise SystemExit(2)
     return Path(tempfile.mkdtemp(prefix="bellek-paralel-", dir=ust))
 
 
@@ -428,10 +439,7 @@ def main(argv=None) -> int:
     ap.add_argument("--zaman-asimi", type=float, default=ZAMAN_ASIMI, help="birim başına saniye (%(default)s)")
     ap.add_argument("--ev-koku", help="geçici HOME dizinlerinin üst dizini (varsayılan ~/.cache)")
     ap.add_argument("-v", "--ayrinti", action="store_true", help="en uzun birimleri de yaz")
-    ap.add_argument("--isci", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
-    if a.isci:
-        return _isci(a.isci)
     if a.j < 1:
         ap.error("-j en az 1 olmalı")
     if not (Path(a.kok) / "tests").is_dir():
