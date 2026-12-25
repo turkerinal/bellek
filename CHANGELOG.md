@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.134.1 — 2026-12-25
 
 - The search before each message is faster, most of all for long messages. In our measurement with 5,000 synthetic records on Linux,
   without vector search, the median time of the whole hook fell from 668 to 438 ms for a 1,000-character message, 867 to 485 ms for 3,000
