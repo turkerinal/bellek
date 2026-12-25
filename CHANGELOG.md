@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- The search before each message is faster, most of all for long messages. In our measurement with 5,000 synthetic records on Linux,
+  without vector search, the median time of the whole hook fell from 668 to 438 ms for a 1,000-character message, 867 to 485 ms for 3,000
+  characters and 1,576 to 698 ms for 10,000. Short messages take about the same time as before.
+- Results, their order, scores and printed output are unchanged: 3,570 comparisons on a copy of a real vault showed no difference. There is
+  still no limit on the number of search words, because the limits we tried lost related records.
+- Two search indexes are added to the local index at the first start after the update (0.3 seconds or less with 5,000 records). The index file
+  grows by up to a quarter. No new dependency or vault migration is required.
+
 ## 0.134.0 — 2026-12-25
 
 - When a session changed files but saved no record, bellek writes a short summary by itself. **This summary now also quotes your first and
