@@ -7,7 +7,7 @@ diziniyle çalışır. HOME `/tmp` altında açılmaz: geçici dizindeki kasa ba
 Test sessizce kaybolmaz. Önce ayrı bir süreç bütün testleri keşfeder; koşan testler bu listeyle karşılaştırılır.
 Eksik, fazla, yinelenen ya da sonuçsuz test, çöken ya da süresi dolan işçi ve içe aktarma hatası koşuyu düşürür.
 
-Kullanım: python3 -B scripts/test_paralel.py [-j N] [--kok AĞAÇ] [--seri] [--sonuc DOSYA] [modül ...]
+Kullanım: python3 scripts/test_paralel.py [-j N] [--kok AĞAÇ] [--seri] [--sonuc DOSYA] [modül ...]
 Çıkış: 0 hepsi geçti, 1 düşen/eksik/çöken var, 2 kullanım hatası, 130 kesildi (Ctrl-C).
 """
 
@@ -36,12 +36,11 @@ AGIR_MODULLER = tuple("tests.test_" + ad for ad in (
     "kurulum_uctan_uca", "derleme", "adapters", "holdout6", "guard", "senkron_dalli", "arama_karsilastir",
     "kanca_hizli", "devir", "onbellek", "cli", "history", "s167", "agy", "layout", "senkron", "gece",
     "devir_worktree", "otosenkron", "uzak_onay", "platform_io"))
-# Yük altında yanlış düşen sınıflar: öteki birimler bittikten sonra tek tek koşar.
-YALNIZ_SINIFLAR = (
-    # OpenCode eklentisi kancayı 6 sn sonra bırakır (opencode_plugin.js); çok yüklü makinede kart gelmez, test düşer.
-    "tests.test_onbellek.OpenCodePluginEntries",
-)
-
+# Yükten yanlış düşen sınıflar: ötekiler bittikten sonra, yalnız birbirleriyle koşar. OpenCode eklentisi her kancayı 6 sn
+# sonra bırakır; 12 işçide bir kancanın 0,2 sn'lik işi 2,6 sn işlemci sırası bekledi. test_step_handoff ardışık ~30 kanca
+# çalıştırır ve 90 sn sınırını aştı; kart testi boş kart aldı.
+SAKIN_ISCI = 2
+YALNIZ_SINIFLAR = ("tests.test_adapters.NodeAdapters", "tests.test_onbellek.OpenCodePluginEntries")
 # İşçinin komut satırında yol yoktur (`python -m unittest` gibi): `bellek devret --durdur` süreci komut satırında CLI
 # adını arayarak tanır; "claude" geçen bir yol, işçiyi kendi testine öldürtüyordu. Görev ortamdan gelir, hemen silinir.
 ISCI_KODU = """import os
@@ -397,7 +396,7 @@ def _yonet(a, gecici: Path, ev: Path) -> int:
 
     asim = float("inf") if a.seri else a.zaman_asimi
     _kos(birimler, isci, asim, kok, gecici, ev, bitince)
-    _kos(yalniz, 1, asim, kok, gecici, ev, bitince)
+    _kos(yalniz, min(SAKIN_ISCI, isci), asim, kok, gecici, ev, bitince)
     birimler = birimler + yalniz
 
     # Son denetim bütün koşu üzerinden: bir birim plana hiç girmemişse de görünür.

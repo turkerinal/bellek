@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- For contributors: `python3 -B scripts/test_paralel.py` runs the test suite in parallel processes. It runs the same tests as the serial
+- For contributors: `python3 scripts/test_paralel.py` runs the test suite in parallel processes. It runs the same tests as the serial
   command, which still works, and fails if a test is missing, runs twice or its process crashes. The engine itself is unchanged.
 
 ## 0.134.0 — 2026-12-25
