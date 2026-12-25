@@ -41,6 +41,8 @@ vault. OpenChamber does not need to be open. Read-only unless you widen it. The 
   counted from midnight. `ekle` with an existing name replaces the whole definition.
 - **Approval:** `--yaz`, `--web` and `--on-betik` jobs need your approval when an agent session adds, changes or resumes
   them. For `--web` with a session or with `form`/`tam`, autonomous mode does not answer for you.
+  Such a job runs only as you approved it: if its saved definition was edited by hand, it stops and asks you to run
+  `zamanla surdur NAME`.
 - **Fallback:** if the agent is out of quota, signed out or failing, `--zincir` models are tried in order. A job that may
   already have changed something is never repeated with another model; it is reported instead.
 - **Missed runs:** if the computer was off, the shared watch (`zamanla yokla`, called by the timer) runs the job once,
@@ -51,7 +53,8 @@ vault. OpenChamber does not need to be open. Read-only unless you widen it. The 
   notifications off.
 - **Pre-script:** `--on-betik` runs a command first, without a shell. Exit 0 passes its output to the model as data, 75
   means "nothing to do" and no model is called, anything else is a failure. Changing the script file later does not ask
-  for approval again.
+  for approval again. In a `--web` job the output cannot give permission: an e-mail or outside address that appears only
+  there is not typed into a page.
 - Jobs added by an older version run as before; run `zamanla surdur NAME` once to get the new timer settings.
 - `BELLEK_GECE_ZAMANLAYICI=0` stops bellek from writing any timer, including these.
 
@@ -79,6 +82,9 @@ The browser part is an optional package. Without it, the rest of bellek and all 
 | `oku` (default) | yes | listed, not done | listed, not done |
 | `form` | yes | yes | listed, not done |
 | `tam` | yes | yes | asks you every time, for that single step |
+
+A choice box or field that submits its form by itself counts as an unclear button. The question shows where the form goes,
+the filled fields and the ticked boxes.
 
 - **The driver runs only as you approved it.** bellek copies it to a protected folder in the vault and checks it at every
   start. If the package is updated, automatically or by you, the old driver keeps running until you approve the new one with

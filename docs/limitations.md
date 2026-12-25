@@ -23,4 +23,5 @@
   model picks are visible to the allowed site. Buttons are classified by rules, so check what `form` sites can do before
   you allow it. The claude CLI adds your account e-mail to the model's context by itself; bellek blocks writing it in plain
   form, but an encoded form could pass. Tested with local fake sites, not with real accounts.
+  Protected copies and approval records stop ordinary edits, not a program that already runs as your user.
 - **Provisional thresholds:** many numeric thresholds are `PROVISIONAL` and meant to be refined against real-use cases.

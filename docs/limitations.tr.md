@@ -23,5 +23,6 @@
   ve bağlantı izinli siteye görünür. Düğmeler kurallarla sınıflanır; `form` vermeden önce o sitede neler yapılabildiğine
   bakın. claude CLI hesap e-postanızı modelin bağlamına kendisi koyar; bellek açık yazılmasını engeller, kodlanmış hâli
   geçebilir. Yerel sahte sitelerle sınandı, gerçek hesapla sınanmadı.
+  Korunan kopya ve onay kaydı sıradan düzenlemeyi durdurur; kullanıcınızla zaten çalışan bir programı durdurmaz.
 - **Geçici eşikler:** sayısal eşiklerin çoğu `PROVISIONAL`'dır ve gerçek kullanım vakalarıyla geliştirilmek üzere
   tasarlanmıştır.

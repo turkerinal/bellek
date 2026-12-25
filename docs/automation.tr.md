@@ -42,7 +42,8 @@ Bir ajan istemini zamanında (Linux `systemd --user`, Windows Görev Zamanlayıc
 - **Ne zaman:** `--saat` her gün; `--gun` ile seçilen günlerde, `--tarih` ile bir kez. `--her N`, gece yarısından
   sayarak N dakikada bir (15-1440). `ekle` var olan bir adla çağrılırsa bütün tanımı değiştirir.
 - **Onay:** `--yaz`, `--web` ve `--on-betik` işini ajan oturumu eklerken, değiştirirken ve sürdürürken onayınız gerekir.
-  Oturumlu ya da `form`/`tam` yetkili `--web` işinde otonom mod sizin yerinize yanıt vermez.
+  Oturumlu ya da `form`/`tam` yetkili `--web` işinde otonom mod sizin yerinize yanıt vermez. Böyle bir iş
+  yalnız onayladığınız hâliyle çalışır: kayıtlı tanımı elle değiştirildiyse durur ve `zamanla surdur AD` ister.
 - **Yedek:** ajanın kotası dolduysa, girişi düştüyse ya da hata veriyorsa `--zincir`deki modeller sırayla denenir. Bir şeyi
   değiştirmiş olabilecek iş başka modelle yinelenmez; size bildirilir.
 - **Kaçan koşu:** bilgisayar kapalıysa ortak nöbet (`zamanla yokla`, zamanlayıcı çağırır) işi bir kez çalıştırır, kaçan her
@@ -52,6 +53,7 @@ Bir ajan istemini zamanında (Linux `systemd --user`, Windows Görev Zamanlayıc
   zaman bildirilir; `--bildirim sonuc` bulguyu da gönderir. `BELLEK_ZAMANLA_BILDIRIM=0` bildirimleri kapatır.
 - **Ön betik:** `--on-betik` önce bir komut çalıştırır (kabuksuz). Çıkış 0 çıktısını modele veri olarak verir, 75 "iş yok"
   demektir ve model açılmaz, diğerleri hatadır. Betik dosyası sonradan değişirse yeniden onay istenmez.
+  `--web` işinde bu çıktı izin vermez: yalnız orada geçen e-posta ya da dış adres sayfaya yazılmaz.
 - Eski sürümle eklenen işler olduğu gibi çalışır; yeni zamanlayıcı ayarları için bir kez `zamanla surdur AD` çalıştırın.
 - `BELLEK_GECE_ZAMANLAYICI=0` bellek'in bütün zamanlayıcıları yazmasını kapatır, bunlar dahil.
 
@@ -79,6 +81,9 @@ Tarayıcı kısmı isteğe bağlı bir ek pakettir. O olmadan bellek'in geri kal
 | `oku` (varsayılan) | evet | listelenir, yapılmaz | listelenir, yapılmaz |
 | `form` | evet | evet | listelenir, yapılmaz |
 | `tam` | evet | evet | her seferinde, yalnız o adım için size sorar |
+
+Formu kendiliğinden gönderen seçim kutusu ya da alan, belirsiz düğme sayılır. Soruda formun gideceği yer, dolu alanlar ve
+işaretli kutular görünür.
 
 - **Sürücü yalnız onayladığınız hâliyle çalışır.** bellek onu kasada korunan bir klasöre kopyalar ve her başlangıçta
   denetler. Paket kendiliğinden ya da sizin isteğinizle güncellenirse, yenisini `web surucu ac` ile onaylayana kadar eski

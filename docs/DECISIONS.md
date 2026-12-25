@@ -1855,6 +1855,12 @@ canlı izlenebilen bir tarayıcıda yapabilsin.
   kullanıcının asıl tarayıcı profiline bağlanmak (bütün hesapları tek hatada açar). Oturumlu koşuda site sınırı ağ
   kafesiyle uygulanır; kafes kurulamazsa oturumlu koşu açılmaz.
 - **Banka/yatırım/ödeme** yalnız `--finans`, `oku` yetkisi ve her seferinde onayla; zamanlanmış görevde kapalı.
+- **Onaylanan iş kaydı:** iş dosyası ev klasöründedir, her ajan düzenleyebilir. PIN düzeyindeki web işinin özeti (istem,
+  model zinciri, ön betik, siteler, yetki, oturum) onaydan sonra `.bellek/surucu/gorevler.json`a yazılır; koşu tutmayan
+  işi çalıştırmaz. Takvim özete girmez. Sınır: aynı kullanıcıyla kod çalıştırabilen süreç bunu aşabilir; `--yaz`,
+  `--on-betik` ve oturumsuz `oku` işlerinde iz yoktur.
+- **Ön betik verisi** web işinde görevden ayrı, sayfayla aynı güvenilmeyen blokta gider: betik çoğu zaman dışarıdan metin
+  getirir, görevle birleşirse oradaki e-posta ve adres "kullanıcı yazdı" sayılıyordu.
 - Testler: `test_zamanla`, `test_zamanla_kosu`, `test_zamanla_takvim`, `test_web_gorev`. Sürücünün yeri: S-195.
 
 **S-195 — Tarayıcı sürücüsü ek pakette, yalnız onaylı kopyasından çalışır (2026-12-25)**
@@ -1871,6 +1877,8 @@ Linux'ta çalışır ve hesap oturumlarına dokunur.
 - **Onaylı kopya:** paket klasörü projeler altındadır, ajan değiştirebilir ve `extra otomatik` (S-148) yeniler. Motor onu
   çalıştırmaz: PIN onayıyla `.bellek/surucu/` altına (kapıda korunur, git'e ve yedeğe girmez, her cihaz ayrı onaylar)
   kopyalar, her süreçte özeti karşılaştırır ve okuduğu baytları çalıştırır. Derlenmiş kopya okunmaz.
+  Modül kendi kaynağını `__kaynak__` ile taşır; sürücü ayrı süreç açarken diski yeniden okumaz. Sembolik bağ reddedilir.
+- **Onay sorusu** dosyaların indirilen katalog kopyasıyla aynı olup olmadığını söyler. Kopya da korunmaz: uyarıdır, kanıt değil.
 - **Güncelleme:** `extra otomatik` paketi yeniler ama çalışan sürücü değişmez; kullanıcıya onay komutu bildirilir. Bedeli:
   güvenlik düzeltmesi de kullanıcı onaylayana kadar bekler.
 - **Sürücüsüz motor:** `web` ve `zamanla --web` nedenini yazıp durur, iş kurulmaz, soru gitmez; öteki her şey çalışır.
