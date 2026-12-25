@@ -97,7 +97,9 @@ class SurucuTest(unittest.TestCase):
         n = self.onay.call_count
         self.assertEqual(self.web("surucu", "ac"), 0)
         self.assertEqual(self.onay.call_count, n, "aynı içerik yeniden sorulmaz")
-        self.assertEqual(self.web("surucu", "kapat"), 0)
+        with mock.patch.object(m, "oturum_liste", return_value=[{"ad": "posta"}]):
+            self.assertEqual(self.web("surucu", "kapat"), 0)
+        self.assertIn("duruyor: posta", self.out.getvalue())
         self.ret("etkin değil")
 
     def test_paket_degisince_calisan_surucu_degismez(self):

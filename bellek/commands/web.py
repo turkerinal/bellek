@@ -54,9 +54,14 @@ def _surucu(args) -> int:
     root = ctx.find_vault(args.vault)
     try:
         if args.gorev[1] == "kapat":
+            try:  # oturumları yalnız sürücü silebilir: kapanmadan önce kullanıcıya söylenir
+                oturumlar = [str(o.get("ad")) for o in web_surucu.yukle(root).oturum_liste()]
+            except Exception:  # noqa: BLE001 — bozuk sürücü de kapatılabilmeli
+                oturumlar = []
             vardi = web_surucu.kapat(root)
-            ctx._out(args, {"kapandi": vardi}, "tarayıcı sürücüsü kapatıldı; oturumlar duruyor (`bellek web oturum sil <ad>`)"
-                     if vardi else "etkin sürücü yoktu")
+            ctx._out(args, {"kapandi": vardi, "oturumlar": oturumlar}, "etkin sürücü yoktu" if not vardi else
+                     "tarayıcı sürücüsü kapatıldı" + (f"; saklanan site oturumları duruyor: {', '.join(oturumlar)}. Silmek için "
+                     "sürücüyü yeniden açıp `bellek web oturum sil <ad>`" if oturumlar else ""))
             return 0
         a = web_surucu.aday(root)
         try:

@@ -82,7 +82,7 @@ The browser part is an optional package. Without it, the rest of bellek and all 
 
 - **The driver runs only as you approved it.** bellek copies it to a protected folder in the vault and checks it at every
   start. If the package is updated, automatically or by you, the old driver keeps running until you approve the new one with
-  `web surucu ac`. `./bellek web surucu kapat` turns it off; sessions stay until you delete them.
+  `web surucu ac`. `./bellek web surucu kapat` turns it off. Delete saved sessions first; they stay otherwise.
 - **Never, at any level:** typing passwords, one-time codes or card details, uploading files, leaving the `--site` list.
 - **If a page looks incomplete or sign-in does not finish,** the site probably uses another domain (images, single sign-on).
   Add it to `--site`; `oturum ac` lists the names that were blocked.

@@ -82,7 +82,7 @@ Tarayıcı kısmı isteğe bağlı bir ek pakettir. O olmadan bellek'in geri kal
 
 - **Sürücü yalnız onayladığınız hâliyle çalışır.** bellek onu kasada korunan bir klasöre kopyalar ve her başlangıçta
   denetler. Paket kendiliğinden ya da sizin isteğinizle güncellenirse, yenisini `web surucu ac` ile onaylayana kadar eski
-  sürücü çalışır. `./bellek web surucu kapat` kapatır; oturumlar siz silene kadar durur.
+  sürücü çalışır. `./bellek web surucu kapat` kapatır. Saklanan oturumları önce silin; yoksa dururlar.
 - **Hiçbir yetkide yapılmaz:** parola, doğrulama kodu ya da kart bilgisi yazma, dosya yükleme, `--site` listesinin dışına
   çıkma.
 - **Sayfa eksik görünüyorsa ya da giriş tamamlanmıyorsa** site büyük olasılıkla başka bir alan adı da kullanıyordur
