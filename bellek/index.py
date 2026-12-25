@@ -47,10 +47,12 @@ CREATE TABLE IF NOT EXISTS notes_meta(
 CREATE INDEX IF NOT EXISTS ix_meta_key ON notes_meta(scope, entity, attribute);
 CREATE INDEX IF NOT EXISTS ix_meta_hash ON notes_meta(content_hash);
 CREATE INDEX IF NOT EXISTS ix_meta_target ON notes_meta(target);
+CREATE INDEX IF NOT EXISTS ix_meta_action ON notes_meta(id) WHERE action IS NOT NULL;
 CREATE TABLE IF NOT EXISTS supersedes(src TEXT NOT NULL, dst TEXT NOT NULL, PRIMARY KEY(src, dst));
 CREATE INDEX IF NOT EXISTS ix_sup_dst ON supersedes(dst);
 CREATE TABLE IF NOT EXISTS terms(id TEXT NOT NULL, term TEXT NOT NULL, tf INTEGER NOT NULL, PRIMARY KEY(id, term));
-CREATE INDEX IF NOT EXISTS ix_terms_term ON terms(term);
+CREATE INDEX IF NOT EXISTS ix_terms_term_id ON terms(term, id);
+DROP INDEX IF EXISTS ix_terms_term;
 CREATE TABLE IF NOT EXISTS projects(project_id TEXT NOT NULL, alias TEXT NOT NULL, PRIMARY KEY(project_id, alias));
 CREATE TABLE IF NOT EXISTS index_errors(path TEXT PRIMARY KEY, error TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS injections(ts TEXT NOT NULL, session TEXT NOT NULL, turn_id TEXT NOT NULL,
@@ -77,6 +79,8 @@ CREATE TABLE IF NOT EXISTS future_schema(path TEXT PRIMARY KEY, id TEXT, schema 
 #     indeks kendiliğinden yeniden kurulur (0.75.0 tabloyu değiştirip sürümü 10'da bırakmıştı).
 # 12: notes_meta.tags (`cihaz:<ad>` gibi etiket kuralları için; satır sonuyla ayrılır).
 # 13: recall_log.hit_sources (S-190): `hit_ids` ile aynı sırada lexical / vector / both. NULL: kaynağı bilinmiyor (eski satır).
+# S-194: arama dizinleri (`ix_terms_term_id`, `ix_meta_action`) sürümü artırmaz: SCHEMA her açılışta çalışır, eski
+#     indekste yerinde kurulur; satırlar değişmez.
 INDEX_VERSION = "13." + textnorm.terim_parmak_izi()
 RECALL_LOG_COLS = ("ts", "session", "query", "candidates", "returned", "omitted_budget", "omitted_threshold",
                    "top_score", "duration_ms", "reason", "query_hash", "terms", "scope", "mode", "hit_ids", "hit_sources")

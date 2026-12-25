@@ -105,6 +105,8 @@ _SUFFIXES = tuple(sorted(
     """.split(),
     key=len, reverse=True,
 ))
+_EK_KUMESI = frozenset(_SUFFIXES)
+_EK_UZUNLUKLARI = tuple(sorted({len(e) for e in _SUFFIXES}, reverse=True))
 _MIN_STEM = 4
 # Kısa iyelik ekleri (-im/-um) yalnız en az _MIN_STEM karakter kök bırakıyorsa budanır: "hitabım"→hitap,
 # "adresim"→adres; ama "doğum"→dog, "günüm"→gun gibi kökün kendisini yiyen kesimler yapılmaz.
@@ -142,9 +144,11 @@ def _stem_hesap(token: str) -> str:
     # sayısı aynı kelimenin farklı ekli biçimlerini farklı köke indiriyordu
     # (sertifikaların→sertifika, sertifikaları→sertifik); holdout h08 bunu gösterdi.
     for _ in range(4):
-        for suf in _SUFFIXES:
-            if t.endswith(suf) and len(t) - len(suf) >= _MIN_STEM - (suf not in _UZUN_KOK_EKLERI):
-                t = t[: -len(suf)]
+        # Her uzunlukta en çok bir ek sona uyar: tabloyu gezmek yerine uzundan kısaya kuyruk kümede aranır (S-194).
+        for n in _EK_UZUNLUKLARI:
+            suf = t[-n:]
+            if suf in _EK_KUMESI and len(t) - n >= _MIN_STEM - (suf not in _UZUN_KOK_EKLERI):
+                t = t[:-n]
                 break
         else:
             break
