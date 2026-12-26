@@ -164,7 +164,7 @@ class Kayit(Ortam):
                   ["a", *TEMEL, "--her", "5"], ["a", "--istem", " ", "--ajan", "claude", *s],
                   ["a", *TEMEL, *s, "--tarih", "2026-12-18"], ["a", *TEMEL, *s, "--zincir", "gpt:x"],
                   ["a", *TEMEL, *s, "--model", "a b"], ["a", *TEMEL, *s, "--ajan", "opencode", "--efor", "high"],
-                  ["a", *TEMEL, *s, "--web"], ["a", *TEMEL, *s, "--site", "ornek.com"], ["a", *TEMEL, *s, "--yetki", "tam"],
+                  ["a", *TEMEL, *s, "--web", "--site", ""], ["a", *TEMEL, *s, "--site", "ornek.com"], ["a", *TEMEL, *s, "--yetki", "tam"],
                   ["a", *TEMEL, *s, "--oturum", "x"], ["a", *TEMEL, *s, "--web", "--site", "ornek.com", "--yaz"],
                   ["a", *TEMEL, *s, "--web", "--site", "ornek.com", "--sure", "5"],
                   ["a", *TEMEL, *s, "--web", "--site", "ornek.com", "--oturum", "../x"],
@@ -184,7 +184,7 @@ class Kayit(Ortam):
         self.assertEqual(zamanla.site_coz("Ornek.com.:8443"), web_gorev.siteleri_coz("Ornek.com.:8443"))
         self.assertTrue(zamanla.site_coz("çiçek.com")[0].startswith("xn--"))
         for s in ("https://ornek.com", "ornek.com/a", "ornek.com:0", "ornek.com:99999", "ornek.com:x",
-                  "127.0.0.1", "::1", "localhost", "yazici.local", "*.ornek.com", "*", "ornek", "a@ornek.com", "-a.com"):
+                  "127.0.0.1", "::1", "localhost", "yazici.local", "*.ornek.com", "ornek", "a@ornek.com", "-a.com"):
             with self.subTest(s), self.assertRaises(zamanla.ZamanlaError):
                 zamanla.site_coz(s)
 
@@ -271,6 +271,15 @@ class Izin(Ortam):
         self.assertTrue(all(os.path.isabs(p) for p in argv[:2]))
         import shlex
         self.assertIn(shlex.join(argv), metin)
+
+    def test_site_yazilmazsa_butun_siteler_ve_genisleme(self):
+        metin, _ = self.onayli("ekle", "a", *TEMEL, "--saat", "08:00", "--web", "--yetki", "form")
+        self.assertIn("bütün siteler", metin)
+        genis = zamanla.yukle()["a"]
+        self.assertEqual(genis["web"]["siteler"], ["*"])
+        dar = {**genis, "web": {**genis["web"], "siteler": ["ornek.com"]}}
+        self.assertFalse(any("site" in x for x in zamanla.genisleme(genis, dar)))
+        self.assertTrue(any("*" in x or "bütün" in x for x in zamanla.genisleme(dar, genis)))
 
     def test_web_onay_metni_ve_liste(self):
         metin, out = self.onayli("ekle", "a", *TEMEL, "--her", "60", "--web", "--site", "ornek.com,ornek.org", "--yetki", "tam",

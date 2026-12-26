@@ -75,7 +75,8 @@ The browser part is an optional package. Without it, the rest of bellek and all 
 ./bellek extra kur tarayici
 ./bellek web surucu ac       # asks for your approval, then turns the browser driver on
 ./bellek web --durum
-./bellek web "What is the latest release?" --site example.com
+./bellek web "What is the latest release?"                      # any public site
+./bellek web "What is the latest release?" --site example.com   # only this site
 ./bellek web oturum ac isim --site example.com    # you sign in yourself, in a visible window
 ./bellek web "Any new messages?" --site example.com --oturum isim --goster
 ./bellek web izle                                 # read-only local live view of running web tasks
@@ -102,9 +103,15 @@ remote channel (Telegram), the step is not performed and is listed as pending so
   `web surucu ac` (if enabling the new driver fails verification, the old driver stays intact). `./bellek web surucu kapat`
   turns it off. Delete saved sessions first; they stay otherwise.
 - **Never, at any level:** typing passwords, one-time codes or card details (including `contenteditable` fields),
-  uploading files, leaving the `--site` list.
+  uploading files, leaving the `--site` list when you gave one.
+- **Without `--site`, every public site is open** except banking, investment and payment sites, your home network and IP
+  addresses. The model starts from a search engine or a site's front page and follows links. This is convenient but weaker:
+  a hostile page that fools the model could make it type something it read elsewhere into a search box. For work in an
+  account that matters, give `--site`. A session opened with `--site` keeps its own list; one opened without it is open.
+- **Your memory helps the model:** up to 6 of your own saved preferences and rules that match the task are sent with it
+  (never private records or agent notes). They give no extra permission.
 - **If a page looks incomplete or sign-in does not finish,** the site probably uses another domain (images, single sign-on).
-  Add it to `--site`; `oturum ac`, `bellek web` and scheduled web job reports list the blocked side domains.
+  Add it to `--site`, or leave `--site` out; `oturum ac`, `bellek web` and scheduled web job reports list the blocked side domains.
 - **Not possible yet:** steps where the site opens its own "are you sure?" box, and content inside embedded frames.
 - **Watching live:** `./bellek web izle [name|run-id]` opens a read-only local page on `127.0.0.1` (one-time link,
   no action or approval buttons) to watch any running one-off or scheduled web task, or wait for one to start. Video

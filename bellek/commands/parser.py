@@ -384,8 +384,8 @@ def _delegation(p) -> None:
     s.add_argument("--yaz", action="store_true", help="dosya değiştirebilsin (varsayılan salt okunur; onay ister)")
     s.add_argument("--on-betik", metavar="KOMUT", help="her koşuda önce çalışacak komut (kabuksuz; onay ister): çıkış 0 = "
                    "çıktısı modele veri olarak gider, 75 = iş yok, model açılmaz, diğeri = başarısız")
-    s.add_argument("--web", action="store_true", help="tarayıcıyla web görevi (--site gerekli; onay ister)")
-    s.add_argument("--site", metavar="ALAN,…", help="--web: gidilebilecek alan adları")
+    s.add_argument("--web", action="store_true", help="tarayıcıyla web görevi (onay ister)")
+    s.add_argument("--site", metavar="ALAN,…", help="--web: yalnız bu alan adları (yazılmazsa finans dışında bütün siteler)")
     s.add_argument("--sayfa", type=int, metavar="N", help="--web: en çok sayfa (1-100, varsayılan 20)")
     s.add_argument("--sure", type=int, metavar="SN", help="--web: en çok süre, saniye (30-3600, varsayılan 600)")
     s.add_argument("--yetki", choices=("oku", "form", "tam"),
@@ -393,14 +393,15 @@ def _delegation(p) -> None:
                         "her seferinde size sorar)")
     s.add_argument("--oturum", metavar="AD", help="--web: önceden açtığınız tarayıcı oturumu (varsayılan: hesapsız)")
     s.add_argument("--bildirim", choices=("sonuc", "hata"), help="sonuc: bulgu da bildirilir | hata (varsayılan)")
-    s = p("web", web.cmd_web, "web görevi: araçsız model yalnız izinli sitelerde gezer ve okur; form ve düğme "
+    s = p("web", web.cmd_web, "web görevi: araçsız model sitelerde gezer ve okur; form ve düğme "
           "--yetki ister; çalışan işi salt okunur izlemek için `web izle`")
     s.add_argument("gorev", nargs="*", metavar="GÖREV",
                    help="tırnak içinde görev metni; ya da ayrı sözcüklerle: izle [AD|KOŞU] (çalışan web işini salt "
                         "okunur izle), surucu ac | surucu kapat (ek paketin tarayıcısını onaylar), oturum ac AD "
-                        "--site …, oturum liste, oturum sil AD")
+                        "[--site …], oturum liste, oturum sil AD")
     s.add_argument("--site", action="append", default=[], metavar="ALAN,…",
-                   help="izinli site alan adları (zorunlu), ör. ornek.com,belge.ornek.org; alt alanlar dahildir")
+                   help="yalnız bu alan adlarında gez, ör. ornek.com,belge.ornek.org; alt alanlar dahildir "
+                        "(yazılmazsa finans dışında bütün siteler)")
     s.add_argument("--ajan", choices=("claude", "opencode"), help="varsayılan: kurulu ilk CLI (claude, opencode)")
     s.add_argument("--model", help="claude: haiku/sonnet/…; opencode: sağlayıcı/model")
     s.add_argument("--efor", choices=("low", "medium", "high", "xhigh", "max"),

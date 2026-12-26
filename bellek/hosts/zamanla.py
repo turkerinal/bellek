@@ -222,12 +222,14 @@ def _aralikta(ad: str, v: int | None, varsayilan: int, en_az: int, en_cok: int) 
 
 def _web_alani(vault, site, sayfa, sure, yetki, oturum) -> dict:
     siteler = site_coz(site)
-    if not siteler:
-        raise ZamanlaError("--web için --site gerekli (ör. --site ornek.com,ornek.org)")
+    if site is not None and not siteler:
+        raise ZamanlaError("--site boş; bütün siteler için hiç yazmayın, sınırlamak için ör. --site ornek.com,ornek.org")
     from .. import web_surucu
     from . import devir, web_gorev
     try:  # sürücüsüz iş kurulmaz: ilk koşuda, gece düşerdi
-        web_gorev.siteleri_denetle(web_surucu.yukle(vault), siteler)
+        surucu = web_surucu.yukle(vault)
+        siteler = siteler or web_gorev.varsayilan_siteler(surucu, oturum)
+        web_gorev.siteleri_denetle(surucu, siteler)
     except (web_surucu.SurucuYok, devir.DevirError) as e:
         raise ZamanlaError(str(e)) from None
     if yetki is not None and yetki not in YETKILER:
@@ -344,8 +346,9 @@ def yetki_satirlari(is_: dict) -> list[str]:
     if is_["on_betik"]:
         out.append(f"her koşuda önce şu komut çalışır: {shlex.join(is_['on_betik'])}")
     if is_["web"]:
+        from . import web_gorev
         w = is_["web"]
-        out += [f"web siteleri: {', '.join(w['siteler'])} (en çok {w['sayfa']} sayfa, {w['sure_sn']} sn)",
+        out += [f"web siteleri: {web_gorev.site_metni(w['siteler'])} (en çok {w['sayfa']} sayfa, {w['sure_sn']} sn)",
                 f"web yetkisi: {w['yetki']} ({_YETKI_METNI[w['yetki']]})",
                 f"web oturumu: {w['oturum']} (bu oturumda AÇIK HESAPLARINIZLA gezer)" if w["oturum"]
                 else "web oturumu: yok (hesapsız)"]
@@ -367,9 +370,9 @@ def genisleme(eski: dict | None, yeni: dict) -> list[str]:
         out.append("ön betik " + ("değişiyor" if eski["on_betik"] else "ekleniyor"))
     yw, ew = yeni["web"], eski["web"] or {"siteler": [], "yetki": "oku", "oturum": None}
     if yw:
-        ek = [s for s in yw["siteler"] if s not in ew["siteler"]]
+        ek = [] if "*" in ew["siteler"] else [s for s in yw["siteler"] if s not in ew["siteler"]]
         if ek:
-            out.append(f"yeni site: {', '.join(ek)}")
+            out.append(f"yeni site: {'bütün siteler' if '*' in ek else ', '.join(ek)}")
         if YETKILER.index(yw["yetki"]) > YETKILER.index(ew["yetki"]):
             out.append(f"web yetkisi {ew['yetki']} → {yw['yetki']}")
         if yw["oturum"] and yw["oturum"] != ew["oturum"]:

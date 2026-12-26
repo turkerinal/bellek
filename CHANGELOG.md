@@ -5,7 +5,8 @@
 - **Scheduled tasks no longer depend on OpenChamber being open.** `bellek zamanla` can run jobs on chosen days, once, or
   every N minutes; try fallback models when quota runs out; catch up one missed run after the computer was off; and be
   paused, resumed and tested by hand. Failures are notified. A job that may already have changed something is never repeated.
-- **New `bellek web`:** a model without tools reads pages on the sites you name, through a browser that bellek controls.
+- **New `bellek web`:** a model without tools reads web pages through a browser that bellek controls: any public site, or only
+  the ones you name with `--site`. Your own saved preferences that match the task are sent along.
   It reads only, unless you allow forms. Buying, deleting, publishing or sending is asked every time, even in autonomous
   mode. Passwords, codes, card details and uploads are never typed. A scheduled web job with a session or form permission
   runs only as you approved it; if its saved definition was edited, it stops and tells you.

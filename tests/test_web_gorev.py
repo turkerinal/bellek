@@ -768,6 +768,10 @@ class KomutTest(unittest.TestCase):
         with contextlib.redirect_stdout(self.out), contextlib.redirect_stderr(self.err):
             return cli.main(["web", *argv])
 
+    def test_site_yazilmazsa_butun_siteler(self):
+        self.assertEqual(self.kos("fiyat ne", "--json"), 0)
+        self.assertEqual(self.kosu["siteler"], ["*"])
+
     def test_okuma_onaysiz_ve_json(self):
         self.assertEqual(self.kos("fiyat ne", "--site", "a.com,b.org", "--json"), 0)
         self.assertEqual(json.loads(self.out.getvalue())["result"], "yanıt")
@@ -775,10 +779,10 @@ class KomutTest(unittest.TestCase):
         self.onay_al.assert_not_called()
 
     def test_kullanim_hatalari(self):
-        self.assertEqual(self.kos("görev"), 2)
+        self.assertEqual(self.kos("görev", "--finans"), 2)
         self.assertIn("--site gerekli", self.err.getvalue())
         for a in (["--site", SITE], ["g", "--site", "https://a.com"], ["g", "--site", SITE, "--sayfa", "0"],
-                  ["g", "--site", SITE, "--sure", "5"], ["oturum", "ac", "--site", SITE], ["oturum", "ac", "x"],
+                  ["g", "--site", SITE, "--sure", "5"], ["oturum", "ac", "--site", SITE], ["oturum", "ac", "x", "--finans"],
                   ["oturum", "ac", "bir", "sayfa", "--site", SITE]):
             with self.subTest(a=a):
                 self.assertEqual(self.kos(*a), 2)
@@ -942,6 +946,53 @@ class AracsizTest(unittest.TestCase):
                     devir.command(to, "x", model=None, mode="aracsiz", resume=None)
         with self.assertRaises(devir.DevirError):
             self.kos("claude", resume="s")
+
+
+class ButunSitelerTest(unittest.TestCase):
+    def test_site_izinli(self):
+        for u in ("https://python.org/x?y=1", "http://a.b.example.com/"):
+            self.assertTrue(web_gorev.site_izinli(u, ["*"]), u)
+        for u in ("https://127.0.0.1/", "https://[::1]/", "https://localhost/", "https://yazici.local/", "https://a.com:8443/",
+                  "ftp://a.com/", "https://k@a.com/", "file:///etc/passwd"):
+            self.assertFalse(web_gorev.site_izinli(u, ["*"]), u)
+
+    def test_yalniz_kisa_kok_adres_yazilabilir(self):
+        for u in ("https://python.org/", "https://tr.wikipedia.org/"):
+            self.assertTrue(web_gorev._kok_adres(u), u)
+        for u in ("https://a.com/gizli", "https://a.com/?q=gizli", "http://a.com/", "https://" + "x" * 30 + ".a.com/",
+                  "https://a.b.c.d.com/", "https://a.com:444/"):
+            self.assertFalse(web_gorev._kok_adres(u), u)
+
+    def test_siteleri_coz_ve_metin(self):
+        self.assertEqual(web_gorev.siteleri_coz("*"), ["*"])
+        self.assertEqual(web_gorev.siteleri_coz(["a.com,*"]), ["*"])
+        self.assertIn("banka", web_gorev.site_metni(["*"]))
+
+    def test_dar_oturum_kendi_listesini_korur(self):
+        s = mock.Mock()
+        s.oturum_liste.return_value = [{"ad": "g", "siteler": ["google.com"]}]
+        self.assertEqual(web_gorev.varsayilan_siteler(s, "g"), ["google.com"])
+        self.assertEqual(web_gorev.varsayilan_siteler(s, "yok"), ["*"])
+        self.assertEqual(web_gorev.varsayilan_siteler(s, None), ["*"])
+
+    def test_istem_ve_hafiza(self):
+        k = dict(ajan="claude", model=None, efor=None, sayfa_siniri=5, sure_siniri=60, onay=None, tarayici=None, yetki="oku",
+                 oturum=None)
+        m = web_gorev._Kosu("sürümü bul", siteler=["*"], hafiza="- kısa yaz", **k)._istem()
+        self.assertIn("any public site", m)
+        self.assertIn("=== USER MEMORY ===\n- kısa yaz", m)
+        self.assertNotIn("https://*", m)
+        m = web_gorev._Kosu("sürümü bul", siteler=["a.com"], **k)._istem()
+        self.assertNotIn("USER MEMORY", m)
+        self.assertNotIn("No site list was set", m)
+
+    def test_hafizada_yalniz_kullanici_beyani(self):
+        r = mock.Mock(hits=[mock.Mock(text="kural bir", authored_by="user"), mock.Mock(text="ajan notu", authored_by="agent")])
+        with mock.patch("bellek.recall.search", return_value=r) as ara:
+            self.assertEqual(web_gorev.hafiza_metni("kasa", "g"), "- kural bir")
+        self.assertNotIn("include_private", ara.call_args.kwargs)
+        with mock.patch("bellek.recall.search", side_effect=OSError):
+            self.assertEqual(web_gorev.hafiza_metni("kasa", "g"), "")
 
 
 if __name__ == "__main__":

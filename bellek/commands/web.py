@@ -157,7 +157,7 @@ def _oturum(args) -> int:
         if op == "liste":
             r = tarayici.oturum_liste()
             ctx._out(args, {"oturumlar": r}, "\n".join(
-                f"{o['ad']}: {', '.join(o.get('siteler') or [])}" if isinstance(o, dict) else str(o) for o in r)
+                f"{o['ad']}: {web_gorev.site_metni(o.get('siteler') or [])}" if isinstance(o, dict) else str(o) for o in r)
                 or "saklanan web oturumu yok")
             return 0
         ad = args.gorev[2]
@@ -165,13 +165,13 @@ def _oturum(args) -> int:
             r = tarayici.oturum_sil(ad)
             ctx._out(args, {"ad": ad, "silindi": r is not False}, f"{ad}: " + ("oturum silindi" if r is not False else "yoktu"))
             return 0 if r is not False else 1
-        if not args.site:
-            return _hata("oturum ac: --site gerekli, ör. bellek web oturum ac posta --site ornek.com")
-        siteler = web_gorev.siteleri_coz(args.site)
+        if args.finans and not args.site:
+            return _hata("--finans için --site gerekli")
+        siteler = web_gorev.siteleri_coz(args.site or web_gorev.HEPSI)
         web_gorev.siteleri_denetle(tarayici, siteler, finans=args.finans)
         if not _insan_izni(args, {"baslik": "bellek — web oturumu", "eylem": "web", "metin":
                                   f"Web oturumu açılsın mı? Görünür bir tarayıcı penceresi açılır; girişi siz yaparsınız ve "
-                                  f"oturum bu bilgisayarda saklanır.\n\nOturum: {web_gorev._tek_satir(ad)}\nSiteler: {', '.join(siteler)}\n"
+                                  f"oturum bu bilgisayarda saklanır.\n\nOturum: {web_gorev._tek_satir(ad)}\nSiteler: {web_gorev.site_metni(siteler)}\n"
                                   + ("Banka, yatırım ya da ödeme sitesi: yalnız okunur.\n" if args.finans else "") + "\n"
                                   "Onaylıyor musunuz?"}):
             print("bellek web: onaylanmadı; oturum açılmadı", file=sys.stderr)
@@ -182,10 +182,11 @@ def _oturum(args) -> int:
         not_ = SAGLAYICI_NOTU.format("claude ya da opencode")
         engel = r.get("engellenen") if isinstance(r, dict) else None
         if engel:
-            not_ += (f"\ngiriş sırasında listede olmadığı için açılmayan adlar: {', '.join(engel)}. Giriş tamamlanmadıysa "
-                     "gerekenleri --site'a ekleyip yeniden açın")
+            not_ += (f"\ngiriş sırasında açılmayan adlar: {', '.join(engel)}"
+                     + ("" if web_gorev.HEPSI in siteler else " (listede yok). Giriş tamamlanmadıysa gerekenleri --site'a "
+                        "ekleyip yeniden açın"))
         ctx._out(args, {"ad": ad, "siteler": siteler, "acildi": r is not False, "not": not_},
-                 f"{ad}: oturum saklandı ({', '.join(siteler)})\nnot: {not_}" if r is not False else f"{ad}: oturum saklanmadı")
+                 f"{ad}: oturum saklandı ({web_gorev.site_metni(siteler)})\nnot: {not_}" if r is not False else f"{ad}: oturum saklanmadı")
         return 0 if r is not False else 1
     except devir.DevirError as e:
         return _hata(str(e))
@@ -208,8 +209,8 @@ def cmd_web(args) -> int:
     istem = " ".join(args.gorev).strip()
     if not istem:
         return _hata('görev metni gerekli: bellek web "<görev>" --site ornek.com')
-    if not args.site:
-        return _hata("--site gerekli: model yalnız sizin yazdığınız sitelerde gezer, ör. --site ornek.com,belge.ornek.org")
+    if args.finans and not args.site:
+        return _hata("--finans için --site gerekli: banka, yatırım ve ödeme siteleri yalnız adı yazılınca açılır")
     if not web_gorev.SAYFA_EN_AZ <= args.sayfa <= web_gorev.SAYFA_EN_COK:
         return _hata(f"--sayfa {web_gorev.SAYFA_EN_AZ}-{web_gorev.SAYFA_EN_COK} arası olmalı")
     if not web_gorev.SURE_EN_AZ <= args.sure <= web_gorev.SURE_EN_COK:
@@ -218,10 +219,12 @@ def cmd_web(args) -> int:
     if not ajan:
         return _hata("claude ya da opencode kurulu olmalı")
     try:
-        siteler = web_gorev.siteleri_coz(args.site)
+        siteler = web_gorev.siteleri_coz(args.site) if args.site else []
         root = ctx.find_vault(args.vault)
         try:  # onay sormadan önce: açılmayacak görev için kullanıcı rahatsız edilmez
-            web_gorev.siteleri_denetle(web_surucu.yukle(root), siteler, finans=args.finans, yetki=args.yetki)
+            surucu = web_surucu.yukle(root)
+            siteler = siteler or web_gorev.varsayilan_siteler(surucu, args.oturum)
+            web_gorev.siteleri_denetle(surucu, siteler, finans=args.finans, yetki=args.yetki)
         except web_surucu.SurucuYok as e:
             print(f"bellek web: {e}", file=sys.stderr)
             return 1
@@ -232,7 +235,7 @@ def cmd_web(args) -> int:
                      "tam": "form adımlarını yapar, geri alınamaz her işlemi ayrıca sorar"}[args.yetki]
             if not _insan_izni(args, {"baslik": "bellek — web yetkisi", "eylem": "web", "metin":
                                       f"Bu web görevi çalışsın mı?\n\nYetki: {args.yetki} ({anlam})\n"
-                                      f"Siteler: {', '.join(siteler)}\nOturum: {web_gorev._tek_satir(args.oturum or 'yok')}\n"
+                                      f"Siteler: {web_gorev.site_metni(siteler)}\nOturum: {web_gorev._tek_satir(args.oturum or 'yok')}\n"
                                       f"Banka/yatırım/ödeme sitesi: {'evet, yalnız okunur' if args.finans else 'hayır'}\n"
                                       f"Ajan: {ajan}\nGörev (tam metin): {_onayda(istem)}\n\n"
                                       "Onaylıyor musunuz?"}):
@@ -251,11 +254,12 @@ def cmd_web(args) -> int:
          **res.extra, **({"engellenen": engel} if "engellenen" in res.extra else {})}
     ek = "".join(f"\nyapıldı{' (onaylı)' if e['onayli'] else ''}, sonuç {e['sonuc']}: «{e['oge']}» ({e['sayfa']})"
                  for e in res.extra.get("eylemler", []))
-    ek += "".join(f"\nyapılmadı ({e['sinif']}): «{e['oge']}» ({e['url']})"
+    ek += "".join(f"\nyapılmadı ({e['sinif'].replace('geri_alinamaz', 'geri alınamaz')}): «{e['oge']}» ({e['url']})"
                   + (f" — {e['bekleme_nedeni']}" if e.get("bekleme_nedeni") else "")
                   for e in [*res.extra.get("onay_bekleyen", []), *res.extra.get("onay_reddedilen", [])])
     if engel:
-        ek += f"\nengellenen yan alan adları (gerekirse --site ile ekleyin): {', '.join(engel)}"
+        ek += ("\naçılmayan adlar: " if web_gorev.HEPSI in siteler else
+               "\nengellenen yan alan adları (gerekirse --site ile ekleyin): ") + ", ".join(engel)
     ctx._out(args, d, f"{res.text}{ek}\n\n— web · {res.to} · {'tamam' if res.ok else 'BAŞARISIZ'} · model "
                   f"{res.extra.get('model') or args.model or '?'} · {len(res.extra['sayfalar'])} sayfa · {res.seconds:.0f} sn")
     return 0 if res.ok else (2 if res.exit_code == 2 else 1)

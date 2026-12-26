@@ -362,7 +362,7 @@ main {
       "Koşu: " + (kayit.kosu_no || ""),
       "Ajan: " + (kayit.ajan || ""),
       "Yetki: " + (kayit.yetki || ""),
-      "Siteler: " + ((kayit.siteler || []).join(", ") || "—")
+      "Siteler: " + ((kayit.siteler || []).join(", ").replace(/^[*]$/, "bütün siteler") || "—")
     ];
     for (const metin of ogeler) {
       const sp = document.createElement("span");
