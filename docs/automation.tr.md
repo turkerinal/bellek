@@ -102,7 +102,12 @@ uzunsa işlem yapılmaz, nedeniyle birlikte bekleyenler listesine yazılır (bil
   sürücü çalışır (yeni sürücü doğrulamadan geçemezse eski dosyalar ve kayıt aynen korunur). `./bellek web surucu kapat`
   kapatır. Saklanan oturumları önce silin; yoksa dururlar.
 - **Hiçbir yetkide yapılmaz:** parola, doğrulama kodu ya da kart bilgisi yazma (`contenteditable` alanlar dahil), dosya
-  yükleme, `--site` listesinin dışına çıkma.
+  yükleme, verdiğiniz `--site` listesinin dışına çıkma.
+- **`--site` yazmazsanız** banka, yatırım ve ödeme siteleri dışında genel web siteleri açılır. Yerel ağ ve doğrudan IP
+  adresleri kapalıdır. `--site` ile açılmış bir oturum kendi sınırını korur. Yanıltıcı bir sayfa, modeli başka bir
+  sitede okuduğu bilgiyi arama kutusuna yazmaya ikna edebilir. Hassas hesaplarda `--site` ile erişimi sınırlayın.
+- **Hafıza:** Görevle eşleşen, sizin belirttiğiniz en fazla altı tercih ve kural model sağlayıcısına gönderilir.
+  Özel kayıtlar ve ajan notları eklenmez. Bu kayıtlar ek yetki vermez.
 - **Sayfa eksik görünüyorsa ya da giriş tamamlanmıyorsa** site büyük olasılıkla başka bir alan adı da kullanıyordur
   (görseller, ortak giriş). Onu `--site`a ekleyin; `oturum ac`, `bellek web` ve zamanlanmış web görev raporları
   engellenen yan alan adlarını listeler.

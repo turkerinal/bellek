@@ -184,7 +184,7 @@ class Kayit(Ortam):
         self.assertEqual(zamanla.site_coz("Ornek.com.:8443"), web_gorev.siteleri_coz("Ornek.com.:8443"))
         self.assertTrue(zamanla.site_coz("çiçek.com")[0].startswith("xn--"))
         for s in ("https://ornek.com", "ornek.com/a", "ornek.com:0", "ornek.com:99999", "ornek.com:x",
-                  "127.0.0.1", "::1", "localhost", "yazici.local", "*.ornek.com", "ornek", "a@ornek.com", "-a.com"):
+                  "127.0.0.1", "::1", "localhost", "yazici.local", "*.ornek.com", "ornek", "a@example.com", "-a.com"):
             with self.subTest(s), self.assertRaises(zamanla.ZamanlaError):
                 zamanla.site_coz(s)
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.135.0 — 2026-12-26
+
 - **Scheduled tasks no longer depend on OpenChamber being open.** `bellek zamanla` can run jobs on chosen days, once, or
   every N minutes; try fallback models when quota runs out; catch up one missed run after the computer was off; and be
   paused, resumed and tested by hand. Failures are notified. A job that may already have changed something is never repeated.
