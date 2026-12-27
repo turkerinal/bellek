@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from bellek import kutu, vault, vcs
@@ -360,6 +361,9 @@ class Guven(Ortam):
         m = kutu.servis_metni(self.a.kasa)
         self.assertIn(f"ExecStart={self.a.kasa.resolve()}/bellek kutu calis", m.replace('"', ""))
         self.assertIn("KillMode=mixed", m)
+        # systemd --user PATH'i ~/.local/bin içermeyebilir (Debian): ajanın dizini birime yazılır.
+        with mock.patch.dict(os.environ, {"PATH": f"{self.bin}{os.pathsep}/usr/bin"}):
+            self.assertIn(str(self.bin), next(x for x in kutu.servis_metni(self.a.kasa).splitlines() if "PATH=" in x))
 
 
 if __name__ == "__main__":

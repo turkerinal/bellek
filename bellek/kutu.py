@@ -786,11 +786,12 @@ SERVIS_ADI = "bellek-kutu.service"
 
 
 def servis_metni(root: Path) -> str:
-    from .gece import _systemd_unit_arg as q
+    from .gece import _service_path, _systemd_unit_arg as q
     root = Path(root).resolve()
+    yol = f"{_service_path(*AJANLAR)}:{Path.home() / '.local' / 'bin'}"
     # Ağ yokken servis kendi bekler; `mixed`: durdurmada ajanı önce servis kapatır.
     return ("[Unit]\nDescription=bellek kasa kutusu (cihazlar arasi is, durum ve onay)\nStartLimitIntervalSec=0\n\n"
-            f"[Service]\nWorkingDirectory={q(str(root))}\nExecStart={q(str(root / 'bellek'))} kutu calis\n"
+            f"[Service]\nWorkingDirectory={q(str(root))}\nEnvironment={q(f'PATH={yol}')}\nExecStart={q(str(root / 'bellek'))} kutu calis\n"
             "Restart=on-failure\nRestartSec=30\nKillMode=mixed\nTimeoutStopSec=60\n\n[Install]\nWantedBy=default.target\n")
 
 
