@@ -10,7 +10,7 @@ from . import context as ctx
 from .devices import _cihaz_onay
 
 EYLEMLER = ("durum", "kur", "es-ekle", "es-cikar", "izin", "proje", "ver", "iptal", "calis", "servis-kur", "servis-kaldir",
-            "ilet", "gelen", "gordu", "bildirildi", "onay-koprusu")
+            "ilet", "gelen", "gordu", "bildirildi", "onay-koprusu", "esle-bilgi", "esle-kabul")
 _SIMGE = {"bekliyor": "⏳", "alindi": "📥", "suruyor": "▶️", "bitti": "✅", "hata": "❌", "inceleme": "👀", "cakisma": "⚠️"}
 
 
@@ -112,6 +112,12 @@ def cmd_kutu(args) -> int:
                      f"{a}\n{uyduonay.parmak_izi(a)}\nÖteki cihazda: ./bellek kutu es-ekle {ad} --anahtar '{a}' [--is-al]")
         elif args.op in ("es-ekle", "es-cikar", "izin", "proje"):
             return _izin_degistir(args, root, now)
+        elif args.op == "esle-bilgi":
+            from .. import esleme
+            print(json.dumps(esleme.bilgi(root), ensure_ascii=False))
+        elif args.op == "esle-kabul":  # izni açan bu komut değil, paketteki imzalardır (S-200)
+            from .. import esleme
+            print(json.dumps(esleme.kabul(root, json.loads(sys.stdin.read(256 * 1024))), ensure_ascii=False))
         elif args.op == "ver":
             j = kutu.ver(root, args.hedef or "", args.baslik or "", _metin(args), args.ajan or "", args.proje or "",
                          sure=args.sure, devam=args.devam or "", anahtar=args.anahtar or "")

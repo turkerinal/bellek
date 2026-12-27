@@ -4,7 +4,14 @@
 ya da açık port gerekmez. Her cihaz depoda yalnız kendi kutusunu (`refs/bellek-kutu/<cihaz>`) yazar. Kutu imzalı tek bir
 dosyadır ve yenisi eskisinin yerine geçer; kasanın dallarına commit eklenmez.
 
-## Kurulum
+## Tek komutla kurulum
+
+Yeni Linux cihazını ana cihazdan, orada bir şey çalıştırmadan kurar ve eşleştirir:
+`./bellek cihaz kur <kullanıcı@adres> --ad <ad>`. SSH anahtarınız o cihazda tanımlı olmalıdır (`ssh-copy-id`). Komut önce
+yapılacakların ve atlanacakların tam listesini gösterir, tek PIN onayı ister; yarıda kalırsa aynı komut sürdürür. `--plan` yalnız
+listeyi gösterir, `--hesapsiz` hesap girişlerini atlar. Belirteç, çerez ve proje klasörleri kopyalanmaz.
+
+## Elle kurulum
 
 İki cihazda da kasa senkronu açık ve cihaz tanıtılmış olmalıdır. Hiçbir izin varsayılan olarak açık değildir.
 
@@ -42,6 +49,6 @@ kapalı sayılır. Bu yoklama kasa senkronunun aralığından ayrıdır ve kayı
 ## İç eylemler
 
 Telegram botu ve uydu aracısı kullanır: `bellek kutu ilet`, `bellek kutu gelen`, `bellek kutu gordu`, `bellek kutu bildirildi`,
-`bellek kutu onay-koprusu`. Elle gerekmez.
+`bellek kutu onay-koprusu`; `bellek cihaz kur`: `bellek kutu esle-bilgi`, `bellek kutu esle-kabul`. Elle gerekmez.
 
 Riskler: [RESIDUAL-RISK.md](RESIDUAL-RISK.md) OC-10, OC-11.

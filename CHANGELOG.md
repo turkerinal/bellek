@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.139.0 — 2026-12-27
+
+- **Set up a new Linux device with one command and one approval.** `bellek cihaz kur <user@address> --ad <name>` installs bellek, your
+  vault and the four agent CLIs over SSH, signs in to your accounts through the official pages, pairs the devices and checks the
+  result. No root, nothing to run on the new device, no token or cookie is copied. See [docs/kutu.md](docs/kutu.md).
+- Device backups no longer put this device's signing keys in the vault. A key that was already there is replaced at the next pairing.
+
 ## 0.138.0 — 2026-12-27
 
 ### Added

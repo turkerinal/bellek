@@ -5,7 +5,14 @@ repository on GitHub: no SSH, shared network or open port is needed. Each device
 (`refs/bellek-kutu/<device>`). A mailbox is one signed file and each new one replaces the last; no commits are added to the
 vault's branches.
 
-## Setup
+## One-command setup
+
+Installs and pairs a new Linux device from the main one, with nothing to run on the new device:
+`./bellek cihaz kur <user@address> --ad <name>`. Your SSH key must already be accepted there (`ssh-copy-id`). It first shows the full
+list of what it will do and skip, then asks for one PIN approval; if it is interrupted, the same command continues. `--plan` only
+shows the list, `--hesapsiz` skips account sign-ins. Tokens, cookies and project folders are not copied.
+
+## Manual setup
 
 Vault sync must be on and the device introduced on both sides. Nothing is allowed by default.
 
@@ -44,6 +51,6 @@ A device not heard from for 11 minutes counts as off. This is separate from the 
 ## Internal actions
 
 Used by the Telegram bot and the satellite relay: `bellek kutu ilet`, `bellek kutu gelen`, `bellek kutu gordu`,
-`bellek kutu bildirildi`, `bellek kutu onay-koprusu`. You do not need them.
+`bellek kutu bildirildi`, `bellek kutu onay-koprusu`; by `bellek cihaz kur`: `bellek kutu esle-bilgi`, `bellek kutu esle-kabul`. You do not need them.
 
 Risks: [RESIDUAL-RISK.md](RESIDUAL-RISK.md) OC-10, OC-11.

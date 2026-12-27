@@ -49,7 +49,8 @@ OTO_ARALIK_SN = 30 * 60
 DOSYA_SINIR = 2 * 1024 * 1024          # tek dosya: üstü atlanır (adıyla icerik.json'a)
 TOPLAM_SINIR = 64 * 1024 * 1024        # cihazın toplamı: aşılırsa yedek alınmaz
 ATLANAN_DIZIN = {"stt", "venv", ".venv", "__pycache__", "node_modules", ".cache", "cache", "Cache", "models",
-                 "model", "vektor", "ses", ".git"}
+                 "model", "vektor", "ses", ".git",
+                 "uydu-onay", "kutu-anahtar"}  # S-200: imza anahtarları; kasa öteki cihazlara gider, yenisi üretilir
 ATLANAN_DOSYA = ("*.pyc", "*.tmp", "*.lock", "*.sock", "*.bak.*")  # *.bak.*: kasanın .gitignore'u da atlar
 BIRIM_ONEK = ("telegram-yonlendirici", "ema-tts", "hata-bildir")
 BIRIM_UZANTI = (".service", ".timer", ".path", ".socket")

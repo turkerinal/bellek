@@ -12,7 +12,7 @@ from . import context as ctx
 # Kimlik, kayıt ve rol. Yöneticiyi, modu ve özel kayıt iznini AÇMAK insan onayıdır (etkileşimli terminal + onay
 # penceresi); ajan kendini yönetici yapamaz. Tanıtmak, ad değiştirmek ve özel kaydı KAPATMAK onaysızdır.
 
-_CIHAZ_PIN = ("is izin", "cihaz yonetici-ol", "cihaz ozel ac", "kutu es-ekle", "kutu izin", "kutu proje")
+_CIHAZ_PIN = ("is izin", "cihaz yonetici-ol", "cihaz ozel ac", "kutu es-ekle", "kutu izin", "kutu proje", "cihaz kur")
 
 
 def _cihaz_onay(root: Path, now: str, baslik: str, metin: str, komut: str) -> bool:
@@ -73,6 +73,43 @@ def _cihaz_parcalari_geri(root: Path, tanitildi: bool, secim: str | None) -> Non
               "systemctl --user enable --now " + " ".join(b for b in res["birimler"] if not b.endswith("@.service")))
 
 
+def _cihaz_kur(args, root: Path, now: str) -> int:
+    """`bellek cihaz kur <kullanıcı@adres> --ad <ad>` (S-200): tek SSH bağlantısı, tek onay."""
+    import json
+    from .. import cihazgiris, cihazkur, kutu
+    hedef = args.deger or ""
+    try:
+        if not args.ad or not hedef:
+            raise kutu.KutuError("kullanım: bellek cihaz kur <kullanıcı@adres> --ad <ad>")
+        kimlik = str(Path(args.kimlik).expanduser()) if args.kimlik else next(
+            (str(p) for p in (Path.home() / ".ssh" / a for a in ("id_ed25519_bellek", "id_ed25519")) if p.is_file()), "")
+        if not kimlik or not Path(kimlik).is_file():
+            raise kutu.KutuError("SSH anahtarı bulunamadı (`--kimlik <dosya>`)")
+        secim = dict(h.partition("=")[::2] for h in args.hesap or [])
+        if set(secim) - set(cihazkur.KLI) or not all(cihazgiris.EPOSTA.fullmatch(e) for e in secim.values()):
+            raise kutu.KutuError("--hesap biçimi: claude=<e-posta>")
+        engel = "istenmedi (--hesapsiz)" if args.hesapsiz else cihazgiris.engel()
+        res = cihazkur.kur(
+            root, hedef, args.ad, kimlik=kimlik, port=args.port, ajanlar=tuple(sorted(set(args.ajanlar.split(",")))),
+            is_izin=args.is_izin, hesaplar={} if engel else {**cihazgiris.hesaplar(), **secim}, giris=cihazgiris.gir,
+            giris_engeli=engel, kasa_uzak=args.kasa or "", yalniz_plan=args.plan,
+            yaz=lambda s: print(s, file=sys.stderr if args.json else sys.stdout, flush=True),
+            onay=lambda m: _cihaz_onay(root, now, "bellek — yeni cihaz kurulumu", m, f"cihaz kur {hedef} --ad {args.ad}"))
+    except (kutu.KutuError, ValueError, OSError) as e:
+        print(f"bellek cihaz kur: {e}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False))
+    elif not res.get("plan"):
+        for x in res["notlar"]:
+            print(x)
+        if res["atlanan"] and not res.get("red"):
+            print("Atlananlar:\n" + "\n".join(f"- {x}" for x in res["atlanan"]))
+        if not res["tamam"] and not res.get("red"):
+            print("Yarım kaldı. Aynı komut kaldığı yerden sürer (2 saat içinde yeni onay istemez).")
+    return 0 if res["tamam"] else 1
+
+
 def cmd_cihaz(args) -> int:
     """`bellek cihaz durum|tanit|liste|ad|cikar|yonetici-ol|mod|ozel` (çok cihazlı bellek, P1)."""
     from .. import cihaz
@@ -80,6 +117,8 @@ def cmd_cihaz(args) -> int:
     now = ctx.utcnow()
     op = args.op
     deger = getattr(args, "deger", None)
+    if op == "kur":
+        return _cihaz_kur(args, root, now)
     try:
         if op == "durum":
             d = cihaz.durum(root)

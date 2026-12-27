@@ -45,11 +45,19 @@ NEDEN_GUCU = {"onay_anahtari": 4, "okuma": 1, "kopyalama": 2, "sizdirma": 3, "co
 _ONAY_ANAHTARI = re.compile(r"(?:uydu-onay|kutu-anahtar)/+(?:id_ed25519(?!\.pub)|[^\s/]*[*?\[{])")
 
 
+# S-200: bu cihazın kime iş izni verdiğini tutan dosyalar. Okunur; kabuktan yazmak izni insansız açmak olurdu.
+_YETKI_DOSYASI = r"(?:\.config/+bellek/+(?:kutu|isler|kutu-yetki|esle-nonce)\.json|\.ssh/+authorized_keys)"
+_YETKI_YAZMA = re.compile(
+    rf">\s*[\"']?[^\s;|&<>]*{_YETKI_DOSYASI}|\b(?:tee|cp|mv|install|ln|rsync|scp|dd|truncate|patch|ssh-copy-id)\b[^;|&\n]*{_YETKI_DOSYASI}"
+    rf"|\b(?:sed|perl)\b[^;|&\n]*\s-\w*i[^;|&\n]*{_YETKI_DOSYASI}|\b(?:python|perl|node|ruby)[\d.]*\b(?=.*(?:write|dump\(|replace|rename|copy|unlink|[\"'][wax]b?\+?[\"'])).*{_YETKI_DOSYASI}"
+    r"|-Y\s*sign\b.*bellek-uydu-yetki|bellek-uydu-yetki.*-Y\s*sign\b", re.S)
+
+
 def _onay_anahtari(script: str) -> list[dict]:
     """S-197: uydu onaylarını imzalayan anahtar. Okumak da imza attırmak da ajanın kendi onayını üretmesidir; anahtarı
     yalnız `uyduonay` kullanıcının yanıtından sonra kullanır. Sezgidir: dolaylı yazımı yakalamaz (OC-9)."""
     return [{"sinif": "sir_sizdirma", "neden": "onay_anahtari", "yol": "~/.config/bellek/uydu-onay/id_ed25519"}] \
-        if _ONAY_ANAHTARI.search(script or "") else []
+        if _ONAY_ANAHTARI.search(script or "") or _YETKI_YAZMA.search(script or "") else []
 
 
 def _silmeler(script: str, cwd: str, root: Path | None) -> list[dict]:

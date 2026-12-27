@@ -76,8 +76,8 @@ class Static(unittest.TestCase):
     # Ağ taşıyan modüller (S-61, S-67): yazma yolu bunları import ETMEZ; yalnız `sync`/`github kur`/`night --llm` çağırır.
     NETWORK_MODULES = {"github.py", "senkron.py", "llm.py", "guncelleme.py", "uzak_telegram.py"}  # S-142
 
-    # `urllib.parse` yalnız adres metnini çözer, bağlantı açmaz: web görevinin site denetimi kullanır.
-    ADRES_COZEN = {"web_gorev.py"}
+    # `urllib.parse` yalnız adres metnini çözer, bağlantı açmaz: web görevinin ve hesap girişinin adres denetimi kullanır.
+    ADRES_COZEN = {"web_gorev.py", "cihazgiris.py"}
 
     # Canlı web izleme (yalnız AF_UNIX + 127.0.0.1 yerel HTTP sunucusu; dış ağ istemcisi yok).
     WEB_IZLE_IZIN = {

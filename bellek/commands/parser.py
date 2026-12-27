@@ -574,7 +574,7 @@ def _devices(p) -> None:
     s.add_argument("komut", nargs=argparse.REMAINDER, help="ver: `--` sonrası komut (argv; kabuk yok)")
     s = p("kutu", box.cmd_kutu, "cihazlar arası ajan işi, durum ve onay; SSH'siz, kasanın özel deposu üzerinden: durum | kur | "
                                 "es-ekle | es-cikar | izin | proje | ver | iptal | servis-kur | servis-kaldir | calis; botun ve uydu aracısının kullandığı: ilet | gelen | gordu | "
-                                "bildirildi | onay-koprusu")
+                                "bildirildi | onay-koprusu · cihaz kur: esle-bilgi | esle-kabul")
     s.add_argument("op", nargs="?", default="durum", choices=box.EYLEMLER)
     s.add_argument("hedef", nargs="?", help="es-ekle/es-cikar/ver/ilet/gordu/onay-koprusu: cihaz · iptal/bildirildi: iş "
                                             "kimliği · izin: kapali ya da virgüllü ajan listesi · proje: ad")
@@ -595,9 +595,18 @@ def _devices(p) -> None:
     s.add_argument("--gonder", action="store_true", help="proje: iş dalı uzağa gönderilebilir")
     s.add_argument("--birlestir", action="store_true", help="proje: test geçince hedef dala alınabilir (--test ister)")
     s.add_argument("--cikar", action="store_true", help="proje: izni kaldır")
-    s = p("cihaz", devices.cmd_cihaz, "çok cihazlı bellek: durum | tanit | liste | ad | cikar | yonetici-ol | mod | ozel")
+    s = p("cihaz", devices.cmd_cihaz, "çok cihazlı bellek: durum | tanit | liste | ad | cikar | yonetici-ol | mod | ozel | kur (yeni cihazı "
+                                      "SSH ile, tek onayla kur)")
     s.add_argument("op", nargs="?", default="durum",
-                   choices=("durum", "tanit", "liste", "ad", "cikar", "yonetici-ol", "mod", "ozel"))
-    s.add_argument("deger", nargs="?", help="ad: yeni ad · cikar: ad ya da kimlik · mod: tek-dal|dalli · ozel: ac|kapat")
+                   choices=("durum", "tanit", "liste", "ad", "cikar", "yonetici-ol", "mod", "ozel", "kur"))
+    s.add_argument("deger", nargs="?", help="ad: yeni ad · cikar: ad ya da kimlik · mod: tek-dal|dalli · ozel: ac|kapat · kur: kullanıcı@adres")
     s.add_argument("--ad", help="tanit/ad: cihaz adı (harf/rakam ile başlar; harf, rakam, . _ - ; en çok 32)")
+    s.add_argument("--kimlik", help="kur: SSH özel anahtarı (varsayılan ~/.ssh/id_ed25519_bellek ya da id_ed25519)")
+    s.add_argument("--port", type=int, default=22, help="kur: SSH kapısı")
+    s.add_argument("--ajanlar", default="claude", help="kur: bu cihazdan iş kabul edecek ajanlar (virgülle; varsayılan claude)")
+    s.add_argument("--is-izin", choices=("kapali", "onayli", "bellek", "serbest"), help="kur: doğrudan komut izni (varsayılan: değişmez)")
+    s.add_argument("--hesap", action="append", metavar="PROGRAM=EPOSTA", help="kur: girilecek hesap (varsayılan: bu cihazdaki)")
+    s.add_argument("--hesapsiz", action="store_true", help="kur: hesap girişlerini atla")
+    s.add_argument("--kasa", help="kur: kasanın adresi (varsayılan: bu kasanın uzak deposu)")
+    s.add_argument("--plan", action="store_true", help="kur: yalnız planı göster; hiçbir şey değiştirmez")
     s.add_argument("--surekli-acik", action="store_true", help="tanit: bu cihaz sürekli açık (yönetici adayı)")

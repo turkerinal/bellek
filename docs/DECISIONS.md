@@ -1922,3 +1922,16 @@ Linux'ta çalışır ve hesap oturumlarına dokunur.
 - Sınır: RESIDUAL-RISK OC-10, OC-11. Testler: `test_kutu`, `test_uydu_onay`.
 
 **S-199 (0.138.0): arayüzden bağımsız soru katmanı.** Kullanıcı: proje tek CLI ve Telegram ile yönetilsin, OpenChamber yalnız seçenek olsun; Telegram'dan başlayan işin sorusu Telegram'a şıklı gelsin. Soru aracı olmayan başsız ajan tur sonunda `bellek-soru` bloğu verir; tek ayrıştırıcı `bellek/soru.py` (devir, kutu, `bellek soru ayikla`). Kutuda yeni iş durumu EKLENMEDİ (eski eş cihaz bilmediği durumu atardı): soru `sorular` alanında gider; projeli iş `inceleme`de kalır, birleştirilmez. Yanıtı yalnız kullanıcı verir, aynı oturuma döner. *Öldürücü:* `tests/test_soru.py`, `test_devir.IsTakibi`, `test_kutu.UctanUca`.
+
+**S-200 — Yeni cihaz tek komut ve tek onayla (2026-12-27)**
+
+- İhtiyaç: ikinci cihazda kimse bir şey çalıştırmadan kurulum, kasa, CLI'lar, hesaplar ve eşleştirme tek onayla bitsin.
+- Karar: `cihaz kur` tek SSH bağlantısında salt okunur keşif yapar, tam listeyi PIN'le sorar, sonra yinelenebilir adımları yürütür
+  (`cihazkur`). Onay imzalı ve 2 saatlidir; plan büyür ya da host, izin veya hedef değişirse yeniden sorulur.
+- Eşleştirme: ana cihaz izin paketini imzalar (`esleme`), uydunun motoru doğrular: `authorized_keys`teki giriş anahtarı, onay anahtarı,
+  cihaz, host, tek kullanımlık sayı, süre ve önceki izinler. İlk kabulden sonra onaylayan sabittir. Proje izni bu yolla açılmaz.
+- Hesaplar: her cihazda resmî giriş; sayfalar sabit karar tablosuyla ilerler (`cihazgiris`), tanınmayan ekranda bırakılır.
+- Cihaz yedeği artık imza anahtarlarını kasaya yazmaz; geçmişte yazılmış anahtar eşleştirmede yenilenir.
+- **Reddedilen:** belirteç kopyalamak; `setup --cihazdan` (paketinde bot belirteci var); kasaya `core.sshCommand` yazmak (senkron
+  reddeder); root ile kurulum.
+- Sınır: RESIDUAL-RISK OC-12, OC-13. Testler: `test_esleme`, `test_cihazkur`; temiz Debian 13 sanal makinesinde uçtan uca.
