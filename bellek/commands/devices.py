@@ -12,7 +12,7 @@ from . import context as ctx
 # Kimlik, kayıt ve rol. Yöneticiyi, modu ve özel kayıt iznini AÇMAK insan onayıdır (etkileşimli terminal + onay
 # penceresi); ajan kendini yönetici yapamaz. Tanıtmak, ad değiştirmek ve özel kaydı KAPATMAK onaysızdır.
 
-_CIHAZ_PIN = ("is izin", "cihaz yonetici-ol", "cihaz ozel ac")
+_CIHAZ_PIN = ("is izin", "cihaz yonetici-ol", "cihaz ozel ac", "kutu es-ekle", "kutu izin", "kutu proje")
 
 
 def _cihaz_onay(root: Path, now: str, baslik: str, metin: str, komut: str) -> bool:

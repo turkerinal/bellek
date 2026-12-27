@@ -6,7 +6,7 @@ import argparse
 
 from .. import ATIF, __version__, gate, schema
 from . import (
-    commit, delegation, devices, extensions, health, jobs, nightly, permission, privacy,
+    box, commit, delegation, devices, extensions, health, jobs, nightly, permission, privacy,
     proposals, query, records, setup, status, sync, tasks, update, vectors, web,
 )
 from .delegation import _TekSecenek
@@ -22,7 +22,7 @@ KOMUT_GRUPLARI: tuple[tuple[str, bool, tuple[str, ...]], ...] = (
     ("Kayıt bakımı", False, ("dispute", "archive", "restore", "unut", "konu", "karar", "ders", "hata", "recap",
                              "prefs", "projects")),
     ("Kurulum ve güncelleme", False, ("setup", "update", "rollback", "install", "init")),
-    ("Senkron, yedek ve cihazlar", False, ("sync", "github", "git", "backup", "canary", "cihaz", "is")),
+    ("Senkron, yedek ve cihazlar", False, ("sync", "github", "git", "backup", "canary", "cihaz", "is", "kutu")),
     ("Ajanlar ve otomasyon", False, ("devret", "zamanla", "web", "gece", "otonom", "iste", "uzak-onay", "yetki",
                                       "istatistik")),
     ("Ekler ve entegrasyonlar", False, ("extra", "openchamber", "ortak", "vektor")),
@@ -299,7 +299,7 @@ def _permissions(p) -> None:
     s.add_argument("--sohbet", action="append", help="kur: izinli Telegram sohbet kimliği (tekrarlanabilir)")
     s.add_argument("--onaylayan", help="uydu-kur: ana cihazın açık imza anahtarı (ssh-ed25519 AAAA…)")
     s.add_argument("--cihaz", help="uydu-ekle/uydu-cikar: uydunun kasadaki adı ya da kimliği")
-    s.add_argument("--ssh", help="uydu-ekle: kullanıcı@adres")
+    s.add_argument("--ssh", help="uydu-ekle: kullanıcı@adres ya da `kasa` (SSH yok; kasa kutusu üzerinden)")
     s.add_argument("--kimlik", help="uydu-ekle: uyduya girişte kullanılan SSH anahtar dosyası")
     s.add_argument("--bellek-yolu", dest="bellek_yolu", help="uydu-ekle: uydudaki bellek komutunun tam yolu")
     s.add_argument("--omur", type=int, help="kur: istek ömrü, saniye (60–1800, varsayılan 600)")
@@ -569,6 +569,28 @@ def _devices(p) -> None:
                                             "· izin: kapali|onayli|bellek|serbest")
     _is_parser(s)
     s.add_argument("komut", nargs=argparse.REMAINDER, help="ver: `--` sonrası komut (argv; kabuk yok)")
+    s = p("kutu", box.cmd_kutu, "cihazlar arası ajan işi, durum ve onay; SSH'siz, kasanın özel deposu üzerinden: durum | kur | "
+                                "es-ekle | es-cikar | izin | proje | ver | iptal | calis (servis)")
+    s.add_argument("op", nargs="?", default="durum", choices=box.EYLEMLER)
+    s.add_argument("hedef", nargs="?", help="es-ekle/es-cikar/ver/ilet/gordu/onay-koprusu: cihaz · iptal/bildirildi: iş "
+                                            "kimliği · izin: kapali ya da virgüllü ajan listesi · proje: ad")
+    s.add_argument("--anahtar", help="es-ekle: öteki cihazın kutu anahtarı (`bellek kutu kur` yazar) · ver/ilet/gordu: "
+                                     "yineleme anahtarı (aynı anahtarla ikinci iş açılmaz)")
+    s.add_argument("--is-al", action="store_true", help="es-ekle: o cihazdan ajan işi kabul et")
+    s.add_argument("--ajan", help="ver: claude | codex | opencode | agy")
+    s.add_argument("--proje", help="ver: alan cihazda izinli proje adı (verilmezse iş salt okunurdur)")
+    s.add_argument("--baslik", help="ver: kısa ad")
+    s.add_argument("--metin", help="ver/ilet: iş metni ya da ileti JSON'u; `-` standart girdiden okur")
+    s.add_argument("--sure", help="ver: geçerlilik (varsayılan 24 saat; ör. 12, 3g)")
+    s.add_argument("--devam", help="ver: önceki işin kimliği; onun dalından sürer (çakışma çözmek için)")
+    s.add_argument("--durum", help="bildirildi: kullanıcıya söylenen durum")
+    s.add_argument("--yol", help="proje: klasör (tam yol)")
+    s.add_argument("--dal", help="proje: hedef dal (varsayılan main)")
+    s.add_argument("--uzak", help="proje: klasör yoksa klonlanacak özel depo adresi")
+    s.add_argument("--test", help="proje: test komutu (kabuk yok; ör. \"python3 -m unittest\")")
+    s.add_argument("--gonder", action="store_true", help="proje: iş dalı uzağa gönderilebilir")
+    s.add_argument("--birlestir", action="store_true", help="proje: test geçince hedef dala alınabilir (--test ister)")
+    s.add_argument("--cikar", action="store_true", help="proje: izni kaldır")
     s = p("cihaz", devices.cmd_cihaz, "çok cihazlı bellek: durum | tanit | liste | ad | cikar | yonetici-ol | mod | ozel")
     s.add_argument("op", nargs="?", default="durum",
                    choices=("durum", "tanit", "liste", "ad", "cikar", "yonetici-ol", "mod", "ozel"))

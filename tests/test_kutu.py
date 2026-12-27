@@ -1,0 +1,360 @@
+"""S-198 kasa kutusu: iki cihaz AYRI süreç, ayrı ev dizini, ayrı klon; ortak olan yalnız yerel çıplak uzak depolar.
+
+SSH ve ağ yok. Ajan CLI'si sahtedir (PATH'te `claude`): görev metnindeki yönergeleri uygular, her çalışmayı günlüğe yazar."""
+
+import contextlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from bellek import vault, vcs
+
+KOK = Path(__file__).resolve().parent.parent
+SAHTE_AJAN = """#!%s
+import os, re, sys, time
+metin = sys.argv[sys.argv.index("-p") + 1]
+with open(os.environ["SAHTE_GUNLUK"], "a") as f:
+    f.write(re.search(r"IS=(\\S+)", metin)[1] + "\\n")
+for ne, ad, deger in re.findall(r"(YAZ|EKLE|BEKLE|KAPI) (\\S+)(?: = (.*))?", metin):
+    if ne == "YAZ":
+        open(ad, "w").write(deger + "\\n")
+    elif ne == "EKLE":
+        open(ad, "a").write(deger + "\\n")
+    elif ne == "BEKLE":
+        time.sleep(float(ad))
+    elif ne == "KAPI":
+        while not os.path.exists(ad):
+            time.sleep(.05)
+print("sahte yanit")
+"""
+SERVIS = ("import sys; from pathlib import Path; from bellek import kutu as K; "
+          "K.HIZLI_SN = K.YAVAS_SN = .3; K.YAYIN_ARASI_SN = .1; K.NABIZ_SN = 2; sys.exit(K.servis_calistir(Path(sys.argv[1])))")
+
+
+def git(yol, *a, ok=True):
+    r = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@localhost", "-C", str(yol), *a],
+                       capture_output=True, text=True)
+    if ok and r.returncode:
+        raise AssertionError(r.stderr)
+    return r.stdout.strip()
+
+
+class Cihaz:
+    def __init__(self, t, ad):
+        self.t, self.ad, self.ev = t, ad, t.d / ad
+        self.ev.mkdir()
+        self.kasa, self.gunluk = self.ev / "kasa", self.ev / "gunluk.txt"
+        git(t.d, "clone", "-q", str(t.kasa_uzak), str(self.kasa))
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("XDG_", "BELLEK_CIHAZ", "GIT_"))}
+        self.env |= {"HOME": str(self.ev), "PATH": f"{t.bin}{os.pathsep}{os.environ['PATH']}", "PYTHONPATH": str(KOK),
+                     "SAHTE_GUNLUK": str(self.gunluk), "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        self.p = None
+        self.cli("cihaz", "tanit", "--ad", ad)
+
+    def cli(self, *a, girdi="", kod=0):
+        r = subprocess.run([sys.executable, "-m", "bellek", *a, "--vault", str(self.kasa)], env=self.env, cwd=self.kasa,
+                           input=girdi, capture_output=True, text=True, timeout=60)
+        self.t.assertEqual(r.returncode, kod, r.stdout + r.stderr)
+        return r.stdout if not kod else r.stderr
+
+    def ac(self):
+        with open(self.ev / "servis.log", "a") as g:
+            self.p = subprocess.Popen([sys.executable, "-c", SERVIS, str(self.kasa)], env=self.env, cwd=self.kasa,
+                                      stdout=subprocess.DEVNULL, stderr=g)
+
+    def kapat(self, oldur=False):
+        if self.p and self.p.poll() is None:
+            self.p.kill() if oldur else self.p.terminate()
+            self.p.wait(40)
+
+    def ver(self, kime, metin, ad, proje="depo", **ek):
+        a = [x for k, v in ek.items() for x in (f"--{k}", v)]
+        return json.loads(self.cli("kutu", "ver", kime, "--ajan", "claude", "--baslik", ad, "--metin", f"IS={ad}\n{metin}",
+                                   "--json", *(["--proje", proje] if proje else []), *a))["id"]
+
+    def durum(self):
+        return json.loads(self.cli("kutu", "durum", "--json"))
+
+    def isi(self, iid):
+        return next(r for r in self.durum()["isler"] if r["id"] == iid)
+
+    def bekle(self, iid, *durumlar, sn=20):
+        son = time.time() + sn
+        while time.time() < son:
+            r = self.isi(iid)
+            if r["durum"] in durumlar:
+                return r
+            time.sleep(.1)
+        raise AssertionError(f"{self.ad}: {r}\n{(self.ev / 'servis.log').read_text()}")
+
+    def calisanlar(self):
+        return self.gunluk.read_text().split() if self.gunluk.exists() else []
+
+    def izin(self, es, **proje):
+        """İnsan onayının sonucu olan yerel izin (onay yolu `Izin` testinde)."""
+        y = self.ev / ".config" / "bellek" / "kutu.json"
+        y.write_text(json.dumps({"esler": {es.kimlik: {"ad": es.ad, "anahtar": es.acik, "is_al": True}},
+                                 "ajanlar": ["claude"], "projeler": {"depo": proje} if proje else {}}))
+
+
+@unittest.skipUnless(vcs.available() and shutil.which("ssh-keygen") and os.name == "posix", "git, ssh-keygen ve POSIX gerekir")
+class Ortam(unittest.TestCase):
+    TEST = [sys.executable, "-c", "import pathlib,sys; sys.exit(any('BOZUK' in p.read_text() for p in pathlib.Path().glob('*.txt')))"]
+
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp(prefix="kutu-"))
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.bin = self.d / "bin"
+        self.bin.mkdir()
+        (self.bin / "claude").write_text(SAHTE_AJAN % sys.executable)
+        (self.bin / "claude").chmod(0o755)
+        self.kasa_uzak, self.proje_uzak = self.d / "kasa.git", self.d / "proje.git"
+        for u in (self.kasa_uzak, self.proje_uzak):
+            git(self.d, "init", "-q", "--bare", "-b", "main", str(u))
+            c = self.d / "ilk"
+            git(self.d, "clone", "-q", str(u), str(c))
+            if u == self.kasa_uzak:
+                shutil.copytree(vault.init_vault(self.d / "sablon"), c, dirs_exist_ok=True,
+                                ignore=shutil.ignore_patterns(".git"))
+            else:
+                (c / "ortak.txt").write_text("ilk\n")
+            git(c, "add", "-A")
+            git(c, "commit", "-qm", "ilk")
+            git(c, "push", "-q", "origin", "HEAD:main")
+            shutil.rmtree(c)
+        self.a, self.b = Cihaz(self, "ana"), Cihaz(self, "yedek")
+        for c in (self.a, self.b):
+            self.addCleanup(c.kapat, True)
+            v = json.loads(c.cli("kutu", "kur", "--json"))
+            c.kimlik, c.acik = v["cihaz"], v["anahtar"]
+        for c, es in ((self.a, self.b), (self.b, self.a)):
+            shutil.copy(es.kasa / "cihazlar" / f"{es.kimlik}.json", c.kasa / "cihazlar")
+            c.proje = c.ev / "is" / "depo"
+            self.izinli(c)
+
+    def izinli(self, c, **ek):
+        c.izin(self.b if c is self.a else self.a, **{"yol": str(c.proje), "uzak": str(self.proje_uzak), "test": self.TEST,
+                                                    "birlestir": True, **ek})
+
+    def ac(self):
+        self.a.ac()
+        self.b.ac()
+
+    def dosya(self, ad, dal="main"):
+        return git(self.proje_uzak, "show", f"{dal}:{ad}")
+
+    def dallar(self):
+        return git(self.proje_uzak, "for-each-ref", "--format=%(refname:short)", "refs/heads").split()
+
+    @contextlib.contextmanager
+    def kopuk(self):
+        """GitHub'a ulaşılamıyor."""
+        self.kasa_uzak.rename(self.d / "yok")
+        try:
+            yield
+        finally:
+            (self.d / "yok").rename(self.kasa_uzak)
+
+
+class UctanUca(Ortam):
+    def test_iki_cihaza_ayni_anda_is(self):
+        self.ac()
+        x = self.a.ver("yedek", f"KAPI {self.d}/dur\nYAZ b.txt = yedekten", "b-isi")
+        y = self.b.ver("ana", f"KAPI {self.d}/dur\nYAZ a.txt = anadan", "a-isi")
+        self.a.bekle(x, "suruyor")   # veren cihaz "aldı ve sürüyor"u görür
+        self.b.bekle(y, "suruyor")
+        self.assertTrue(self.a.durum()["esler"][0]["acik"])
+        (self.d / "dur").touch()
+        r = self.a.bekle(x, "bitti")
+        self.assertIn("test geçti", r["ozet"])
+        self.assertEqual(r["yapan_ad"], "yedek")
+        self.b.bekle(y, "bitti")
+        self.assertEqual((self.dosya("a.txt"), self.dosya("b.txt")), ("anadan", "yedekten"))
+        self.assertEqual(self.dallar(), ["main"])
+        self.assertEqual((self.a.calisanlar(), self.b.calisanlar()), (["a-isi"], ["b-isi"]))
+        # Kasanın geçmişine commit eklenmedi; uzakta cihaz başına tek ref var.
+        self.assertEqual(git(self.kasa_uzak, "rev-list", "--count", "main"), "1")
+        self.assertEqual(len(git(self.kasa_uzak, "for-each-ref", "refs/bellek-kutu").splitlines()), 2)
+        self.assertEqual(git(self.kasa_uzak, "rev-list", "--count", f"refs/bellek-kutu/{self.a.kimlik}"), "1")
+
+    def test_ayni_dosyada_cakisma_ezilmez_ve_surdurulur(self):
+        self.ac()
+        x = self.a.ver("yedek", f"KAPI {self.d}/dur\nYAZ ortak.txt = yedek", "b-isi")
+        y = self.b.ver("ana", "YAZ ortak.txt = ana", "a-isi")
+        self.a.bekle(x, "suruyor")
+        self.b.bekle(y, "bitti")
+        (self.d / "dur").touch()
+        r = self.a.bekle(x, "cakisma")
+        self.assertIn("ortak.txt", r["ozet"])
+        self.assertEqual((self.dosya("ortak.txt"), self.dosya("ortak.txt", r["dal"])), ("ana", "yedek"))
+        # Kullanıcı çözüm isterse aynı daldan, öteki cihazda bile sürer; iki tarafın değişikliği ajanın önündedir.
+        z = self.b.ver("ana", "YAZ ortak.txt = ana+yedek", "coz", devam=x)
+        self.b.bekle(z, "bitti")
+        self.assertEqual(self.dosya("ortak.txt"), "ana+yedek")
+        self.assertEqual(self.dallar(), ["main"])
+
+    def test_cozulmemis_isaret_birlestirilmez(self):
+        self.ac()
+        x = self.a.ver("yedek", f"KAPI {self.d}/dur\nYAZ ortak.txt = yedek", "b-isi")
+        self.a.bekle(x, "suruyor")
+        self.b.bekle(self.b.ver("ana", "YAZ ortak.txt = ana", "a-isi"), "bitti")
+        (self.d / "dur").touch()
+        self.a.bekle(x, "cakisma")
+        z = self.a.ver("yedek", "YAZ baska.txt = x", "coz", devam=x)
+        self.assertIn("çözemedi", self.a.bekle(z, "cakisma")["ozet"])
+        self.assertEqual(self.dosya("ortak.txt"), "ana")
+
+    def test_gecmeyen_test_birlesmez(self):
+        self.ac()
+        r = self.a.bekle(self.a.ver("yedek", "YAZ b.txt = BOZUK", "x"), "hata")
+        self.assertIn("Test geçmedi", r["ozet"])
+        self.assertNotIn("b.txt", git(self.proje_uzak, "ls-tree", "--name-only", "main"))
+        self.assertEqual(self.dosya("b.txt", r["dal"]), "BOZUK")
+
+    def test_uzun_kopma(self):
+        self.ac()
+        x = self.a.ver("yedek", f"KAPI {self.d}/dur\nYAZ b.txt = 1", "surerken")
+        self.a.bekle(x, "suruyor")
+        with self.kopuk():
+            y = self.a.ver("yedek", "YAZ c.txt = 2", "kopukken")
+            (self.d / "dur").touch()
+            self.b.bekle(x, "bitti")                          # yerel iş ağsız da biter
+            time.sleep(3)
+            self.assertEqual(self.a.isi(x)["durum"], "suruyor")  # haber henüz ulaşmadı
+            self.assertEqual(self.a.isi(y)["durum"], "bekliyor")
+            self.assertTrue(self.a.durum()["hata"])
+        self.a.bekle(x, "bitti")
+        self.a.bekle(y, "bitti")
+        self.assertEqual(self.b.calisanlar(), ["surerken", "kopukken"])
+        self.assertEqual(self.a.durum()["hata"], "")
+
+    def test_yinelenen_is_bir_kez(self):
+        x = self.a.ver("yedek", "YAZ b.txt = 1", "tek", anahtar="tg:501")
+        self.assertEqual(self.a.ver("yedek", "YAZ b.txt = 1", "tek", anahtar="tg:501"), x)
+        self.ac()
+        self.a.bekle(x, "bitti")
+        # Yerel durum dosyası yitse ve eski kutu sürse de bitmiş iş yeniden çalışmaz.
+        for i in range(2):
+            self.b.kapat()
+            if i:
+                shutil.rmtree(next((self.b.ev / ".local/state/bellek/kutu").iterdir()))
+            self.b.ac()
+            time.sleep(1.5)
+        self.assertEqual(self.b.calisanlar(), ["tek"])
+
+    def test_is_surerken_cihaz_olurse_yeniden_calismaz(self):
+        self.ac()
+        x = self.a.ver("yedek", "KAPI /yok/boyle", "yarim")
+        self.a.bekle(x, "suruyor")
+        self.b.kapat(oldur=True)
+        subprocess.run(["pkill", "-f", f"^{sys.executable} {self.bin}/claude"], check=False)
+        self.b.ac()
+        self.assertIn("yeniden başlatılmadı", self.a.bekle(x, "kesildi")["ozet"])
+        self.assertEqual(self.b.calisanlar(), ["yarim"])
+
+    def test_kapali_cihaza_verilen_is_bekler_acilinca_calisir_iptal_edilebilir(self):
+        self.a.ac()
+        x = self.a.ver("yedek", "YAZ b.txt = 1", "sonra")
+        y = self.a.ver("yedek", "YAZ b.txt = 2", "vazgec")
+        time.sleep(1)
+        self.assertEqual(self.a.isi(x)["durum"], "bekliyor")
+        self.assertFalse(self.a.durum()["esler"][0]["acik"])
+        self.a.cli("kutu", "iptal", y)
+        time.sleep(1)
+        self.b.ac()
+        self.a.bekle(x, "bitti")
+        self.a.bekle(y, "iptal")
+        self.assertEqual(self.b.calisanlar(), ["sonra"])
+        z = self.a.ver("yedek", "KAPI /yok/boyle", "durdurulan")
+        self.a.bekle(z, "suruyor")
+        self.a.cli("kutu", "iptal", z)
+        self.a.bekle(z, "iptal")
+
+    def test_projesiz_is_ve_ileti(self):
+        self.ac()
+        self.assertIn("sahte yanit", self.a.bekle(self.a.ver("yedek", "bak", "soru", proje=""), "bitti")["ozet"])
+        for _ in range(2):
+            self.a.cli("kutu", "ilet", "yedek", "--anahtar", "7", "--metin", "-", girdi='{"update_id": 7}')
+        son = time.time() + 15
+        while not (g := json.loads(self.b.cli("kutu", "gelen"))) and time.time() < son:
+            time.sleep(.1)
+        self.assertEqual([i["veri"] for i in g], [{"update_id": 7}])
+        self.b.cli("kutu", "gordu", self.a.kimlik, "--anahtar", "7")
+        time.sleep(1.5)
+        self.assertEqual(json.loads(self.b.cli("kutu", "gelen")), [])
+        self.a.cli("kutu", "bildirildi", self.a.durum()["isler"][0]["id"], "--durum", "bitti")
+        self.assertTrue(self.a.durum()["isler"][0]["soylendi"])
+
+
+class Guven(Ortam):
+    def test_yerel_izin_belirler(self):
+        self.izinli(self.b)
+        y = self.b.ev / ".config/bellek/kutu.json"
+        asil = json.loads(y.read_text())
+        self.ac()
+        for degisim, beklenen in (({"ajanlar": []}, "claude ajanına izin yok"), ({"projeler": {}}, "projesine izin yok"),
+                                  ({"esler": {self.a.kimlik: {**asil["esler"][self.a.kimlik], "is_al": False}}}, "iş almıyor")):
+            y.write_text(json.dumps({**asil, **degisim}))
+            r = self.a.bekle(self.a.ver("yedek", "YAZ b.txt = 1", "x"), "reddedildi")
+            self.assertIn(beklenen, r["ozet"])
+        self.assertEqual(self.b.calisanlar(), [])
+
+    def test_birlestirme_ve_gonderme_izni_ayri(self):
+        self.ac()
+        self.izinli(self.b, birlestir=False, gonder=True)
+        r = self.a.bekle(self.a.ver("yedek", "YAZ b.txt = 1", "x"), "inceleme")
+        self.assertEqual(self.dosya("b.txt", r["dal"]), "1")
+        self.izinli(self.b, birlestir=False)
+        self.a.bekle(self.a.ver("yedek", "YAZ b.txt = 1", "y"), "inceleme")
+        self.assertEqual(len(self.dallar()), 2)
+        self.assertNotIn("b.txt", git(self.proje_uzak, "ls-tree", "--name-only", "main"))
+
+    def test_sahte_ve_eski_kutu_gecmez(self):
+        ref = f"refs/bellek-kutu/{self.a.kimlik}"
+        self.ac()
+        self.a.bekle(self.a.ver("yedek", "YAZ b.txt = 1", "gercek"), "bitti")
+        eski = git(self.kasa_uzak, "rev-parse", ref)
+        self.a.kapat()
+        time.sleep(1.5)  # b son (daha yeni) kutuyu görsün
+        # Depoya yazabilen biri: kutuyu değiştirir (imza tutmaz) ya da eski imzalı kutuyu yeniden koyar.
+        c = self.d / "saldirgan"
+        git(self.d, "init", "-q", str(c))
+        git(c, "fetch", "-q", str(self.kasa_uzak), ref)
+        git(c, "checkout", "-q", "FETCH_HEAD")
+        v = json.loads((c / "kutu.json").read_text())
+        v["sira"] += 10 ** 9
+        (c / "kutu.json").write_text(json.dumps(v))
+        git(c, "commit", "-qam", "x")
+        git(c, "push", "-qf", str(self.kasa_uzak), f"HEAD:{ref}")
+        time.sleep(1.5)
+        self.assertIn("imzası doğrulanamadı", self.b.durum()["hata"])
+        git(self.kasa_uzak, "update-ref", ref, eski)
+        time.sleep(1.5)
+        self.assertIn("eski kutu", self.b.durum()["hata"])
+        self.assertEqual(self.b.calisanlar(), ["gercek"])
+
+    def test_sir_kutuya_yazilmaz(self):
+        self.assertIn("gizli bilgi", self.a.cli("kutu", "ver", "yedek", "--ajan", "claude", "--metin",
+                                                "token ghp_" + "a1B2" * 9, kod=2))
+        self.assertIn("gizli bilgi", self.a.cli("kutu", "ilet", "yedek", "--anahtar", "1", "--metin",
+                                                json.dumps("ghp_" + "a1B2" * 9), kod=2))
+
+    def test_izin_genisletmek_insan_onayi_ister(self):
+        y = self.b.ev / ".config/bellek/kutu.json"
+        once = y.read_text()
+        for a in (("izin", "claude,codex"), ("proje", "yeni", "--yol", "/x"), ("es-ekle", "ana", "--anahtar", self.a.acik)):
+            self.b.cli("kutu", *a, kod=1)
+        self.assertEqual(y.read_text(), once)
+        self.b.cli("kutu", "izin", "kapali")   # daraltmak sormaz
+        self.assertEqual(json.loads(y.read_text())["ajanlar"], [])
+        self.b.cli("kutu", "proje", "p", "--yol", "/x", "--birlestir", kod=2)  # testsiz birleştirme izni yok
+
+
+if __name__ == "__main__":
+    unittest.main()

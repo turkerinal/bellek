@@ -235,9 +235,12 @@ def _uydu(args) -> int:
                 raise uzakonay.UzakOnayError(f"kasada böyle bir cihaz yok: {args.cihaz}")
             u = uyduonay.uydu_dogrula({"cihaz": kay["id"], "ad": kay.get("ad") or kay["id"], "ssh": args.ssh,
                                        "kimlik": os.path.abspath(os.path.expanduser(args.kimlik or "")),
-                                       "bellek": args.bellek_yolu})
+                                       "bellek": args.bellek_yolu or (
+                                           str(root / "bellek") if args.ssh == uyduonay.KASA else None)})
+            yol = ("Bağlantı: kasa kutusu (kasanın özel uzak deposu)" if u["ssh"] == uyduonay.KASA else
+                   f"Bağlantı: {u['ssh']} · SSH anahtarı: {u['kimlik']} · uydudaki komut: {u['bellek']}")
             metin = (f"{u['ad']} ({u['cihaz']}) cihazının onay istekleri bu cihazdan Telegram'a iletilsin; verdiğin karar imzalanıp "
-                     f"oraya gönderilsin.\nBağlantı: {u['ssh']} · SSH anahtarı: {u['kimlik']} · uydudaki komut: {u['bellek']}"
+                     f"oraya gönderilsin.\n{yol}"
                      "\nUydu bunu ancak sen orada `uydu-kur` ile bu anahtara güvenince kabul eder.\n\nOnaylıyor musunuz?")
         else:
             u = None

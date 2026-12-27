@@ -42,7 +42,7 @@ NEDEN_GUCU = {"onay_anahtari": 4, "okuma": 1, "kopyalama": 2, "sizdirma": 3, "co
               "geri_donussuz_silme": 3, "uzak_silme": 3, "veritabani_silme": 3, "dosya_silme": 2, "paket_yayini": 2, "vault_icerigi": 3}
 
 
-_ONAY_ANAHTARI = re.compile(r"uydu-onay/+(?:id_ed25519(?!\.pub)|[^\s/]*[*?\[{])")
+_ONAY_ANAHTARI = re.compile(r"(?:uydu-onay|kutu-anahtar)/+(?:id_ed25519(?!\.pub)|[^\s/]*[*?\[{])")
 
 
 def _onay_anahtari(script: str) -> list[dict]:

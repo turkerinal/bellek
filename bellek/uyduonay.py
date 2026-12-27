@@ -49,6 +49,8 @@ IMZA_RE = re.compile(r"-----BEGIN SSH SIGNATURE-----\n[A-Za-z0-9+/=\n]{100,1000}
 ISTEK_AZAMI = 256 * 1024
 ACIK_ISTEK_AZAMI = 3  # bir uydunun aynı anda sohbette açık sorusu (mesaj yağmuru olmasın)
 KALAN_ASGARI = 5.0
+KASA = "kasa"  # `ssh` alanında: SSH yok, kasa kutusu üzerinden (S-198)
+TESLIM_SN = {True: 90.0, False: 20.0}  # uydunun sonucunu bekleme: kutu / SSH
 _KEYGEN = ("/usr/bin/ssh-keygen", "/usr/local/bin/ssh-keygen", "/run/current-system/sw/bin/ssh-keygen")
 _ENV = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
 _ALANLAR = ("surum", "id", "baslik", "metin", "baglam", "cihaz", "seviye", "olusturma", "bitis", "cihaz_id", "komut", "dizin")
@@ -96,12 +98,12 @@ def _gecici(*icerik: bytes):
         yield yollar, ()
 
 
-def imza_dogru(acik: str, veri: bytes, imza) -> bool:
+def imza_dogru(acik: str, veri: bytes, imza, amac: str = AMAC) -> bool:
     if not isinstance(imza, str) or not IMZA_RE.fullmatch(imza) or not ACIK_RE.fullmatch(acik):
         return False
-    izinli = f'{IMZALAYAN} namespaces="{AMAC}" {acik}\n'.encode("ascii")
+    izinli = f'{IMZALAYAN} namespaces="{amac}" {acik}\n'.encode("ascii")
     with _gecici(izinli, imza.encode("ascii")) as ((a, i), fdler):
-        r = _keygen(["-Y", "verify", "-f", a, "-I", IMZALAYAN, "-n", AMAC, "-s", i], veri, fdler)
+        r = _keygen(["-Y", "verify", "-f", a, "-I", IMZALAYAN, "-n", amac, "-s", i], veri, fdler)
     return r is not None and r.returncode == 0
 
 
@@ -292,12 +294,15 @@ def _imzala(cihaz: str, iid: str, ozet: str, karar: str) -> str | None:
 def uydu_dogrula(u) -> dict:
     """Uydu kaydı: cihaz, ad, ssh (kullanıcı@adres), kimlik (SSH anahtar dosyası), bellek (uydudaki komutun tam yolu)."""
     u = u if isinstance(u, dict) else {}
-    for k, r in (("cihaz", CIHAZ_RE), ("ad", AD_RE), ("ssh", HEDEF_RE)):
+    kasa = u.get("ssh") == KASA
+    for k, r in (("cihaz", CIHAZ_RE), ("ad", AD_RE), *(() if kasa else (("ssh", HEDEF_RE),))):
         if not isinstance(u.get(k), str) or not r.fullmatch(u[k]):
             raise uzakonay.UzakOnayError(f"uydu kaydında `{k}` geçersiz: {u.get(k)!r}")
-    for k in ("kimlik", "bellek"):
+    for k in ("bellek",) if kasa else ("kimlik", "bellek"):
         if not isinstance(u.get(k), str) or not u[k].startswith("/") or any(ord(c) < 32 for c in u[k]):
             raise uzakonay.UzakOnayError(f"uydu kaydında `{k}` tam yol olmalı: {u.get(k)!r}")
+    if kasa:  # `bellek`: bu cihazdaki komut
+        return {**{k: u[k] for k in ("cihaz", "ad", "ssh", "bellek")}, "kimlik": ""}
     return {k: u[k] for k in ("cihaz", "ad", "ssh", "kimlik", "bellek")}
 
 
@@ -386,7 +391,8 @@ class Role:
 
     def __init__(self, uydu: dict, dur: threading.Event | None = None, komut: list[str] | None = None):
         self.uydu, self.dur = uydu, dur or threading.Event()
-        self.komut = komut or ssh_komutu(uydu)
+        self.kasa = uydu["ssh"] == KASA
+        self.komut = komut or ([uydu["bellek"], "kutu", "onay-koprusu", uydu["cihaz"]] if self.kasa else ssh_komutu(uydu))
         self.acik: dict[str, tuple[RoleIstek, dict]] = {}  # uydudaki istek kimliği → (yerel soru, uydunun isteği)
         self.teslim: dict[str, tuple[RoleIstek, float]] = {}  # imzalanıp gönderilen, uydunun sonucunu bekleyen
         self.p: subprocess.Popen | None = None
@@ -486,7 +492,7 @@ class Role:
                 continue  # süre doldu: uydu da kendi süresiyle reddeder
             k = "evet" if karar else "hayir"
             imza = _imzala(self.uydu["cihaz"], iid, v["ozet_sha256"], k)
-            self.teslim[iid] = (i, time.monotonic() + 20)
+            self.teslim[iid] = (i, time.monotonic() + TESLIM_SN[self.kasa])
             if imza is None or not self._yolla({"id": iid, "karar": k, "imza": imza}):
                 self._bitir(iid, None)
         for iid in [x for x, (_, son) in self.teslim.items() if time.monotonic() > son]:

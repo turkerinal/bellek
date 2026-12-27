@@ -18,6 +18,7 @@ _KOMUT_ADLARI = {
         "PROJECTS_DIR_NAME _insan_onayi _agent_env RUN_AGENT_ENV RUN_PTY TTY_AGENT_PROCS "
         "_agent_ancestor _interactive_human _opencode_user_shell _proc_info find_vault "
         "projects_dir utcnow"),
+    "commands.box": "cmd_kutu",
     "commands.commit": "cmd_commit",
     "commands.delegation": "_devret_review cmd_devret cmd_zamanla",
     "commands.devices": "_cihaz_onay _cihaz_yedek_oto cmd_cihaz",
