@@ -13,7 +13,7 @@ import time
 import unittest
 from pathlib import Path
 
-from bellek import vault, vcs
+from bellek import kutu, vault, vcs
 
 KOK = Path(__file__).resolve().parent.parent
 SAHTE_AJAN = """#!%s
@@ -354,6 +354,12 @@ class Guven(Ortam):
         self.b.cli("kutu", "izin", "kapali")   # daraltmak sormaz
         self.assertEqual(json.loads(y.read_text())["ajanlar"], [])
         self.b.cli("kutu", "proje", "p", "--yol", "/x", "--birlestir", kod=2)  # testsiz birleştirme izni yok
+
+
+    def test_servis_birimi(self):
+        m = kutu.servis_metni(self.a.kasa)
+        self.assertIn(f"ExecStart={self.a.kasa.resolve()}/bellek kutu calis", m.replace('"', ""))
+        self.assertIn("KillMode=mixed", m)
 
 
 if __name__ == "__main__":

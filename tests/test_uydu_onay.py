@@ -16,7 +16,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from bellek import uyduonay, uzakonay, yetki
+from bellek import kutu, uyduonay, uzakonay, yetki
 
 from .uzak_ortam import TOKEN, dokum_kapatma, kur_ortam
 
@@ -389,6 +389,106 @@ def _araya_gir(i, asil):
             i.kapat("ekrandan_yanitlandi")
         return asil(soket, m, *a)
     return f
+
+
+class KutuSureci:
+    """SSH yerine kasa kutusu: ana ve uydu ayrı durum dizinleri; pompa imzalı kutunun taşıdığını taşır (S-198)."""
+
+    def __init__(self, d, gecikme=0.0):
+        self.ana, self.uydu, self.gecikme = d / "k-ana", d / "k-uydu", gecikme
+        r1, w1 = os.pipe()
+        r2, w2 = os.pipe()
+        self.stdin, self.stdout = os.fdopen(w1, "wb"), os.fdopen(r2, "rb")
+        self.dur = threading.Event()
+        with kutu.degistir(self.uydu) as v:
+            v["esler"]["c-anaanaan"] = {}
+
+        def yaz(m):
+            os.write(w2, (json.dumps(m) + "\n").encode())
+
+        def tasi(a, b, cid):
+            v = kutu.durum_oku(a)
+            kutu._json_yaz(kutu._es_yolu(b, cid), {"cihaz": cid, **{x: v[x] for x in kutu._BOLUMLER}})
+
+        def pompa():
+            while not self.dur.wait(self.gecikme or 0.02):
+                tasi(self.ana, self.uydu, "c-anaanaan")
+                kutu.onaylari_esle(self.uydu)
+                tasi(self.uydu, self.ana, CID)
+
+        def kopru():
+            try:
+                kutu.onay_koprusu(self.ana, CID, r1, yaz, aralik=0.02)
+            except BrokenPipeError:
+                pass
+            finally:
+                os.close(r1)
+                os.close(w2)
+        self.t = [threading.Thread(target=f, daemon=True) for f in (pompa, kopru)]
+        for t in self.t:
+            t.start()
+
+    def terminate(self):
+        self.dur.set()
+
+    def wait(self, _=None):
+        self.dur.set()
+        for t in self.t:
+            t.join(5)
+        return 0
+
+
+class TestKutudan(Ortam):
+    def role(self, gecikme=0.0):
+        os.environ["XDG_STATE_HOME"] = str(self.d / "durum")
+        self.surec = KutuSureci(self.d, gecikme)
+        with mock.patch.dict(globals(), {"SahteSurec": lambda _: self.surec}):
+            r = super().role({**self.kayit, "ssh": "kasa"})
+            self.bekle(lambda: r.p)
+        return r
+
+    def test_kayit_ve_komut(self):
+        k = uyduonay.uydu_dogrula({"cihaz": CID, "ad": "uydu-1", "ssh": "kasa", "bellek": "/b"})
+        self.assertEqual(uyduonay.Role(k).komut, ["/b", "kutu", "onay-koprusu", CID])
+
+    def test_kodla_onay_ssh_siz(self):
+        i = self.istek()
+        t, out = self.arka(i)
+        self.role(gecikme=0.4)
+        v = self.yerel()
+        self.assertEqual(self.bas(v)["sonuc"], "kod_gonderildi")
+        self.assertEqual(self.bas(v, kod=self.son_kod())["sonuc"], "onaylandi")
+        t.join(10)
+        self.assertIs(out["v"], True)
+        self.bekle(lambda: any("doğruladı" in x["metin"] for x in self.tg.duzenlemeler))
+        # Sonuçlanan istek ve kararı kutuda kalmaz.
+        self.bekle(lambda: not kutu.durum_oku(self.surec.uydu)["onay"])
+
+    def test_ret(self):
+        i = self.istek(baglam={"tur": "cihaz", "duzey": "dugme"})
+        t, out = self.arka(i)
+        self.role()
+        self.assertEqual(self.bas(self.yerel(), "h")["sonuc"], "reddedildi")
+        t.join(8)
+        self.assertIs(out["v"], False)
+
+    def test_kutuya_konan_sahte_karar_gecmez(self):
+        i = self.istek(baglam={"tur": "cihaz", "duzey": "dugme"})
+        t, out = self.arka(i)
+        self.role()
+        self.yerel()
+        with kutu.degistir(self.surec.ana) as d:
+            d["karar"][i.id] = {"surum": 3, "id": i.id, "karar": "evet", "imza": "x", "kime": CID}
+        self.bekle(lambda: kutu.durum_oku(self.surec.uydu)["onay_sonuc"].get(i.id))
+        self.assertEqual(kutu.durum_oku(self.surec.uydu)["onay_sonuc"][i.id]["sonuc"], "gecersiz")
+        self.assertIsNone(i.karar)
+
+    def test_sir_tasiyan_istek_depoya_yazilmaz(self):
+        self.istek(metin="anahtar ghp_" + "a1B2" * 9)
+        self.role()
+        time.sleep(0.5)
+        self.assertEqual(kutu.durum_oku(self.surec.uydu)["onay"], {})
+        self.assertEqual(self.tg.mesajlar, [])
 
 
 class TestSoru(Ortam):

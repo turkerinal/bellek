@@ -9,7 +9,7 @@ import sys
 from . import context as ctx
 from .devices import _cihaz_onay
 
-EYLEMLER = ("durum", "kur", "es-ekle", "es-cikar", "izin", "proje", "ver", "iptal", "calis",
+EYLEMLER = ("durum", "kur", "es-ekle", "es-cikar", "izin", "proje", "ver", "iptal", "calis", "servis-kur", "servis-kaldir",
             "ilet", "gelen", "gordu", "bildirildi", "onay-koprusu")
 _SIMGE = {"bekliyor": "⏳", "alindi": "📥", "suruyor": "▶️", "bitti": "✅", "hata": "❌", "inceleme": "👀", "cakisma": "⚠️"}
 
@@ -121,6 +121,12 @@ def cmd_kutu(args) -> int:
             print("iptal istendi")
         elif args.op == "calis":
             return kutu.servis_calistir(root)
+        elif args.op == "servis-kur":
+            if kutu.acik_anahtar() is None:
+                raise kutu.KutuError("önce `bellek kutu kur`")
+            print(f"servis çalışıyor: {kutu.servis_kur(root)}")
+        elif args.op == "servis-kaldir":
+            print("servis kaldırıldı" if kutu.servis_kaldir() else "servis kurulu değildi")
         elif args.op == "ilet":
             kutu.ilet(root, args.hedef or "", args.anahtar or "", json.loads(_metin(args)))
             print("kutuya kondu")

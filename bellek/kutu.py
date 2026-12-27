@@ -639,7 +639,12 @@ def onaylari_esle(root: Path) -> None:
     """Uyduda: bekleyen onayları kutuya koyar, gelen imzalı kararı isteğin soketine verir (imzayı istek denetler)."""
     if uyduonay.ayar() is None:
         return
-    acik = uyduonay._bekleyen_istekler()
+    from . import secretscan
+    acik = {}
+    for iid, m in uyduonay._bekleyen_istekler().items():
+        ham = json.dumps(m["istek"], ensure_ascii=False)
+        if secretscan.redact(ham) == ham:  # sır taşıyan istek depoya yazılmaz; yalnız kendi ekranından yanıtlanır
+            acik[iid] = m
     simdi = time.time()
     with degistir(root) as d:
         for iid in set(d["onay"]) - set(acik):
@@ -773,6 +778,46 @@ class Servis:
             print("bellek kutu: servis zaten çalışıyor", file=sys.stderr)
             return 1
         return 0
+
+
+SERVIS_ADI = "bellek-kutu.service"
+
+
+def servis_metni(root: Path) -> str:
+    from .gece import _systemd_unit_arg as q
+    root = Path(root).resolve()
+    # Ağ yokken servis kendi bekler; `mixed`: durdurmada ajanı önce servis kapatır.
+    return ("[Unit]\nDescription=bellek kasa kutusu (cihazlar arasi is, durum ve onay)\nStartLimitIntervalSec=0\n\n"
+            f"[Service]\nWorkingDirectory={q(str(root))}\nExecStart={q(str(root / 'bellek'))} kutu calis\n"
+            "Restart=on-failure\nRestartSec=30\nKillMode=mixed\nTimeoutStopSec=60\n\n[Install]\nWantedBy=default.target\n")
+
+
+def servis_kur(root: Path) -> Path:
+    from . import gece, zamanlayici
+    ctl = gece.systemd_available()
+    if not ctl:
+        raise KutuError("systemd --user yok; `bellek kutu calis` komutunu oturum açılışında kendiniz başlatın")
+    y = gece.systemd_user_dir() / SERVIS_ADI
+    gece._write_private(y, servis_metni(root))
+    if zamanlayici._run([ctl, "--user", "daemon-reload"]) or zamanlayici._run([ctl, "--user", "enable", SERVIS_ADI]) \
+            or zamanlayici._run([ctl, "--user", "restart", SERVIS_ADI]):
+        raise KutuError("kutu servisi başlatılamadı (`systemctl --user status bellek-kutu`)")
+    return y
+
+
+def servis_kaldir() -> bool:
+    import shutil
+    from . import gece, zamanlayici
+    y = gece.systemd_user_dir() / SERVIS_ADI
+    if not y.exists():
+        return False
+    ctl = shutil.which("systemctl")
+    if ctl:
+        zamanlayici._run([ctl, "--user", "disable", "--now", SERVIS_ADI])
+    y.unlink()
+    if ctl:
+        zamanlayici._run([ctl, "--user", "daemon-reload"])
+    return True
 
 
 def servis_calistir(root: Path) -> int:
