@@ -122,3 +122,4 @@ Other device commands:
   job with its result and output, and `bellek is calistir [<id>]` runs the jobs waiting for this device.
 - A note job (no command) is closed with `bellek is bitir <id>` (`--hata` if it failed); `bellek is reddet <id>`
   turns a job down without running it.
+- To give work to an **agent** on another device, see [kutu.md](kutu.md) (`bellek kutu`).

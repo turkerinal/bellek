@@ -134,6 +134,7 @@ Full list: [known limitations](docs/limitations.md).
 | What `setup` configures | [docs/setup.md](docs/setup.md) |
 | Commands, record kinds and health | [docs/commands.md](docs/commands.md) |
 | Nightly review, scheduled tasks and long jobs | [docs/automation.md](docs/automation.md) |
+| Giving work to an agent on another device | [docs/kutu.md](docs/kutu.md) |
 | Approval levels, autonomous mode and Telegram | [docs/uzak-onay.md](docs/uzak-onay.md) |
 | Narrow sudo permission | [docs/sudo.md](docs/sudo.md) |
 | GitHub backup and several devices | [docs/github-backup.md](docs/github-backup.md) |

@@ -33,8 +33,8 @@ for ne, ad, deger in re.findall(r"(YAZ|EKLE|BEKLE|KAPI) (\\S+)(?: = (.*))?", met
             time.sleep(.05)
 print("sahte yanit")
 """
-SERVIS = ("import sys; from pathlib import Path; from bellek import kutu as K; "
-          "K.HIZLI_SN = K.YAVAS_SN = .3; K.YAYIN_ARASI_SN = .1; K.NABIZ_SN = 2; sys.exit(K.servis_calistir(Path(sys.argv[1])))")
+SERVIS = ("import sys; from bellek import cli, kutu as K; "
+          "K.HIZLI_SN = K.YAVAS_SN = .3; K.YAYIN_ARASI_SN = .1; K.NABIZ_SN = 2; sys.exit(cli.main(['kutu', 'calis', '--vault', sys.argv[1]]))")
 
 
 def git(yol, *a, ok=True):
@@ -52,7 +52,7 @@ class Cihaz:
         self.kasa, self.gunluk = self.ev / "kasa", self.ev / "gunluk.txt"
         git(t.d, "clone", "-q", str(t.kasa_uzak), str(self.kasa))
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("XDG_", "BELLEK_CIHAZ", "GIT_"))}
-        self.env |= {"HOME": str(self.ev), "PATH": f"{t.bin}{os.pathsep}{os.environ['PATH']}", "PYTHONPATH": str(KOK),
+        self.env |= {"HOME": str(self.ev), "USERPROFILE": str(self.ev), "PATH": f"{t.bin}{os.pathsep}{os.environ['PATH']}", "PYTHONPATH": str(KOK),
                      "SAHTE_GUNLUK": str(self.gunluk), "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
         self.p = None
         self.cli("cihaz", "tanit", "--ad", ad)
@@ -91,28 +91,28 @@ class Cihaz:
             if r["durum"] in durumlar:
                 return r
             time.sleep(.1)
-        raise AssertionError(f"{self.ad}: {r}\n{(self.ev / 'servis.log').read_text()}")
+        raise AssertionError(f"{self.ad}: {r}\n{(self.ev / 'servis.log').read_text(encoding='utf-8')}")
 
     def calisanlar(self):
-        return self.gunluk.read_text().split() if self.gunluk.exists() else []
+        return self.gunluk.read_text(encoding="utf-8").split() if self.gunluk.exists() else []
 
     def izin(self, es, **proje):
         """İnsan onayının sonucu olan yerel izin (onay yolu `Izin` testinde)."""
         y = self.ev / ".config" / "bellek" / "kutu.json"
         y.write_text(json.dumps({"esler": {es.kimlik: {"ad": es.ad, "anahtar": es.acik, "is_al": True}},
-                                 "ajanlar": ["claude"], "projeler": {"depo": proje} if proje else {}}))
+                                 "ajanlar": ["claude"], "projeler": {"depo": proje} if proje else {}}), encoding="utf-8", newline="")
 
 
 @unittest.skipUnless(vcs.available() and shutil.which("ssh-keygen") and os.name == "posix", "git, ssh-keygen ve POSIX gerekir")
 class Ortam(unittest.TestCase):
-    TEST = [sys.executable, "-c", "import pathlib,sys; sys.exit(any('BOZUK' in p.read_text() for p in pathlib.Path().glob('*.txt')))"]
+    TEST = [sys.executable, "-c", "import pathlib,sys; sys.exit(any('BOZUK' in p.read_text(encoding='utf-8') for p in pathlib.Path().glob('*.txt')))"]
 
     def setUp(self):
         self.d = Path(tempfile.mkdtemp(prefix="kutu-"))
         self.addCleanup(shutil.rmtree, self.d, True)
         self.bin = self.d / "bin"
         self.bin.mkdir()
-        (self.bin / "claude").write_text(SAHTE_AJAN % sys.executable)
+        (self.bin / "claude").write_text(SAHTE_AJAN % sys.executable, encoding="utf-8", newline="")
         (self.bin / "claude").chmod(0o755)
         self.kasa_uzak, self.proje_uzak = self.d / "kasa.git", self.d / "proje.git"
         for u in (self.kasa_uzak, self.proje_uzak):
@@ -123,7 +123,7 @@ class Ortam(unittest.TestCase):
                 shutil.copytree(vault.init_vault(self.d / "sablon"), c, dirs_exist_ok=True,
                                 ignore=shutil.ignore_patterns(".git"))
             else:
-                (c / "ortak.txt").write_text("ilk\n")
+                (c / "ortak.txt").write_text("ilk\n", encoding="utf-8", newline="")
             git(c, "add", "-A")
             git(c, "commit", "-qm", "ilk")
             git(c, "push", "-q", "origin", "HEAD:main")
@@ -296,11 +296,11 @@ class Guven(Ortam):
     def test_yerel_izin_belirler(self):
         self.izinli(self.b)
         y = self.b.ev / ".config/bellek/kutu.json"
-        asil = json.loads(y.read_text())
+        asil = json.loads(y.read_text(encoding="utf-8"))
         self.ac()
         for degisim, beklenen in (({"ajanlar": []}, "claude ajanına izin yok"), ({"projeler": {}}, "projesine izin yok"),
                                   ({"esler": {self.a.kimlik: {**asil["esler"][self.a.kimlik], "is_al": False}}}, "iş almıyor")):
-            y.write_text(json.dumps({**asil, **degisim}))
+            y.write_text(json.dumps({**asil, **degisim}), encoding="utf-8", newline="")
             r = self.a.bekle(self.a.ver("yedek", "YAZ b.txt = 1", "x"), "reddedildi")
             self.assertIn(beklenen, r["ozet"])
         self.assertEqual(self.b.calisanlar(), [])
@@ -327,9 +327,9 @@ class Guven(Ortam):
         git(self.d, "init", "-q", str(c))
         git(c, "fetch", "-q", str(self.kasa_uzak), ref)
         git(c, "checkout", "-q", "FETCH_HEAD")
-        v = json.loads((c / "kutu.json").read_text())
+        v = json.loads((c / "kutu.json").read_text(encoding="utf-8"))
         v["sira"] += 10 ** 9
-        (c / "kutu.json").write_text(json.dumps(v))
+        (c / "kutu.json").write_text(json.dumps(v), encoding="utf-8", newline="")
         git(c, "commit", "-qam", "x")
         git(c, "push", "-qf", str(self.kasa_uzak), f"HEAD:{ref}")
         time.sleep(1.5)
@@ -347,12 +347,12 @@ class Guven(Ortam):
 
     def test_izin_genisletmek_insan_onayi_ister(self):
         y = self.b.ev / ".config/bellek/kutu.json"
-        once = y.read_text()
+        once = y.read_text(encoding="utf-8")
         for a in (("izin", "claude,codex"), ("proje", "yeni", "--yol", "/x"), ("es-ekle", "ana", "--anahtar", self.a.acik)):
             self.b.cli("kutu", *a, kod=1)
-        self.assertEqual(y.read_text(), once)
+        self.assertEqual(y.read_text(encoding="utf-8"), once)
         self.b.cli("kutu", "izin", "kapali")   # daraltmak sormaz
-        self.assertEqual(json.loads(y.read_text())["ajanlar"], [])
+        self.assertEqual(json.loads(y.read_text(encoding="utf-8"))["ajanlar"], [])
         self.b.cli("kutu", "proje", "p", "--yol", "/x", "--birlestir", kod=2)  # testsiz birleştirme izni yok
 
 

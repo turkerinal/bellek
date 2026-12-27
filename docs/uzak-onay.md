@@ -117,6 +117,12 @@ repeated one is refused. The message says "approved" only after the satellite ac
 open questions. To remove: `./bellek uzak-onay uydu-cikar --cihaz <name>` on the main device, `./bellek uzak-onay kapat` on
 the satellite.
 
+**Without SSH (devices on different networks):** if the two devices are paired through the [vault mailbox](kutu.md), use
+`--ssh kasa` in step 1 and leave out `--kimlik`. The request and the signed decision travel through the private vault on
+GitHub; the signature and the check on the satellite are the same, only the route changes. Each message takes seconds to
+arrive. A request that appears to contain a secret is not written to the repository and can only be answered on the
+satellite's own screen.
+
 ## What this does not protect against
 
 - **Satellite approval trusts the main device.** A process running arbitrary code as you there can read the signing key and

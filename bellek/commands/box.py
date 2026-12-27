@@ -120,6 +120,9 @@ def cmd_kutu(args) -> int:
             kutu.iptal(root, args.hedef or "")
             print("iptal istendi")
         elif args.op == "calis":
+            from .. import kutu_is
+            from ..hosts import devir
+            kutu_is.devir = devir
             return kutu.servis_calistir(root)
         elif args.op == "servis-kur":
             if kutu.acik_anahtar() is None:

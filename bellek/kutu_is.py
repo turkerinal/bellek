@@ -103,9 +103,11 @@ def _olustur(pid: int) -> None:
         time.sleep(2)
 
 
+devir = None  # `bellek.hosts.devir`; çekirdek konakları içe aktarmaz, `bellek kutu calis` verir
+
+
 def ajan(j: dict, cwd: Path, mod: str, istem: str, iptal_mi) -> tuple[str, str]:
     """(durum, metin). İptal ya da servis kapanışı bütün süreç grubunu durdurur."""
-    from .hosts import devir
     bitti, kesildi = threading.Event(), threading.Event()
 
     def basladi(pid: int) -> None:

@@ -578,6 +578,8 @@ def ozet(root: Path) -> dict:
         r["soylendi"] = r["durum"] in soylenen.get(r["id"], ())
     rows.sort(key=lambda r: r["id"])
     return {"bu": {"cihaz": k["id"], "ad": ben}, "esler": esler, "isler": rows, "hata": d.get("hata") or "",
+            # Bunlar değişmedikçe özet de değişmez (süreler dışında): izleyen bot komutu boşuna çalıştırmaz.
+            "izle": [str(_durum_yolu(root)), str(izin_yolu()), *(str(_es_yolu(root, c)) for c in izin["esler"])],
             "yayin_sn": simdi - d["yayin_t"] if d.get("yayin_t") else None}
 
 

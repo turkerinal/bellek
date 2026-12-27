@@ -73,6 +73,8 @@ The three levels (`bellek/duzey.py`) decide who has to say yes; the shell gate t
 
 | OC-8 | Deletes and pushes hidden behind names the parser does not expand (a git alias, a shell function from a profile, a remote `ssh` command, `trash`, `parallel`, `mv … /dev/null`) are not classified; neither are `for d in $(find …)` loops that `cd` first, nor `find … -exec rm` after a `cd` into a loop variable, nor vault notes named only by a `for` glob | best-effort parser, same class as OC-3 |
 | OC-9 | Satellite approval (S-197): code running as the user on the main device can read the signing key and forge a satellite's approval. The gate refuses commands that name the key; a program that opens it indirectly is not seen | the same process already has the SSH key to that satellite; the bot token on the main device has the same exposure |
+| OC-10 | Vault mailbox (S-198): code running as the user on a paired device can sign jobs, so it can start the agents allowed on the other device, in the projects allowed there. Agents run without questions inside a job | nothing is allowed by default; pairing and widening need a PIN-level approval on the receiving device; jobs without a project are read-only; there is no command field, only agent name, project name and text; results reach the target branch only after that project's own test |
+| OC-11 | Vault mailbox: job text, summaries and pending approvals are readable by anyone who can read the private vault repository, and replaced versions may stay on GitHub for a while | text that looks like a secret is refused; the vault itself already has the same readers |
 
 ### Approval code (S-167)
 

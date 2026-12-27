@@ -1907,3 +1907,16 @@ Linux'ta çalışır ve hesap oturumlarına dokunur.
   belirteç ve kalıcı servis); imzasız SSH iletimi (uyduda aynı kullanıcının her süreci sokete yazabilirdi); ilk güveni
   Telegram'dan kurmak (güven yokken gelen onay doğrulanamaz, sudo parolası sohbete yazılmaz).
 - Sınır: RESIDUAL-RISK OC-9. Testler: `test_uydu_onay`.
+
+**S-198 — Kasa kutusu: cihazlar arası ajan işi, durum ve onay SSH'siz (2026-12-27)**
+
+- İhtiyaç: cihazlar farklı ağlarda olacak; Telegram'dan verilen iş seçilen cihazın kendi ajanında yapılmalı. `bellek is` kasa
+  dallarıyla taşınır: her durum bir commit, gecikmesi senkron aralığı, izni yalnız bellek komutları.
+- Karar: kasanın özel deposunda cihaz başına tek ref, içinde ed25519 imzalı tek JSON. Yayın öncekinin yerine geçer, commit
+  birikmez. Ref'i yalnız sahibi yazar; sıra numarası geri giden kutu reddedilir. İş komut taşımaz: ajan adı, proje adı, metin.
+- Bir kez çalışma: `suruyor` diske fsync ile yazılmadan ajan başlamaz; başlamış iş hiçbir durumda kendiliğinden yinelenmez.
+- Çakışma: iş başına dal ve worktree; hedef dala yalnız test geçince ve zorlamasız gönderilir.
+- Uydu onayı (S-197) aynı satır iletişimini `ssh: "kasa"` ile kutudan taşır; güven yine karardaki imzadadır.
+- **Reddedilen:** `bellek is` iznini ajanlara açmak (eski onay daha geniş yetkiye dönüşürdü); durumları kasa dalına yazmak
+  (gürültü, 5 dakikalık taban); kesilen işi yeniden denemek (yan etki iki kez olurdu).
+- Sınır: RESIDUAL-RISK OC-10, OC-11. Testler: `test_kutu`, `test_uydu_onay`.

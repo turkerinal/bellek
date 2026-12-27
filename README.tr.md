@@ -136,6 +136,7 @@ Tam liste: [bilinen sınırlar](docs/limitations.tr.md).
 | `setup` neleri ayarlar | [docs/setup.tr.md](docs/setup.tr.md) |
 | Komutlar, kayıt türleri ve sağlık | [docs/commands.tr.md](docs/commands.tr.md) |
 | Gece denetimi, zamanlanmış görevler ve uzun işler | [docs/automation.tr.md](docs/automation.tr.md) |
+| Başka cihazdaki ajana iş vermek | [docs/kutu.tr.md](docs/kutu.tr.md) |
 | Onay düzeyleri, otonom mod ve Telegram | [docs/uzak-onay.tr.md](docs/uzak-onay.tr.md) |
 | Dar sudo yetkisi | [docs/sudo.tr.md](docs/sudo.tr.md) |
 | GitHub yedeği ve birden çok cihaz | [docs/github-backup.tr.md](docs/github-backup.tr.md) |

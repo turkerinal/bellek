@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+- **Give work to an agent on another device without SSH.** `bellek kutu` sends the job through your private vault repository; the
+  other device runs it with its own agent on a separate branch and returns the result. Everything is off until you allow it.
+  See [docs/kutu.md](docs/kutu.md).
+- Approvals waiting on a second device can now reach Telegram the same way (`uydu-ekle --ssh kasa`).
+
 ## 0.136.0 — 2026-12-27
 
 - **Approve a second device from Telegram.** An approval waiting on another of your devices can be answered in its terminal or in

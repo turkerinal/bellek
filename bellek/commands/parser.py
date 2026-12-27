@@ -570,7 +570,8 @@ def _devices(p) -> None:
     _is_parser(s)
     s.add_argument("komut", nargs=argparse.REMAINDER, help="ver: `--` sonrası komut (argv; kabuk yok)")
     s = p("kutu", box.cmd_kutu, "cihazlar arası ajan işi, durum ve onay; SSH'siz, kasanın özel deposu üzerinden: durum | kur | "
-                                "es-ekle | es-cikar | izin | proje | ver | iptal | servis-kur | servis-kaldir | calis")
+                                "es-ekle | es-cikar | izin | proje | ver | iptal | servis-kur | servis-kaldir | calis; botun ve uydu aracısının kullandığı: ilet | gelen | gordu | "
+                                "bildirildi | onay-koprusu")
     s.add_argument("op", nargs="?", default="durum", choices=box.EYLEMLER)
     s.add_argument("hedef", nargs="?", help="es-ekle/es-cikar/ver/ilet/gordu/onay-koprusu: cihaz · iptal/bildirildi: iş "
                                             "kimliği · izin: kapali ya da virgüllü ajan listesi · proje: ad")

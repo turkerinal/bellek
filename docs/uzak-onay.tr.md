@@ -122,6 +122,11 @@ cihazın, değiştirilmiş, süresi geçmiş ya da ikinci kez gelen karar geçme
 "Onaylandı" olur; terminal önce yanıtlandıysa ya da bağlantı koptuysa bu size yazılır. Bir uydunun aynı anda en çok 3 açık
 sorusu olur. Çıkarmak: ana cihazda `./bellek uzak-onay uydu-cikar --cihaz <ad>`, uyduda `./bellek uzak-onay kapat`.
 
+**SSH olmadan (cihazlar farklı ağlardaysa):** iki cihaz [kasa kutusuyla](kutu.tr.md) eşleşmişse 1. adımda
+`--ssh kasa` yazın, `--kimlik` vermeyin. İstek ve imzalı karar GitHub'daki özel kasa üzerinden gider; imza ve uydudaki
+doğrulama aynıdır, yalnız yol değişir. Bir mesajın ulaşması saniyeler sürer. Sır içerdiği anlaşılan istek depoya yazılmaz;
+yalnız uydunun kendi ekranından yanıtlanır.
+
 ## Neyi korumaz
 
 - **Uydu onayında ana cihaza güvenilir.** Ana cihazda sizin kullanıcınızla keyfi kod çalıştıran bir süreç imza anahtarını

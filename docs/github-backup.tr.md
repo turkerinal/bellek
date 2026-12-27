@@ -119,3 +119,4 @@ komut işini yalnız `bellek is izin` ile verdiğin ölçüde çalıştırır (v
   sonucu ve çıktısıyla gösterir, `bellek is calistir [<kimlik>]` bu cihazı bekleyen işleri çalıştırır.
 - Not işi (komutsuz) `bellek is bitir <kimlik>` ile kapanır (başarısızsa `--hata`); `bellek is reddet <kimlik>` işi
   çalıştırmadan geri çevirir.
+- Başka cihazdaki bir **ajana** iş vermek için bkz. [kutu.tr.md](kutu.tr.md) (`bellek kutu`).
