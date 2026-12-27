@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.138.0 — 2026-12-27
+
+### Added
+- **Headless agents can ask you a question without any UI.** `devret` and `kutu` jobs return structured questions
+  instead of guessing; a project job that asks is not merged. `bellek soru yonerge|ayikla` exposes the same format to
+  chat bridges. See [docs/automation.md](docs/automation.md).
+
 ## 0.137.0 — 2026-12-27
 
 ### Added

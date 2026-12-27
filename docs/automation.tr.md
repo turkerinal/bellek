@@ -138,4 +138,11 @@ araç devamı iptal eder; ajanın bunu istemesi ve hostun açık kalması gereki
 ajanları `bellek projects dir` altındaki temiz, güvendiğiniz bir Git kökünde ayrı dal ve worktree'lerde çalıştırır
 (`--mode yaz --devam dv-…` ile sürdürülür). İnceleme, birleştirme ve temizlik size aittir.
 
+## Başsız ajanların soruları (`bellek soru`)
+
+Soru aracı olmayan ajan (`devret`, `kutu` ya da bir sohbet köprüsü) kararınız gerekince yanıtını bir `bellek-soru`
+bloğuyla bitirir. `./bellek soru yonerge` bu biçimi yazar; `./bellek soru ayikla` yanıtı stdin'den okuyup metni ve
+soruları JSON verir. `devret` işi `soru_bekliyor` olarak listeler; `--devam` komutuyla yanıtlarsınız. `kutu` işi soruları
+işi veren cihaza döndürür ve hiçbir şeyi birleştirmez. Yalnız siz yanıtlarsınız; bir arayüz gerekmez.
+
 İlgili: [taze bağlamda değişiklik incelemesi](review.tr.md) ve [geliştirme modu](development-mode.tr.md).

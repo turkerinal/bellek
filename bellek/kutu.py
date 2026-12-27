@@ -36,6 +36,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import cihaz, isler, uyduonay, uzakonay, vcs
+from . import soru
 from ._io import O_BINARY
 
 REF = "refs/bellek-kutu/"
@@ -432,6 +433,8 @@ def _isle(root: Path, d: dict, k: dict, izin: dict, cid: str, v: dict) -> None:
         if not w or w["is"]["kime"] != cid or not isinstance(kay, dict) or kay.get("durum") not in DURUMLAR:
             continue
         w["durum"] = {a: str(kay[a])[:OZET_AZAMI] for a in ("durum", "zaman", "ozet", "dal", "commit") if a in kay}
+        if sorular := soru.dogrula(kay.get("sorular")):
+            w["durum"]["sorular"] = sorular
         if kay["durum"] in SON_DURUMLAR:
             d["isler"].pop(iid, None)
     # İletiler
@@ -573,7 +576,8 @@ def ozet(root: Path) -> dict:
                      "yapan_ad": (izin["esler"].get(w["is"]["kime"]) or {}).get("ad") or w["is"]["kime"], **s})
     for iid, s in d["durum"].items():
         rows.append({"id": iid, "yon": "alinan", "yapan": k["id"], "yapan_ad": ben,
-                     **{a: s.get(a, "") for a in ("baslik", "ajan", "proje", "durum", "zaman", "ozet", "dal", "commit")}})
+                     **{a: s.get(a, "") for a in ("baslik", "ajan", "proje", "durum", "zaman", "ozet", "dal", "commit")},
+                     **({"sorular": s["sorular"]} if s.get("sorular") else {})})
     for r in rows:
         r["soylendi"] = r["durum"] in soylenen.get(r["id"], ())
     rows.sort(key=lambda r: r["id"])
@@ -629,6 +633,9 @@ def isi_yap(root: Path, j: dict, dur: threading.Event) -> None:
     if dur.is_set() and s["durum"] != BITTI:
         return  # kapanış: açılışta `kesildi` yazılır
     s["ozet"] = secretscan.redact(s.get("ozet") or "")[:OZET_AZAMI]
+    ham = json.dumps(s.get("sorular") or [], ensure_ascii=False)
+    if secretscan.redact(ham) != ham:  # sır taşıyan soru depoya yazılmaz
+        s.pop("sorular")
     with degistir(root) as d:
         d["durum"][iid].update({**s, "zaman": _iso(time.time())})
         d.get("iptal", {}).pop(iid, None)

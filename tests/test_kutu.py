@@ -18,21 +18,25 @@ from bellek import kutu, vault, vcs
 
 KOK = Path(__file__).resolve().parent.parent
 SAHTE_AJAN = """#!%s
-import os, re, sys, time
+import json, os, re, sys, time
 metin = sys.argv[sys.argv.index("-p") + 1]
 with open(os.environ["SAHTE_GUNLUK"], "a") as f:
     f.write(re.search(r"IS=(\\S+)", metin)[1] + "\\n")
-for ne, ad, deger in re.findall(r"(YAZ|EKLE|BEKLE|KAPI) (\\S+)(?: = (.*))?", metin):
+for ne, ad, deger in re.findall(r"(YAZ|EKLE|BEKLE|KAPI|SOR) (\\S+)(?: = (.*))?", metin):
     if ne == "YAZ":
         open(ad, "w").write(deger + "\\n")
     elif ne == "EKLE":
         open(ad, "a").write(deger + "\\n")
     elif ne == "BEKLE":
         time.sleep(float(ad))
+    elif ne == "SOR":
+        sor = deger
     elif ne == "KAPI":
         while not os.path.exists(ad):
             time.sleep(.05)
 print("sahte yanit")
+if "sor" in globals():
+    print("```bellek-soru\\n" + json.dumps({"sorular": [{"soru": sor, "secenekler": ["A", "B"]}]}) + "\\n```")
 """
 SERVIS = ("import sys; from bellek import cli, kutu as K; "
           "K.HIZLI_SN = K.YAVAS_SN = .3; K.YAYIN_ARASI_SN = .1; K.NABIZ_SN = 2; sys.exit(cli.main(['kutu', 'calis', '--vault', sys.argv[1]]))")
@@ -217,6 +221,18 @@ class UctanUca(Ortam):
         self.assertIn("Test geçmedi", r["ozet"])
         self.assertNotIn("b.txt", git(self.proje_uzak, "ls-tree", "--name-only", "main"))
         self.assertEqual(self.dosya("b.txt", r["dal"]), "BOZUK")
+
+    def test_soru_veren_cihaza_doner_ve_yanitlanmadan_birlesmez(self):
+        self.ac()
+        x = self.a.ver("yedek", "YAZ b.txt = yarim\nSOR ad = Hangisi", "soran")
+        r = self.a.bekle(x, "inceleme")
+        self.assertEqual(r["sorular"], [{"soru": "Hangisi", "secenekler": ["A", "B"], "coklu": False}])
+        self.assertNotIn("b.txt", git(self.proje_uzak, "ls-tree", "--name-only", "main"))
+        y = self.a.ver("yedek", "YAZ b.txt = tam", "yanit", devam=x)
+        self.a.bekle(y, "bitti")
+        self.assertEqual(self.dosya("b.txt"), "tam")
+        z = self.a.bekle(self.a.ver("yedek", "SOR ad = Hangisi", "projesiz", proje=""), "bitti")
+        self.assertEqual(z["sorular"][0]["soru"], "Hangisi")
 
     def test_uzun_kopma(self):
         self.ac()

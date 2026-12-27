@@ -23,8 +23,8 @@ DURUM_ENV = "BELLEK_DEVRET_DURUM"  # BELLEK_DEVIR* önekli değil: o önek devir
 AZAMI_IS = 200  # en eski biten işler silinir
 GOREV_AZAMI = 4000
 OZET_AZAMI = 600
-CALISIYOR, BITTI, HATA, ZAMAN_ASIMI, DURDURULDU, YARIM = (
-    "calisiyor", "bitti", "hata", "zaman_asimi", "durduruldu", "yarim")
+CALISIYOR, BITTI, HATA, ZAMAN_ASIMI, DURDURULDU, YARIM, SORU = (
+    "calisiyor", "bitti", "hata", "zaman_asimi", "durduruldu", "yarim", "soru_bekliyor")
 YARIM_KALANLAR = (ZAMAN_ASIMI, DURDURULDU, YARIM)
 ID_RE = re.compile(r"^dv-\d{4}-\d{6}-[a-z]+-[0-9a-f]{4}$")
 _NT = os.name == "nt"
@@ -180,7 +180,7 @@ def bitir(is_id: str, res) -> dict | None:
     elif res.extra.get("zaman_asimi"):
         durum = ZAMAN_ASIMI
     else:
-        durum = BITTI if res.ok else HATA
+        durum = (SORU if res.extra.get("sorular") else BITTI) if res.ok else HATA
     ozet = " ".join((res.text or "").split())
     if durum == HATA:
         engel = engel_turu(" ".join([res.text or "", *map(str, res.extra.get("errors") or [])]))
@@ -189,6 +189,8 @@ def bitir(is_id: str, res) -> dict | None:
     rec.update({"durum": durum, "bitis": _simdi(), "cikis": res.exit_code, "session": res.session or rec.get("session"),
                 "model": res.extra.get("model") or rec.get("model"), "sure_sn": round(res.seconds, 1),
                 "ozet": ozet if len(ozet) <= OZET_AZAMI else ozet[:OZET_AZAMI] + "…", "pid": None})
+    if res.extra.get("sorular"):
+        rec["sorular"] = res.extra["sorular"]
     _yaz(rec)
     return rec
 

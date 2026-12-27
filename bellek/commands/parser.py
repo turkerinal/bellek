@@ -23,7 +23,7 @@ KOMUT_GRUPLARI: tuple[tuple[str, bool, tuple[str, ...]], ...] = (
                              "prefs", "projects")),
     ("Kurulum ve güncelleme", False, ("setup", "update", "rollback", "install", "init")),
     ("Senkron, yedek ve cihazlar", False, ("sync", "github", "git", "backup", "canary", "cihaz", "is", "kutu")),
-    ("Ajanlar ve otomasyon", False, ("devret", "zamanla", "web", "gece", "otonom", "iste", "uzak-onay", "yetki",
+    ("Ajanlar ve otomasyon", False, ("devret", "soru", "zamanla", "web", "gece", "otonom", "iste", "uzak-onay", "yetki",
                                       "istatistik")),
     ("Ekler ve entegrasyonlar", False, ("extra", "openchamber", "ortak", "vektor")),
     ("İç araçlar (kancalar ve gece turu çağırır)", False, ("night", "proposals", "index", "skill", "commit",
@@ -374,6 +374,9 @@ def _installation(p) -> None:
 
 
 def _delegation(p) -> None:
+    s = p("soru", delegation.cmd_soru, "başsız ajanın kullanıcıya sorusu: yonerge (modele verilecek biçim) | ayikla "
+          "(stdin'deki yanıttan soruları JSON verir)")
+    s.add_argument("op", choices=("yonerge", "ayikla"))
     s = p("zamanla", delegation.cmd_zamanla, "zamanlanmış ajan görevi (OpenChamber gerekmez; systemd/Görev Zamanlayıcısı/launchd)")
     s.add_argument("op", choices=("ekle", "liste", "sil", "dene", "duraklat", "surdur", "calistir", "yokla"),
                    help="ekle (aynı ad varsa tanımı değiştirir) | liste | sil | dene (şimdi elle çalıştır) | duraklat | "

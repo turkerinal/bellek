@@ -35,6 +35,9 @@ if mode == "sleep":
 if mode == "kota" and name == "claude":
     print(json.dumps({"type": "result", "is_error": True, "session_id": "cl-kota",
                       "result": "You've hit your 5-hour limit · resets 6pm (Europe/Istanbul)"})); sys.exit(1)
+if mode == "soru" and name == "claude":
+    blok = "```bellek-soru\n" + json.dumps({"sorular": [{"soru": "Hangisi?", "secenekler": ["A", "B"]}]}) + "\n```"
+    print(json.dumps({"type": "result", "session_id": "cl-soru", "result": "Özet.\n\n" + blok})); sys.exit(0)
 if mode == "fail":
     sys.stderr.write("kimlik doğrulaması yok\n"); sys.exit(3)
 if mode == "oc_no_route" and name == "opencode" and sys.argv[1] == "run":
@@ -258,6 +261,17 @@ class IsTakibi(DevirCase):
         self.assertEqual(oct(next(self.durum.glob("dv-*.json")).stat().st_mode & 0o777), "0o600")
         r = self.cli("devret", "--isler", "--json")
         self.assertEqual(json.loads(r.stdout)["isler"][0]["id"], d["is"])
+
+    def test_soru_isi_bekletir_ve_ayni_oturumda_surer(self):
+        r = self.cli("devret", "--to", "claude", "--json", "--no-record", "karar ver", env={"FAKE_MODE": "soru"})
+        d = json.loads(r.stdout)
+        self.assertEqual(d["sorular"], [{"soru": "Hangisi?", "secenekler": ["A", "B"], "coklu": False}])
+        self.assertNotIn("```", d["result"])
+        self.assertIn("1) Hangisi?", d["result"])
+        rec = self.di.oku(d["is"])
+        self.assertEqual((rec["durum"], rec["session"], rec["sorular"]), ("soru_bekliyor", "cl-soru", d["sorular"]))
+        r = self.cli("devret", "--devam", d["is"], "--json", "--no-record", "A")
+        self.assertIn("cl-soru", self.calls()[-1]["argv"])
 
     def test_durdur_calisan_isi_keser_ve_yarim_isi_surdurur(self):
         import threading

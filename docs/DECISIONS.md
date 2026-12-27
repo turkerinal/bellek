@@ -1920,3 +1920,5 @@ Linux'ta çalışır ve hesap oturumlarına dokunur.
 - **Reddedilen:** `bellek is` iznini ajanlara açmak (eski onay daha geniş yetkiye dönüşürdü); durumları kasa dalına yazmak
   (gürültü, 5 dakikalık taban); kesilen işi yeniden denemek (yan etki iki kez olurdu).
 - Sınır: RESIDUAL-RISK OC-10, OC-11. Testler: `test_kutu`, `test_uydu_onay`.
+
+**S-199 (0.138.0): arayüzden bağımsız soru katmanı.** Kullanıcı: proje tek CLI ve Telegram ile yönetilsin, OpenChamber yalnız seçenek olsun; Telegram'dan başlayan işin sorusu Telegram'a şıklı gelsin. Soru aracı olmayan başsız ajan tur sonunda `bellek-soru` bloğu verir; tek ayrıştırıcı `bellek/soru.py` (devir, kutu, `bellek soru ayikla`). Kutuda yeni iş durumu EKLENMEDİ (eski eş cihaz bilmediği durumu atardı): soru `sorular` alanında gider; projeli iş `inceleme`de kalır, birleştirilmez. Yanıtı yalnız kullanıcı verir, aynı oturuma döner. *Öldürücü:* `tests/test_soru.py`, `test_devir.IsTakibi`, `test_kutu.UctanUca`.

@@ -20,7 +20,7 @@ _KOMUT_ADLARI = {
         "projects_dir utcnow"),
     "commands.box": "cmd_kutu",
     "commands.commit": "cmd_commit",
-    "commands.delegation": "_devret_review cmd_devret cmd_zamanla",
+    "commands.delegation": "_devret_review cmd_devret cmd_soru cmd_zamanla",
     "commands.devices": "_cihaz_onay _cihaz_yedek_oto cmd_cihaz",
     "commands.extensions": "_mcp_yardimci cmd_extra cmd_openchamber cmd_ortak cmd_skill",
     "commands.health": "cmd_ders cmd_doctor cmd_hata cmd_karar",

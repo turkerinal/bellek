@@ -106,8 +106,8 @@ def _olustur(pid: int) -> None:
 devir = None  # `bellek.hosts.devir`; çekirdek konakları içe aktarmaz, `bellek kutu calis` verir
 
 
-def ajan(j: dict, cwd: Path, mod: str, istem: str, iptal_mi) -> tuple[str, str]:
-    """(durum, metin). İptal ya da servis kapanışı bütün süreç grubunu durdurur."""
+def ajan(j: dict, cwd: Path, mod: str, istem: str, iptal_mi) -> tuple[str, str, list]:
+    """(durum, metin, sorular). İptal ya da servis kapanışı bütün süreç grubunu durdurur."""
     bitti, kesildi = threading.Event(), threading.Event()
 
     def basladi(pid: int) -> None:
@@ -121,14 +121,14 @@ def ajan(j: dict, cwd: Path, mod: str, istem: str, iptal_mi) -> tuple[str, str]:
     try:
         r = devir._run(j["ajan"], istem, cwd=cwd, mode=mod, timeout=kutu.AJAN_ZAMAN_ASIMI, on_start=basladi)
     except devir.DevirError as e:
-        return kutu.HATA, str(e)
+        return kutu.HATA, str(e), []
     finally:
         bitti.set()
     if kesildi.is_set():
-        return kutu.IPTAL, "iş sürerken iptal edildi"
+        return kutu.IPTAL, "iş sürerken iptal edildi", []
     if r.extra.get("zaman_asimi"):
-        return kutu.ZAMAN_ASIMI, r.text
-    return (kutu.BITTI if r.ok else kutu.HATA), r.text
+        return kutu.ZAMAN_ASIMI, r.text, []
+    return (kutu.BITTI if r.ok else kutu.HATA), r.text, r.extra.get("sorular") or []
 
 
 def _test(yol: Path, p: dict) -> str | None:
@@ -152,8 +152,8 @@ def _sir_var(yol: Path, taban: str) -> bool:
 
 def yap(root: Path, j: dict, p: dict | None, agac: Path, iptal_mi) -> dict:
     if p is None:
-        durum, metin = ajan(j, Path(root), "oku", _istem(j, None), iptal_mi)
-        return {"durum": durum, "ozet": metin}
+        durum, metin, sorular = ajan(j, Path(root), "oku", _istem(j, None), iptal_mi)
+        return {"durum": durum, "ozet": metin, **({"sorular": sorular} if sorular else {})}
     depo, dal, hedef = _depo(p), f"is/{j['id']}", p["dal"]
     url = _git(depo, "remote", "get-url", "origin")
     uc = _getir(depo, hedef)
@@ -172,8 +172,8 @@ def yap(root: Path, j: dict, p: dict | None, agac: Path, iptal_mi) -> dict:
     _git(depo, "worktree", "add", "-q", "-b", dal, str(agac), bas)
     if j["devam"]:
         vcs._git(agac, *KIMLIK, "merge", "--no-edit", "-q", uc)  # çakışma işaretleri ağaçta kalır: ajan çözecek
-    durum, metin = ajan(j, agac, "yaz", _istem(j, p), iptal_mi)
-    sonuc = _bitir(agac, depo, url, dal, hedef, uc, j, p, durum, metin)
+    durum, metin, sorular = ajan(j, agac, "yaz", _istem(j, p), iptal_mi)
+    sonuc = _bitir(agac, depo, url, dal, hedef, uc, j, p, durum, metin, sorular)
     if not vcs._git(agac, "status", "--porcelain").stdout.strip():
         _git(depo, "worktree", "remove", "--force", str(agac))  # her şey dalda
     if sonuc["durum"] == kutu.BITTI:
@@ -182,7 +182,7 @@ def yap(root: Path, j: dict, p: dict | None, agac: Path, iptal_mi) -> dict:
 
 
 def _bitir(agac: Path, depo: Path, url: str, dal: str, hedef: str, uc: str, j: dict, p: dict, durum: str,
-           metin: str) -> dict:
+           metin: str, sorular: list) -> dict:
     def son(d: str, ne: str, **ek) -> dict:
         return {"durum": d, "ozet": f"{ne}\n\n{metin}".strip(), "dal": dal, **ek}
 
@@ -199,6 +199,9 @@ def _bitir(agac: Path, depo: Path, url: str, dal: str, hedef: str, uc: str, j: d
         _git(agac, "commit", "-q", "-m", f"{j['baslik']}\n\nBellek-Is: {j['id']}")
     if durum != kutu.BITTI:
         return son(durum, f"Ajan işi bitiremedi; yarım değişiklikler yalnız bu cihazda, {dal} dalında.")
+    if sorular:  # karar beklenirken hiçbir şey birleştirilmez; yanıt bu daldan sürer
+        return son(kutu.INCELEME, f"Ajan sizin kararınızı bekliyor; hiçbir şey gönderilmedi. Dal bu cihazda: {dal}",
+                   sorular=sorular)
     if _git(agac, "rev-parse", "HEAD^{tree}") == _git(agac, "rev-parse", f"{uc}^{{tree}}"):
         return {"durum": kutu.BITTI, "ozet": f"Değişiklik yok.\n\n{metin}"}
     if _sir_var(agac, uc):

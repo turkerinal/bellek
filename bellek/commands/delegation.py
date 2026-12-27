@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -113,6 +114,17 @@ def _zamanla_yokla(args, now: str) -> int:
     return zamanla.nobet_cikisi(None, now)
 
 
+def cmd_soru(args) -> int:
+    """Arayüzden bağımsız soru katmanı (S-199): yönerge metni ve ajan yanıtından soruları ayırma."""
+    from .. import soru
+    if args.op == "yonerge":
+        print(soru.YONERGE)
+    else:
+        metin, sorular = soru.ayikla(sys.stdin.read())
+        print(json.dumps({"metin": metin, "sorular": sorular}, ensure_ascii=False))
+    return 0
+
+
 def cmd_devret(args) -> int:
     """Kullanıcı istediğinde işi öteki CLI'ye ver; sonucu yazdır, devri hafızaya kaydet."""
     from ..hosts import devir, devir_is
@@ -189,6 +201,8 @@ def cmd_devret(args) -> int:
     if res.extra.get("model_ok") is False:
         warn = f"\nUYARI: istenen model {args.model}, çalışan model {model}"
         print(f"bellek devret: istenen model {args.model}, çalışan {model}", file=sys.stderr)
+    if res.extra.get("sorular"):
+        warn += "\nSoru bekliyor: kullanıcıya sorun (kendiniz yanıtlamayın), yanıtını 'sürdür' komutuyla iletin."
     ctx._out(args, d, f"{res.text}\n\n— devir {res.source} → {res.to} · {'tamam' if res.ok else 'BAŞARISIZ'} · "
                   f"model {model} · {res.seconds:.0f} sn · kayıt {rec or '-'} · iş {res.extra.get('is') or '-'} · "
                   f"sürdür: {cont}{warn}")

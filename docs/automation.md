@@ -139,4 +139,11 @@ continuation; it requires the agent to request it and the host to stay running. 
 runs agents on separate Git branches/worktrees under a clean trusted root in `bellek projects dir` (resume via
 `--mode yaz --devam dv-…`). You control review, merging, and cleanup.
 
+## Questions from headless agents (`bellek soru`)
+
+An agent without a question tool (`devret`, `kutu`, or a chat bridge) ends its reply with a `bellek-soru` block when it
+needs your decision. `./bellek soru yonerge` prints that format; `./bellek soru ayikla` reads a reply from stdin and
+prints the text and questions as JSON. `devret` lists the job as `soru_bekliyor`; answer with its `--devam` command. A
+`kutu` job returns the questions to the device that sent it and merges nothing. Only you answer; no UI is required.
+
 Related: [fresh-context change review](review.md) and [development mode](development-mode.md).
