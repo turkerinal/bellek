@@ -21,7 +21,7 @@ from bellek import uyduonay, uzakonay, yetki
 from .uzak_ortam import TOKEN, dokum_kapatma, kur_ortam
 
 SOHBET = 424242
-CID, CID2 = "c-0a0a0a0a", "c-0b0b0b0b"
+CID, CID2 = "c-aaaaaaaa", "c-bbbbbbbb"
 PIN = {"tur": "cihaz", "duzey": "pin", "komut": "is izin bellek"}
 
 
