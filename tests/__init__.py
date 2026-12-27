@@ -2,7 +2,9 @@
 # root durumunu önceler; geliştiricinin kurulu yetkisi testleri etkilemesin.
 import atexit as _atexit
 import os as _os
+import sys as _sys
 import tempfile as _tempfile
+from pathlib import Path as _Path
 
 from bellek import yetki as _yetki
 
@@ -51,6 +53,64 @@ _os.environ["TMPDIR"] = _KOSU_KOKU
 # kendi HOME/XDG'sini kuran testler bunu yine geçersiz kılar (tests/test_hermetik.py).
 for _xdg, _ad in (("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache"), ("XDG_STATE_HOME", "state")):
     _os.environ[_xdg] = _os.path.join(_KOSU_KOKU, "xdg-" + _ad)
+
+# 2026-12-27: bir test gerçek onay anahtarını yeniledi, öteki cihazla eşleşme koptu. Ev de koşu kökündedir; bu süreç gerçek
+# evdeki ayar klasörlerine yazamaz; alt süreçte ürün, kök dışındaki anahtarı reddeder (`uyduonay.test_korumasi`).
+from bellek import uzakonay as _uzakonay  # noqa: E402
+
+GERCEK_EV = _uzakonay._ev() if _os.name != "nt" else _Path.home()
+_SAHTE_EV = _Path(_KOSU_KOKU) / "ev"
+_SAHTE_EV.mkdir()
+_os.environ["HOME"] = _os.environ["USERPROFILE"] = str(_SAHTE_EV)
+_os.environ["BELLEK_TEST_KOK"] = _KOSU_KOKU
+_uzakonay._ev = lambda: _SAHTE_EV
+_KORUNAN = tuple(str(GERCEK_EV / x) for x in (".config", ".ssh", ".claude", ".claude.json", ".codex", ".gemini", ".agents",
+                                              ".local/state", ".local/share/bellek", ".local/share/opencode", "bellek-vault", "Documents"))
+_ANAHTARLAR = [GERCEK_EV / ".config" / "bellek" / d / f for d in ("uydu-onay", "kutu-anahtar") for f in ("id_ed25519", "id_ed25519.pub")]
+
+
+class GercekEveYazma(AssertionError):
+    """Test, geliştiricinin gerçek ev dizinine yazmaya kalktı."""
+
+
+def _cit(olay, a):
+    if olay == "open":
+        yollar = a[:1] if (a[2] or 0) & (_os.O_WRONLY | _os.O_RDWR | _os.O_CREAT | _os.O_TRUNC) else ()
+    elif olay in ("os.remove", "os.rmdir", "os.mkdir", "os.chmod", "os.truncate", "shutil.rmtree"):
+        yollar = a[:1]
+    elif olay in ("os.rename", "os.link", "os.symlink"):
+        yollar = a[:2]
+    else:
+        return
+    for y in yollar:
+        if isinstance(y, (str, bytes, _os.PathLike)):
+            y = _os.path.abspath(_os.fsdecode(y))
+            if any(y == k or y.startswith(k + _os.sep) for k in _KORUNAN):
+                raise GercekEveYazma(f"{olay}: {y}")
+
+
+_sys.addaudithook(_cit)
+
+
+def anahtar_izi(yollar):
+    """İçerik okunmaz: silinip yeniden üretilen dosyanın inode'u ve zamanı değişir."""
+    iz = []
+    for y in yollar:
+        try:
+            s = _os.stat(y)
+            iz.append((s.st_ino, s.st_mtime_ns, s.st_size))
+        except OSError:
+            iz.append(None)
+    return iz
+
+
+def _anahtar_olc(once=tuple(anahtar_izi(_ANAHTARLAR)), pid=_os.getpid()):
+    if _os.getpid() != pid:  # çatallanan alt süreç
+        return
+    if tuple(anahtar_izi(_ANAHTARLAR)) != once:
+        print("HATA: test koşusu sırasında gerçek imza anahtarları değişti", file=_sys.stderr, flush=True)
+        _os._exit(3)
+    print("gerçek imza anahtarları değişmedi", file=_sys.stderr)
 
 
 def _kosu_kokunu_sil(path=_KOSU_KOKU):
@@ -107,3 +167,4 @@ if _os.name == "nt":
         _popen_init(self, *a, **kw)
 
     _subprocess.Popen.__init__ = _popen_init_os_vars
+_atexit.register(_anahtar_olc)

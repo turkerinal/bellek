@@ -212,11 +212,23 @@ class Yedek(Ortam):
         self.assertTrue(adlar)
         self.assertEqual([a for a in adlar if "uydu-onay" in a or "kutu-anahtar" in a], [])
 
+    def test_esin_izin_dosyasindaki_acik_anahtar_sizinti_degildir(self):
+        """Uydunun yedeği ana cihazın AÇIK anahtarını taşır (kutu.json, kutu-yetki.json); anahtar yenilenirse eşleşme kopar."""
+        with self.ev("ana"):
+            a, o = kutu.acik_anahtar(), uyduonay.acik_anahtar()
+            y = self.root / "cihaz-yedek" / "c-x" / "dosyalar" / "ev" / ".config" / "bellek" / "kutu.json"
+            y.parent.mkdir(parents=True)
+            y.write_text(a + o, encoding="utf-8", newline="\n")
+            for k in (["init", "-q"], ["add", "-A"], [*vcs.FALLBACK_ID, "commit", "-qm", "x"]):
+                self.assertEqual(vcs._git(self.root, *k).returncode, 0)
+            self.assertEqual(esleme.anahtarlari_tazele(self.root), [])
+            self.assertEqual((kutu.acik_anahtar(), uyduonay.acik_anahtar()), (a, o))
+
     def test_kasaya_dusmus_anahtar_yenilenir(self):
         with self.ev("ana"):
             a = kutu.acik_anahtar()
             self.assertFalse(esleme.sizmis(self.root, a))
-            y = self.root / "cihaz-yedek" / "c-x" / "id.pub"
+            y = self.root / "cihaz-yedek" / "c-x" / "dosyalar" / "ev" / ".config" / "bellek" / "kutu-anahtar" / "id_ed25519.pub"
             y.parent.mkdir(parents=True)
             y.write_text(a, encoding="utf-8", newline="\n")
             for k in (["init", "-q"], ["add", "-A"], [*vcs.FALLBACK_ID, "commit", "-qm", "x"]):

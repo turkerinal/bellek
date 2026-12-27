@@ -284,6 +284,14 @@ def anahtar_yolu() -> Path:
     return _dizin() / "id_ed25519"  # bu ad kapının sır okuma denetiminde anahtar sayılır
 
 
+def test_korumasi(yol: Path) -> None:
+    """Test koşusu (`tests/__init__.py`) kendi kökünü `BELLEK_TEST_KOK` ile bildirir; onun dışındaki imza anahtarı silinmez,
+    üretilmez. Değişken yalnız reddettirir, hiçbir yetki açmaz."""
+    kok = os.environ.get("BELLEK_TEST_KOK")
+    if kok and not yol.resolve().is_relative_to(Path(kok).resolve()):
+        raise RuntimeError(f"test koşusu gerçek imza anahtarına dokunamaz: {yol}")
+
+
 def acik_anahtar() -> str | None:
     try:
         a = " ".join(anahtar_yolu().with_suffix(".pub").read_text(encoding="ascii").split()[:2])
@@ -296,6 +304,7 @@ def anahtar_olustur() -> str:
     """Yalnız bu iş için imza anahtarı (yoksa). SSH girişinde kullanılmaz."""
     y = anahtar_yolu()
     if not y.exists():
+        test_korumasi(y)
         y.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         os.chmod(y.parent, 0o700)
         r = _keygen(["-q", "-t", "ed25519", "-N", "", "-C", AMAC, "-f", str(y)])

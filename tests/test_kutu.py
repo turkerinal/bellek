@@ -78,7 +78,7 @@ class Cihaz:
 
     def yenile(self):
         """Deneme cihazının imza anahtarını ürünün kendi yoluyla yeniletir (kasaya düşmüş sayılır)."""
-        kod = "import sys; from bellek import esleme, kutu; esleme.sizmis = lambda r, a: True; esleme.anahtarlari_tazele(sys.argv[1]); print(kutu.acik_anahtar())"
+        kod = "import os, sys; from pathlib import Path; from bellek import esleme, kutu, uzakonay; uzakonay._ev = lambda: Path(os.environ['HOME']); esleme.sizmis = lambda r, a: True; esleme.anahtarlari_tazele(sys.argv[1]); print(kutu.acik_anahtar())"
         yeni = subprocess.run([sys.executable, "-c", kod, str(self.kasa)], env=self.env, capture_output=True, text=True, check=True).stdout.strip()
         self.t.assertNotEqual(yeni, self.acik)
         self.acik = yeni

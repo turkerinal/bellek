@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.140.1 — 2026-12-28
+
+- Fixed: setting up an already paired device again could replace this device's signing keys and break the pairing. The other device's backup
+  holds the *public* keys, and that was mistaken for a leaked private key.
+- Fixed: running the test suite on a real installation replaced its Telegram approval signing key.
+  Tests now run in a fake home, cannot write to the real settings folders, and fail if a real signing key changes.
+
 ## 0.140.0 — 2026-12-27
 
 - **A new device can now do what your main device can.** `bellek cihaz kur` allows all four agents, lets jobs without a project write files

@@ -11,6 +11,7 @@ kip (shadow/off) kaldırıldı, sınıflar her zaman geçerlidir.
 import json
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from bellek import audit, gate, kabuksinif, shellgate
 from bellek.hosts import hook
@@ -18,11 +19,21 @@ from bellek.hosts import hook
 from .helpers import NOW, VaultCase
 
 
+class EvliCase(VaultCase):
+    """Koşunun sahte evi /tmp altındadır; kapı /tmp'yi geçici saydığından ev içi silme sınanamazdı."""
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.object(shellgate, "_FX_TMP", ("/tmp/work-123", "/var/tmp", "/dev/shm"))
+        p.start()
+        self.addCleanup(p.stop)
+
+
 def denied(out):
     return json.loads(out).get("hookSpecificOutput", {}).get("permissionDecision") == "deny"
 
 
-class EffectsParser(VaultCase):
+class EffectsParser(EvliCase):
     """Saf ayrıştırıcı: hiçbir komut çalıştırılmaz."""
 
     def setUp(self):
@@ -104,7 +115,7 @@ class EffectsParser(VaultCase):
             self.assertIsInstance(shellgate.effects(cmd, "/tmp", self.root), list)
 
 
-class AxesAreAsked(VaultCase):
+class AxesAreAsked(EvliCase):
     """Eksenler canlı yolda sorulur: kararlar günlükte eksen + policy_sha256 ile durur."""
 
     def setUp(self):

@@ -58,8 +58,10 @@ def izin_ozeti() -> str:
 
 def sizmis(root: Path, acik: str) -> bool:
     """Anahtar kasanın geçmişinde duruyor mu? 0.137'ye kadar cihaz yedeği imza anahtarlarını da kasaya yazıyordu; kasa
-    öteki cihazlara gittiği için böyle bir anahtar artık yalnız bu cihazın değildir."""
-    r = vcs._git(root, "log", "--all", "-1", "--format=%h", "-S", acik.split()[1], "--", "cihaz-yedek")
+    öteki cihazlara gittiği için böyle bir anahtar artık yalnız bu cihazın değildir. Yalnız anahtar klasörlerine bakılır:
+    eşlerin izin dosyaları (`kutu.json`, `kutu-yetki.json`) açık anahtarı zaten taşır, o sızıntı değildir."""
+    r = vcs._git(root, "log", "--all", "-1", "--format=%h", "-S", acik.split()[1], "--",
+                 *(f":(glob)cihaz-yedek/**/{d}/*" for d in ("uydu-onay", "kutu-anahtar")))
     return r.returncode == 0 and bool(r.stdout.strip())
 
 
@@ -67,6 +69,7 @@ def _tazele(root: Path, yol: Path, uret) -> bool:
     a = _acik(yol.with_suffix(".pub"))
     if a is None or not sizmis(root, a):
         return False
+    uyduonay.test_korumasi(yol)
     yol.unlink(missing_ok=True)
     yol.with_suffix(".pub").unlink(missing_ok=True)
     uret()

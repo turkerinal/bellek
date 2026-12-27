@@ -78,7 +78,7 @@ class PushCheck(GitCase):
         self.assertEqual(rep["secrets"][0]["path"], "sizinti.txt")
 
     def test_absolute_home_paths_and_emails_counted(self):
-        home = Path(os.path.expanduser("~"))
+        home = "/home/" + "ornek"
         self.put("gunluk.txt", f"kaynak {home}/proje/a.txt\nikinci /home/baska/b.txt\nkişi: kisi@example.com\n")
         self.commit_all("yollar")
         rep = gizlilik.push_check(self.root)
