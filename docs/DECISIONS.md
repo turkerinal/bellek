@@ -1895,3 +1895,15 @@ Linux'ta çalışır ve hesap oturumlarına dokunur.
 - Sınır: kapı her kabuk yazımını durduramaz (RESIDUAL-RISK); hem dosyayı hem özet kaydını değiştiren bir süreç yakalanmaz.
   Motor dosyalarından farklı olarak bu klasör git'te izlenmediği için tur sonu taraması da görmez.
 - Testler: `test_web_surucu`; pakette `test_tarayici`, `test_tarayici_vekil`, `test_web_uctan_uca` (gerçek tarayıcı, yerel sahte site).
+
+**S-197 — Uydu cihazın onayı ana cihazın Telegram sohbetinden (2026-12-27)**
+
+- İhtiyaç: ikinci cihazda bekleyen PIN düzeyindeki istek yalnız o cihazın terminalinden onaylanabiliyordu. Uzak onay tek
+  cihazlıydı: motor mesajı kendi belirteciyle gönderir, basış o makinenin soketine gelir.
+- Karar: uydu sırsızdır, root'a ait ayarında yalnız ana cihazın açık imza anahtarı ve kendi kimliği durur (`uyduonay`). Ana
+  cihazdaki aracı SSH ile dinler, soruyu var olan `Istek` ile sorar (kod, deneme ve kilit aynı), kararı `ssh-keygen -Y` ile
+  imzalar. İmza cihaz, istek, içerik özeti ve kararı kapsar; uydu kendi belleğindeki istekle doğrular. Terminal yolu değişmedi.
+- **Reddedilen:** belirteci uyduya kopyalamak (sır çoğalır, `getUpdates` yine ana cihazda); uyduya ayrı bot (ikinci sohbet,
+  belirteç ve kalıcı servis); imzasız SSH iletimi (uyduda aynı kullanıcının her süreci sokete yazabilirdi); ilk güveni
+  Telegram'dan kurmak (güven yokken gelen onay doğrulanamaz, sudo parolası sohbete yazılmaz).
+- Sınır: RESIDUAL-RISK OC-9. Testler: `test_uydu_onay`.

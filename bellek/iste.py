@@ -202,8 +202,8 @@ def telegram_bekle(vault: Path, a: str) -> int:
     if d is None or not uzakonay.etkin():
         return 1
     try:
-        istek = uzakonay.Istek(d["baslik"], d["metin"], {"tur": "iste", "duzey": d["duzey"], "komut": d["betik"][:500]},
-                               root=vault)
+        istek = uzakonay.istek_ac(d["baslik"], d["metin"], {"tur": "iste", "duzey": d["duzey"], "komut": d["betik"][:500]},
+                                  root=vault, komut=d.get("komut") or d["betik"], dizin=d.get("cwd") or None)
     except (uzakonay.UzakOnayError, OSError) as e:
         print(f"bellek: Telegram'dan sorulamadı: {e}", file=sys.stderr)
         return 1

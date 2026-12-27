@@ -201,14 +201,15 @@ def ortam_hostu() -> tuple[str | None, str]:
 # --- Bekleyen istek ---
 
 def _ac_anahtar(root: Path, a: str, duzey: str, baslik: str, metin: str, betik: str, cwd: str, host: str,
-                oturum: str, simdi: float | None) -> str:
+                oturum: str, simdi: float | None, komut: str | None = None) -> str:
     simdi = time.time() if simdi is None else simdi
     kod = f"{secrets.randbelow(10000):04d}"
     tuz = secrets.token_hex(16)
     _yol(root, a).with_suffix(".bitti").unlink(missing_ok=True)
     _yaz(_yol(root, a), {"anahtar": a, "duzey": duzey, "bitis": simdi + OMUR, "deneme": 0, "tuz": tuz,
                          "ozet": _ozet(tuz, kod), "telegram_onay": False, "baslik": baslik, "metin": metin,
-                         "betik": betik[:2000], "cwd": cwd, "host": host, "oturum": oturum, "verildi": simdi})
+                         "betik": betik[:2000], "cwd": cwd, "host": host, "oturum": oturum, "verildi": simdi,
+                         **({"komut": komut} if komut else {})})
     _temizle(root, simdi)
     return kod
 
@@ -227,7 +228,9 @@ def genel_anahtar(cwd: str, baslik: str, metin: str) -> str:
 def genel_ac(root: Path, a: str, duzey: str, baslik: str, metin: str, host: str, oturum: str = "",
              simdi: float | None = None) -> str:
     """Motor yolu (`yetki.ask_consent`: yetki, otonom, commit, öneri, GitHub kurulumu): soru metnine bağlı istek."""
-    return _ac_anahtar(root, a, duzey, baslik, metin, baslik, "", host, oturum, simdi)
+    from . import uyduonay
+    return _ac_anahtar(root, a, duzey, baslik, metin, baslik, os.getcwd(), host, oturum, simdi,
+                       komut=uyduonay.surec_komutu())
 
 
 def _tamamla(p: Path, simdi: float) -> None:

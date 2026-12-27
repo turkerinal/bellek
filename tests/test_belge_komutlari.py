@@ -65,6 +65,7 @@ _BELGESIZ_IZINLI = {
     "projects list": "ajan aracı",
     "projects which": "ajan aracı",
     "yetki denetle": "pacman kancasının çağırdığı iç eylem",
+    "uzak-onay uydu-dinle": "ana cihazdaki aracının SSH ile çağırdığı iç eylem",
 }
 
 

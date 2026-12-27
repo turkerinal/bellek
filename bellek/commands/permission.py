@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from pathlib import Path
@@ -120,6 +121,7 @@ def cmd_uzak_onay(args) -> int:
             ctx._out(args, d, f"uzak onay: {'AÇIK' if d['etkin'] else 'kapalı'}"
                  + (f" · sohbetler: {', '.join(map(str, d['sohbetler']))} · istek ömrü {d['omur_sn']} sn"
                     if d["etkin"] else "")
+                 + (f" · UYDU: {d['uydu']['ad']} ({d['uydu']['cihaz']}); soruyu ana cihaz Telegram'a iletir" if d.get("uydu") else "")
                  + f" · bekleyen: {d['bekleyen']}" + (" · KİLİTLİ (çok yanlış deneme)" if d["kilitli"] else "")
                  + ("" if d["destek"] else " · bu sistem desteklemiyor (Unix soketi yok)")
                  + (f"\nUYARI: {d['ayar']} var ama güvenilir/geçerli değil (root'a ait, başkasının yazamadığı dosya "
@@ -132,6 +134,8 @@ def cmd_uzak_onay(args) -> int:
             b = uzakonay.bekleyenler()
             ctx._out(args, b, "\n".join(f"{x['id'][:12]} {x['baslik']} (bitiş {x['bitis']})" for x in b) or "bekleyen yok")
         return 0
+    if args.op.startswith("uydu-") and args.op != "uydu-kur":
+        return _uydu(args)
     if not ctx._interactive_human():
         print(f"bellek uzak-onay {args.op}: yalnız kullanıcının kendi terminalinden çalışır; ajan oturumundan "
               "reddedildi. Kendi terminalinde: ./bellek uzak-onay " + args.op, file=sys.stderr)
@@ -147,6 +151,8 @@ def cmd_uzak_onay(args) -> int:
     if not uzakonay.destekleniyor():
         print("bellek uzak-onay: bu sistem desteklemiyor (Unix soketi gerekir)", file=sys.stderr)
         return 1
+    if args.op == "uydu-kur":
+        return _uydu_kur(args)
     soh = args.sohbet or []
     if soh:
         try:
@@ -174,6 +180,83 @@ def cmd_uzak_onay(args) -> int:
          f"{res['omur_sn']} sn\nOnay mesajını bellek kendisi gönderir. Geri alınabilir işler tek düğme; PIN düzeyindeki "
          "işler Onayla'dan sonra Telegram'a gelen rastgele 4 haneli kodu ister (yönlendirici 0.10.0+ gerekir; PIN "
          "kurmanız gerekmez). Kapatmak: ./bellek uzak-onay kapat")
+    return 0
+
+
+def _uydu_kur(args) -> int:
+    """Uyduda, bir kez, insan eliyle (S-197): ana cihazın açık anahtarına güvenmek. Sır istemez, sır yazmaz."""
+    from .. import cihaz, uyduonay, uzakonay
+    k = cihaz.kimlik()
+    acik = " ".join(str(args.onaylayan or "").split()[:2])
+    if not uyduonay.ACIK_RE.fullmatch(acik):
+        print("bellek uzak-onay uydu-kur: --onaylayan 'ssh-ed25519 AAAA…' gerekli (ana cihazda: ./bellek uzak-onay "
+              "uydu-anahtar)", file=sys.stderr)
+        return 2
+    print(f"Bu cihaz: {k.get('ad') or k['id']} ({k['id']})\nOnayları imzalayacak ana cihaz anahtarı: "
+          f"{uyduonay.parmak_izi(acik)}\nAyar root'a ait {uzakonay.AYAR_YOLU} dosyasına yazılır: sudo kendi şifreni sorar.")
+    if os.path.lexists(uzakonay.AYAR_YOLU):
+        print("UYARI: var olan uzak onay ayarının yerine geçer.")
+    try:
+        res = uyduonay.kur(acik, k["id"], k.get("ad") or k["id"], omur_sn=args.omur or uzakonay.OMUR_VARSAYILAN)
+    except uzakonay.UzakOnayError as e:
+        print(f"bellek uzak-onay: {e}", file=sys.stderr)
+        return 1
+    ctx._out(args, res, "uydu onayı AÇIK: bu cihazın onayları terminalden ya da ana cihazın Telegram sohbetinden verilir; "
+                        "ilk gelen geçer. Kapatmak: ./bellek uzak-onay kapat")
+    return 0
+
+
+def _uydu(args) -> int:
+    from .. import cihaz, uyduonay, uzakonay
+    if args.op == "uydu-dinle":
+        def yaz(m: dict) -> None:
+            sys.stdout.write(json.dumps(m, ensure_ascii=True) + "\n")
+            sys.stdout.flush()
+        return uyduonay.dinle(sys.stdin.fileno(), yaz)
+    if args.op == "uydu-role":
+        return uyduonay.role_calistir()
+    if args.op == "uydu-anahtar":
+        a = uyduonay.acik_anahtar()
+        if a is None:
+            print("bellek uzak-onay: imza anahtarı yok; önce bir uydu ekle: ./bellek uzak-onay uydu-ekle", file=sys.stderr)
+            return 1
+        ctx._out(args, {"anahtar": a, "parmak_izi": uyduonay.parmak_izi(a), "uydular": uyduonay.uydular()},
+             f"{a}\n{uyduonay.parmak_izi(a)}\nUyduda, kullanıcının terminalinde bir kez: ./bellek uzak-onay uydu-kur "
+             f"--onaylayan '{a}'")
+        return 0
+    # uydu-ekle / uydu-cikar: onay kanalını değiştirir; ajan da isteyebilir ama kararı kullanıcı verir (PIN düzeyi).
+    root, now = ctx.find_vault(args.vault), ctx.utcnow()
+    try:
+        if not args.cihaz:
+            raise uzakonay.UzakOnayError("--cihaz gerekli (uydunun adı ya da kimliği)")
+        kay = cihaz.bul(root, args.cihaz)
+        if args.op == "uydu-ekle":
+            if kay is None:
+                raise uzakonay.UzakOnayError(f"kasada böyle bir cihaz yok: {args.cihaz}")
+            u = uyduonay.uydu_dogrula({"cihaz": kay["id"], "ad": kay.get("ad") or kay["id"], "ssh": args.ssh,
+                                       "kimlik": os.path.abspath(os.path.expanduser(args.kimlik or "")),
+                                       "bellek": args.bellek_yolu})
+            metin = (f"{u['ad']} ({u['cihaz']}) cihazının onay istekleri bu cihazdan Telegram'a iletilsin; verdiğin karar imzalanıp "
+                     f"oraya gönderilsin.\nBağlantı: {u['ssh']} · SSH anahtarı: {u['kimlik']} · uydudaki komut: {u['bellek']}"
+                     "\nUydu bunu ancak sen orada `uydu-kur` ile bu anahtara güvenince kabul eder.\n\nOnaylıyor musunuz?")
+        else:
+            u = None
+            metin = f"{args.cihaz} cihazının onayları artık Telegram'a iletilmesin.\n\nOnaylıyor musunuz?"
+        if not ctx._insan_onayi(root, now, "bellek — uydu onayı", metin, {
+                "tur": "uzak_onay", "duzey": "pin", "komut": f"uzak-onay {args.op}"},
+                f"kendi terminalinde çalıştır: ./bellek uzak-onay {args.op} …", "uydu_onay"):
+            return 1
+        if u is None:
+            print("uydu çıkarıldı" if uyduonay.uydu_sil(kay["id"] if kay else args.cihaz) else "böyle bir uydu kaydı yok")
+            return 0
+        a = uyduonay.anahtar_olustur()
+        uyduonay.uydu_yaz(u)
+    except uzakonay.UzakOnayError as e:
+        print(f"bellek uzak-onay {args.op}: {e}", file=sys.stderr)
+        return 2
+    ctx._out(args, {"uydu": u, "anahtar": a, "parmak_izi": uyduonay.parmak_izi(a)},
+         f"uydu eklendi: {u['ad']} · imza anahtarı {uyduonay.parmak_izi(a)}\nUyduda bir kez, kullanıcının terminalinde: "
+         f"./bellek uzak-onay uydu-kur --onaylayan '{a}'\nAracı: ./bellek uzak-onay uydu-role (servis örneği: docs/uzak-onay.tr.md)")
     return 0
 
 

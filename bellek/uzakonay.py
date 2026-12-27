@@ -178,12 +178,18 @@ def ayar_surumu() -> int | None:
 def etkin() -> bool:
     # BELLEK_UZAK_ONAY=0: bu süreç ve alt süreçleri Telegram'a soru açmaz (testler; kapatmak yalnız kanal azaltır,
     # onay yine gerekir: kanal kalmazsa istek reddedilir).
-    return destekleniyor() and os.environ.get("BELLEK_UZAK_ONAY") != "0" and ayar() is not None
+    return destekleniyor() and os.environ.get("BELLEK_UZAK_ONAY") != "0" and _kanal_ayari() is not None
+
+
+def _kanal_ayari() -> dict | None:
+    """Bu cihazın onay kanalı: kendi Telegram ayarı ya da uydu ayarı (S-197: soruyu ana cihaz iletir)."""
+    from . import uyduonay
+    return ayar() or uyduonay.ayar()
 
 
 def omur() -> int:
     """Etkin ayardaki istek ömrü (sn); ayar yoksa varsayılan."""
-    return _omur(ayar() or {})
+    return _omur(_kanal_ayari() or {})
 
 
 def _omur(cfg: dict) -> int:
@@ -265,7 +271,7 @@ def kapat() -> bool:
     return var
 
 
-def _json_oku_kucuk(p: Path) -> object:
+def _json_oku_kucuk(p: Path, azami: int = AYAR_AZAMI) -> object:
     """Küçük bir JSON dosyası; bağlantı (symlink) değilse ve sınırı aşmıyorsa. Okunamazsa None."""
     try:
         fd = os.open(p, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | O_BINARY)
@@ -273,9 +279,9 @@ def _json_oku_kucuk(p: Path) -> object:
         return None
     try:
         st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or st.st_size > AYAR_AZAMI:
+        if not stat.S_ISREG(st.st_mode) or st.st_size > azami:
             return None
-        return json.loads(os.read(fd, AYAR_AZAMI).decode("utf-8"))
+        return json.loads(os.read(fd, azami).decode("utf-8"))
     except (OSError, ValueError):
         return None
     finally:
@@ -352,6 +358,8 @@ def durum() -> dict:
     if not destekleniyor():
         return {"destek": False, "etkin": False, "sohbetler": [], "omur_sn": None, "bekleyen": 0, "kilitli": False,
                 "ayar": AYAR_YOLU, "kuyruk": None, "guvenilmez": False, "eski_ayar": False, "eski_surum": False}
+    from . import uyduonay
+    uydu = uyduonay.ayar()
     d = kuyruk_dizini()
     bekleyen = sorted(x.name for x in d.glob("istek-*.json")) if d.is_dir() else []
     kl = _kilit_oku()
@@ -359,7 +367,8 @@ def durum() -> dict:
             "sohbetler": (cfg or {}).get("sohbetler", []), "omur_sn": _omur(cfg) if cfg else None,
             "bekleyen": len(bekleyen), "kilitli": kl.get("bitis", 0) > time.time(),
             "ayar": str(ayar_yolu()), "kuyruk": str(d),
-            "guvenilmez": cfg is None and os.path.lexists(AYAR_YOLU) and ayar_surumu() not in (1,),
+            "uydu": {k: uydu[k] for k in ("cihaz", "ad")} if uydu else None,
+            "guvenilmez": cfg is None and uydu is None and os.path.lexists(AYAR_YOLU) and ayar_surumu() not in (1,),
             "eski_ayar": eski_ayar_yolu().exists(), "eski_surum": cfg is None and ayar_surumu() == 1}
 
 
@@ -530,11 +539,12 @@ class Istek:
     """Tek kullanımlık uzak onay isteği. `with Istek(...) as i: karar = i.bekle(60)`."""
 
     def __init__(self, baslik: str, metin: str, baglam: dict | None = None, root: Path | None = None,
-                 saat=time.time):
-        cfg = ayar()
+                 saat=time.time, *, cihaz: str | None = None, seviye: str | None = None, omur_sn: float | None = None,
+                 komut: str | None = None, dizin: str | None = None):
+        cfg = self._ayar_oku()
         if cfg is None or not destekleniyor():
             raise UzakOnayError("uzak onay etkin değil")
-        self.seviye = seviye_bul(baglam)
+        self.seviye = seviye or seviye_bul(baglam)
         if len(str(metin)) > METIN_AZAMI:
             raise UzakOnayError(f"onay metni uzak kanal için çok uzun ({len(str(metin))} karakter; sınır {METIN_AZAMI}): "
                                 "kesilerek sorulmaz, işi küçük parçalara böl ya da bilgisayarda onayla")
@@ -550,7 +560,7 @@ class Istek:
         if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
             raise UzakOnayError("kuyruk dizini güvenli değil (sembolik bağ ya da başka kullanıcı)")
         simdi = saat()
-        self.bitis_ts = simdi + _omur(cfg)
+        self.bitis_ts = simdi + (_omur(cfg) if omur_sn is None else min(omur_sn, _omur(cfg)))
         self.karar: bool | None = None
         self.kapali = False
         # Sırlar YALNIZ bu süreçte ve Telegram düğmesinde: dosyaya, sokete, denetime yazılmaz.
@@ -564,8 +574,8 @@ class Istek:
         self.ulasti = False  # onay mesajı en az bir yetkili sohbete gitti mi
         self._mesajlar: list[tuple[int, int, str]] = []  # (sohbet, mesaj_id, tür)
         icerik = {"surum": SURUM, "id": self.id, "baslik": str(baslik)[:200], "metin": str(metin),
-                  "baglam": dict(baglam or {}), "cihaz": socket.gethostname()[:100], "seviye": self.seviye,
-                  "olusturma": _iso(simdi), "bitis": _iso(self.bitis_ts)}
+                  "baglam": dict(baglam or {}), "cihaz": (cihaz or socket.gethostname())[:100], "seviye": self.seviye,
+                  "olusturma": _iso(simdi), "bitis": _iso(self.bitis_ts), **self._ek_icerik(komut, dizin)}
         self.icerik = icerik
         self.ozet = ozet_hesapla(icerik)
         self.soket_yolu = str(self.dizin / f"s-{self.id[:16]}.sock")
@@ -582,6 +592,17 @@ class Istek:
         _denetim("acildi", root, id=self.id[:12], ozet=self.ozet[:12], baslik=icerik["baslik"], seviye=self.seviye)
         self._duyur()
         self.ulasti = bool(self._mesajlar)
+
+    # -- uydu kanalının (`uyduonay`) değiştirdiği noktalar
+    def _ayar_oku(self) -> dict | None:
+        return ayar()
+
+    def _ek_icerik(self, komut: str | None, dizin: str | None) -> dict:
+        return {}
+
+    def ulasma_bekle(self, sn: float = 30.0) -> bool:
+        """Soru kullanıcının sohbetine ulaştı mı? (Burada mesajı motor kendisi gönderdi: bekleme yok.)"""
+        return self.ulasti
 
     # -- Telegram
     def _duyuru_metni(self) -> str:
@@ -830,11 +851,21 @@ class Istek:
         return self.karar
 
 
+def istek_ac(baslik: str, metin: str, baglam: dict | None = None, root: Path | None = None, *,
+             komut: str | None = None, dizin: str | None = None) -> Istek:
+    """Bu cihazın kanalına uygun isteği açar: Telegram'a kendisi soran `Istek` ya da ana cihazın ilettiği `UyduIstek`."""
+    if ayar() is None:
+        from . import uyduonay
+        if uyduonay.ayar() is not None:
+            return uyduonay.UyduIstek(baslik, metin, baglam, root=root, komut=komut, dizin=dizin)
+    return Istek(baslik, metin, baglam, root=root)
+
+
 def sor(baslik: str, metin: str, baglam: dict | None = None, timeout: float | None = None,
         root: Path | None = None) -> bool:
     """Yalnız uzak kanaldan sorar (terminal yokken ya da kabuk kapısı gibi çağıranlar için).
     Etkin değilse UzakOnayError. Süre dolumu ve her belirsizlik RET'tir."""
-    with Istek(baslik, metin, baglam, root=root) as i:
+    with istek_ac(baslik, metin, baglam, root=root) as i:
         return i.bekle(timeout) is True
 
 

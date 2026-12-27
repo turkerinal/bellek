@@ -72,6 +72,7 @@ The three levels (`bellek/duzey.py`) decide who has to say yes; the shell gate t
 | OC-7 | A root command may read a data file the user can write (`cp a.conf /etc/…`). Its hash is compared again after approval, but a process of the same user can still swap it in the milliseconds before root opens it | code files, programs and working directories are refused outright; what is copied is shown by name and hash |
 
 | OC-8 | Deletes and pushes hidden behind names the parser does not expand (a git alias, a shell function from a profile, a remote `ssh` command, `trash`, `parallel`, `mv … /dev/null`) are not classified; neither are `for d in $(find …)` loops that `cd` first, nor `find … -exec rm` after a `cd` into a loop variable, nor vault notes named only by a `for` glob | best-effort parser, same class as OC-3 |
+| OC-9 | Satellite approval (S-197): code running as the user on the main device can read the signing key and forge a satellite's approval. The gate refuses commands that name the key; a program that opens it indirectly is not seen | the same process already has the SSH key to that satellite; the bot token on the main device has the same exposure |
 
 ### Approval code (S-167)
 

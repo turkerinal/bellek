@@ -27,7 +27,7 @@ SINIFLAR = {
     "sir_sizdirma": {"aciklama": "sır dosyasını dışarı gönderme",
                      "dedektor": lambda script, cwd, root=None: [
                          {**b, "sinif": "sir_sizdirma"} for b in shellgate.secret_access(script, cwd)
-                         if b["neden"] == "sizdirma"]},
+                         if b["neden"] == "sizdirma"] + _onay_anahtari(script)},
     "yikici_silme": {"eksen": "destructive",
                      "aciklama": "vault dışında geri dönüşsüz silme (rm, shred, find -delete, aygıt yazma, DROP TABLE)",
                      "dedektor": lambda script, cwd, root=None: _silmeler(script, cwd, root)},
@@ -38,8 +38,18 @@ SINIFLAR = {
               "aciklama": "ödeme / hesap harcaması (stripe create, cast send, aws purchase-*, ödeme API'sine yazma)",
               "dedektor": lambda script, cwd, root=None: shellgate.effects(script, cwd, root)},
 }
-NEDEN_GUCU = {"okuma": 1, "kopyalama": 2, "sizdirma": 3, "cozulemeyen_hedef": 1, "cihaz_yazma": 2,
+NEDEN_GUCU = {"onay_anahtari": 4, "okuma": 1, "kopyalama": 2, "sizdirma": 3, "cozulemeyen_hedef": 1, "cihaz_yazma": 2,
               "geri_donussuz_silme": 3, "uzak_silme": 3, "veritabani_silme": 3, "dosya_silme": 2, "paket_yayini": 2, "vault_icerigi": 3}
+
+
+_ONAY_ANAHTARI = re.compile(r"uydu-onay/+(?:id_ed25519(?!\.pub)|[^\s/]*[*?\[{])")
+
+
+def _onay_anahtari(script: str) -> list[dict]:
+    """S-197: uydu onaylarını imzalayan anahtar. Okumak da imza attırmak da ajanın kendi onayını üretmesidir; anahtarı
+    yalnız `uyduonay` kullanıcının yanıtından sonra kullanır. Sezgidir: dolaylı yazımı yakalamaz (OC-9)."""
+    return [{"sinif": "sir_sizdirma", "neden": "onay_anahtari", "yol": "~/.config/bellek/uydu-onay/id_ed25519"}] \
+        if _ONAY_ANAHTARI.search(script or "") else []
 
 
 def _silmeler(script: str, cwd: str, root: Path | None) -> list[dict]:
@@ -127,7 +137,8 @@ def deny_text(bulgu: dict) -> str:
                 f"{SINIFLAR.get(bulgu['sinif'], {}).get('eksen', '?')} eksenine takılıyor ({aciklama}): "
                 f"{gate.safe_log_path(bulgu.get('yol') or '-', max_len=120)}. Bunu kendin yapma: komutu yanıtta "
                 "bir bash bloğuyla kullanıcıya bırak ve turu bitir.")
-    ne = {"okuma": "içeriğini okuyor", "kopyalama": "kopyalıyor", "sizdirma": "dışarı gönderiyor"}.get(
+    ne = {"okuma": "içeriğini okuyor", "kopyalama": "kopyalıyor", "sizdirma": "dışarı gönderiyor",
+          "onay_anahtari": "(uydu onaylarını imzalayan anahtar) kendisini kullanıyor"}.get(
         bulgu["neden"], bulgu["neden"])
     return (f"bellek gate: blocked (kabuk:{bulgu['sinif']}). Komut bir sır dosyasının {ne}: "
             f"{gate.safe_log_path(bulgu.get('yol') or '-', max_len=120)}. Sırrı okumadan çalış (varlığını `ls`/`test -f` "

@@ -92,7 +92,41 @@ sohbetten yanıt alır. Üç yanlış kod isteği yakar. 15 dakikada beş yanlı
 kesilmez: uzunsa birden çok mesaja bölünür, 14.000 karakteri aşarsa uzaktan sorulmaz. Her olay denetime
 (`~/.local/state/bellek/uzak-onay/denetim.jsonl` ve `uzak_onay` sayacı) yazılır; hiçbir istek kendiliğinden onaylanmaz.
 
+## İkinci cihazın (uydu) onayını Telegram'dan vermek (S-197)
+
+Bot ana cihazda çalışırken başka bir cihazda (ör. ev sunucusu) bekleyen onay da aynı sohbetten verilebilir. Bot belirteci
+uyduya **kopyalanmaz**. Uyduda terminal sorusu aynen sürer; ilk gelen yanıt geçer, öteki kapanır.
+
+1. Ana cihazda (ajan da isteyebilir; PIN düzeyinde size sorulur):
+   `./bellek uzak-onay uydu-ekle --cihaz <ad> --ssh <kullanıcı@adres> --kimlik <SSH anahtar dosyası> --bellek-yolu <uydudaki kasa>/bellek`.
+   Yalnız bu iş için bir imza anahtarı üretir ve açık yarısını yazar (`./bellek uzak-onay uydu-anahtar` yeniden gösterir).
+2. Uyduda **bir kez, sizin elinizle**, etkileşimli terminalde (telefondaki bir SSH uygulaması olur):
+   `./bellek uzak-onay uydu-kur --onaylayan '<açık anahtar>'`. Ayar root'a ait dosyaya yazıldığı için `sudo` parolanızı
+   sorar. Parolayı Telegram'a yazmayın. Ekrandaki parmak izi ana cihazınkiyle aynı olmalıdır.
+3. Ana cihazda aracı çalışmalıdır: `./bellek uzak-onay uydu-role`. Kullanıcı servisi örneği
+   (`~/.config/systemd/user/bellek-uydu-role.service`):
+
+```ini
+[Service]
+ExecStart=%h/bellek-vault/bellek uzak-onay uydu-role
+Restart=on-failure
+RestartSec=30
+[Install]
+WantedBy=default.target
+```
+
+Aracı uyduya SSH ile kendisi bağlanır (`uydu-dinle`); uydunun ana cihaza erişimi yoktur. Mesajda cihazın adı, komutun
+tamamı ve klasör görünür. PIN düzeyinde kod yine istenir. Karar imzalanır; imza cihaz kimliğini, istek kimliğini, içeriğin
+özetini (komut, klasör, düzey ve bitiş dahil) ve kararı kapsar. Uydu imzayı kendi belleğindeki istekle doğrular: başka
+cihazın, değiştirilmiş, süresi geçmiş ya da ikinci kez gelen karar geçmez. Mesaj ancak uydu kararı kabul edince
+"Onaylandı" olur; terminal önce yanıtlandıysa ya da bağlantı koptuysa bu size yazılır. Bir uydunun aynı anda en çok 3 açık
+sorusu olur. Çıkarmak: ana cihazda `./bellek uzak-onay uydu-cikar --cihaz <ad>`, uyduda `./bellek uzak-onay kapat`.
+
 ## Neyi korumaz
+
+- **Uydu onayında ana cihaza güvenilir.** Ana cihazda sizin kullanıcınızla keyfi kod çalıştıran bir süreç imza anahtarını
+  okuyup onay üretebilir. Kapı anahtarın doğrudan kullanımını reddeder, dolaylı yazımı yakalamayabilir. Aynı süreç SSH
+  anahtarıyla uyduda zaten komut çalıştırabilir; uydunun root'una bu yoldan ulaşamaz.
 
 - Tek dokunuş, onay kanalına erişimi kanıtlar; bildiğiniz bir sırrı değil. Sizin kullanıcınızla keyfi kod çalıştırabilen
   bir süreç bot belirtecini okuyup düğme basımı için yönlendiriciyle yarışabilir ya da CLI'ın geçmiş kaydına sahte kullanıcı mesajı yazabilir.

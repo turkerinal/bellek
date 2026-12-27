@@ -94,7 +94,34 @@ only from allow-listed chats. Three wrong codes burn a request. Five wrong keys 
 minutes. The approval text is never cut: a long one is split into several messages, and one over 14,000 characters is not
 asked remotely. Every event is audited and nothing is approved by itself.
 
+## Answering a second device (satellite) from Telegram (S-197)
+
+When the bot runs on your main device, an approval waiting on another device (say a home server) can be answered in the
+same chat. The bot token is **not copied** to the satellite. Its terminal question stays as it is; the first answer wins
+and the other closes.
+
+1. On the main device (an agent may ask for it; you are asked at PIN level):
+   `./bellek uzak-onay uydu-ekle --cihaz <name> --ssh <user@host> --kimlik <SSH key file> --bellek-yolu <vault on the satellite>/bellek`.
+   It creates a signing key used only for this and prints the public half (`./bellek uzak-onay uydu-anahtar` shows it again).
+2. On the satellite, **once and by hand**, in an interactive terminal (an SSH app on your phone will do):
+   `./bellek uzak-onay uydu-kur --onaylayan '<public key>'`. The settings go to a root-owned file, so `sudo` asks for your
+   password. Never type that password into Telegram. The fingerprint shown must match the main device's.
+3. The relay must run on the main device: `./bellek uzak-onay uydu-role` (user service example in
+   [uzak-onay.tr.md](uzak-onay.tr.md)).
+
+The relay connects to the satellite over SSH itself (`uydu-dinle`); the satellite gets no access to the main device. The
+message shows the device name, the full command and the folder. PIN-level jobs still need the code. The decision is signed
+over the device id, the request id, the content digest (command, folder, level and expiry included) and the answer, and the
+satellite checks it against the request in its own memory: a decision for another device, a changed command, an expired or a
+repeated one is refused. The message says "approved" only after the satellite accepted it. A satellite can have at most 3
+open questions. To remove: `./bellek uzak-onay uydu-cikar --cihaz <name>` on the main device, `./bellek uzak-onay kapat` on
+the satellite.
+
 ## What this does not protect against
+
+- **Satellite approval trusts the main device.** A process running arbitrary code as you there can read the signing key and
+  forge an approval. The gate refuses direct use of the key but may miss an indirect one. The same process can already run
+  commands on the satellite with the SSH key; it does not reach the satellite's root this way.
 
 - A one-tap approval proves access to the approval channel, not knowledge of a secret. A process running as you that
   already executes arbitrary code can read the bot token and race the router for a button press, or write a

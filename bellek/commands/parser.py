@@ -292,9 +292,16 @@ def _permissions(p) -> None:
     s.add_argument("op", choices=("durum", "ac", "kapat"))
     s = p("uzak-onay", permission.cmd_uzak_onay, "ekrandaki onayları Telegram'dan vermek (tek dokunuş; geri alınamaz işlerde PIN): "
                                        "durum | kur | kapat | bekleyenler; varsayılan kapalı, yalnız kullanıcı "
-                                       "terminalinden açılır")
-    s.add_argument("op", choices=("durum", "kur", "kapat", "bekleyenler"))
+                                       "terminalinden açılır. İkinci cihaz (S-197): ana cihazda uydu-ekle | uydu-cikar | "
+                                       "uydu-anahtar | uydu-role (aracı), uyduda uydu-kur | uydu-dinle (aracının çağırdığı iç eylem)")
+    s.add_argument("op", choices=("durum", "kur", "kapat", "bekleyenler", "uydu-kur", "uydu-ekle", "uydu-cikar",
+                                  "uydu-anahtar", "uydu-role", "uydu-dinle"))
     s.add_argument("--sohbet", action="append", help="kur: izinli Telegram sohbet kimliği (tekrarlanabilir)")
+    s.add_argument("--onaylayan", help="uydu-kur: ana cihazın açık imza anahtarı (ssh-ed25519 AAAA…)")
+    s.add_argument("--cihaz", help="uydu-ekle/uydu-cikar: uydunun kasadaki adı ya da kimliği")
+    s.add_argument("--ssh", help="uydu-ekle: kullanıcı@adres")
+    s.add_argument("--kimlik", help="uydu-ekle: uyduya girişte kullanılan SSH anahtar dosyası")
+    s.add_argument("--bellek-yolu", dest="bellek_yolu", help="uydu-ekle: uydudaki bellek komutunun tam yolu")
     s.add_argument("--omur", type=int, help="kur: istek ömrü, saniye (60–1800, varsayılan 600)")
     for ad_ in ("iste",):
         s = p(ad_, permission.cmd_iste, "onay gereken komutu kullanıcıya sorar (sohbete yazılan onay kodu, kendi terminali ya da Telegram; düzeyi "

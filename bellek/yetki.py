@@ -746,7 +746,7 @@ def ask_consent(baslik: str, metin: str, timeout: int | None = ONAY_TIMEOUT, *,
                                     None if timeout is None else time.monotonic() + timeout)
             return k if k is not None else bool(satir) and hmac.compare_digest(satir.strip(), kod)
         if uzak is not None:
-            if not uzak.ulasti:  # fail closed: kimsenin göremediği isteği beklemek yerine açık hata
+            if not uzak.ulasma_bekle():  # fail closed: kimsenin göremediği isteği beklemek yerine açık hata
                 raise YetkiError("onay mesajı Telegram'a iletilemedi (ağ ya da bot ayarı) ve terminal yok: "
                                  "kendi terminalinizde çalıştırın ya da sonra yeniden deneyin")
             sure = None if timeout is None else max(timeout, ONAY_TIMEOUT)
@@ -814,7 +814,7 @@ def _uzak_istek(baslik: str, text: str, baglam: dict | None, root):
     if not uzakonay.etkin():
         return None
     try:
-        return uzakonay.Istek(baslik, text, baglam, root=root)
+        return uzakonay.istek_ac(baslik, text, baglam, root=root)
     except uzakonay.UzakOnayError as e:
         print(f"bellek: Telegram'dan sorulamıyor: {e}", file=sys.stderr)
     except OSError as e:

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Approve a second device from Telegram.** An approval waiting on another of your devices can be answered in its terminal or in
+  your main device's Telegram chat; the first answer wins. The bot token stays on the main device and decisions are signed. Needs
+  one manual step on that device: see `docs/uzak-onay.md`.
+
 ## 0.135.0 — 2026-12-26
 
 - **Scheduled tasks no longer depend on OpenChamber being open.** `bellek zamanla` can run jobs on chosen days, once, or
