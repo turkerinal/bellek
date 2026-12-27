@@ -9,7 +9,17 @@ dosyadır ve yenisi eskisinin yerine geçer; kasanın dallarına commit eklenmez
 Yeni Linux cihazını ana cihazdan, orada bir şey çalıştırmadan kurar ve eşleştirir:
 `./bellek cihaz kur <kullanıcı@adres> --ad <ad>`. SSH anahtarınız o cihazda tanımlı olmalıdır (`ssh-copy-id`). Komut önce
 yapılacakların ve atlanacakların tam listesini gösterir, tek PIN onayı ister; yarıda kalırsa aynı komut sürdürür. `--plan` yalnız
-listeyi gösterir, `--hesapsiz` hesap girişlerini atlar. Belirteç, çerez ve proje klasörleri kopyalanmaz.
+listeyi gösterir, `--hesapsiz` hesap girişlerini atlar. Belirteç, çerez ve bot anahtarı kopyalanmaz.
+
+Varsayılan kapsam ana cihazla aynı yetenektir:
+
+- Dört ajan da iş alır; projesiz işte de dosya yazar ve komut çalıştırır.
+- Silme, yayınlama, para ve güvenlik işleri ana cihazın Telegram botundan size sorulur.
+- Kendi GitHub hesabınızdaki projeler indirilir. Gizli her depoya yalnız o depoyu açan ayrı bir anahtar eklenir; herkese açık depolar
+  yalnız okunur. Uzak deposu olmayan proje taşınmaz.
+- `rg`, `jq`, `gh`, `node` eksikse yönetici yetkisi olmadan kurulur.
+
+`--dar` bunları kapatır: yalnız Claude, projesiz iş salt okunur, proje yok. Kalan farkı ve nedenini `./bellek cihaz fark <ad>` gösterir.
 
 ## Elle kurulum
 
@@ -51,4 +61,4 @@ kapalı sayılır. Bu yoklama kasa senkronunun aralığından ayrıdır ve kayı
 Telegram botu ve uydu aracısı kullanır: `bellek kutu ilet`, `bellek kutu gelen`, `bellek kutu gordu`, `bellek kutu bildirildi`,
 `bellek kutu onay-koprusu`; `bellek cihaz kur`: `bellek kutu esle-bilgi`, `bellek kutu esle-kabul`. Elle gerekmez.
 
-Riskler: [RESIDUAL-RISK.md](RESIDUAL-RISK.md) OC-10, OC-11.
+Riskler: [RESIDUAL-RISK.md](RESIDUAL-RISK.md) OC-10 – OC-14.

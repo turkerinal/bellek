@@ -114,11 +114,32 @@ def parmak_izi(acik: str) -> str:
 # ---------------------------------------------------------------- uydu tarafı
 
 
+def _root_yetkisi_var() -> bool:
+    """Bu cihazda root'un kurduğu onay ya da yetki ayarı var mı? Varsa kullanıcı dosyasındaki güven kullanılmaz."""
+    from .yetki import ROOT_STATE_PATH
+    return any(os.path.lexists(y) for y in (uzakonay.AYAR_YOLU, ROOT_STATE_PATH))
+
+
+def _eslenen_ayar() -> dict | None:
+    """S-201: sudo'suz kurulan uyduda onaylayan, PIN'li eşleştirmenin (`esleme.kabul`) sabitlediği ana cihazdır. Kayıt
+    kullanıcı dosyasıdır (kutu izinleriyle aynı düzey): root yetkisi kurulu cihazda bu yol kapalıdır."""
+    from . import cihaz, esleme
+    v = uzakonay._json_oku_kucuk(esleme._yol(esleme.YETKI_DOSYA))
+    k = cihaz.kimlik()
+    if (not isinstance(v, dict) or v.get("onay") is not True or not k["tanitildi"] or k["misafir"]
+            or not isinstance(v.get("onaylayan"), str) or not ACIK_RE.fullmatch(v["onaylayan"])):
+        return None
+    return {"surum": SURUM, "etkin": True, "tur": "uydu", "cihaz": k["id"], "ad": k.get("ad") or k["id"], "anahtar": v["onaylayan"],
+            "omur_sn": uzakonay.OMUR_VARSAYILAN}
+
+
 def ayar() -> dict | None:
-    """Uydunun güvenilir (root'a ait) ayarı; yoksa ya da bozuksa None. Sır içermez."""
+    """Uydunun güvenilir ayarı (root'a ait dosya ya da eşleştirme kaydı); yoksa ya da bozuksa None. Sır içermez."""
     if not uzakonay.destekleniyor():
         return None
     ham = uzakonay._guvenilir_oku()
+    if ham is None and not _root_yetkisi_var():
+        return _eslenen_ayar()
     try:
         v = json.loads(ham.decode("utf-8")) if ham else None
     except ValueError:

@@ -164,6 +164,65 @@ class DalliCase(unittest.TestCase):
         return git(root, "rev-parse", "HEAD").stdout.strip()
 
 
+class HizliSenkron(DalliCase):
+    """S-201: sık senkron gürültü üretmez; yalnız sayaç değişmişse commit ve gönderim bekler."""
+
+    def sayac(self, cihaz):
+        p = self.roots[cihaz] / "log" / "counters-2026-11.jsonl"
+        p.parent.mkdir(exist_ok=True)
+        with open(p, "a", encoding="utf-8", newline="") as f:
+            f.write(json.dumps({"cihaz": cihaz, "n": p.stat().st_size}) + "\n")
+
+    def gonderdi(self, cihaz, ts=NOW):
+        senkron.record(self.roots[cihaz], ts, {"ok": True, "push": True})
+
+    def test_yalniz_sayac_bekler_sonra_gider(self):
+        self.write(B, "B fener.")
+        self.sync(B)
+        self.gonderdi(B)
+        self.sayac(B)
+        uc, bas = self.tip(f"cihaz/{B}"), self.head(self.b)
+        res = self.sync(B, sayac_bekle=True)
+        self.assertTrue(res["ok"])
+        self.assertFalse(res["push"])
+        self.assertEqual((self.tip(f"cihaz/{B}"), self.head(self.b)), (uc, bas))
+        self.write(B, "B yeni kayıt.")  # gerçek değişiklik hemen gider
+        self.assertTrue(self.sync(B, sayac_bekle=True)["push"])
+        self.sayac(B)
+        self.gonderdi(B, "2026-11-12T10:59:00Z")  # bir saat doldu
+        self.assertTrue(self.sync(B, sayac_bekle=True)["push"])
+
+    def test_iki_cihaz_kendi_kendine_donmez(self):
+        rec = self.write(B, "B fener.")
+        self.sync(B)
+        self.gonderdi(A)
+        self.gonderdi(B)
+        gonderim = 0
+        for _ in range(4):  # her turda iki cihazın da sayacı kirli
+            for c in (A, B):
+                self.sayac(c)
+                res = self.sync(c, sayac_bekle=True)
+                self.assertTrue(res["ok"], res)
+                gonderim += bool(res["push"])
+        self.assertTrue(self.has_note(self.a, rec))
+        self.assertLessEqual(gonderim, 1)
+
+    def test_gelen_var(self):
+        def uclar():
+            return {s.split("\t")[1][len("refs/heads/"):]: s.split("\t")[0]
+                    for s in git(self.bare, "show-ref", "--heads").stdout.replace(" ", "\t").splitlines()}
+        self.sync(A)
+        with self.on(A):
+            self.assertFalse(senkron.gelen_var(self.a, uclar()))
+        self.write(B, "B fener.")
+        self.sync(B)
+        with self.on(A):
+            self.assertTrue(senkron.gelen_var(self.a, uclar()))
+        self.sync(A)
+        with self.on(A):
+            self.assertFalse(senkron.gelen_var(self.a, uclar()))
+
+
 class Uydu(DalliCase):
     def test_uydu_yalniz_kendi_dalina_gonderir(self):
         main = self.tip()

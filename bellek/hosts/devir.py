@@ -202,13 +202,15 @@ AGY_DENY = ("command(rm)", "command(sudo)", "command(git push)", "command(git re
             "command(dd)", "command(mkfs)", "command(shred)", "command(chown)")
 AGY_SETTINGS = {"permissions": {"deny": list(AGY_DENY)}}
 # `yaz`: Auto (varsayılan, `--mode` verilmez). `accept-edits` başsızda kabuğu reddeder (agy 1.5.14, canlı).
-AGY_MODES = {"oku": "plan", "yaz": None}
+# `tam` (S-201): eşleşmiş ana cihazın işi. Claude `auto` kipinde çalışır: tehlikeli eylemi sınıflandırıcı reddeder.
+AGY_MODES = {"oku": "plan", "yaz": None, "tam": None}
 # codex: `exec` başsızdır; onay isteyen her eylemi kendiliğinden reddeder (canlı, 0.179.0). Sınır korumalı alandır.
-CODEX_SANDBOX = {"oku": "read-only", "yaz": "workspace-write"}
+CODEX_SANDBOX = {"oku": "read-only", "yaz": "workspace-write", "tam": "workspace-write"}
 
 
 def command(to: str, prompt: str, *, model: str | None, mode: str, resume: str | None,
-            timeout: int | None = None, efor: str | None = None, session_id: str | None = None) -> list[str]:
+            timeout: int | None = None, efor: str | None = None, session_id: str | None = None,
+            ek_dizin: str | None = None) -> list[str]:
     """Dış CLI argv'si. İstem/görev metni argv'de taşınır: Windows `.cmd` sarmalayıcısında cmd.exe'ye uğramasın diye
     `_proc.safe_argv`'den geçer (BatBadBut); güvenle geçirilemiyorsa `DevirError`. `session_id`: yalnız Claude'un yeni
     oturumunda (`--session-id`): kimlik sonuçta değil baştan bellidir, erken kesintide de sürdürülebilir (S-171)."""
@@ -219,6 +221,10 @@ def command(to: str, prompt: str, *, model: str | None, mode: str, resume: str |
     cmd = _command(to, prompt, model=model, mode=mode, resume=resume, timeout=timeout, efor=efor)
     if to == "claude" and session_id and not resume:
         cmd += ["--session-id", session_id]
+    if ek_dizin and to in ("claude", "agy"):
+        cmd += ["--add-dir", ek_dizin]
+    elif ek_dizin and to == "codex":
+        cmd[2:2] = ["-c", f"sandbox_workspace_write.writable_roots={json.dumps([ek_dizin])}"]
     try:
         argv = _proc.safe_argv(cmd[0], cmd[1:])
     except _proc.UnsafeCmdArgs as e:
@@ -261,8 +267,8 @@ def _command(to: str, prompt: str, *, model: str | None, mode: str, resume: str 
         return cmd
     if to == "claude":
         cmd = [exe, "-p", prompt, "--output-format", "json"]
-        if mode == "yaz":
-            cmd += ["--permission-mode", "acceptEdits"]
+        if mode in ("yaz", "tam"):
+            cmd += ["--permission-mode", "acceptEdits" if mode == "yaz" else "auto"]
         else:
             # Salt okuma varsayıma bırakılmaz: yalnız okuma araçları yüklenir, gerisi açıkça reddedilir,
             # MCP sunucuları (yazma araçları taşıyabilir) yüklenmez, soru soracak her şey kendiliğinden reddedilir.
@@ -576,7 +582,7 @@ def run(to: str, task: str, *, cwd: Path, model: str | None = None, mode: str = 
 def _run(to: str, task: str, *, cwd: Path, model: str | None = None, mode: str = "oku",
          resume: str | None = None, timeout: int | None = None, allow_self: bool = False,
          prompt: str | None = None, fresh: bool = False, efor: str | None = None, on_start=None,
-         on_sid: str | None = None) -> Sonuc:
+         on_sid: str | None = None, ek_dizin: str | None = None) -> Sonuc:
     """`allow_self`: taze bağlamlı salt okunur inceleme (S-113 karar kapısı) aynı CLI'nin yeni bir oturumunda
     çalışabilir; devir kendine yasağı iş devri içindir (döngü), derinlik sınırı yine geçerlidir. `prompt`: çerçeveyi
     çağıran kurar (devir çerçevesinin "ne yaptın" kapanışı inceleme biçimiyle çakışır). `fresh`: taze bağlam
@@ -593,17 +599,17 @@ def _run(to: str, task: str, *, cwd: Path, model: str | None = None, mode: str =
             # Çağıranın klasörü kullanılmaz: model her çağrıda boş klasörde ve taze oturumda çalışır.
             return _calistir(to, task, cwd=Path(bos), model=model, mode=mode, resume=None, timeout=timeout,
                              allow_self=allow_self, prompt=prompt, fresh=True, efor=efor, on_start=on_start)
-    if mode not in ("oku", "yaz"):
+    if mode not in ("oku", "yaz", "tam"):
         raise DevirError("mod: oku | yaz")
     return _calistir(to, task, cwd=cwd, model=model, mode=mode, resume=resume, timeout=timeout, allow_self=allow_self,
-                     prompt=prompt, fresh=fresh, efor=efor, on_start=on_start, on_sid=on_sid)
+                     prompt=prompt, fresh=fresh, efor=efor, on_start=on_start, on_sid=on_sid, ek_dizin=ek_dizin)
 
 
 def _calistir(to: str, task: str, *, cwd: Path, model: str | None, mode: str, resume: str | None, timeout: int | None,
               allow_self: bool, prompt: str | None, fresh: bool, efor: str | None, on_start=None,
-              on_sid: str | None = None) -> Sonuc:
+              on_sid: str | None = None, ek_dizin: str | None = None) -> Sonuc:
     import time
-    if allow_self and mode == "yaz":
+    if allow_self and mode in ("yaz", "tam"):
         raise DevirError("kendi CLI'sine yalnız salt okunur (oku) inceleme verilebilir")
     if not task.strip():
         raise DevirError("görev boş")
@@ -619,7 +625,7 @@ def _calistir(to: str, task: str, *, cwd: Path, model: str | None, mode: str, re
         import uuid
         on_sid = str(uuid.uuid4())
     cmd = command(to, prompt if prompt else framed(task, source, to, mode), model=model, mode=mode, resume=resume,
-                  timeout=timeout, efor=efor, session_id=on_sid)
+                  timeout=timeout, efor=efor, session_id=on_sid, ek_dizin=ek_dizin)
     env = child_env(source, to, mode)
     if fresh:
         env["BELLEK_SKIP"] = "1"

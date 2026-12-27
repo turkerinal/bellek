@@ -376,12 +376,12 @@ class Kanca(Base):
         self.assertTrue(kw["start_new_session"])
         for k in ("stdin", "stdout", "stderr"):
             self.assertEqual(kw[k], subprocess.DEVNULL)
-        # Aralık içinde (300 sn) tetik KAYBOLMAZ (S-69): aralık dolunca çalışacak gecikmeli tek süreç başlar.
-        r2 = senkron.spawn_auto(self.root, "2026-11-12T12:01:00Z", popen=popen)
+        # Aralık içinde (60 sn) tetik KAYBOLMAZ (S-69): aralık dolunca çalışacak gecikmeli tek süreç başlar.
+        r2 = senkron.spawn_auto(self.root, "2026-11-12T12:00:20Z", popen=popen)
         self.assertTrue(r2["tetiklendi"])
-        self.assertEqual(r2["gecikmeli"], 241)  # 300 - 60 + 1
+        self.assertEqual(r2["gecikmeli"], 41)  # 60 - 20 + 1
         self.assertEqual(len(calls), 2)
-        self.assertEqual(calls[1][0][calls[1][0].index("--gecikme") + 1], "241")
+        self.assertEqual(calls[1][0][calls[1][0].index("--gecikme") + 1], "41")
         # Aralık dolduğunda bekletme yok.
         senkron.spawn_auto(self.root, "2026-11-12T12:05:01Z", popen=popen)
         self.assertNotIn("--gecikme", calls[2][0])
@@ -396,6 +396,14 @@ class Kanca(Base):
             senkron.kilit_birak(self.root)
         self.assertFalse(r3["tetiklendi"])
         self.assertEqual(r3["neden"], "çalışıyor")
+
+    def test_art_arda_hatada_aralik_uzar(self):
+        self.enable()
+        calls, popen = self.fake_popen()
+        senkron.save_state(self.root, {"son_tetik": NOW, "art_arda_hata": 2})
+        self.assertEqual(senkron.spawn_auto(self.root, "2026-11-12T12:01:00Z", popen=popen)["gecikmeli"], 181)
+        senkron.save_state(self.root, {"son_tetik": NOW, "art_arda_hata": 50})
+        self.assertLessEqual(senkron.spawn_auto(self.root, "2026-11-12T12:01:00Z", popen=popen)["gecikmeli"], 600)
 
     def test_no_spawn_when_disabled_or_no_remote(self):
         calls, popen = self.fake_popen()
@@ -422,12 +430,12 @@ class Kanca(Base):
             self.assertIn("--otomatik", calls[0][0])
             # Stop: tur sonu commit'inden sonra aralık dolmadıysa tetik kaybolmaz, gecikmeli süreç başlar (S-69).
             hook.handle("claude", self.root, {"hook_event_name": "Stop", "session_id": "s1"}, None,
-                        "2026-11-12T12:01:00Z")
+                        "2026-11-12T12:00:20Z")
         self.assertEqual(len(calls), 2)
         self.assertIn("--gecikme", calls[1][0])
 
-    def test_session_end_waits_for_the_five_minute_floor(self):
-        # 2026-12-13 (kullanıcı kuralı): kasa senkronu 5 dakikada bir — oturum sonu aralığı ATLAMAZ.
+    def test_session_end_waits_for_the_floor(self):
+        # Oturum sonu aralığı (60 sn, S-201) ATLAMAZ.
         # Son fırsat kaybolmaz: aralık dolunca çalışacak gecikmeli süreç başlar (S-69 kuyruğu).
         from bellek.hosts import hook
         self.enable()
@@ -440,10 +448,10 @@ class Kanca(Base):
         with mock.patch.object(senkron, "spawn_auto", side_effect=fake_spawn):
             hook.handle("claude", self.root, {"hook_event_name": "SessionStart", "session_id": "s1"}, None, NOW)
             hook.handle("claude", self.root, {"hook_event_name": "SessionEnd", "session_id": "s1"}, None,
-                        "2026-11-12T12:01:30Z")
+                        "2026-11-12T12:00:15Z")
         self.assertEqual(len(calls), 2)
         self.assertIn("--gecikme", calls[1][0])
-        self.assertEqual(calls[1][0][calls[1][0].index("--gecikme") + 1], "211")  # 300 - 90 + 1
+        self.assertEqual(calls[1][0][calls[1][0].index("--gecikme") + 1], "46")  # 60 - 15 + 1
 
     def test_session_idle_summary_is_synced(self):
         # Oturum boşta/sonu özeti commit edilince de senkron tetiklenir (önceden bir sonraki oturumu bekliyordu).

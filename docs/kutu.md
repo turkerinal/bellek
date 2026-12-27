@@ -10,7 +10,18 @@ vault's branches.
 Installs and pairs a new Linux device from the main one, with nothing to run on the new device:
 `./bellek cihaz kur <user@address> --ad <name>`. Your SSH key must already be accepted there (`ssh-copy-id`). It first shows the full
 list of what it will do and skip, then asks for one PIN approval; if it is interrupted, the same command continues. `--plan` only
-shows the list, `--hesapsiz` skips account sign-ins. Tokens, cookies and project folders are not copied.
+shows the list, `--hesapsiz` skips account sign-ins. Tokens, cookies and the bot key are not copied.
+
+By default the new device can do what the main device can:
+
+- All four agents take jobs; a job without a project may also write files and run commands.
+- Deleting, publishing, spending and security changes are asked through the main device's Telegram bot.
+- Projects in your own GitHub account are cloned. Each private repository gets its own key that opens only that repository; public ones are
+  read-only. Projects without a remote are not moved.
+- Missing `rg`, `jq`, `gh` and `node` are installed without root.
+
+`--dar` turns all of this off: Claude only, read-only jobs without a project, no projects. `./bellek cihaz fark <name>` shows what is still
+missing there and why.
 
 ## Manual setup
 
@@ -53,4 +64,4 @@ A device not heard from for 11 minutes counts as off. This is separate from the 
 Used by the Telegram bot and the satellite relay: `bellek kutu ilet`, `bellek kutu gelen`, `bellek kutu gordu`,
 `bellek kutu bildirildi`, `bellek kutu onay-koprusu`; by `bellek cihaz kur`: `bellek kutu esle-bilgi`, `bellek kutu esle-kabul`. You do not need them.
 
-Risks: [RESIDUAL-RISK.md](RESIDUAL-RISK.md) OC-10, OC-11.
+Risks: [RESIDUAL-RISK.md](RESIDUAL-RISK.md) OC-10 to OC-14.

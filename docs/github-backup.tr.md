@@ -24,7 +24,7 @@ penceresi olarak, uzak onay kuruluysa (`bellek uzak-onay`) Telegram'dan gelir; i
 terminalinizde çalıştırmanızı ister. Arka planda bekleyen bir şey kalmaz.
 
 Otomatik senkron: her oturum başında ve tur sonunda (commit'ten sonra) ayrık ve sessiz bir
-`bellek sync --otomatik` çalışır; en çok `senkron_min_aralik_sn` (300 sn = 5 dakika) aralıkla, üst üste binmeden.
+`bellek sync --otomatik` çalışır; en çok `senkron_min_aralik_sn` (60 sn) aralıkla, üst üste binmeden.
 Oturum sonu da bu tabanı atlamaz: aralık içindeki tetik kuyruğa girer, aralık dolunca çalışır; tetik kaybolmaz.
 Her gönderimden önce deponun private olduğu yeniden doğrulanır (1 saat önbellek, S-115; doğrulanamıyorsa son
 başarılı doğrulama 7 günden yeniyse gönderilir). Depo public çıkarsa gönderim durur, otomatik senkron

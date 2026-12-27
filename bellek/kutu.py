@@ -35,7 +35,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import cihaz, isler, uyduonay, uzakonay, vcs
+from . import __version__, cihaz, isler, uyduonay, uzakonay, vcs
 from . import soru
 from ._io import O_BINARY
 
@@ -48,6 +48,9 @@ HIZLI_SN, YAVAS_SN = 8.0, 30.0   # uzağa bakma aralığı: iş, ileti ya da ona
 YAYIN_ARASI_SN = 3.0
 NABIZ_SN = 300.0                 # değişiklik yokken "açığım" yayını (geçmişe commit eklemez)
 KAPALI_SN = 2 * NABIZ_SN + 60
+IMZA_BEKLE_SN = 180.0            # doğrulanmayan kutu bu kadar sürerse uyarılır: anahtar yenilemede iki taraf aynı anda geçemez
+YETENEK_SN = 3600.0               # cihaz karşılaştırması özetinin yenilenme aralığı
+MOTOR_BEKLE_SN = 10.0            # güncellenen motor bu kadar değişmeden durursa servis yeni sürüme geçer
 ILETI_OMRU_SN = 3600
 SAKLA_SN = 14 * 86400
 KUTU_AZAMI = 4 * 1024 * 1024
@@ -109,7 +112,8 @@ def izin_yolu() -> Path:
 def izin_oku() -> dict:
     """{"esler": {cid: {"ad", "anahtar", "is_al"}}, "ajanlar": [...], "projeler": {ad: {...}}}. Bozuk kısım yok sayılır."""
     v = _json_oku(izin_yolu())
-    esler = {k: {"ad": str(e.get("ad") or k), "anahtar": e["anahtar"], "is_al": e.get("is_al") is True}
+    esler = {k: {"ad": str(e.get("ad") or k), "anahtar": e["anahtar"], "is_al": e.get("is_al") is True,
+                 **({"tam": True} if e.get("tam") is True else {})}
              for k, e in (v.get("esler") or {}).items()
              if isinstance(e, dict) and isinstance(e.get("anahtar"), str) and uyduonay.ACIK_RE.fullmatch(e["anahtar"])} \
         if isinstance(v.get("esler"), dict) else {}
@@ -281,10 +285,12 @@ def yayinla(root: Path, kapaniyor: bool = False) -> bool:
         # Saat tabanlı sıra: durum dosyası silinse de öteki cihazların gördüğü sayının altına düşmez.
         d["sira"] = sira = max(int(d.get("sira") or 0) + 1, int(time.time() * 1000))
         govde = {"amac": AMAC, "surum": SURUM, "cihaz": k["id"], "ad": k.get("ad") or k["id"], "sira": sira,
-                 "kapaniyor": kapaniyor, **{b: d[b] for b in _BOLUMLER}}
+                 "kapaniyor": kapaniyor, "motor": __version__, "yetenek": d.get("yetenek") or {},
+                 **{b: d[b] for b in _BOLUMLER}}
     veri = json.dumps(govde, ensure_ascii=False, sort_keys=True).encode("utf-8")
     if len(veri) > KUTU_AZAMI:
         raise KutuError("kutu çok büyük")
+    acik = acik_anahtar()
     depo, blob = _depo(root), []
     for icerik in (veri, _imzala(veri).encode("ascii")):
         blob.append(_tamam(vcs._git_bytes(depo, "hash-object", "-w", "--stdin", data=icerik), "hash-object"))
@@ -295,7 +301,7 @@ def yayinla(root: Path, kapaniyor: bool = False) -> bool:
     with degistir(root) as d:
         if (d.get("kirli") or 0) == kirli:  # gönderirken yeni değişiklik gelmediyse
             d["kirli"] = 0
-        d["yayin_t"] = time.time()
+        d["yayin_t"], d["yayin_anahtar"] = time.time(), acik
     return True
 
 
@@ -331,7 +337,14 @@ def es_kutusu(root: Path, cid: str) -> dict:
 def getir(root: Path) -> list[str]:
     """Bütün kutuları çeker; doğrulanan ve ileri giden kutular işlenir. Dönüş: reddedilen kutuların nedenleri."""
     k, izin, sorun = cihaz.kimlik(), izin_oku(), []
-    _tamam(_ag(root, "fetch", "--quiet", "--no-tags", "--force", _uzak(root), f"{REF}*:{REF}*"), "kutular alınamadı")
+    # Tek ucuz soru hem kutuları hem kasanın dallarını gösterir; veri yalnız kutu değişmişse indirilir.
+    uclar = {ref: c for c, _, ref in (s.partition("\t") for s in _tamam(
+        _ag(root, "ls-remote", "--quiet", _uzak(root), f"{REF}*", "refs/heads/*"), "kutular alınamadı").splitlines())}
+    r = vcs._git(_depo(root), "for-each-ref", "--format=%(objectname)%09%(refname)", REF)
+    yerel = {ref: c for c, _, ref in (s.partition("\t") for s in r.stdout.splitlines())}
+    if any(yerel.get(ref) != c for ref, c in uclar.items() if ref.startswith(REF)):
+        _tamam(_ag(root, "fetch", "--quiet", "--no-tags", "--force", _uzak(root), f"{REF}*:{REF}*"), "kutular alınamadı")
+    _kasa_tetikle(root, {ref[len("refs/heads/"):]: c for ref, c in uclar.items() if ref.startswith("refs/heads/")})
     _kendini_kur(root, k)
     for cid, es in izin["esler"].items():
         if vcs._git(_depo(root), "rev-parse", "-q", "--verify", f"{REF}{cid}").returncode:
@@ -342,10 +355,15 @@ def getir(root: Path) -> list[str]:
             continue
         v = _coz(root, cid, es["anahtar"])
         if v is None:
-            sorun.append(f"{es['ad']}: kutu imzası doğrulanamadı")
+            # Kutu hiçbir durumda alınmaz; yalnız uyarı, kısa süren anahtar yenilemesinde söylenmesin diye bekler.
+            with degistir(root) as d:
+                ilk = d["esler"].setdefault(cid, {}).setdefault("imzasiz_t", time.time())
+            if time.time() - ilk >= IMZA_BEKLE_SN:
+                sorun.append(f"{es['ad']}: kutu imzası doğrulanamadı")
             continue
         with degistir(root) as d:
             e = d["esler"].setdefault(cid, {})
+            e.pop("imzasiz_t", None)
             if v["sira"] < e.get("sira", 0):
                 sorun.append(f"{es['ad']}: eski kutu yeniden konmuş; alınmadı")
                 continue
@@ -355,6 +373,20 @@ def getir(root: Path) -> list[str]:
             _isle(root, d, k, izin, cid, v)
             e.update(sira=v["sira"], t=time.time(), kapaniyor=v.get("kapaniyor") is True)
     return sorun
+
+
+_tetiklenen: dict[str, tuple[dict, float]] = {}
+
+
+def _kasa_tetikle(root: Path, uclar: dict[str, str]) -> None:
+    """Başka cihaz kasaya yazmışsa otomatik senkronu hemen başlatır (en kısa aralığa senkron kendisi uyar). Aynı uçlar
+    için yineleme 5 dakikada birdir: birleştirilemeyen bir dal servisi döngüye sokmaz."""
+    from . import senkron
+    son = _tetiklenen.get(str(root))
+    if son and son[0] == uclar and time.monotonic() - son[1] < NABIZ_SN:
+        return
+    if senkron.gelen_var(root, uclar) and senkron.spawn_auto(root, isler.utcnow()).get("tetiklendi"):
+        _tetiklenen[str(root)] = (uclar, time.monotonic())
 
 
 def _kendini_kur(root: Path, k: dict) -> None:
@@ -568,7 +600,9 @@ def ozet(root: Path) -> dict:
         yas = simdi - e["t"] if e.get("t") else None
         esler.append({"cihaz": cid, "ad": es["ad"], "gorulme_sn": yas,
                       "acik": yas is not None and yas < KAPALI_SN and not e.get("kapaniyor")})
-        for i, s in (es_kutusu(root, cid).get("bildirildi") or {}).items():
+        kutusu = es_kutusu(root, cid)
+        esler[-1]["motor"] = str(kutusu.get("motor") or "")[:20]
+        for i, s in (kutusu.get("bildirildi") or {}).items():
             soylenen.setdefault(i, set()).add(s)
     for iid, w in d["verilen"].items():
         s = w.get("durum") or {"durum": SURESI_DOLDU if _zaman(w["is"]["son"]) < simdi else BEKLIYOR, "zaman": w["is"]["olusturma"]}
@@ -627,7 +661,10 @@ def isi_yap(root: Path, j: dict, dur: threading.Event) -> None:
     def iptal_mi() -> bool:
         return dur.is_set() or bool(durum_oku(root).get("iptal", {}).get(iid))
     try:
-        s = kutu_is.yap(root, j, izin_oku()["projeler"].get(j["proje"]), agac_yolu(root, iid), iptal_mi)
+        izin = izin_oku()
+        kimden = durum_oku(root)["durum"].get(iid, {}).get("kimden")
+        s = kutu_is.yap(root, j, izin["projeler"].get(j["proje"]), agac_yolu(root, iid), iptal_mi,
+                        (izin["esler"].get(kimden) or {}).get("tam") is True)
     except Exception as e:  # noqa: BLE001 — iş hatası servisi düşürmesin, sonucu görünsün
         s = {"durum": HATA, "ozet": f"{type(e).__name__}: {e}"}
     if dur.is_set() and s["durum"] != BITTI:
@@ -723,6 +760,15 @@ def _acele(d: dict) -> bool:
                 or any(s["durum"] in (ALINDI, SURUYOR) for s in d["durum"].values()))
 
 
+def _diskteki_surum() -> str:
+    """Motor güncellenince çalışan süreç eski kalır: diskteki paketin sürümü."""
+    try:
+        m = re.search(r'^__version__ = "([^"]+)"', Path(__file__).with_name("__init__.py").read_text(encoding="utf-8"), re.M)
+    except OSError:
+        return ""
+    return m[1] if m else ""
+
+
 class Servis:
     """Tek iş parçacığı uzağı yoklar ve yayınlar, biri sıradaki işi yapar. Aynı kasada tek servis çalışır."""
 
@@ -731,11 +777,16 @@ class Servis:
         self.bakis = self.yayin = float("-inf")
         self.isci: threading.Thread | None = None
         self.hatalar = 0
+        self.yeni_surum: tuple[str, float] = (__version__, 0.0)
+        self.yetenek = float("-inf")
 
     def tur(self) -> None:
         """Bir adım. Ağ hatası yutulur ve `hata` alanında görünür; yerel iş ağsız da sürer."""
         t = time.monotonic()
         onaylari_esle(self.root)
+        if t - self.yetenek >= YETENEK_SN:  # giriş sorguları saniyeler sürer: turu bekletmesin
+            self.yetenek = t
+            threading.Thread(target=self._yetenek_olc, daemon=True).start()
         d = durum_oku(self.root)
         try:
             if t - self.bakis >= min((HIZLI_SN if _acele(d) else YAVAS_SN) * 2 ** min(self.hatalar, 4), 120):
@@ -745,7 +796,8 @@ class Servis:
                 self._hata("; ".join(sorun))
             self._is_baslat()
             d = durum_oku(self.root)
-            if (d.get("kirli") and t - self.yayin >= YAYIN_ARASI_SN) or t - self.yayin >= NABIZ_SN:
+            degisti = d.get("kirli") or d.get("yayin_anahtar") != acik_anahtar()
+            if (degisti and t - self.yayin >= YAYIN_ARASI_SN) or t - self.yayin >= NABIZ_SN:
                 self.yayin = t
                 yayinla(self.root)
             self.hatalar = 0
@@ -755,6 +807,16 @@ class Servis:
             self._is_baslat()
         with degistir(self.root) as d:
             _temizle(d)
+
+    def _yetenek_olc(self) -> None:
+        from . import yetenek
+        try:
+            v = yetenek.ozet(self.root)
+            with degistir(self.root) as d:
+                if d.get("yetenek") != v:
+                    d["yetenek"], d["kirli"] = v, int(d.get("kirli") or 0) + 1
+        except Exception as e:  # noqa: BLE001 — yalnız bilgi; servisi düşürmez
+            print(f"bellek kutu: yetenek özeti çıkarılamadı ({type(e).__name__})", file=sys.stderr, flush=True)
 
     def _hata(self, m: str) -> None:
         with degistir(self.root) as d:
@@ -770,6 +832,14 @@ class Servis:
             self.isci = threading.Thread(target=isi_yap, args=(self.root, j, self.dur), name=j["id"])
             self.isci.start()
 
+    def _surum_degisti(self) -> bool:
+        """Yeni motor diskte yerleşti ve süren iş yok: süreç kendini yeni sürümle değiştirebilir."""
+        s, t = _diskteki_surum(), time.monotonic()
+        if s != self.yeni_surum[0]:
+            self.yeni_surum = (s, t)
+        return bool(s) and s != __version__ and t - self.yeni_surum[1] >= MOTOR_BEKLE_SN \
+            and not (self.isci is not None and self.isci.is_alive())
+
     def calis(self) -> int:
         from .locking import LockTimeout, WaitLock
         try:
@@ -777,6 +847,10 @@ class Servis:
                 if _durum_yolu(self.root).exists():
                     yarim_kalanlar(self.root)
                 while not self.dur.is_set():
+                    if self._surum_degisti():
+                        # Aynı süreç kimliğiyle yeniden başlar (systemd ve cron fark etmez); kilit exec'te bırakılır.
+                        print(f"bellek kutu: {__version__} -> {self.yeni_surum[0]}", file=sys.stderr, flush=True)
+                        os.execv(sys.executable, [sys.executable, *sys.orig_argv[1:]])
                     self.tur()
                     self.dur.wait(1)
                 if self.isci is not None:

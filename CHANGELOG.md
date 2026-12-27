@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.140.0 — 2026-12-27
+
+- **A new device can now do what your main device can.** `bellek cihaz kur` allows all four agents, lets jobs without a project write files
+  and run commands, clones the projects in your own GitHub account (one key per private repository), installs missing `rg`, `jq`, `gh` and
+  `node` without root, and sends dangerous actions to your Telegram bot. The approval lists all of it; `--dar` keeps the old narrow setup.
+- `bellek cihaz fark <name>` shows what is still missing on the other device, and why.
+- **Devices sync within about a minute** (was five). Usage counters alone are sent at most once an hour, and failures slow the retries down.
+- Fixed: two devices on the same branch could keep sending each other empty merge commits.
+- Fixed: `bellek kutu izin` without arguments turned the permission off; it now only shows it.
+- Fixed: the privacy check could stop a push after a merge that was not a fast-forward.
+
 ## 0.139.0 — 2026-12-27
 
 - **Set up a new Linux device with one command and one approval.** `bellek cihaz kur <user@address> --ad <name>` installs bellek, your

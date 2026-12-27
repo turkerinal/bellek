@@ -112,7 +112,7 @@ def cmd_sync(args) -> int:
         _cihaz_yedek_oto(root)
         try:
             senkron.kilit_al(root, ctx.utcnow())
-            res = senkron.run_auto(root, ctx.utcnow(), remote=args.remote)
+            res = senkron.run_auto(root, ctx.utcnow(), remote=args.remote, sayac_bekle=not getattr(args, "_elle_oto", False))
         except senkron.SyncError as e:
             print(f"bellek sync --otomatik: {e}", file=sys.stderr)
             return 1

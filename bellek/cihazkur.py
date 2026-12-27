@@ -8,6 +8,8 @@ Bütün iş ana cihazdan yürür; yeni cihazda kimse bir şey çalıştırmaz. Y
   host değişirse yeniden sorulur. İmza anahtarını ajan kullanamaz (kapı: `kabuksinif`).
 - Belirteç, çerez, bot anahtarı ve özel anahtar KOPYALANMAZ. Kasa için yeni cihazda anahtar üretilir ve yalnız kasa
   deposuna eklenir; CLI hesaplarına her cihazda resmî girişle girilir (`cihazgiris`).
+- Varsayılan kapsam ana cihazla aynı yetenektir (S-201): dört ajan, projesiz işte yazma ve komut, tehlikeli işte Telegram onayı,
+  uzak deposu olan projeler. Her gizli proje deposuna yalnız o depoya yetkili ayrı anahtar eklenir. `--dar` hepsini kapatır.
 - Her adım yinelenebilir: zaten kurulu olan atlanır."""
 
 from __future__ import annotations
@@ -55,7 +57,7 @@ print(json.dumps({"sistem": platform.system(), "makine": platform.machine(), "py
   "ram_gb": os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // 2**30,
   "ekran": bool(c("sh", "-c", "ls /tmp/.X11-unix/X* /run/user/$(id -u)/wayland-*") and c("sh", "-c", "ls /tmp/.X11-unix/X* /run/user/$(id -u)/wayland-* 2>/dev/null").stdout),
   "nvidia": os.path.exists("/proc/driver/nvidia/version"),
-  "arac": {x: bool(shutil.which(x)) for x in ("git", "curl", "tar", "apt-get", "dpkg-deb", "ssh-keygen", "systemctl", "crontab", *g)},
+  "arac": {x: bool(shutil.which(x)) for x in ("git", "curl", "tar", "apt-get", "dpkg-deb", "ssh-keygen", "systemctl", "crontab", "rg", "jq", "gh", "node", *g)},
   "giris": g, "kasa": os.path.exists(k + "/.bellek-vault"), "kasa_dolu": os.path.isdir(k) and bool(os.listdir(k)),
   "motor": oku(k + "/.bellek/motor/VERSION").strip(), "cihaz": j(b + "cihaz.json"), "kutu": j(b + "kutu.json"), "is": j(b + "isler.json"),
   "kutu_cron": "kutu calis" in ((c("crontab", "-l") or type("", (), {"stdout": ""})).stdout)}))
@@ -107,6 +109,43 @@ h = os.path.expanduser("~/.local/bin/agy")
 open(h + ".yeni", "wb").write(tarfile.open(fileobj=io.BytesIO(b)).extractfile("antigravity").read()); os.chmod(h + ".yeni", 0o755); os.replace(h + ".yeni", h)
 PY''',
 }
+
+
+ARACLAR = ("rg", "jq", "gh", "node")
+# Uzak Linux cihazda bellek paketi olmadan çalışır (`_io` yok). Yönetici yetkisi istemez. Özet ayrı kanaldan gelir: GitHub yayın kaydı ya da nodejs.org özet listesi.
+ARAC_KUR = r'''
+from shutil import rmtree
+import hashlib, io, json, os, platform, re, shutil, tarfile, urllib.request as u
+m = platform.machine(); k = {"x86_64": "amd64", "aarch64": "arm64"}[m]
+b = os.path.expanduser("~/.local/bin"); os.makedirs(b, exist_ok=True); os.environ["PATH"] = b + ":" + os.environ.get("PATH", "")
+al = lambda a: u.urlopen(a, timeout=300).read()
+def yaz(ad, veri):
+    y = os.path.join(b, ad)
+    open(y + ".yeni", "wb").write(veri); os.chmod(y + ".yeni", 0o755); os.replace(y + ".yeni", y)
+def yayin(depo, desen):
+    v = next(a for a in json.loads(al("https://api.github.com/repos/%s/releases/latest" % depo))["assets"] if re.fullmatch(desen, a["name"]))
+    assert v["browser_download_url"].startswith("https://github.com/%s/releases/download/" % depo) and (v.get("digest") or "").startswith("sha256:"), depo + " özeti yok"
+    x = al(v["browser_download_url"])
+    assert hashlib.sha256(x).hexdigest() == v["digest"][7:], depo + " özeti uyuşmuyor"
+    return x
+def cikar(x, son):
+    t = tarfile.open(fileobj=io.BytesIO(x))
+    return t.extractfile(next(n for n in t if n.isfile() and n.name.endswith(son))).read()
+if not shutil.which("rg"): yaz("rg", cikar(yayin("BurntSushi/ripgrep", r"ripgrep-[\d.]+-%s-unknown-linux-(musl|gnu)\.tar\.gz" % m), "/rg"))
+if not shutil.which("jq"): yaz("jq", yayin("jqlang/jq", "jq-linux-" + k))
+if not shutil.which("gh"): yaz("gh", cikar(yayin("cli/cli", r"gh_[\d.]+_linux_%s\.tar\.gz" % k), "/bin/gh"))
+if not shutil.which("node"):
+    s = next(x["version"] for x in json.loads(al("https://nodejs.org/dist/index.json")) if x["lts"])
+    ad = "node-%s-linux-%s.tar.gz" % (s, {"amd64": "x64"}.get(k, k)); x = al("https://nodejs.org/dist/%s/%s" % (s, ad))
+    assert hashlib.sha256(x).hexdigest() + "  " + ad in al("https://nodejs.org/dist/%s/SHASUMS256.txt" % s).decode().splitlines(), "node özeti uyuşmuyor"
+    d = os.path.expanduser("~/.local/share/bellek/node"); rmtree(d + ".yeni", True)
+    t = tarfile.open(fileobj=io.BytesIO(x)); t.extractall(d + ".yeni", **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
+    rmtree(d, True); os.rename(os.path.join(d + ".yeni", ad[:-7]), d); rmtree(d + ".yeni", True)
+    for p in ("node", "npm", "npx"):
+        y = os.path.join(b, p)
+        if os.path.lexists(y): os.unlink(y)
+        os.symlink(os.path.join(d, "bin", p), y)
+'''
 
 
 class KurError(kutu.KutuError):
@@ -212,7 +251,7 @@ def tercihler() -> dict:
 
 def tasinan_skill() -> list[tuple[str, Path]]:
     out = []
-    for k in (Path.home() / ".claude" / "skills", Path.home() / ".config" / "opencode" / "skills"):
+    for k in (Path.home() / ".claude" / "skills", Path.home() / ".config" / "opencode" / "skills", Path.home() / ".agents" / "skills"):
         for p in sorted(k.iterdir()) if k.is_dir() else ():
             if (p / "SKILL.md").is_file() and p.name not in ("synced", "seslendirme"):
                 out.append((k.relative_to(Path.home()).as_posix(), p))
@@ -235,8 +274,61 @@ def ek_paketler(root: Path) -> list[str]:
     return sorted(var - {"bellek-servis"})
 
 
-def plan(root: Path, k: dict, hesaplar: dict, giris_engeli: str) -> tuple[list[tuple[str, str]], list[str]]:
+def _gh(*a: str, **e) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(["gh", *a], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, **e)
+    except (OSError, subprocess.SubprocessError) as x:
+        return subprocess.CompletedProcess(a, 127, "", type(x).__name__)
+
+
+def _depo_adi(url: str) -> str | None:
+    m = re.fullmatch(r"(?:https://github\.com/|git@github\.com(?:-[\w.-]+)?:)([\w.-]+/[\w.-]+?)(?:\.git)?/?", url)
+    return m[1] if m else None
+
+
+def proje_uzaklari(root: Path) -> dict[str, str]:
+    """Proje klasörleri: klasör adı → uzak adres ("" = uzağı yok). İkinci çalışma ağaçları (.git dosyası) sayılmaz."""
+    from .projects import projects_dir
+    out = {}
+    try:
+        for p in sorted(projects_dir(root).iterdir()):
+            if (p / ".git").is_dir():
+                r = subprocess.run(["git", "-C", str(p), "remote", "get-url", "origin"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
+                out[p.name] = r.stdout.strip() if r.returncode == 0 else ""
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return out
+
+
+def tasinan_projeler(root: Path) -> dict:
+    """Ad → {"depo", "dal", "acik"}: uzak deposu kullanıcının kendi GitHub hesabında olan projeler (depo başına bir kez)."""
+    out = {}
+    for depo in sorted({d for u in proje_uzaklari(root).values() if (d := _depo_adi(u))}):
+        r = _gh("api", f"repos/{depo}", "--jq", "[.private, .permissions.admin, .default_branch] | @json")
+        try:
+            gizli, sahip, dal = json.loads(r.stdout)
+        except ValueError:
+            continue
+        ad = depo.split("/")[1]
+        if sahip is True and isinstance(gizli, bool) and kutu.PROJE_RE.fullmatch(ad):
+            out[ad] = {"depo": depo, "dal": dal, "acik": not gizli}
+    return out
+
+
+def proje_izinleri(projeler: dict, ev: str) -> dict:
+    """Uyduda yazılacak izin: ayrı iş dalında çalışır; ana dala alma izni verilmez, herkese açık depoya gönderim kapalıdır."""
+    return {ad: {"yol": f"{ev}/bellek-projects/{ad}", "dal": p["dal"], "gonder": not p["acik"],
+                 "uzak": f"https://github.com/{p['depo']}.git" if p["acik"] else f"git@github.com-{ad}:{p['depo']}.git"}
+            for ad, p in projeler.items()}
+
+
+def _ayni_izin(eski, yeni: dict) -> bool:
+    return isinstance(eski, dict) and not eski.get("birlestir") and all(eski.get(x) == v for x, v in yeni.items())
+
+
+def plan(root: Path, k: dict, hesaplar: dict, giris_engeli: str, projeler: dict | None = None) -> tuple[list[tuple[str, str]], list[str]]:
     """(yapılacak adımlar, atlananlar ve nedenleri). `k` keşif çıktısıdır."""
+    projeler = projeler or {}
     if k["sistem"] != "Linux" or k["makine"] not in ("x86_64", "aarch64"):
         raise KurError(f"desteklenmeyen sistem: {k['sistem']} {k['makine']}")
     if k["root"]:
@@ -259,6 +351,8 @@ def plan(root: Path, k: dict, hesaplar: dict, giris_engeli: str) -> tuple[list[t
         ad.append(("kasa", "cihazda yeni anahtar üret, yalnız kasa deposuna yazma yetkisiyle ekle ve ana kasayı indir"))
     ad.append(("bellek", "bellek'i kur, cihazı tanıt, otomatik eşitlemeyi aç"))
     ad += [(f"cli:{x}", f"{x} programını resmî kaynağından kur") for x in KLI if not a[x]]
+    if [x for x in ARACLAR if a.get(x) is False]:
+        ad.append(("arac", f"eksik araçları yönetici yetkisi olmadan kur: {', '.join(x for x in ARACLAR if a.get(x) is False)}"))
     ad.append(("ortam", "model tercihleri, skill'ler ve uzak MCP adresleri"))
     for x in ek_paketler(root):
         if x == "guvenlik":
@@ -268,7 +362,15 @@ def plan(root: Path, k: dict, hesaplar: dict, giris_engeli: str) -> tuple[list[t
                                     "ses": "ekran kartı ve ses çıkışı ister" if not k["nvidia"] else "model dosyaları elle kurulur",
                                     "tarayici": "tarayıcı ve ekran ister"}.get(x, "OpenChamber eklentisi; cihazda OpenChamber yok"))
     atla += [f"MCP {x}: ana cihaza özgü program ya da anahtar" for x in _yerel_mcp()]
-    atla.append("proje klasörleri: anahtar yalnız kasaya yetkilidir")
+    izinli = (k.get("kutu") or {}).get("projeler") or {}
+    for x, y in proje_izinleri(projeler, k["ev"]).items():
+        if not _ayni_izin(izinli.get(x), y):
+            p = projeler[x]
+            ad.append((f"proje:{x}", f"{x} projesini indir (" + ("herkese açık; yalnız okuma)" if p["acik"] else
+                       f"gizli; {p['depo']} deposuna yeni anahtar eklenir: yalnız bu depo, yazma yetkili)")))
+    yok = [x for x, u in proje_uzaklari(root).items() if not u]
+    if yok:
+        atla.append(f"{len(yok)} proje klasörü: uzak deposu yok, yalnız bu cihazda ({', '.join(yok)})")
     for x in KLI:
         if k["giris"][x]:
             continue
@@ -314,7 +416,8 @@ def onay_gecerli(o, kapsam: dict) -> bool:
 
 class Kurulum:
     def __init__(self, root: Path, ssh: Ssh, k: dict, *, hedef: str, ad: str, kimlik: str, kapsam: dict, hesaplar: dict,
-                 kasa_uzak: str, giris=None):
+                 kasa_uzak: str, giris=None, projeler: dict | None = None):
+        self.projeler = projeler or {}
         self.root, self.ssh, self.k, self.hedef, self.ad = root, ssh, k, hedef, ad
         self.kimlik, self.kapsam, self.hesaplar, self.kasa_uzak, self.giris = kimlik, kapsam, hesaplar, kasa_uzak, giris
         self.notlar: list[str] = []
@@ -331,35 +434,54 @@ class Kurulum:
         self.ssh.calis(GIT_KUR)
 
     def _kasa(self) -> None:
-        m = re.fullmatch(r"(?:https://github\.com/|git@github\.com:)([\w.-]+/[\w.-]+?)(?:\.git)?/?", self.kasa_uzak)
-        if not m:  # GitHub dışı uzak: adres olduğu gibi kullanılır, anahtar eklenmez
+        depo = _depo_adi(self.kasa_uzak)
+        if not depo:  # GitHub dışı uzak: adres olduğu gibi kullanılır, anahtar eklenmez
             self._klonla(self.kasa_uzak)
             return
-        depo = m[1]
+        # Anahtar `~/.ssh/config`e bağlanır: kasadaki `core.sshCommand` ayarını senkron güvenlik gereği reddeder.
+        self._depo_anahtari(depo, "github.com")
+        self._klonla(f"git@github.com:{depo}.git")
+
+    def _depo_anahtari(self, depo: str, takma: str) -> None:
+        """Cihazda anahtar üretir ve YALNIZ bu depoya ekler; `takma` adı ~/.ssh/config'te o anahtara bağlanır."""
         anahtar = f"$HOME/.ssh/id_ed25519_{depo.split('/')[1]}"
         acik = self.ssh.calis(f'mkdir -p -m 700 ~/.ssh; [ -f "{anahtar}" ] || ssh-keygen -q -t ed25519 -N "" -C {shlex.quote(self.ad)} '
                               f'-f "{anahtar}"; cat "{anahtar}.pub"').strip()
         acik = " ".join(acik.split()[:2])
         if not uyduonay.ACIK_RE.fullmatch(acik):
-            raise KurError("kasa anahtarı okunamadı")
-        gh = lambda *a, **e: subprocess.run(["gh", *a], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, **e)  # noqa: E731
+            raise KurError("depo anahtarı okunamadı")
+        gh = _gh
         r = gh("api", f"repos/{depo}/keys", "--paginate", "--jq", ".[] | select(.read_only | not) | .key")
         if r.returncode:
             raise KurError("GitHub'a ulaşılamadı (`gh auth status`)")
         if acik not in r.stdout.splitlines():
             r = gh("repo", "deploy-key", "add", "-", "--repo", depo, "--title", f"bellek {self.ad}", "--allow-write", input=acik + "\n")
             if r.returncode:
-                raise KurError(f"kasa anahtarı GitHub'a eklenemedi: {' '.join(r.stderr.split())[-200:]}")
+                raise KurError(f"{depo} anahtarı GitHub'a eklenemedi: {' '.join(r.stderr.split())[-200:]}")
         r = gh("api", "meta", "--jq", ".ssh_keys[]")
         if r.returncode or not r.stdout.strip():
             raise KurError("GitHub host anahtarları alınamadı")
         kh = "".join(f"github.com {s}\n" for s in r.stdout.splitlines())
-        # Anahtar `~/.ssh/config`e bağlanır: kasadaki `core.sshCommand` ayarını senkron güvenlik gereği reddeder.
         self.ssh.calis(f"""touch ~/.ssh/known_hosts ~/.ssh/config; chmod 600 ~/.ssh/known_hosts ~/.ssh/config
 ssh-keygen -F github.com >/dev/null || printf %s {shlex.quote(kh)} >> ~/.ssh/known_hosts
-grep -qF "IdentityFile {anahtar}" ~/.ssh/config || printf '\\n# bellek kasası\\nHost github.com\\n  IdentityFile %s\\n  IdentitiesOnly yes\\n' "{anahtar}" >> ~/.ssh/config
+grep -qF "IdentityFile {anahtar}" ~/.ssh/config || printf '\\n# bellek: {depo}\\nHost {takma}\\n  HostName github.com\\n  IdentityFile %s\\n  IdentitiesOnly yes\\n' "{anahtar}" >> ~/.ssh/config
 """)
-        self._klonla(f"git@github.com:{depo}.git")
+
+    def _arac(self) -> None:
+        self.ssh.calis(ARAC_KUR, ortam="python")
+
+    def _proje(self, ad: str) -> None:
+        p = self.projeler[ad]
+        z = proje_izinleri({ad: p}, self.k["ev"])[ad]
+        if not p["acik"]:
+            self._depo_anahtari(p["depo"], f"github.com-{ad}")
+        self.ssh.calis(f"""Y={shlex.quote(z['yol'])}; U={shlex.quote(z['uzak'])}
+if [ -e "$Y" ]; then
+  E=$(git -C "$Y" remote get-url origin 2>/dev/null || true); E=${{E%.git}}
+  case "$E" in *[:/]{p['depo']}) git -C "$Y" remote set-url origin "$U";; *) echo "klasör dolu ve bu projenin değil: $Y" >&2; exit 1;; esac
+  git -C "$Y" fetch -q origin
+else mkdir -p "$(dirname "$Y")"; rm -rf "$Y.kur"; git clone -q -- "$U" "$Y.kur"; mv "$Y.kur" "$Y"; fi
+""", 1800)
 
     def _klonla(self, adres: str) -> None:
         """Ya hep ya hiç: yarım ya da boş klon kasa klasörünün yerini almaz."""
@@ -413,17 +535,23 @@ chmod 755 "$HOME/.local/bin/{x}"; {x} --help >/dev/null""")
     def _esles(self) -> None:
         esleme.anahtarlari_tazele(self.root)
         b = json.loads(self.bellek("kutu", "esle-bilgi"))
-        if mevcut_izin({"kutu": b["izin"], "is": b["izin"]["is"]}, cihaz.kimlik()["id"]) != self.kapsam["mevcut"]:
+        izinler = self.kapsam["projeler"]
+        if mevcut_izin({"kutu": b["izin"], "is": b["izin"]["is"]}, cihaz.kimlik()["id"], izinler, self.kapsam["is_izin"]) != self.kapsam["mevcut"]:
             raise KurError("cihazdaki izinler onaydan sonra değişmiş; yeniden onay gerekir")
         k = cihaz.kimlik()
         p = esleme.paketle(b, {"ana": {"id": k["id"], "ad": k.get("ad") or k["id"], "anahtar": kutu.acik_anahtar(olustur=True)},
-                               "is_al": True, "ajanlar": self.kapsam["ajanlar"], "is_izin": self.kapsam["is_izin"]}, self.kimlik)
+                               "is_al": True, "ajanlar": self.kapsam["ajanlar"], "is_izin": self.kapsam["is_izin"],
+                               "tam": self.kapsam["tam"], "onay": self.kapsam["onay"], "projeler": izinler}, self.kimlik)
         self.ssh.calis(f'cd "$HOME/{KLASOR}" && ./bellek kutu esle-kabul <<< {shlex.quote(json.dumps(p))}')
         v = kutu.izin_oku()
         eski = v["esler"].get(b["cihaz"], {})
         v["esler"][b["cihaz"]] = {"ad": b["ad"], "anahtar": b["anahtar"], "is_al": eski.get("is_al") is True}
         kutu.izin_yaz(v)
         self.uydu = b
+        ana_kutusu(self.root)
+        if self.kapsam["onay"]:
+            uyduonay.uydu_yaz({"cihaz": b["cihaz"], "ad": b["ad"], "ssh": uyduonay.KASA, "bellek": str(self.root / "bellek")})
+            role_servisi(self.root)
 
     def _servis(self) -> None:
         if self.k["kutu_cron"]:
@@ -444,6 +572,28 @@ chmod 755 "$HOME/.local/bin/{x}"; {x} --help >/dev/null""")
         r = subprocess.run([sys.executable, str(self.root / ".bellek" / "motor" / "bin" / "bellek"), "sync"], cwd=self.root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
         if r.returncode:
             raise KurError(f"ana cihazın eşitlemesi: {' '.join(r.stderr.split())[-200:]}")
+
+
+def ana_kutusu(root: Path) -> None:
+    """İşi gönderen ve sonucu alan bu cihazın kutusudur; servisi hiç kurulmamışsa kurulur, kuruluysa dokunulmaz."""
+    from . import gece
+    if not (gece.systemd_user_dir() / kutu.SERVIS_ADI).exists():
+        kutu.servis_kur(root)
+
+
+def role_servisi(root: Path) -> None:
+    """Ana cihazda onay aracısı: uydu listesini açılışta okur, bu yüzden her eklemede yeniden başlar."""
+    from . import gece, zamanlayici
+    ctl = gece.systemd_available()
+    if not ctl:
+        raise KurError("systemd --user yok: Telegram onay aracısını `bellek uzak-onay uydu-role` ile başlatın")
+    y = gece.systemd_user_dir() / "bellek-uydu-role.service"
+    if not y.exists():
+        q = gece._systemd_unit_arg
+        gece._write_private(y, f"[Unit]\nDescription=bellek uydu onay aracisi\n\n[Service]\nWorkingDirectory={q(str(root))}\n"
+                               f"ExecStart={q(str(root / 'bellek'))} uzak-onay uydu-role\nRestart=on-failure\nRestartSec=30\n\n[Install]\nWantedBy=default.target\n")
+    if any(zamanlayici._run([ctl, "--user", *a]) for a in (["daemon-reload"], ["enable", y.name], ["restart", y.name])):
+        raise KurError("Telegram onay aracısı başlatılamadı (`systemctl --user status bellek-uydu-role`)")
 
 
 SENKRON_KUR = r'''
@@ -492,11 +642,14 @@ print("ortam: %d skill dosyası, %d MCP adresi, %d tercih eklendi" % tuple(n))
 '''
 
 
-def mevcut_izin(k: dict, ana: str) -> dict:
-    """Uydudaki, bu onayın dokunmadığı ama onayda görünmesi gereken izinler."""
+def mevcut_izin(k: dict, ana: str, projeler: dict | None = None, is_izin: str | None = None) -> dict:
+    """Uydudaki, bu onayın dokunmadığı ama onayda görünmesi gereken izinler. Bu onayın yazdıkları sayılmaz: yarıda kalan
+    kurulum kendi verdiği izin yüzünden yeniden onay istemez."""
+    projeler = projeler or {}
     v = k.get("kutu") or {}
     return {"diger_is_al": sorted(x for x, e in (v.get("esler") or {}).items() if x != ana and e.get("is_al")),
-            "projeler": sorted(v.get("projeler") or {}), "is": (k.get("is") or {}).get("seviye") or isler.VARSAYILAN_SEVIYE}
+            "projeler": sorted(x for x, p in (v.get("projeler") or {}).items() if x not in projeler or not _ayni_izin(p, projeler[x])),
+            "is": is_izin or (k.get("is") or {}).get("seviye") or isler.VARSAYILAN_SEVIYE}
 
 
 def onay_metni(hedef: str, port: int, ad: str, k: dict, host: str, tanidik: bool, adimlar: list, atlanan: list, kapsam: dict,
@@ -509,18 +662,24 @@ def onay_metni(hedef: str, port: int, ad: str, k: dict, host: str, tanidik: bool
         f"Host anahtarı ({'daha önce tanınıyor' if tanidik else 'İLK KEZ GÖRÜLÜYOR'}): {uyduonay.parmak_izi(host)}",
         f"Kasa: {kasa_uzak}", "", "Yapılacaklar:", *(f"• {b}" for _, b in adimlar), "",
         "Verilecek izin:",
-        f"• Bu cihazdan gelen işler orada {', '.join(kapsam['ajanlar'])} ile sorulmadan çalışır; proje seçilmeyen iş salt okunurdur.{yazma}",
+        *([f"• TAM YETKİ: bu cihazdan gelen işler orada {', '.join(kapsam['ajanlar'])} ile, bu cihazdaki gibi, sorulmadan dosya yazar ve komut "
+           f"çalıştırır. Silme, yayınlama, para ve güvenlik işleri size sorulur.{yazma}"] if kapsam.get("tam") else
+          [f"• Bu cihazdan gelen işler orada {', '.join(kapsam['ajanlar'])} ile sorulmadan çalışır; proje seçilmeyen iş salt okunurdur.{yazma}"]),
+        *([f"• İzinli projeler: {', '.join(kapsam['projeler'])}. İş ayrı dalda kalır, ana dala siz almadan geçmez."] if kapsam.get("projeler") else []),
+        *(["• Oradaki tehlikeli işlerin onayı bu cihazın Telegram botuna gelir; onayınızı bu cihaz imzalar. Bu güven orada yönetici "
+           "yetkisi olmadan, kullanıcı dosyasında tutulur. Bu cihazda onay aracısı servisi çalışır."] if kapsam.get("onay") else []),
         f"• Doğrudan komut izni: {kapsam['is_izin'] or m['is'] + ' (değişmez)'}",
         *([f"• DİKKAT: orada iş izni olan başka cihaz var: {', '.join(m['diger_is_al'])}"] if m["diger_is_al"] else []), "",
         "Atlanacaklar:", *(f"• {x}" for x in atlanan), "",
         "Belirteç, çerez ve bot anahtarı kopyalanmaz. Onay 2 saat ve yalnız bu liste için geçerlidir."])
 
 
-def kur(root: Path, hedef: str, ad: str, *, kimlik: str, port: int = 22, ajanlar: tuple = ("claude",), is_izin: str | None = None,
+def kur(root: Path, hedef: str, ad: str, *, kimlik: str, port: int = 22, ajanlar: tuple = KLI, is_izin: str | None = None,
+        tam: bool = True, projeler: dict | None = None,
         hesaplar: dict | None = None, giris=None, giris_engeli: str = "", kasa_uzak: str = "", yalniz_plan: bool = False,
         onay=None, yaz=print) -> dict:
     """`onay(metin) -> bool` insan onayıdır. Dönen: {"tamam", "adimlar": [...], "atlanan", "notlar"}."""
-    from . import cihazyedek, senkron
+    from . import cihazyedek, senkron, uzakonay
     if not uyduonay.HEDEF_RE.fullmatch(hedef) or not uyduonay.AD_RE.fullmatch(ad) or not 0 < port < 65536:
         raise KurError("hedef kullanıcı@adres, ad ise harf/rakam olmalı")
     if set(ajanlar) - set(kutu.AJANLAR) or not ajanlar or is_izin not in (None, *isler.SEVIYELER):
@@ -537,9 +696,11 @@ def kur(root: Path, hedef: str, ad: str, *, kimlik: str, port: int = 22, ajanlar
         k = json.loads(ssh.calis(KESIF, 120, ortam="python"))
         if k["cihaz"].get("id") == b["id"]:
             raise KurError("hedef bu cihazın kendisi")
-        adimlar, atlanan = plan(root, k, hesaplar or {}, giris_engeli)
+        adimlar, atlanan = plan(root, k, hesaplar or {}, giris_engeli, projeler)
+        izinler = proje_izinleri(projeler or {}, k["ev"])
         kapsam = {"hedef": hedef, "port": port, "ad": ad, "host": host, "ajanlar": sorted(ajanlar), "is_izin": is_izin,
-                  "mevcut": mevcut_izin(k, b["id"]), "kasa": kasa_uzak, "hesaplar": hesaplar or {}, "adimlar": [a for a, _ in adimlar]}
+                  "mevcut": mevcut_izin(k, b["id"], izinler, is_izin), "tam": tam, "onay": tam and uzakonay.ayar() is not None,
+                  "projeler": izinler, "kasa": kasa_uzak, "hesaplar": hesaplar or {}, "adimlar": [a for a, _ in adimlar]}
         metin = onay_metni(hedef, port, ad, k, host, tanidik, adimlar, atlanan, kapsam, kasa_uzak)
         if yalniz_plan:
             yaz(metin)
@@ -555,7 +716,7 @@ def kur(root: Path, hedef: str, ad: str, *, kimlik: str, port: int = 22, ajanlar
             kutu._json_yaz(y, d)
         if not tanidik:
             _host_tani(hedef.split("@", 1)[1], port, host)
-        ks = Kurulum(root, ssh, k, hedef=hedef, ad=ad, kimlik=kimlik, kapsam=kapsam, hesaplar=hesaplar or {}, kasa_uzak=kasa_uzak, giris=giris)
+        ks = Kurulum(root, ssh, k, hedef=hedef, ad=ad, kimlik=kimlik, kapsam=kapsam, hesaplar=hesaplar or {}, kasa_uzak=kasa_uzak, giris=giris, projeler=projeler)
         sonuc, tamam = [], True
         for a, baslik in adimlar:
             t = time.time()
@@ -568,7 +729,7 @@ def kur(root: Path, hedef: str, ad: str, *, kimlik: str, port: int = 22, ajanlar
                 sonuc.append({"adim": a, "tamam": False, "neden": neden})
                 yaz(f"✗ {baslik}: {neden}")
                 tamam = False
-                if a.split(":")[0] not in ("giris", "paket", "ortam", "cli"):  # sonraki adımlar buna dayanır
+                if a.split(":")[0] not in ("giris", "paket", "ortam", "cli", "arac", "proje"):  # sonraki adımlar buna dayanır
                     break
         if tamam:
             y.unlink(missing_ok=True)  # onay tek kullanımlıktır

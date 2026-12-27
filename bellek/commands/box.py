@@ -33,6 +33,14 @@ def _satirlar(o: dict) -> str:
     return "\n".join(out)
 
 
+def _izin_metni(v: dict) -> str:
+    out = [f"izinli ajanlar: {', '.join(v['ajanlar']) or 'yok'}"]
+    out += [f"cihaz {e['ad']} ({c}): {'iş alınır' if e['is_al'] else 'iş alınmaz'}" for c, e in v["esler"].items()]
+    out += [f"proje {ad}: {p['yol']} ({'birleştirir' if p['birlestir'] else 'dal gönderir' if p['gonder'] else 'göndermez'})"
+            for ad, p in v["projeler"].items()]
+    return "\n".join(out)
+
+
 def _izin_degistir(args, root, now: str) -> int:
     """Güven ve izin GENİŞLETMEK insan onayı ister (PIN); daraltmak istemez."""
     from .. import cihaz, isler, kutu, uyduonay
@@ -58,7 +66,10 @@ def _izin_degistir(args, root, now: str) -> int:
                     else "Bu cihaz ondan iş kabul etmeyecek; yalnız durum ve ileti."))
         komut = f"kutu es-ekle {ad} --anahtar '{a}'" + (" --is-al" if args.is_al else "")
     elif args.op == "izin":
-        ajanlar = [] if args.hedef in (None, "kapali") else args.hedef.split(",")
+        if args.hedef is None:  # soru, değişiklik değil; kapatmak için açıkça `kapali`
+            ctx._out(args, v, _izin_metni(v))
+            return 0
+        ajanlar = [] if args.hedef == "kapali" else args.hedef.split(",")
         if set(ajanlar) - set(kutu.AJANLAR):
             raise kutu.KutuError(f"ajanlar: {', '.join(kutu.AJANLAR)} (virgülle) ya da kapali")
         daralir = set(ajanlar) <= set(v["ajanlar"])

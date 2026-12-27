@@ -1,6 +1,7 @@
 """Kutudan gelen ajan işini yapmak (S-198): iş başına ayrı dal ve çalışma ağacı, test, ezmeden birleştirme.
 
-- Projesiz iş salt okunurdur (`oku` modu, kasa klasöründe).
+- Projesiz iş salt okunurdur (`oku` modu, kasa klasöründe). İşi veren cihaza `tam` yetki verilmişse (S-201) ana cihazdaki
+  gibi yazar ve komut çalıştırır; tehlikeli eylemi yapmaz, kullanıcıya sorar.
 - Proje işi, uzaktaki hedef dalın güncel ucundan açılan `is/<iş>` dalında, kullanıcının çalışma klasöründen ayrı bir
   çalışma ağacında yapılır. Ajan commit ve push yapmaz; değişikliği, testi ve gönderimi burası yönetir.
 - Birleştirme: hedef dal işin dalına alınır, TEST yeniden koşar, hedef dala zorlamasız gönderilir. Bu sırada öteki
@@ -12,6 +13,7 @@
 from __future__ import annotations
 
 import os
+import re
 import signal
 import subprocess
 import threading
@@ -60,6 +62,8 @@ def gizli_mi(url: str) -> bool:
     from .integrations.transport import is_network_url
     if not is_network_url(url):
         return True
+    # `cihaz kur`un depo başına anahtar takma adı (~/.ssh/config: Host github.com-<depo>)
+    url = re.sub(r"^git@github\.com-[\w.-]+:", "git@github.com:", url)
     slug = github.remote_slug(url)
     if slug:
         try:
@@ -83,9 +87,13 @@ def _depo(p: dict) -> Path:
     return depo
 
 
-def _istem(j: dict, p: dict | None) -> str:
+def _istem(j: dict, p: dict | None, projeler: str = "") -> str:
     if p is None:
-        return j["metin"]
+        return j["metin"] if not projeler else (
+            f"{j['metin']}\n\nYou may read, write and run commands on this device, as on the user's main device. Do project work "
+            f"under {projeler}. Do NOT delete user data, publish, push, spend money, change credentials or security settings, or "
+            "work around a refused action. When the job needs one of these, ask with `./bellek iste --neden \"<why>\" -- <command>` "
+            "(the user approves on Telegram), or stop and ask with the question block, saying exactly what would run.")
     ek = ("Work only in the current Git worktree. Leave your changes uncommitted: the caller commits, tests and merges them. "
           "Do not switch branches, commit, merge or push.")
     if j["devam"]:
@@ -106,7 +114,7 @@ def _olustur(pid: int) -> None:
 devir = None  # `bellek.hosts.devir`; çekirdek konakları içe aktarmaz, `bellek kutu calis` verir
 
 
-def ajan(j: dict, cwd: Path, mod: str, istem: str, iptal_mi) -> tuple[str, str, list]:
+def ajan(j: dict, cwd: Path, mod: str, istem: str, iptal_mi, ek_dizin: str | None = None) -> tuple[str, str, list]:
     """(durum, metin, sorular). İptal ya da servis kapanışı bütün süreç grubunu durdurur."""
     bitti, kesildi = threading.Event(), threading.Event()
 
@@ -119,7 +127,8 @@ def ajan(j: dict, cwd: Path, mod: str, istem: str, iptal_mi) -> tuple[str, str, 
                     return
         threading.Thread(target=gozle, daemon=True).start()
     try:
-        r = devir._run(j["ajan"], istem, cwd=cwd, mode=mod, timeout=kutu.AJAN_ZAMAN_ASIMI, on_start=basladi)
+        r = devir._run(j["ajan"], istem, cwd=cwd, mode=mod, timeout=kutu.AJAN_ZAMAN_ASIMI, on_start=basladi,
+                       ek_dizin=ek_dizin)
     except devir.DevirError as e:
         return kutu.HATA, str(e), []
     finally:
@@ -150,9 +159,15 @@ def _sir_var(yol: Path, taban: str) -> bool:
     return secretscan.redact(fark) != fark
 
 
-def yap(root: Path, j: dict, p: dict | None, agac: Path, iptal_mi) -> dict:
+def yap(root: Path, j: dict, p: dict | None, agac: Path, iptal_mi, tam: bool = False) -> dict:
     if p is None:
-        durum, metin, sorular = ajan(j, Path(root), "oku", _istem(j, None), iptal_mi)
+        dizin = ""
+        if tam:
+            from .projects import projects_dir
+            d = projects_dir(Path(root))
+            d.mkdir(parents=True, exist_ok=True)
+            dizin = str(d)
+        durum, metin, sorular = ajan(j, Path(root), "tam" if tam else "oku", _istem(j, None, dizin), iptal_mi, dizin or None)
         return {"durum": durum, "ozet": metin, **({"sorular": sorular} if sorular else {})}
     depo, dal, hedef = _depo(p), f"is/{j['id']}", p["dal"]
     url = _git(depo, "remote", "get-url", "origin")
@@ -172,7 +187,7 @@ def yap(root: Path, j: dict, p: dict | None, agac: Path, iptal_mi) -> dict:
     _git(depo, "worktree", "add", "-q", "-b", dal, str(agac), bas)
     if j["devam"]:
         vcs._git(agac, *KIMLIK, "merge", "--no-edit", "-q", uc)  # çakışma işaretleri ağaçta kalır: ajan çözecek
-    durum, metin, sorular = ajan(j, agac, "yaz", _istem(j, p), iptal_mi)
+    durum, metin, sorular = ajan(j, agac, "tam" if tam else "yaz", _istem(j, p), iptal_mi)
     sonuc = _bitir(agac, depo, url, dal, hedef, uc, j, p, durum, metin, sorular)
     if not vcs._git(agac, "status", "--porcelain").stdout.strip():
         _git(depo, "worktree", "remove", "--force", str(agac))  # her şey dalda

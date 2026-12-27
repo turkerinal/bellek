@@ -275,7 +275,8 @@ def _izinleri_sikilastir(root: Path) -> list[str]:
         return []
 
 
-def run(root: Path, now: str, *, kontrol: bool = False, push: bool = False, remote: str | None = None) -> dict:
+def run(root: Path, now: str, *, kontrol: bool = False, push: bool = False, remote: str | None = None,
+        sayac_bekle: bool = False) -> dict:
     """Senkronu yürütür. `kontrol=True`: yalnız fetch + rapor (birleştirme/push yok).
     `push=True` yalnız çağıran insan onayı verdiyse (CLI: etkileşimli terminal) geçirilmelidir."""
     from .locking import WaitLock, WriteLock
@@ -300,7 +301,7 @@ def run(root: Path, now: str, *, kontrol: bool = False, push: bool = False, remo
         res["attributes_added"] = added
     cd = vcs.cihaz_durumu(root)
     if cd["mod"] == vcs.MOD_DALLI:
-        return _run_dalli(root, now, res, cd, kontrol=kontrol, push=push)
+        return _run_dalli(root, now, res, cd, kontrol=kontrol, push=push, sayac_bekle=sayac_bekle)
 
     with vcs.budget(NETWORK_TIMEOUT):
         try:
@@ -403,7 +404,10 @@ def run(root: Path, now: str, *, kontrol: bool = False, push: bool = False, remo
 
     # --- gönderim: yalnız kullanıcının açık isteğiyle; ajan oturumunda çağıran `push=False` geçirir
     if push:
-        if not _gonder(root, res, rem, url, now, f"refs/heads/{branch}"):
+        # Yalnız birleştirme commit'i ya da sayaç farkı gönderilirse öteki cihaz yine birleştirir: iki cihaz durmadan döner.
+        if tip and sayac_bekle and not _sayac_vakti(root, now) and _uzakta_var(root, rem, branch, [tip]):
+            res["gonderim_gereksiz"] = "yeni içerik yok; birleştirme ve sayaçlar toplu gönderilecek"
+        elif not _gonder(root, res, rem, url, now, f"refs/heads/{branch}"):
             return res
     else:
         res["push_engellendi"] = PUSH_ENGEL
@@ -770,7 +774,36 @@ def _yerel_gorunumleri_birak(root: Path, gelen: set[str]) -> list[str]:
     return [p for _, p in drop]
 
 
-def _run_dalli(root: Path, now: str, res: dict, cd: dict, *, kontrol: bool, push: bool) -> dict:
+def _yalniz_sayac(yollar) -> bool:
+    return all(p.startswith("log/counters-") for p in yollar)
+
+
+def _sayac_vakti(root: Path, now: str) -> bool:
+    """Son gönderimden bu yana `senkron_sayac_bekle_sn` geçti (ya da hiç gönderim kaydı yok)."""
+    return _age(now, load_state(root).get("son_gonderim")) >= C.get("senkron_sayac_bekle_sn")
+
+
+def _uzakta_var(root: Path, rem: str, branch: str, uclar: list) -> bool:
+    """HEAD'deki içerik (sayaçlar dışında) uzakta zaten duruyor mu: kendi dalımızda ya da ana dalda."""
+    for uc in (*uclar, _rev(root, f"refs/remotes/{rem}/{branch}")):
+        if uc:
+            r = vcs._git(root, "diff", "--name-only", "-z", "--no-renames", uc, "HEAD")
+            if r.returncode == 0 and _yalniz_sayac(p for p in r.stdout.split("\0") if p):
+                return True
+    return False
+
+
+def gelen_var(root: Path, uclar: dict[str, str]) -> bool:
+    """`ls-remote`un gösterdiği dal uçlarından (dal → commit) biri bu cihazda henüz yok mu? Ağa çıkmaz."""
+    branch, cd, head = _branch(root), vcs.cihaz_durumu(root), _head(root)
+    if not branch or not head:
+        return False
+    dalli = cd["mod"] == vcs.MOD_DALLI
+    return any(not _is_ancestor(root, uc, head) for dal, uc in uclar.items()
+               if dal == branch or (dalli and dal.startswith(vcs.DEVICE_BRANCH_PREFIX)))
+
+
+def _run_dalli(root: Path, now: str, res: dict, cd: dict, *, kontrol: bool, push: bool, sayac_bekle: bool = False) -> dict:
     """Dallı senkron. Yönetici: cihaz dallarını denetleyip ana dala birleştirir, ana dalı gönderir. Uydu: ana dalı
     ve öbür cihaz dallarını birleştirir, yalnız kendi `cihaz/<id>` dalını gönderir."""
     from .locking import WaitLock, WriteLock
@@ -827,7 +860,9 @@ def _run_dalli(root: Path, now: str, res: dict, cd: dict, *, kontrol: bool, push
         kayit = vcs.cihaz_kaydi_tazele(root, now)
         if kayit and kayit.get("yazildi"):
             res["cihaz_kaydi"] = kayit.get("yol")
-        res["commit"] = vcs.commit(root, now, "bellek: senkron öncesi değişiklikler")
+        # Birleştirme yokken yalnız sayaç değişmişse commit atılmaz; gelen varken kirli sayaç birleştirmeyi durdurur.
+        if bekleyen or not _yalniz_sayac(p for _, p in vcs._porcelain(root)) or _sayac_vakti(root, now):
+            res["commit"] = vcs.commit(root, now, "bellek: senkron öncesi değişiklikler")
         if bekleyen and not yonetici:
             birakilan = _yerel_gorunumleri_birak(root, gelen)
             if birakilan:
@@ -909,6 +944,9 @@ def _run_dalli(root: Path, now: str, res: dict, cd: dict, *, kontrol: bool, push
         if uzak_uc and uzak_uc == _head(root):
             res["push"] = False
             res["gonderim_gereksiz"] = "uzak dal zaten güncel"
+        elif sayac_bekle and not _sayac_vakti(root, now) and _uzakta_var(root, rem, branch, [uzak_uc]):
+            res["push"] = False
+            res["gonderim_gereksiz"] = "yalnız kullanım sayacı değişti; toplu gönderilecek"
         elif not _gonder(root, res, rem, url, now, hedef):
             return res
     else:
@@ -1172,6 +1210,8 @@ def record(root: Path, now: str, res: dict | None = None, hata: str | None = Non
         row["commit_disi"] = list(res["commit_disi"])[:5]
     # Son başarı ayrıca saklanır: geçmiş penceresi (20) yalnız hatayla dolunca süre "bilinmiyor"a düşüyor ve
     # 14 saatlik kesinti "3 gündür" diye yanlış raporlanıyordu (canlı vault, 2026-12-05).
+    if res.get("push"):
+        st["son_gonderim"] = now
     if ok:
         st["son_basari"] = now
     elif not st.get("son_basari"):
@@ -1185,7 +1225,7 @@ def record(root: Path, now: str, res: dict | None = None, hata: str | None = Non
     return st
 
 
-def run_auto(root: Path, now: str, remote: str | None = None) -> dict:
+def run_auto(root: Path, now: str, remote: str | None = None, *, sayac_bekle: bool = True) -> dict:
     """`bellek sync --otomatik`: push, YALNIZ politika onaylıysa ve uzak deponun private olduğu
     doğrulanabiliyorsa yapılır (TTY şartı yok; onay zaten insandan alınmıştır). Sonuç duruma yazılır."""
     root = Path(root)
@@ -1195,12 +1235,12 @@ def run_auto(root: Path, now: str, remote: str | None = None) -> dict:
     from .locking import LockTimeout, WaitLock
     try:
         with WaitLock(root / ".locks" / "senkron-calisma.lock", timeout=0):
-            return _run_auto(root, now, remote)
+            return _run_auto(root, now, remote, sayac_bekle)
     except LockTimeout:
         return {"ok": True, "atlandi": "başka bir senkron çalışıyor"}
 
 
-def _run_auto(root: Path, now: str, remote: str | None = None) -> dict:
+def _run_auto(root: Path, now: str, remote: str | None = None, sayac_bekle: bool = True) -> dict:
     ayar = otomatik_ayar(root)
     if not ayar["otomatik"]:
         raise SyncError("otomatik senkron açık değil: `bellek github kur` ya da `bellek sync otomatik --ac` "
@@ -1214,7 +1254,7 @@ def _run_auto(root: Path, now: str, remote: str | None = None) -> dict:
     push = gz["ok"]
     from .locking import LockBusy
     try:
-        res = run(root, now, push=push, remote=rem)
+        res = run(root, now, push=push, remote=rem, sayac_bekle=sayac_bekle)
     except LockBusy:
         record(root, now, hata="yazma kilidi meşgul")
         raise SyncError("yazma kilidi meşgul (başka bir tur yazıyor); sonraki tetiklemede yeniden denenir") from None
@@ -1425,9 +1465,9 @@ def spawn_auto(root: Path, now: str, popen=None) -> dict:
     """Kancadan ayrık, sessiz bir `bellek sync --otomatik` başlatır. ASLA beklemez/bloklamaz.
 
     Atlama nedenleri: otomatik kapalı, uzak yok, bir senkron çalışıyor. Son tetiklemeden bu yana
-    `senkron_min_aralik_sn` (300) geçmediyse (S-69) tetik KAYBOLMAZ: aralığın dolacağı ana kadar bekleyen tek
+    `senkron_min_aralik_sn` (60) geçmediyse (S-69) tetik KAYBOLMAZ: aralığın dolacağı ana kadar bekleyen tek
     bir ayrık "gecikmeli" süreç başlatılır (kuyruk ucu); o ana dek gelen tüm commit'ler onunla gider.
-    Oturum sonu (SessionEnd/SessionIdle) de aralığa UYAR: kasa 5 dakikada birden sık senkronlanmaz.
+    Oturum sonu (SessionEnd/SessionIdle) de aralığa UYAR. Art arda hatada aralık ikiye katlanır (en çok 10 dakika).
     Dönüş: {"tetiklendi": bool, "neden"?, "pid"?}."""
     root = Path(root)
     if not otomatik_etkin(root):
@@ -1440,7 +1480,7 @@ def spawn_auto(root: Path, now: str, popen=None) -> dict:
     st = load_state(root)
     son = st.get("son_tetik") or (st.get("son") or {}).get("ts")
     gecen = _age(now, son)
-    aralik = C.get("senkron_min_aralik_sn")
+    aralik = min(C.get("senkron_min_aralik_sn") * 2 ** min(int(st.get("art_arda_hata") or 0), 4), 598)
     if kilit_durum(root, now)["calisiyor"]:
         return {"tetiklendi": False, "neden": "çalışıyor"}
     gecikme = 0

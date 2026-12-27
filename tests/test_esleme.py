@@ -1,5 +1,6 @@
 """S-200 tek onaylı eşleştirme: imzalı yetki paketi. İki cihaz ayrı ev dizinidir; anahtarlar gerçek ssh-keygen ile üretilir."""
 
+import contextlib
 import copy
 import json
 import os
@@ -82,6 +83,41 @@ class Paket(Ortam):
     def test_is_izni_ayni_onayda(self):
         self.kabul(self.paket(is_izin="bellek"))
         self.assertEqual(self.izin()[1], {"seviye": "bellek", "gonderenler": ["c-aaaaaaaa"]})
+
+    P = {"yol": "/srv/is/depo", "uzak": "git@github.com-depo:u/depo.git", "dal": "main", "gonder": True}
+
+    @contextlib.contextmanager
+    def uydu_ayari(self, root_ayari=False):
+        with self.ev("uydu"), mock.patch.object(uzakonay, "_guvenilir_oku", lambda: None), \
+                mock.patch.object(uyduonay, "_root_yetkisi_var", lambda: root_ayari):
+            yield uyduonay.ayar()
+
+    def test_tam_profil_ayni_onayda(self):
+        with self.uydu_ayari() as a:
+            self.assertIsNone(a)
+            kutu.izin_yaz({"esler": {}, "ajanlar": [], "projeler": {"eski": {"yol": "/srv/eski"}}})
+        self.kabul(self.paket(tam=True, onay=True, projeler={"depo": self.P, "eski": {**self.P, "yol": "/srv/baska"}}))
+        k, _ = self.izin()
+        self.assertTrue(k["esler"][self.ana["id"]]["tam"])
+        self.assertEqual((k["projeler"]["depo"]["gonder"], k["projeler"]["depo"]["birlestir"]), (True, False))
+        self.assertEqual(k["projeler"]["eski"]["yol"], "/srv/eski")  # var olan izin ezilmez
+        with self.ev("ana"):
+            acik = uyduonay.acik_anahtar()
+        with self.uydu_ayari() as a:
+            self.assertEqual((a["cihaz"], a["anahtar"]), (cihaz.kimlik()["id"], acik))
+        with self.uydu_ayari(root_ayari=True) as a:
+            self.assertIsNone(a)  # root'un kurduğu ayar varsa güven yalnız oradan
+
+    def test_eski_kapsam_tam_yetki_ve_onay_kanali_acmaz(self):
+        self.kabul(self.paket())
+        self.assertNotIn("tam", self.izin()[0]["esler"][self.ana["id"]])
+        with self.uydu_ayari() as a:
+            self.assertIsNone(a)
+
+    def test_projeye_birlestirme_ve_bozuk_kapsam_gecmez(self):
+        for ek in ({"projeler": {"depo": {**self.P, "birlestir": True, "test": ["true"]}}}, {"projeler": {"../x": self.P}},
+                   {"projeler": {"d": {**self.P, "yol": "x"}}}, {"projeler": []}, {"tam": "evet"}, {"onay": 1}, {"fazla": True}):
+            self.ret(self.paket(**ek), "kapsam")
 
     def test_tekrar_gonderilen_paket(self):
         p = self.paket()

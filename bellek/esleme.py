@@ -6,7 +6,8 @@ Uydunun terminali ya da kendi Telegram onayı yoktur; izin paketi SSH ile gelir 
   giris  SSH giriş anahtarı; uydunun `authorized_keys` dosyasında SEÇENEKSİZ durur, yani zaten tam kabuk yetkisi vardır
 İlk eşleşmede güven kökü `giris`tir (uydu onaylayanı henüz tanımaz); kabulden sonra onay anahtarı sabitlenir ve başka
 anahtarın paketi geçmez. Paket tek cihaza, onun tek kullanımlık sayısına, host anahtarına, o anki izinlerine ve süreye
-bağlıdır. Kapsam: yalnız kutu eşi, izinli ajanlar ve `is` izni. Proje izni açamaz, var olanı da değiştirmez."""
+bağlıdır. Kapsam: kutu eşi, izinli ajanlar, `is` izni; S-201 ile `tam` yetki, Telegram onay kanalı ve yeni proje izinleri.
+Projede birleştirme izni bu yolla açılamaz, var olan proje izni de değişmez."""
 
 from __future__ import annotations
 
@@ -109,9 +110,24 @@ def _giris_izinli(acik: str) -> bool:
     return any(" ".join(s.split()[:2]) == acik for s in satirlar)
 
 
+def _proje_sorunu(p) -> bool:
+    if not isinstance(p, dict) or len(p) > 50:
+        return True
+    try:
+        for ad, v in p.items():
+            kutu.proje_dogrula(ad, v)
+            if set(v) != {"yol", "uzak", "dal", "gonder"}:
+                return True
+    except kutu.KutuError:
+        return True
+    return False
+
+
 def _kapsam_sorunu(k) -> bool:
     ana = k.get("ana") if isinstance(k, dict) else None
-    return (not isinstance(ana, dict) or set(k) != {"ana", "is_al", "ajanlar", "is_izin"} or not isinstance(k["is_al"], bool)
+    zorunlu = {"ana", "is_al", "ajanlar", "is_izin"}
+    return (not isinstance(ana, dict) or not zorunlu <= set(k) <= zorunlu | {"tam", "onay", "projeler"}
+            or not all(isinstance(k.get(x, False), bool) for x in ("is_al", "tam", "onay")) or _proje_sorunu(k.get("projeler", {}))
             or not all(isinstance(ana.get(x), str) and r.fullmatch(ana[x]) for x, r in (
                 ("id", uyduonay.CIHAZ_RE), ("ad", uyduonay.AD_RE), ("anahtar", uyduonay.ACIK_RE)))
             or not isinstance(k["ajanlar"], list) or any(a not in kutu.AJANLAR for a in k["ajanlar"])
@@ -155,9 +171,13 @@ def kabul(root: Path, p) -> dict:
     if _kapsam_sorunu(k):
         raise kutu.KutuError("kapsam geçersiz")
     _yol(NONCE_DOSYA).unlink(missing_ok=True)  # yazımdan önce: yarıda kalsa da ikinci kez kullanılamaz
-    kutu._json_yaz(_yol(YETKI_DOSYA), {"onaylayan": g["onaylayan"], "ana": k["ana"]["id"], "sira": sira})
+    kutu._json_yaz(_yol(YETKI_DOSYA), {"onaylayan": g["onaylayan"], "ana": k["ana"]["id"], "sira": sira,
+                                        "onay": k.get("onay", False)})
     v = kutu.izin_oku()
-    v["esler"][k["ana"]["id"]] = {"ad": k["ana"]["ad"], "anahtar": k["ana"]["anahtar"], "is_al": k["is_al"]}
+    v["esler"][k["ana"]["id"]] = {"ad": k["ana"]["ad"], "anahtar": k["ana"]["anahtar"], "is_al": k["is_al"],
+                                 **({"tam": True} if k.get("tam") else {})}
+    for ad, p in k.get("projeler", {}).items():
+        v["projeler"].setdefault(ad, kutu.proje_dogrula(ad, p))
     v["ajanlar"] = k["ajanlar"]
     kutu.izin_yaz(v)
     if k["is_izin"] is not None:

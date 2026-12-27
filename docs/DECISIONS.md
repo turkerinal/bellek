@@ -568,7 +568,7 @@ tahmin edilmez) → depo doluysa bu vault'la ORTAK GEÇMİŞ aranır; ilgisizse 
 
 **Otomatik senkron.** Kanca: `SessionStart` ve `Stop`ta (tur sonu commit'inden SONRA) onaylıysa ve uzak
 varsa ayrık bir `bellek sync --otomatik` başlatılır (`start_new_session`, stdio devnull). TETİKLEME ASLA
-BLOKLAMAZ; aralık `senkron_min_aralik_sn` (300) ve `.locks/senkron.json` pid işaretçisiyle debounce edilir
+BLOKLAMAZ; aralık `senkron_min_aralik_sn` (300; S-201'den beri 60) ve `.locks/senkron.json` pid işaretçisiyle debounce edilir
 (bayat pid `senkron_kilit_bayat_sn` sonrası yok sayılır). 2026-12-13 (kullanıcı kuralı): kasa 5 dakikada
 birden sık senkronlanmaz — oturum sonu (SessionEnd/SessionIdle) da aralığı ATLAMAZ; o andaki tetik
 kaybolmaz, aralık dolunca çalışan gecikmeli süreçle gider. Kanca arızası turu düşürmez (fail-open, sayılır).
@@ -1935,3 +1935,21 @@ Linux'ta çalışır ve hesap oturumlarına dokunur.
 - **Reddedilen:** belirteç kopyalamak; `setup --cihazdan` (paketinde bot belirteci var); kasaya `core.sshCommand` yazmak (senkron
   reddeder); root ile kurulum.
 - Sınır: RESIDUAL-RISK OC-12, OC-13. Testler: `test_esleme`, `test_cihazkur`; temiz Debian 13 sanal makinesinde uçtan uca.
+
+**S-201 — Yeni cihaz ana cihazla aynı yetenekte; eşitleme 60 saniye (2026-12-27)**
+
+- İhtiyaç (kullanıcı): ikinci, üçüncü cihaz ana cihazdaki yetki ve yetenekle çalışsın; eşitleme sağlıklı en kısa süreye insin.
+- Karar: `cihaz kur`un varsayılanı tam profildir; aynı PIN'in listesinde açıkça yazar, `--dar` kapatır. İmzalı kapsama isteğe bağlı `tam`,
+  `onay`, `projeler` eklendi; eski paket eski dar yetkiyi verir. Projede birleştirme izni açılamaz, var olan proje izni ezilmez.
+- `tam` ajan kipi: Claude `auto`, Codex `workspace-write`, agy kum havuzu, OpenCode `--auto`. Tehlikeli iş `bellek iste` ile sorulur.
+- Onay kanalı: uyduda root ayarı yoksa onaylayan, eşleştirmenin sabitlediği ana cihaz anahtarıdır. Root yetkisi ya da root'un onay
+  ayarı kurulu cihazda bu yol kapalıdır (OC-14).
+- Projeler: gizli depo başına ayrı anahtar ve `~/.ssh/config` takma adı; herkese açık depo anahtarsız ve yalnız okunur.
+- Eşitleme: `senkron_min_aralik_sn` 300 → 60; hatada ikiye katlanır (en çok 598 sn). Yalnız sayaç dosyası değiştiyse gönderim 3600 sn'ye
+  dek bekler; içeriksiz birleştirme commit'i de (yoksa iki cihaz dakikada bir birbirini tetikliyordu). Kutu servisi kasa dalını tek `ls-remote` ile izler, değişince eşitler; 5 dakikalık zamanlayıcı yedektir.
+- Ölçüm: `ls-remote` 0,8–0,9 sn / 0,10 sn CPU (dizüstü), 2,1–2,3 sn / 0,02 sn CPU (uydu); boş `sync` 1,1–1,4 sn / 0,5 sn CPU ve 2,8–3,1 sn /
+  0,64 sn CPU. GitHub'ın önerdiği sınır depo başına dakikada 6 gönderim: iki-üç cihaz 60 saniyede altında kalır.
+  İki sanal cihazda kayıt ötekine 39, 61 ve 60 sn'de vardı; boşta 3 dakikada 0 commit; kutu servisi 341 sn'de 2,2 sn CPU kullandı.
+- **Reddedilen:** 60 saniyenin altı (üç cihazda gönderim sınırına yaklaşır, pil yer); belirteç kopyalamak; tek anahtarı bütün depolara vermek
+  (GitHub depo anahtarı tek depoya bağlanır, hesap anahtarı fazla yetkidir); uyduda bot çalıştırmak.
+- Testler: `test_esleme`, `test_kutu`, `test_cihazkur`, `test_senkron_dalli`; iki temiz Debian 13 sanal makinesinde uçtan uca.

@@ -487,7 +487,7 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
             derleme.tazele(root, now, "oturum_sonu")
         vcs.commit(root, now, f"bellek: {'oturum sonu' if event == 'SessionEnd' else 'oturum boşta'} {key} ({host})")
         # Oturum özeti de öteki cihazlara gitsin: yoksa bir sonraki oturuma dek yalnız bu cihazda kalırdı.
-        # Aralık kuralı tek yerde (`senkron.spawn_auto`): oturum sonu da 5 dakikalık tabanı aşmaz.
+        # Aralık kuralı tek yerde (`senkron.spawn_auto`): oturum sonu da en kısa aralığı aşmaz.
         _otomatik_senkron(root, now)
         return _emit(host, event)
 
@@ -1287,7 +1287,7 @@ def _otomatik_senkron(root: Path, now: str) -> None:
 
     Kanca yolu ağa ÇIKMAZ: ağ işi ayrı süreçtedir. Her arıza turu bozmaz (fail-open), sayılır;
     zaman bütçesi yalnız `Popen` çağrısı kadardır (milisaniye). Aralık kuralı tek yerde
-    (`senkron.spawn_auto`): oturum sonu da 5 dakikalık tabana uyar, tetik gecikmeli kuyruğa girer."""
+    (`senkron.spawn_auto`): oturum sonu da en kısa aralığa uyar, tetik gecikmeli kuyruğa girer."""
     try:
         from .. import senkron
         res = senkron.spawn_auto(root, now)

@@ -554,3 +554,76 @@ class GunlukSurumleri(GitCase):
         self.commit_all("temiz")
         rep = self.tara()
         self.assertFalse(rep["ok"], "sırlı eski sürüm ya taranmalı ya da tarama kısmi sayılmalı")
+
+
+@unittest.skipUnless(vcs.available(), "git kurulu değil")
+class NonFFMergeTree(GitCase):
+    """Dallı modda yönetici uydu dalını non-FF merge edip yeni blob eklemeden push ederken
+    `rev-list --objects` yalnız yeni alt-dizin tree nesnesini döndürür; bu `git_hatasi` sayılmamalı."""
+
+    def _non_ff_kur(self) -> Path:
+        ayna = self.root.parent / "ayna.git"
+        ayna.mkdir()
+        subprocess.run(["git", "-C", str(ayna), "init", "--bare", "-q", "-b", "master"], check=True)
+        git(self.root, "branch", "-M", "master")
+        self.put("cihazlar/yonetici.json", '{"id":"y"}\n')
+        self.commit_all("ilk")
+        git(self.root, "remote", "add", "ayna", str(ayna))
+        git(self.root, "push", "-q", "-u", "ayna", "master")
+
+        uydu = self.root.parent / "uydu"
+        subprocess.run(["git", "clone", "-q", "-o", "ayna", str(ayna), str(uydu)], check=True)
+        for k, v in (("user.name", "U"), ("user.email", "u@example.invalid")):
+            subprocess.run(["git", "-C", str(uydu), "config", k, v], check=True)
+        subprocess.run(["git", "-C", str(uydu), "checkout", "-q", "-b", "cihaz/c-uydu"], check=True)
+        (uydu / "cihazlar/uydu.json").write_text('{"id":"u"}\n', encoding="utf-8", newline="")
+        subprocess.run(["git", "-C", str(uydu), "add", "-A"], check=True)
+        subprocess.run(["git", "-C", str(uydu), "commit", "-q", "-m", "uydu"], check=True)
+        subprocess.run(["git", "-C", str(uydu), "push", "-q", "-u", "ayna", "cihaz/c-uydu"], check=True)
+
+        self.put("cihazlar/yonetici2.json", '{"id":"y2"}\n')
+        self.commit_all("yonetici")
+        git(self.root, "push", "-q", "ayna", "master")
+
+        git(self.root, "fetch", "-q", "ayna")
+        git(self.root, "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+            "merge", "-q", "--no-ff", "--no-edit", "ayna/cihaz/c-uydu")
+        return ayna
+
+    def test_yalniz_tree_varken_temiz(self):
+        self._non_ff_kur()
+        rev = git(self.root, "rev-list", "--objects", "--all", "--not", "--remotes=ayna")
+        self.assertIn(" cihazlar", rev, "önkoşul: rev-list yalnız yeni alt-dizin tree nesnesini vermeli")
+        rep = gizlilik.push_check(self.root, remote="ayna")
+        self.assertTrue(rep["ok"], rep)
+        self.assertFalse(rep["scanned"]["truncated"], rep)
+        self.assertNotIn("kismi_neden", rep)
+        self.assertEqual(rep["scanned"]["blobs"], 0)
+        git(self.root, "push", "-q", "ayna", "master")
+
+    def test_cat_file_hata_ve_bozuk_cikti_hala_yakalanir(self):
+        self._non_ff_kur()
+        rev = git(self.root, "rev-list", "--objects", "--all", "--not", "--remotes=ayna")
+        self.assertIn(" cihazlar", rev)
+        asil = gizlilik._git
+        for ad, sahte, beklenen in (
+            ("rc_128", lambda a: subprocess.CompletedProcess(a, 128, b"", b"fatal"), "git_hatasi"),
+            ("bozuk_satir", lambda a: subprocess.CompletedProcess(a, 0, b"deadbeef ambiguous\n", b""), "git_hatasi"),
+            ("eksik_nesne", lambda a: subprocess.CompletedProcess(a, 0, b"deadbeef missing\n", b""), "kayip_nesne"),
+        ):
+            with self.subTest(ad):
+                def bozuk(root, *a, _s=sahte, **k):
+                    return _s(a) if a[0] == "cat-file" else asil(root, *a, **k)
+                with mock.patch.object(gizlilik, "_git", bozuk):
+                    rep = gizlilik.push_check(self.root, remote="ayna")
+                self.assertFalse(rep["ok"], rep)
+                self.assertTrue(rep["scanned"]["truncated"], rep)
+                self.assertIn(beklenen, rep.get("kismi_neden", []))
+
+    def test_non_ff_merge_sonrasi_yeni_blob_sir_yakalanir(self):
+        self._non_ff_kur()
+        self.put("cihazlar/sizinti.txt", f"token={GH}\n")
+        self.commit_all("sir")
+        rep = gizlilik.push_check(self.root, remote="ayna")
+        self.assertFalse(rep["ok"], rep)
+        self.assertEqual([s["path"] for s in rep["secrets"]], ["cihazlar/sizinti.txt"])

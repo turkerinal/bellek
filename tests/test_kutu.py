@@ -5,6 +5,7 @@ SSH ve ağ yok. Ajan CLI'si sahtedir (PATH'te `claude`): görev metnindeki yöne
 import contextlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -22,6 +23,8 @@ import json, os, re, sys, time
 metin = sys.argv[sys.argv.index("-p") + 1]
 with open(os.environ["SAHTE_GUNLUK"], "a") as f:
     f.write(re.search(r"IS=(\\S+)", metin)[1] + "\\n")
+if "KIP" in metin:
+    print("kip:" + (sys.argv[sys.argv.index("--permission-mode") + 1] if "--permission-mode" in sys.argv else "oku"))
 for ne, ad, deger in re.findall(r"(YAZ|EKLE|BEKLE|KAPI|SOR) (\\S+)(?: = (.*))?", metin):
     if ne == "YAZ":
         open(ad, "w").write(deger + "\\n")
@@ -38,8 +41,8 @@ print("sahte yanit")
 if "sor" in globals():
     print("```bellek-soru\\n" + json.dumps({"sorular": [{"soru": sor, "secenekler": ["A", "B"]}]}) + "\\n```")
 """
-SERVIS = ("import sys; from bellek import cli, kutu as K; "
-          "K.HIZLI_SN = K.YAVAS_SN = .3; K.YAYIN_ARASI_SN = .1; K.NABIZ_SN = 2; sys.exit(cli.main(['kutu', 'calis', '--vault', sys.argv[1]]))")
+SERVIS = ("import sys; from bellek import cli, kutu as K, yetenek; yetenek._girisli = lambda x: False; "
+          "K.HIZLI_SN = K.YAVAS_SN = .3; K.YAYIN_ARASI_SN = .1; K.NABIZ_SN = 2; K.MOTOR_BEKLE_SN = K.IMZA_BEKLE_SN = .5; sys.exit(cli.main(['kutu', 'calis', '--vault', sys.argv[1]]))")
 
 
 def git(yol, *a, ok=True):
@@ -68,10 +71,17 @@ class Cihaz:
         self.t.assertEqual(r.returncode, kod, r.stdout + r.stderr)
         return r.stdout if not kod else r.stderr
 
-    def ac(self):
+    def ac(self, servis=SERVIS):
         with open(self.ev / "servis.log", "a") as g:
-            self.p = subprocess.Popen([sys.executable, "-c", SERVIS, str(self.kasa)], env=self.env, cwd=self.kasa,
+            self.p = subprocess.Popen([sys.executable, "-c", servis, str(self.kasa)], env=self.env, cwd=self.kasa,
                                       stdout=subprocess.DEVNULL, stderr=g)
+
+    def yenile(self):
+        """Deneme cihazının imza anahtarını ürünün kendi yoluyla yeniletir (kasaya düşmüş sayılır)."""
+        kod = "import sys; from bellek import esleme, kutu; esleme.sizmis = lambda r, a: True; esleme.anahtarlari_tazele(sys.argv[1]); print(kutu.acik_anahtar())"
+        yeni = subprocess.run([sys.executable, "-c", kod, str(self.kasa)], env=self.env, capture_output=True, text=True, check=True).stdout.strip()
+        self.t.assertNotEqual(yeni, self.acik)
+        self.acik = yeni
 
     def kapat(self, oldur=False):
         if self.p and self.p.poll() is None:
@@ -372,6 +382,68 @@ class Guven(Ortam):
         self.assertEqual(json.loads(y.read_text(encoding="utf-8"))["ajanlar"], [])
         self.b.cli("kutu", "proje", "p", "--yol", "/x", "--birlestir", kod=2)  # testsiz birleştirme izni yok
 
+    def test_projesiz_is_yalniz_tam_yetkide_yazar(self):
+        self.ac()
+        r = self.a.bekle(self.a.ver("yedek", "KIP", "dar", proje=""), "bitti")
+        self.assertIn("kip:oku", r["ozet"])
+        y = self.b.ev / ".config/bellek/kutu.json"
+        v = json.loads(y.read_text(encoding="utf-8"))
+        v["esler"][self.a.kimlik]["tam"] = True
+        y.write_text(json.dumps(v), encoding="utf-8", newline="")
+        r = self.a.bekle(self.a.ver("yedek", "KIP", "genis", proje=""), "bitti")
+        self.assertIn("kip:auto", r["ozet"])
+
+    def test_yetenek_farki_kutudan_gelir(self):
+        self.ac()
+        son, o = time.time() + 30, {}
+        while time.time() < son and not o.get("uydu"):
+            time.sleep(.3)
+            o = json.loads(self.a.cli("cihaz", "fark", "yedek", "--json"))
+        self.assertEqual(o["uydu"]["motor"], o["ana"]["motor"])
+        self.assertIn("tam yetki", [x["ne"] for x in o["fark"]])
+
+    def test_izin_parametresiz_yalniz_gosterir(self):
+        y = self.b.ev / ".config/bellek/kutu.json"
+        once = y.read_text(encoding="utf-8")
+        o = self.b.cli("kutu", "izin")
+        self.assertIn("claude", o)
+        self.assertIn("ana", o)
+        self.assertIn("depo", o)
+        self.assertEqual(y.read_text(encoding="utf-8"), once)
+
+    def test_anahtar_yenilenince_uyari_cikmaz(self):
+        for c in (self.a, self.b):
+            c.ac(SERVIS.replace("K.NABIZ_SN = 2", "K.NABIZ_SN = 600").replace("K.IMZA_BEKLE_SN = .5", "K.IMZA_BEKLE_SN = 5"))
+        self.a.bekle(self.a.ver("yedek", "YAZ b.txt = 1", "once"), "bitti")
+        time.sleep(1)
+        self.b.yenile()
+        time.sleep(1)       # eski anahtarı tanıyan eş, yeni imzalı kutuyu görür
+        self.izinli(self.a)
+        time.sleep(6)       # nabız beklenmeden yeni anahtarla yayın
+        self.assertEqual(self.a.durum()["hata"], "")
+        self.assertNotIn("imzası doğrulanamadı", (self.a.ev / "servis.log").read_text(encoding="utf-8"))
+        self.a.bekle(self.a.ver("yedek", "YAZ c.txt = 1", "sonra"), "bitti")
+
+    def test_guncellenen_motorla_servis_kendini_yeniler(self):
+        m = self.d / "motor"
+        shutil.copytree(KOK / "bellek", m / "bellek", ignore=shutil.ignore_patterns("__pycache__"))
+        self.b.env["PYTHONPATH"] = str(m)
+        self.ac()
+        x = self.a.ver("yedek", f"KAPI {self.d}/dur\nYAZ b.txt = 1", "surerken")
+        self.a.bekle(x, "suruyor")
+        y = m / "bellek" / "__init__.py"
+        y.write_text(re.sub(r"__version__ = .*", '__version__ = "99.0.0"', y.read_text(encoding="utf-8")), encoding="utf-8", newline="")
+        time.sleep(2)
+        self.assertNotEqual(self.a.durum()["esler"][0]["motor"], "99.0.0")  # süren iş kesilmez
+        (self.d / "dur").touch()
+        self.a.bekle(x, "bitti")
+        son = time.time() + 15
+        while self.a.durum()["esler"][0]["motor"] != "99.0.0" and time.time() < son:
+            time.sleep(.2)
+        self.assertEqual(self.a.durum()["esler"][0]["motor"], "99.0.0")
+        self.assertTrue(self.a.durum()["esler"][0]["acik"])
+        self.a.bekle(self.a.ver("yedek", "YAZ c.txt = 1", "sonra"), "bitti")
+        self.assertEqual(self.b.calisanlar(), ["surerken", "sonra"])
 
     def test_servis_birimi(self):
         m = kutu.servis_metni(self.a.kasa)

@@ -76,7 +76,7 @@ def _cihaz_parcalari_geri(root: Path, tanitildi: bool, secim: str | None) -> Non
 def _cihaz_kur(args, root: Path, now: str) -> int:
     """`bellek cihaz kur <kullanıcı@adres> --ad <ad>` (S-200): tek SSH bağlantısı, tek onay."""
     import json
-    from .. import cihazgiris, cihazkur, kutu
+    from .. import cihazgiris, cihazkur, isler, kutu
     hedef = args.deger or ""
     try:
         if not args.ad or not hedef:
@@ -90,8 +90,9 @@ def _cihaz_kur(args, root: Path, now: str) -> int:
             raise kutu.KutuError("--hesap biçimi: claude=<e-posta>")
         engel = "istenmedi (--hesapsiz)" if args.hesapsiz else cihazgiris.engel()
         res = cihazkur.kur(
-            root, hedef, args.ad, kimlik=kimlik, port=args.port, ajanlar=tuple(sorted(set(args.ajanlar.split(",")))),
-            is_izin=args.is_izin, hesaplar={} if engel else {**cihazgiris.hesaplar(), **secim}, giris=cihazgiris.gir,
+            root, hedef, args.ad, kimlik=kimlik, port=args.port, ajanlar=tuple(sorted(set(args.ajanlar.split(",")))) if args.ajanlar else (("claude",) if args.dar else cihazkur.KLI),
+            is_izin=args.is_izin or (None if args.dar else isler.izin_oku()["seviye"]), tam=not args.dar,
+            projeler={} if args.dar else cihazkur.tasinan_projeler(root), hesaplar={} if engel else {**cihazgiris.hesaplar(), **secim}, giris=cihazgiris.gir,
             giris_engeli=engel, kasa_uzak=args.kasa or "", yalniz_plan=args.plan,
             yaz=lambda s: print(s, file=sys.stderr if args.json else sys.stdout, flush=True),
             onay=lambda m: _cihaz_onay(root, now, "bellek — yeni cihaz kurulumu", m, f"cihaz kur {hedef} --ad {args.ad}"))
@@ -110,6 +111,22 @@ def _cihaz_kur(args, root: Path, now: str) -> int:
     return 0 if res["tamam"] else 1
 
 
+def _cihaz_fark(args, root: Path, hedef: str | None) -> int:
+    from .. import cihaz, kutu, yetenek
+    esler = [(c, e["ad"]) for c, e in kutu.izin_oku()["esler"].items() if hedef in (None, c, e["ad"])]
+    if len(esler) != 1:
+        print("bellek cihaz fark: eşleşmiş cihazın adını yazın (" + (", ".join(a for _, a in esler) or "eşleşen yok") + ")", file=sys.stderr)
+        return 2
+    cid, ad = esler[0]
+    uydu = kutu.es_kutusu(root, cid).get("yetenek")
+    uydu = uydu if isinstance(uydu, dict) else {}
+    ana = kutu.durum_oku(root).get("yetenek") or yetenek.ozet(root)
+    f = yetenek.fark(ana, uydu, cihaz.kimlik()["id"]) if uydu else []
+    ctx._out(args, {"ana": ana, "uydu": uydu, "fark": f}, f"{ad}: yetenek özeti henüz gelmedi (kutu servisi 0.140 ya da üstü olmalı)" if not uydu
+             else f"{ad} bu cihazla aynı yetenekte." if not f else f"{ad} cihazında olmayanlar:\n" + "\n".join(f"- {x['ne']}: {x['neden']}" for x in f))
+    return 0
+
+
 def cmd_cihaz(args) -> int:
     """`bellek cihaz durum|tanit|liste|ad|cikar|yonetici-ol|mod|ozel` (çok cihazlı bellek, P1)."""
     from .. import cihaz
@@ -119,6 +136,8 @@ def cmd_cihaz(args) -> int:
     deger = getattr(args, "deger", None)
     if op == "kur":
         return _cihaz_kur(args, root, now)
+    if op == "fark":
+        return _cihaz_fark(args, root, deger)
     try:
         if op == "durum":
             d = cihaz.durum(root)

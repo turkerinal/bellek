@@ -260,7 +260,9 @@ def _blob_sizes(root: Path, oids: list[str], eksik: _Eksik | None = None) -> dic
             out[parts[0]] = int(parts[2])
         elif eksik is not None and len(parts) == 2 and parts[1] == "missing":
             eksik.kayip.setdefault(parts[0], set())
-    if eksik is not None and len(satirlar) < len(oids):
+        elif eksik is not None and not (len(parts) == 3 and parts[1] in ("tree", "commit", "tag") and parts[2].isdigit()):
+            eksik.git_hatasi = True
+    if eksik is not None and len(satirlar) != len(oids):
         eksik.git_hatasi = True
     return out
 
@@ -406,8 +408,6 @@ def push_check(root: Path, remote: str | None = None, *, kisisel: bool = True) -
     objects, truncated = _tracked_objects(root, remote, eksik)
     sizes = _blob_sizes(root, list(objects), eksik)
     _more_paths(root, objects, remote, eksik)
-    if objects and not sizes and not eksik.kayip:
-        eksik.git_hatasi = True  # `cat-file` hiç yanıt vermedi (git hatası/zaman aşımı): temiz diye raporlanmaz
     max_blob = filescan.MAX_BYTES
     max_total = C.get("gizlilik_max_total_bytes")
     max_blobs = C.get("gizlilik_max_blobs")

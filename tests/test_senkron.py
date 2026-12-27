@@ -148,6 +148,22 @@ class Attributes(SyncCase):
 
 
 class TwoDevices(SyncCase):
+    def test_birlestirme_commiti_iki_cihazi_birbirine_dondurmez(self):
+        """S-201: tek dal modunda içeriksiz birleştirme commit'i gönderilirse öteki cihaz yine birleştirir, sonsuza dek sürer."""
+        rec = self.write(self.b, "B fener.")
+        for r in (self.a, self.b):
+            senkron.record(r, NOW, {"ok": True, "push": True})
+        gonderim = 0
+        for _ in range(4):
+            for r in (self.b, self.a):
+                res = self.sync(r, sayac_bekle=True)
+                self.assertTrue(res["ok"], res)
+                gonderim += bool(res["push"])
+        self.assertIn(rec.id, ids(self.a))
+        self.assertEqual(gonderim, 1)
+        self.write(self.a, "A liman.")  # gerçek değişiklik beklemez
+        self.assertTrue(self.sync(self.a, sayac_bekle=True)["push"])
+
     def test_sync_merges_notes_logs_index_and_recall(self):
         ra = self.write(self.a, "A cihazından liman kaydı.")
         self.sync(self.a, push=True)

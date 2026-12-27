@@ -198,6 +198,44 @@ class Plan(unittest.TestCase):
         a, atla = self.plan(kasa=True, giris=dict.fromkeys(K.KLI, True), arac=dict.fromkeys(KESIF["arac"], True))
         self.assertEqual(a, ["bellek", "ortam", "esles", "servis", "dogrula"])
 
+    def test_projeler_ve_anahtarlari_listede(self):
+        pr = {"gizli": {"depo": "u/gizli", "dal": "main", "acik": False}, "acik": {"depo": "u/acik", "dal": "main", "acik": True}}
+        m = dict(K.plan(self.d / "kasa", dict(KESIF), {}, "", pr)[0])
+        self.assertIn("yeni anahtar", m["proje:gizli"])
+        self.assertNotIn("yeni anahtar", m["proje:acik"])
+        self.assertLess(list(m).index("proje:gizli"), list(m).index("esles"))
+        iz = K.proje_izinleri(pr, "/srv/a")
+        self.assertEqual(iz["gizli"], {"yol": "/srv/a/bellek-projects/gizli", "uzak": "git@github.com-gizli:u/gizli.git", "dal": "main", "gonder": True})
+        self.assertFalse(iz["acik"]["gonder"])
+        kurulu = {**KESIF, "kutu": {"projeler": iz}}
+        self.assertNotIn("proje:gizli", dict(K.plan(self.d / "kasa", kurulu, {}, "", pr)[0]))
+        self.assertEqual(K.mevcut_izin(kurulu, "c-0", iz)["projeler"], [])
+        genis = {**KESIF, "kutu": {"projeler": {"gizli": {**iz["gizli"], "birlestir": True}}}}
+        self.assertEqual(K.mevcut_izin(genis, "c-0", iz)["projeler"], ["gizli"])
+
+    def test_eksik_arac_yonetici_yetkisi_olmadan_kurulur(self):
+        self.assertIn("arac", self.plan(arac={**KESIF["arac"], "rg": False, "node": True})[0])
+        self.assertNotIn("arac", self.plan(arac={**KESIF["arac"], "rg": True})[0])
+
+    def test_yarida_kalan_kurulum_komut_izni_degisti_diye_yeniden_sormaz(self):
+        k = lambda s: K.mevcut_izin({**KESIF, "is": {"seviye": s}}, "c-0", {}, "serbest")  # noqa: E731
+        self.assertEqual(k("kapali"), k("serbest"))
+
+    def test_farkta_yalniz_eksik_olan_gorunur(self):
+        from bellek import yetenek
+        o = lambda s: {"motor": "1", "arac": {}, "giris": {}, "is": s, "tam": ["c-0"], "ajanlar": list(K.KLI)}  # noqa: E731
+        self.assertEqual(yetenek.fark(o("kapali"), o("serbest"), "c-0"), [])
+        self.assertEqual(len(yetenek.fark(o("serbest"), o("kapali"), "c-0")), 1)
+
+    def test_ana_cihazin_kutusu_yoksa_acilir(self):
+        from bellek import gece, kutu
+        with mock.patch.object(gece, "systemd_user_dir", lambda: self.d), mock.patch.object(kutu, "servis_kur") as s:
+            K.ana_kutusu(self.d)
+            s.assert_called_once_with(self.d)
+            (self.d / kutu.SERVIS_ADI).touch()
+            K.ana_kutusu(self.d)
+            self.assertEqual(s.call_count, 1)
+
     def test_atlanan_nedeniyle_yazilir(self):
         a, atla = self.plan(dict.fromkeys(K.KLI, E), "ana cihazın ekranı kilitli")
         self.assertFalse([x for x in a if x.startswith("giris")])
@@ -250,6 +288,10 @@ class Plan(unittest.TestCase):
         for s in (uyduonay.parmak_izi(host), "İLK KEZ", "a@b", "c-1", "izinli projeler: p", *(b for _, b in a), *atla):
             self.assertIn(s, m)
         self.assertNotIn(E, m)
+        self.assertNotIn("TAM YETKİ", m)
+        t = K.onay_metni("a@b", 22, "x", k, host, False, a, atla, {**kap, "tam": True, "onay": True, "is_izin": "serbest", "ajanlar": list(K.KLI)}, "u")
+        for s in ("TAM YETKİ", "claude, codex, opencode, agy", "Telegram", "serbest"):
+            self.assertIn(s, t)
 
     def test_kur_pin_duzeyidir(self):
         from bellek.commands import devices

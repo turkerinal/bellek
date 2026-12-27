@@ -207,7 +207,7 @@ SYNC_LABEL = "com.bellek.senkron"
 SYNC_SERVICE = "bellek-senkron.service"
 SYNC_TIMER = "bellek-senkron.timer"
 SYNC_ARALIK_DK = 10
-# `--aralik` ile seçilir (S-136). Alt sınır 5 dakika: kanca aralığının (120 sn) altına inmek yalnız ağ ve pil yer.
+# `--aralik` ile seçilir (S-136). Alt sınır 5 dakika: zamanlayıcı yedektir, sık eşitlemeyi kanca ve kutu servisi yapar (60 sn, S-201).
 SYNC_ARALIK_EN_AZ, SYNC_ARALIK_EN_COK = 5, 60
 
 
