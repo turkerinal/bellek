@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.137.0 — 2026-12-27
 
 ### Added
 - **Give work to an agent on another device without SSH.** `bellek kutu` sends the job through your private vault repository; the
