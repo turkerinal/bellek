@@ -803,6 +803,21 @@ def gelen_var(root: Path, uclar: dict[str, str]) -> bool:
                if dal == branch or (dalli and dal.startswith(vcs.DEVICE_BRANCH_PREFIX)))
 
 
+def giden_var(root: Path, uclar: dict[str, str]) -> bool:
+    """Bu cihazda, `ls-remote`un gösterdiği uçlarda içeriği olmayan (yalnız sayaç da olmayan) kayıt var mı? Ağa çıkmaz."""
+    branch, cd, head = _branch(root), vcs.cihaz_durumu(root), _head(root)
+    if not branch or not head:
+        return False
+    dallar = [branch]
+    if cd["mod"] == vcs.MOD_DALLI and cd["rol"] != vcs.ROL_YONETICI:
+        dallar.append(f"{vcs.DEVICE_BRANCH_PREFIX}{cd['id']}")
+    for uc in filter(None, map(uclar.get, dallar)):
+        r = vcs._git(root, "diff", "--name-only", "-z", "--no-renames", uc, "HEAD")
+        if r.returncode == 0 and _yalniz_sayac(p for p in r.stdout.split("\0") if p):
+            return False
+    return True
+
+
 def _run_dalli(root: Path, now: str, res: dict, cd: dict, *, kontrol: bool, push: bool, sayac_bekle: bool = False) -> dict:
     """Dallı senkron. Yönetici: cihaz dallarını denetleyip ana dala birleştirir, ana dalı gönderir. Uydu: ana dalı
     ve öbür cihaz dallarını birleştirir, yalnız kendi `cihaz/<id>` dalını gönderir."""

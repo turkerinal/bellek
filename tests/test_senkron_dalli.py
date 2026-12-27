@@ -223,6 +223,29 @@ class HizliSenkron(DalliCase):
             self.assertFalse(senkron.gelen_var(self.a, uclar()))
 
 
+    def test_giden_var(self):
+        """2026-12-28: oturum dışında yazılan kayıt 5 dakikalık zamanlayıcıyı bekliyordu (112 → ana 207 sn)."""
+        def uclar():
+            return {s.split("\t")[1][len("refs/heads/"):]: s.split("\t")[0]
+                    for s in git(self.bare, "show-ref", "--heads").stdout.replace(" ", "\t").splitlines()}
+        self.sync(A)
+        self.sync(B)
+        for c in (A, B):
+            r = self.roots[c]
+            with self.on(c):
+                self.assertFalse(senkron.giden_var(r, uclar()), c)
+                self.sayac(c)
+                git(r, "add", "-A")
+                git(r, "commit", "-qm", "sayaç")
+                self.assertFalse(senkron.giden_var(r, uclar()), c)
+            self.write(c, f"{c} yeni kayıt.")
+            with self.on(c):
+                self.assertTrue(senkron.giden_var(r, uclar()), c)
+            self.sync(c)
+            with self.on(c):
+                self.assertFalse(senkron.giden_var(r, uclar()), c)
+
+
 class Uydu(DalliCase):
     def test_uydu_yalniz_kendi_dalina_gonderir(self):
         main = self.tip()

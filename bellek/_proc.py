@@ -15,7 +15,7 @@ import re
 import shutil
 import signal
 import subprocess
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 
 
 class UnsafeCmdArgs(ValueError):
@@ -25,6 +25,18 @@ class UnsafeCmdArgs(ValueError):
 _SAFE_TOKEN = re.compile(r"^[A-Za-z0-9_.:/\\=@+,-]*$")
 # Sarmalayıcının hedefi: %dp0% / %~dp0 ile başlayan tırnaklı .js/.mjs/.cjs/.exe yolu; ardından %* gelir.
 _TARGET = re.compile(r'"%~?dp0%?\\?([^"%]+?\.(?:js|mjs|cjs|exe))"(?=[^\r\n]*%\*)', re.I)
+
+
+def agy_ortami(env: dict) -> dict:
+    """agy, SSH'de açılan girişi kendi dosyasında tutar ama o dosyaya yalnız SSH ortamı görünce bakar; cron'dan açılan iş
+    masaüstü anahtarlığını arayıp "giriş yok" der. Masaüstü yokken ve o dosya varken ortam SSH gibi bildirilir."""
+    if os.name == "nt" or any(env.get(k) for k in ("DISPLAY", "WAYLAND_DISPLAY", "SSH_TTY", "SSH_CLIENT")):
+        return env
+    try:
+        var = (Path(env.get("HOME") or Path.home()) / ".gemini/antigravity-cli/antigravity-oauth-token-unified").stat().st_size > 0
+    except OSError:
+        return env
+    return {**env, "SSH_TTY": "bellek"} if var else env
 
 
 def _shim_target(shim: str) -> list[str] | None:

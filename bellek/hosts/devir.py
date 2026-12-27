@@ -146,7 +146,7 @@ def child_env(source: str, to: str = "", mode: str = "yaz") -> dict:
                        OPENCODE_DISABLE_CLAUDE_CODE="1")
         else:
             env.update(CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
-    return env
+    return _proc.agy_ortami(env) if to == "agy" else env
 
 
 def framed(task: str, source: str, to: str, mode: str = "yaz") -> str:

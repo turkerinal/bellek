@@ -32,7 +32,15 @@ ONAY_OMRU_SN = 2 * 3600
 AMAC = "bellek-cihaz-kur-v1"
 KLASOR = "bellek-vault"
 
-KESIF = r'''
+# Codex 0.180+ komutları yanındaki `codex-code-mode-host` ile çalıştırır; bizim kurduğumuz tek dosya yetmez.
+CODEX_TAM = r'''
+import os, shutil
+def codex_tam():
+    p = shutil.which("codex"); b = os.path.expanduser("~/.local/bin")
+    return bool(p) and (os.path.realpath(p) != os.path.realpath(b + "/codex") or os.path.exists(b + "/codex-code-mode-host"))
+'''
+
+KESIF = CODEX_TAM + r'''
 import json, os, platform, pwd, shutil, subprocess, sys
 ev = os.path.expanduser("~"); k = os.path.join(ev, "bellek-vault")
 os.environ["PATH"] = ev + "/.local/bin:" + ev + "/.opencode/bin:" + os.environ.get("PATH", "")
@@ -57,7 +65,7 @@ print(json.dumps({"sistem": platform.system(), "makine": platform.machine(), "py
   "ram_gb": os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // 2**30,
   "ekran": bool(c("sh", "-c", "ls /tmp/.X11-unix/X* /run/user/$(id -u)/wayland-*") and c("sh", "-c", "ls /tmp/.X11-unix/X* /run/user/$(id -u)/wayland-* 2>/dev/null").stdout),
   "nvidia": os.path.exists("/proc/driver/nvidia/version"),
-  "arac": {x: bool(shutil.which(x)) for x in ("git", "curl", "tar", "apt-get", "dpkg-deb", "ssh-keygen", "systemctl", "crontab", "rg", "jq", "gh", "node", *g)},
+  "arac": {x: codex_tam() if x == "codex" else bool(shutil.which(x)) for x in ("git", "curl", "tar", "apt-get", "dpkg-deb", "ssh-keygen", "systemctl", "crontab", "rg", "jq", "gh", "node", *g)},
   "giris": g, "kasa": os.path.exists(k + "/.bellek-vault"), "kasa_dolu": os.path.isdir(k) and bool(os.listdir(k)),
   "motor": oku(k + "/.bellek/motor/VERSION").strip(), "cihaz": j(b + "cihaz.json"), "kutu": j(b + "kutu.json"), "is": j(b + "isler.json"),
   "kutu_cron": "kutu calis" in ((c("crontab", "-l") or type("", (), {"stdout": ""})).stdout)}))
@@ -89,14 +97,15 @@ KLI_KUR = {
     # Sürümün özetini GitHub'ın yayın kaydı verir (ayrı kanal: api.github.com).
     "codex": r'''python3 - <<'PY'
 import hashlib, io, json, os, platform, tarfile, urllib.request as u
-m = {"x86_64": "x86_64", "aarch64": "aarch64"}[platform.machine()]; ad = f"codex-{m}-unknown-linux-musl"
+m = {"x86_64": "x86_64", "aarch64": "aarch64"}[platform.machine()]
 y = json.load(u.urlopen("https://api.github.com/repos/openai/codex/releases/latest", timeout=60))
-v = next(a for a in y["assets"] if a["name"] == ad + ".tar.gz")
-assert v["browser_download_url"].startswith("https://github.com/openai/codex/releases/download/") and v["digest"].startswith("sha256:")
-b = u.urlopen(v["browser_download_url"], timeout=300).read()
-assert hashlib.sha256(b).hexdigest() == v["digest"][7:], "codex özeti uyuşmuyor"
-h = os.path.expanduser("~/.local/bin/codex")
-open(h + ".yeni", "wb").write(tarfile.open(fileobj=io.BytesIO(b)).extractfile(ad).read()); os.chmod(h + ".yeni", 0o755); os.replace(h + ".yeni", h)
+for x in ("codex-code-mode-host", "codex"):
+    ad = f"{x}-{m}-unknown-linux-musl"; v = next(a for a in y["assets"] if a["name"] == ad + ".tar.gz")
+    assert v["browser_download_url"].startswith("https://github.com/openai/codex/releases/download/") and v["digest"].startswith("sha256:")
+    b = u.urlopen(v["browser_download_url"], timeout=300).read()
+    assert hashlib.sha256(b).hexdigest() == v["digest"][7:], "codex özeti uyuşmuyor"
+    h = os.path.expanduser("~/.local/bin/") + x
+    open(h + ".yeni", "wb").write(tarfile.open(fileobj=io.BytesIO(b)).extractfile(ad).read()); os.chmod(h + ".yeni", 0o755); os.replace(h + ".yeni", h)
 PY''',
     "agy": r'''python3 - <<'PY'
 import hashlib, io, json, os, platform, re, tarfile, urllib.request as u

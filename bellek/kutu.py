@@ -376,18 +376,19 @@ def getir(root: Path) -> list[str]:
     return sorun
 
 
-_tetiklenen: dict[str, tuple[dict, float]] = {}
+_tetiklenen: dict[str, tuple[tuple, float]] = {}
 
 
 def _kasa_tetikle(root: Path, uclar: dict[str, str]) -> None:
-    """Başka cihaz kasaya yazmışsa otomatik senkronu hemen başlatır (en kısa aralığa senkron kendisi uyar). Aynı uçlar
+    """Başka cihaz kasaya yazmışsa ya da bu cihazda gönderilmemiş kayıt varsa otomatik senkronu hemen başlatır (en kısa aralığa senkron kendisi uyar). Aynı uçlar
     için yineleme 5 dakikada birdir: birleştirilemeyen bir dal servisi döngüye sokmaz."""
     from . import senkron
-    son = _tetiklenen.get(str(root))
-    if son and son[0] == uclar and time.monotonic() - son[1] < NABIZ_SN:
+    iz, son = (uclar, senkron._head(root)), _tetiklenen.get(str(root))
+    if son and son[0] == iz and time.monotonic() - son[1] < NABIZ_SN:
         return
-    if senkron.gelen_var(root, uclar) and senkron.spawn_auto(root, isler.utcnow()).get("tetiklendi"):
-        _tetiklenen[str(root)] = (uclar, time.monotonic())
+    if (senkron.gelen_var(root, uclar) or senkron.giden_var(root, uclar)) \
+            and senkron.spawn_auto(root, isler.utcnow()).get("tetiklendi"):
+        _tetiklenen[str(root)] = (iz, time.monotonic())
 
 
 def _kendini_kur(root: Path, k: dict) -> None:
@@ -770,6 +771,17 @@ def _diskteki_surum() -> str:
     return m[1] if m else ""
 
 
+def _izin_izi() -> list:
+    """İzin dosyalarının zamanı: `cihaz kur` izni verince karşılaştırma bir saat eskisini göstermesin."""
+    iz = []
+    for ad in (IZIN_DOSYA, "kutu-yetki.json", isler.IZIN_DOSYA):
+        try:
+            iz.append((cihaz._config_dir() / ad).stat().st_mtime_ns)
+        except OSError:
+            iz.append(0)
+    return iz
+
+
 class Servis:
     """Tek iş parçacığı uzağı yoklar ve yayınlar, biri sıradaki işi yapar. Aynı kasada tek servis çalışır."""
 
@@ -779,14 +791,15 @@ class Servis:
         self.isci: threading.Thread | None = None
         self.hatalar = 0
         self.yeni_surum: tuple[str, float] = (__version__, 0.0)
-        self.yetenek = float("-inf")
+        self.yetenek, self.izin_izi = float("-inf"), None
 
     def tur(self) -> None:
         """Bir adım. Ağ hatası yutulur ve `hata` alanında görünür; yerel iş ağsız da sürer."""
         t = time.monotonic()
         onaylari_esle(self.root)
-        if t - self.yetenek >= YETENEK_SN:  # giriş sorguları saniyeler sürer: turu bekletmesin
-            self.yetenek = t
+        iz = _izin_izi()
+        if t - self.yetenek >= YETENEK_SN or iz != self.izin_izi:  # giriş sorguları saniyeler sürer: turu bekletmesin
+            self.yetenek, self.izin_izi = t, iz
             threading.Thread(target=self._yetenek_olc, daemon=True).start()
         d = durum_oku(self.root)
         try:

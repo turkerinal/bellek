@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.140.2 — 2026-12-28
+
+- Fixed: on a second device, jobs given to agy failed with "not signed in" although agy was signed in there over SSH.
+- Fixed: `bellek cihaz kur` installed only half of Codex 0.180, so Codex jobs could not run commands. Running it again repairs the device.
+- Fixed: `bellek cihaz fark` could show permissions as missing for up to an hour after they were granted.
+- Fixed: a record written outside an agent session waited for the five-minute timer; it is now sent within about a minute.
+
 ## 0.140.1 — 2026-12-28
 
 - Fixed: setting up an already paired device again could replace this device's signing keys and break the pairing. The other device's backup

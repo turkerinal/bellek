@@ -193,8 +193,10 @@ class UctanUca(Ortam):
         self.assertEqual((self.dosya("a.txt"), self.dosya("b.txt")), ("anadan", "yedekten"))
         self.assertEqual(self.dallar(), ["main"])
         self.assertEqual((self.a.calisanlar(), self.b.calisanlar()), (["a-isi"], ["b-isi"]))
-        # Kasanın geçmişine commit eklenmedi; uzakta cihaz başına tek ref var.
-        self.assertEqual(git(self.kasa_uzak, "rev-list", "--count", "main"), "1")
+        # İşler kasanın geçmişine girmez (bekleyen cihaz kayıtları gidebilir); uzakta cihaz başına tek ref var.
+        gecmis = git(self.kasa_uzak, "log", "-p", "main")
+        for iz in (x, y, "a-isi", "b-isi"):
+            self.assertNotIn(iz, gecmis)
         self.assertEqual(len(git(self.kasa_uzak, "for-each-ref", "refs/bellek-kutu").splitlines()), 2)
         self.assertEqual(git(self.kasa_uzak, "rev-list", "--count", f"refs/bellek-kutu/{self.a.kimlik}"), "1")
 
