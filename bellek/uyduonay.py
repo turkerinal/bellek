@@ -228,7 +228,7 @@ def _bekleyen_istekler() -> dict[str, dict]:
     d, soketler = uzakonay.kuyruk_dizini(), _acik_soketler()
     for p in sorted(d.glob("istek-*.json")) if d.is_dir() else []:
         v = uzakonay._json_oku_kucuk(p, ISTEK_AZAMI)
-        if not isinstance(v, dict) or "cihaz_id" not in v or p.name != f"istek-{v.get('id')}.json":
+        if not isinstance(v, dict) or not isinstance(v.get("id"), str) or "cihaz_id" not in v or p.name != f"istek-{v.get('id')}.json":
             continue
         kalan = v.get("bitis_ts", 0) - time.time() if isinstance(v.get("bitis_ts"), (int, float)) else 0
         if kalan > 0 and (soketler is None or _soket(v["id"]) in soketler):

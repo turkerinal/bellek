@@ -275,6 +275,10 @@ def oku(root: Path, a: str) -> dict | None:
     return _oku(_yol(root, a))
 
 
+def iptal(root: Path, a: str) -> None:
+    _yol(root, a).unlink(missing_ok=True)
+
+
 def dogrula(root: Path, cwd: str, betik: str, kod: str | None, simdi: float | None = None) -> str:
     """`tamam` (kod kullanıcının kendi mesajında ya da Telegram'dan onaylı; istek tüketilir), `yazilmadi` (kod doğru
     ama kullanıcı onu yazmamış; deneme sayılır), `yanlis` (deneme sayılır), `iptal` (3. başarısız deneme),

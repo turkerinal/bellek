@@ -395,7 +395,10 @@ def _index_terms(meta: dict, body: str) -> list[str]:
 def index_note(conn: sqlite3.Connection, vault: Path, path: Path, now: str) -> str | None:
     """Tek notu indeksler; geçersizse `index_errors`'a, kökü doğrulanamazsa `unverified`'a yazar ve
     None döner. Köken `provenance` tablosundan okunur: çağıran önce `sync_provenance` yapar."""
-    rel = Path(path).resolve().relative_to(Path(vault).resolve()).as_posix()
+    try:
+        rel = Path(path).resolve().relative_to(Path(vault).resolve()).as_posix()
+    except ValueError:
+        return None
     try:
         data = Path(path).read_bytes()
         sig = _sig(Path(path))
@@ -539,7 +542,10 @@ def _drop_doc(conn: sqlite3.Connection, nid: str) -> None:
 
 def index_doc(conn: sqlite3.Connection, vault: Path, path: Path, now: str) -> str | None:
     root = Path(vault).resolve()
-    rel = Path(path).resolve().relative_to(root).as_posix()
+    try:
+        rel = Path(path).resolve().relative_to(root).as_posix()
+    except ValueError:
+        return None
     nid = "doc:" + rel
     try:
         if Path(path).suffix.lower() == ".pdf":
@@ -588,7 +594,10 @@ def sync_docs(conn: sqlite3.Connection, vault: Path, now: str) -> dict:
     root = Path(vault).resolve()
     seen, added, changed = set(), 0, 0
     for p in doc_paths(vault):
-        rel = p.resolve().relative_to(root).as_posix()
+        try:
+            rel = p.resolve().relative_to(root).as_posix()
+        except ValueError:
+            continue
         seen.add(rel)
         if rel not in known:
             added += 1 if index_doc(conn, vault, p, now) else 0
@@ -901,7 +910,7 @@ def enforce_forgotten(conn: sqlite3.Connection) -> int:
     conn.executemany("DELETE FROM terms WHERE id=?", [(n,) for n in forget])
     conn.executemany(
         "UPDATE notes_meta SET text='', body='', source_quote=NULL, pattern=NULL, why_wrong=NULL, evidence=NULL, "
-        "owner=NULL, entity=NULL, attribute=NULL, applies_to=NULL, skill_name=NULL WHERE id=?", [(n,) for n in forget])
+        "owner=NULL, entity=NULL, attribute=NULL, applies_to=NULL, skill_name=NULL, tags=NULL, topic=NULL WHERE id=?", [(n,) for n in forget])
     # Unutma geri alınmışsa (tombstone geçmişten gelmiyorsa) satır yeniden indekslensin: boş metin
     # yalnız bu temizliğin izidir, authored bir kaydın meşru hâli değildir.
     conn.execute("UPDATE notes_meta SET doc_sig=NULL WHERE kind != 'doc' AND text='' "

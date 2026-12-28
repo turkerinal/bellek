@@ -70,8 +70,6 @@ def sync_provenance(conn: sqlite3.Connection, vault: Path) -> int:
         except OSError:
             continue
         off, want = cur.get(p.name, (0, None))
-        if size == off:
-            continue
         prefix = b""
         reset = size < off
         if not reset and off:
@@ -82,6 +80,8 @@ def sync_provenance(conn: sqlite3.Connection, vault: Path) -> int:
                 continue
             if want is None or len(prefix) != off or hashlib.sha256(prefix).hexdigest() != want:
                 reset = True  # araya satır girmiş (birleşim) ya da eski biçim imleç: baştan oku
+        if not reset and size == off:
+            continue
         if reset:
             conn.execute("DELETE FROM provenance WHERE src=?", (p.name,))
             off, prefix = 0, b""

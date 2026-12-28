@@ -32,7 +32,7 @@ class SyncError(RuntimeError):
     """Senkron reddedildi/başarısız: ileti kullanıcıya olduğu gibi gösterilir."""
 
 
-_CRED = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*://)([^/@]+)@")
+_CRED = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*://)([^/]+)@")
 
 
 def mask_url(url: str | None) -> str | None:
@@ -84,7 +84,7 @@ def anon_probe_url(url: str) -> str | None:
     """Kimliksiz okuma denemesinin adresi: ssh/scp/https adresi `https://host/yol` biçimine çevrilir (kullanıcı
     ve ssh portu atılır); git:// olduğu gibi kalır (zaten kimliksiz protokoldür)."""
     u = (url or "").strip()
-    m = re.match(r"^(https?|ssh|git)://(?:[^@/]*@)?([^/:]+)(?::(\d+))?(/.*)$", u, re.I)
+    m = re.match(r"^(https?|ssh|git)://(?:[^/]*@)?([^/:]+)(?::(\d+))?(/.*)$", u, re.I)
     if m:
         scheme, host, port, path = m.group(1).lower(), m.group(2), m.group(3), m.group(4)
         if scheme == "git":

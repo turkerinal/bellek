@@ -1986,3 +1986,11 @@ Linux'ta çalışır ve hesap oturumlarına dokunur.
 - Sorun 2: `is calistir` tek dokunuş düzeyindeydi; otonom mod `onayli` seviyeyi fiilen `serbest` yapıyor, sonuca da `onay: insan` yazıyordu.
 - Karar: izinli olmayan uzak komut PIN'dir. BELLEK_GUVENLI komutları otonom modda sorulmaz ve `onay: otonom` yazılır; `bellek`/`serbest` izinleri değişmedi.
 - Testler: `test_kutu.DurumKaybi`, `test_isler.Izin.test_otonom_mod_uzak_komutu_onaylamaz`.
+
+**S-205 — Öteki cihazın oturum özeti imzalı kutuda; ikinci denetim turu (2026-12-28)**
+
+- Kaynak kancalardır; özet mevcut kutu yayınına eklenir, ayrı yayın ya da commit üretmez. Telden yalnız sabit sözlük etiketi, durum ve zaman geçer.
+  Devredilen ve kutudan gelen işler dışarıdadır (iş listesinde zaten var). 10 dakika etkinliği olmayan ya da kutusu bayat oturum "çalışıyor" sayılmaz.
+- Silme hedefinde `..`, sembolik bağdan sonra geliyorsa gerçek yola çevrilir (`shellgate._bagli_ust`). **Reddedilen:** yalnız `silme_duzeyi`nde
+  düzeltmek; yol oraya sadeleşmiş geldiği için kapıda etkisizdi.
+- **Reddedilen:** `yetenek.fark`ın iş iznini yalnız ana cihazın kendi listesine göre karşılaştırması: ana cihaz iş almıyorsa uydudaki eksik izin gizlenirdi.

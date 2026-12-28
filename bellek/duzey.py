@@ -151,7 +151,22 @@ def gh_duzeyi(words: list[str]) -> tuple[str, str]:
     if alt in _GH_OKU_ALT or not islem or islem in _GH_OKU:
         return ONAYSIZ, ad
     if (alt, islem) == ("repo", "create"):
-        return (DUGME if "--private" in kalan and "--public" not in kalan else PIN), ad
+        val_flags = {"-d", "--description", "-h", "--homepage", "-t", "--team", "-p", "--template",
+                     "-g", "--gitignore", "-l", "--license", "-s", "--source", "-r", "--remote"}
+        flags = []
+        i = 0
+        while i < len(kalan):
+            tok = kalan[i]
+            if tok == "--":
+                break
+            if tok in val_flags:
+                i += 2
+                continue
+            flags.append(tok)
+            i += 1
+        has_priv = any(a == "--private" or a.lower() == "--private=true" for a in flags)
+        has_pub = any(a.split("=", 1)[0] in ("--public", "--internal") and a.lower() not in ("--public=false", "--internal=false") for a in flags)
+        return (DUGME if has_priv and not has_pub else PIN), ad
     if (alt, islem) == ("repo", "edit"):
         # Uzun seçenek kısaltması gh'de yoktur (pflag); değer `=` ile bitişik olabilir.
         return (PIN if any(a.split("=", 1)[0] in ("--visibility", "--accept-visibility-change-consequences")
@@ -246,7 +261,12 @@ _HAFIZA_OKUR = frozenset({"recall", "show", "card", "recap", "konu", "proposals"
 def _hafiza_okur(c: list[str], betik: str) -> bool:
     """Komut `bellek recall …` gibi kasa içeriğini basıyor mu (`>/dev/null` hariç)?"""
     alt = next((b for a, b in zip(c[:3], c[1:4]) if shellgate._cmd(a) == "bellek"), "")
-    return alt in _HAFIZA_OKUR and not re.search(rf"\bbellek\S*\s+{alt}\b[^;|\n]*>\s*/dev/null", betik)
+    if alt not in _HAFIZA_OKUR:
+        return False
+    esles = re.findall(rf"\bbellek\S*\s+{alt}\b[^;|\n]*", betik)
+    if not esles:
+        return True
+    return any(not re.search(r">\s*/dev/null", parca) for parca in esles)
 
 
 def _kasa_deseni(x: str, cwd: str, vault: Path | None) -> bool:

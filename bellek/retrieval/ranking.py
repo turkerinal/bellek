@@ -62,11 +62,14 @@ def _clip(text: str, n: int) -> str:
     text = " ".join(text.split())
     if len(text) <= n:
         return text
-    cut = text[: n - 12]
+    suffix = " […truncated]"
+    if n <= len(suffix):
+        return text[:max(0, n)]
+    cut = text[: n - len(suffix)]
     sp = max(cut.rfind(". "), cut.rfind("; "), cut.rfind(" "))
     if sp > n // 2:
         cut = cut[:sp]
-    return cut.rstrip() + " […truncated]"
+    return cut.rstrip() + suffix
 
 
 def best_block(body: str, text: str, qterms: list[str]) -> tuple[str, str, float]:

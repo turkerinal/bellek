@@ -475,7 +475,8 @@ def _segment_in(seg: list[str], cwd: Path, out: list, vault, depth: int, bodies:
     if name in ("awk", "gawk"):
         if "--inplace" in args or any(a == "inplace" for a in args) and "-i" in args:
             plain = _plain_args(args, consumes=("-i", "-f", "-v", "-F", "--include", "--file", "--assign"))
-            for a in (plain if "-f" in args else plain[1:]):
+            has_file = any(a in ("-f", "--file") or a.startswith("--file=") for a in args)
+            for a in (plain if has_file else plain[1:]):
                 _add(a, cwd, out, vault)
         return cwd
     if name == "patch":

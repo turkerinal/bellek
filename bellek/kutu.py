@@ -294,7 +294,17 @@ def yayinla(root: Path, kapaniyor: bool = False) -> bool:
         govde = {"amac": AMAC, "surum": SURUM, "cihaz": k["id"], "ad": k.get("ad") or k["id"], "sira": sira,
                  "kapaniyor": kapaniyor, "motor": __version__, "yetenek": d.get("yetenek") or {},
                  **{b: d[b] for b in _BOLUMLER}}
+    # Yalnız mevcut yayınlarda, kilidin dışında. Özet değişikliği kirli bayrağını kurmaz.
+    from . import kutu_oturum
+    try:
+        rows = kutu_oturum.topla(root)
+        govde.update(oturumlar=rows, oturum_t=int(time.time()))
+    except (OSError, ValueError, RecursionError) as e:  # bozuk bir oturum kutu işlerini durdurmasın
+        print(f"kutu: oturum özeti atlandı ({type(e).__name__})", file=sys.stderr)
     veri = json.dumps(govde, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    if len(veri) > KUTU_AZAMI and "oturumlar" in govde:
+        del govde["oturumlar"], govde["oturum_t"]
+        veri = json.dumps(govde, ensure_ascii=False, sort_keys=True).encode("utf-8")
     if len(veri) > KUTU_AZAMI:
         raise KutuError("kutu çok büyük")
     acik = acik_anahtar()
@@ -649,6 +659,9 @@ def ozet(root: Path) -> dict:
         esler.append({"cihaz": cid, "ad": es["ad"], "gorulme_sn": yas,
                       "acik": yas is not None and yas < KAPALI_SN and not e.get("kapaniyor")})
         kutusu = es_kutusu(root, cid)
+        from . import kutu_oturum
+        if not e.get("imzasiz_t") and e.get("sira") == kutusu.get("sira"):
+            esler[-1].update(kutu_oturum.oku(kutusu, simdi, esler[-1]["acik"], KAPALI_SN))
         esler[-1]["motor"] = str(kutusu.get("motor") or "")[:20]
         for i, s in (kutusu.get("bildirildi") or {}).items():
             soylenen.setdefault(i, set()).add(s)

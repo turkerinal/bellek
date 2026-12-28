@@ -209,10 +209,11 @@ class Uygula(unittest.TestCase):
                          ["git fetch", "etiketler", "etiket türü", "etiket işlemesi", "fark özeti", "git merge",
                           "update", "doctor"])
         self.assertEqual(res["etiket"], "v1.10.0")
-        self.assertEqual(calls[0], ["git", "-C", str(self.src), "remote"])
-        self.assertEqual(calls[1], ["git", "-C", str(self.src), "fetch", "--tags", "--quiet"])
+        from bellek import vcs
+        self.assertEqual(calls[0], ["git", *vcs.SAFE_CFG, "-C", str(self.src), "remote"])
+        self.assertEqual(calls[1], ["git", *vcs.SAFE_CFG, "-C", str(self.src), "fetch", "--tags", "--quiet"])
         self.assertEqual(res["uyarilar"], [])
-        self.assertIn(["git", "-C", str(self.src), "merge", "--ff-only", "a" * 40], calls)
+        self.assertIn(["git", *vcs.SAFE_CFG, "-C", str(self.src), "merge", "--ff-only", "a" * 40], calls)
         self.assertFalse(any("pull" in c for c in calls))
         upd = next(c for c in calls if c[-3:] == ["update", "--vault", str(self.root)])
         self.assertEqual(calls[-1][-3:], ["doctor", "--vault", str(self.root)])

@@ -157,7 +157,8 @@ def _satir_oku(s: socket.socket, azami: int) -> bytes:
         if not parca:
             break
         buf.extend(parca)
-        if len(buf) > azami:
+        satir, sep, _ = buf.partition(b"\n")
+        if len(satir) > azami or (not sep and len(buf) > azami):
             raise ValueError("satır çok uzun")
     return bytes(buf.partition(b"\n")[0])
 

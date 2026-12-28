@@ -1084,10 +1084,16 @@ def otomatik_yaz(root: Path, otomatik: bool, uzak: str = "origin") -> dict:
         raise SyncError("policy.json yok (`bellek init` ya da `bellek setup`)")
     old = pol.get(AYAR) if isinstance(pol.get(AYAR), dict) else {}
     pol[AYAR] = {"otomatik": bool(otomatik), "uzak": uzak or "origin"}
+    from . import bakim
     p = root / "policy.json"
-    tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps(pol, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="")
-    tmp.replace(p)
+    tmp = p.with_name(f".{p.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
+    fd = bakim.open_private(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(json.dumps(pol, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+        os.replace(tmp, p)
+    finally:
+        tmp.unlink(missing_ok=True)
     return {"onceki": old, "yeni": pol[AYAR]}
 
 

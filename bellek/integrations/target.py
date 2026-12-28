@@ -93,7 +93,7 @@ def etkin_hedef(root: Path, rem: str) -> dict:
     return {"urls": [mask_url(u) for u in urls], "url": urls[0] if len(urls) == 1 else None,
             "slug": slugs[0] if len(slugs) == 1 else None, "slugs": slugs,
             "yazili_slug": yz[0] if len(yz) == 1 else None, "yerel": bool(urls) and not ag and not yz,
-            "yonlendiren": yon}
+            "karisik": bool(ag) and len(ag) < len(urls), "yonlendiren": yon}
 
 
 def _hedef_ipucu() -> str:
@@ -113,6 +113,8 @@ def hedef_denetimi(root: Path, rem: str, now: str) -> dict:
         return {"ok": False, **e, "neden": f"'{rem}' uzağının gönderim adresi okunamadı"}
     if e["yerel"]:
         return {"ok": True, **e, "sabit": None}
+    if e.get("karisik"):
+        return {"ok": False, **e, "neden": "gönderim hem ağ hem yerel hedefe gidiyor; kasa tek bir private depoya gönderilir"}
     if not e["slugs"]:
         return {"ok": False, **e, "neden": f"gönderim, kasada yazılı depodan ({e['yazili_slug']}) başka bir yere "
                 "yönlendiriliyor (git `insteadOf` ayarı); gönderilmedi"}

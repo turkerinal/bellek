@@ -178,6 +178,24 @@ class Ortam(unittest.TestCase):
 
 
 class UctanUca(Ortam):
+    def test_imzali_oturum_ozeti(self):
+        from bellek import kutu_oturum as ko, session
+        for host in ko.ARACLAR:
+            st = dict(key=session.session_key(host), host=host, prompts=["dosya içeriği"])
+            ko.baslat(st, "Telegram test Cookie: sakli_deger")
+            session.save(self.b.kasa, st)
+        self.ac()
+        son = time.time() + 30
+        while time.time() < son:
+            es = self.a.durum()["esler"][0]
+            if es.get("oturumlar"):
+                break
+            time.sleep(.3)
+        self.assertEqual({r["arac"] for r in es["oturumlar"]}, set(ko.ARACLAR))
+        self.assertNotIn("sakli_deger", str(es))
+        self.assertNotIn("dosya içeriği", str(es))
+        self.assertEqual({r["durum"] for r in es["oturumlar"]}, {"çalışıyor"})
+
     def test_iki_cihaza_ayni_anda_is(self):
         self.ac()
         x = self.a.ver("yedek", f"KAPI {self.d}/dur\nYAZ b.txt = yedekten", "b-isi")

@@ -150,6 +150,7 @@ def validate(meta: dict, body: str) -> None:
         _req(isinstance(meta.get("reason_code"), str) and meta["reason_code"].strip(), "reason_code",
              "durum kararı reason_code ister (A6: gerekçesiz yargı yok)")
     else:
+        _req(meta.get("action") is None, "action", "action yalnız decision kaydında")
         _req("target" not in meta, "target", "target yalnız durum kararında")
     if meta.get("skill") is not None:
         _req(kind == "procedure", "skill", "skill yalnız procedure kaydında")

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.141.0 — 2026-12-28
+
+- Paired devices can see each other's directly started sessions (OpenCode, Claude Code, Codex, agy): device, fixed topic labels, state and age.
+  No free text leaves the device, and a stale session is never shown as running.
+- Security: `rm -rf link/../x` is judged by where the link really leads; UTF-16 files are scanned for secrets before a push; `gh repo create`
+  flags are parsed properly; a mixed network and local push target is refused; passwords containing `@` are masked in URLs.
+- Fixed: rejecting a request in Telegram also cancels the on-screen code; same-size log changes are noticed; a link leading out of the vault no
+  longer stops indexing; settings are written through private, unique temporary files.
+
 ## 0.140.5 — 2026-12-28
 
 - Fixed: an agent job sent to another device could run twice when that device's local job state was lost, damaged or restored from an old

@@ -221,7 +221,10 @@ def _doc_excerpt(body: str, limit: int) -> str:
         # boşluk sayılmayan kalan kontrol karakterlerini temizler. Özet her durumda TEK satırdır.
         txt = textnorm.one_line(" ".join(" ".join(ln for ln in lines if not ln.lstrip().startswith("# ")).split()))
     if len(txt) > limit:
-        txt = txt[: max(0, limit - 12)].rsplit(" ", 1)[0] + " […truncated]"
+        suffix = " […truncated]"
+        if limit <= len(suffix):
+            return txt[: max(0, limit)]
+        txt = txt[: limit - len(suffix)].rsplit(" ", 1)[0] + suffix
     return txt
 
 
@@ -233,7 +236,9 @@ def _clip(line: str, limit: int) -> str:
     bütün metni kaybettiriyordu."""
     if len(line) <= limit:
         return line
-    window = max(0, limit - len(CLIP_SUFFIX))
+    if limit <= len(CLIP_SUFFIX):
+        return line[: max(0, limit)]
+    window = limit - len(CLIP_SUFFIX)
     head = line[:window].rstrip()
     if " " in head:
         cut = head.rsplit(" ", 1)[0]
@@ -554,7 +559,7 @@ def _reply_language_record(root: Path, conn, rows: list):
     """Yanıt dilini belirten en yeni tercih/ders satırı ya da None. Etiket indeks tablosunda olmadığından
     yalnız `terms` ön süzgecinden geçen (etiket sözcüklerini taşıyan) birkaç kaydın ön bilgisi okunur."""
     keys = set(REPLY_LANGUAGE_KEYS)
-    cands = [r for r in rows if r["kind"] in ("preference", "lesson")]
+    cands = [r for r in rows if r["kind"] in ("preference", "lesson") and is_trusted(r)]
     for r in cands:
         if _norm_key(r["attribute"]) in keys:
             return r

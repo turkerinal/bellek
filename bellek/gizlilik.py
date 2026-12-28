@@ -438,8 +438,8 @@ def push_check(root: Path, remote: str | None = None, *, kisisel: bool = True) -
             okunan += 1
             paths = objects[oid]
             rel = _path_of(paths)
-            if not filescan.is_binary(raw):
-                text = raw.decode("utf-8", "replace")
+            text = raw.decode("utf-8", "replace") if not filescan.is_binary(raw) else filescan.utf16_text(raw)
+            if text is not None:
                 # Aynı içerik birden çok yolda olabilir: EN SIKI düzey uygulanır (elle yazılan/tehlikeli adlı yol varsa "tam").
                 level = "tam" if any(filescan.level_for(p) == "tam" for p in paths) else "kesin"
                 for name in secretscan.scan(text, level=level):
@@ -525,8 +525,8 @@ def _scan_rev_secrets(root: Path, rev_args: list[str]) -> list[dict]:
             continue
         paths = objects[oid]
         rel = _path_of(paths)
-        if not filescan.is_binary(raw):
-            text = raw.decode("utf-8", "replace")
+        text = raw.decode("utf-8", "replace") if not filescan.is_binary(raw) else filescan.utf16_text(raw)
+        if text is not None:
             level = "tam" if any(filescan.level_for(p) == "tam" for p in paths) else "kesin"
             for name in secretscan.scan(text, level=level):
                 key = (rel, name, _secret_line(text, name))

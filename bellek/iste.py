@@ -214,6 +214,7 @@ def telegram_bekle(vault: Path, a: str) -> int:
                 ekrankod.telegram_onayla(vault, a)
                 return 0
             if k is False:
+                ekrankod.iptal(vault, a)
                 return 1
         return 1
     finally:

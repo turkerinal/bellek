@@ -435,9 +435,9 @@ def uygula(root: Path, run=None, oto: bool = False) -> dict:
     if src is None or not (src / ".git").exists():
         return {"tamam": False, "adimlar": [{"adim": "kaynak", "kod": 1,
                                              "cikti": f"kaynak git klonu bulunamadı: {src or '-'} (.bellek/motor/SOURCE)"}]}
-    from .vcs import clean_environ
+    from .vcs import SAFE_CFG, clean_environ
     env = {**clean_environ(), "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"}
-    g = ["git", "-C", str(src)]
+    g = ["git", *SAFE_CFG, "-C", str(src)]
     launcher = [sys.executable, str(root / ".bellek" / "motor" / "bin" / "bellek")]
     uyarilar: list[str] = []
 

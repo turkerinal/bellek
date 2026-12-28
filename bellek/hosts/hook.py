@@ -354,11 +354,15 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
             if st.get("agy_note"):  # Stop'ta engellemeden verilen bilgi bir sonraki turda gelir (agy'de Stop çıktısı bağlam taşımaz)
                 lead = (lead + "\n" if lead else "") + st.pop("agy_note")
         if OPT_OUT in prompt:
+            st.pop("kutu_tur", None)
             st["opt_out"] = True
             st.pop("work_step", None)
             st.pop("work_pending", None)
             session.save(root, st)
             return _emit(host, event, lead)
+        from .. import kutu_oturum
+        if raw_sid != "anon" and not prompt.startswith(BOT_ONEKLERI):
+            kutu_oturum.baslat(st, prompt)
         session.add_prompt(st, prompt)
         if host == "opencode":
             st.pop("work_stopped", None)
@@ -397,7 +401,8 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
                 session.add_edit(st, target)
         ctx, dev_changed = _dev_post_tool(host, root, st, tool, ti, targets, payload.get("cwd"), scope,
                                          plugin_dev=bool(payload.get("plugin_dev")))
-        if targets or dev_changed:
+        from .. import kutu_oturum
+        if kutu_oturum.etkinlik(st) or targets or dev_changed:
             session.save(root, st)
         if ctx and host == "agy":
             # agy'de PostToolUse çıktısının bağlam taşıdığı doğrulanmadı: protokol sonraki turun başında gelir.
@@ -405,6 +410,11 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
             session.save(root, st)
             ctx = ""
         return _emit(host, event, ctx)
+
+    if event in ("Stop", "SessionEnd", "SessionIdle") and not payload.get("handoff"):
+        from .. import kutu_oturum
+        if kutu_oturum.etkinlik(st, True, payload.get("last_assistant_message")):
+            session.save(root, st)
 
     if event == "Stop":
         if payload.get("stop_hook_active"):

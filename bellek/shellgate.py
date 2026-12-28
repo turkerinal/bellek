@@ -617,6 +617,15 @@ def _suslu_ac(word: str) -> list[str]:
     return out + [re.sub(r"(?<!\$)\{[^{}]*\}", "*", w) for w in sira]  # sığmayan açılım desene iner
 
 
+def _bagli_ust(word: str, cwd: str | None) -> str:
+    """`bağ/../x`: çekirdek önce sembolik bağı izler. Yazılı sadeleştirme başka yere çıkıyorsa gerçek yolu döndürür."""
+    ham = os.path.join(cwd or "", re.sub(r"^~(?=/|$)", lambda _m: _home(), word))
+    if ".." not in ham.split("/") or not os.path.isabs(ham) or os.path.realpath(ham) == os.path.realpath(os.path.normpath(ham)):
+        return word
+    ust, ad = os.path.split(ham.rstrip("/"))
+    return os.path.realpath(ham) if ad == ".." else os.path.join(os.path.realpath(ust), ad)
+
+
 def _fx_cikis_hedefi(word: str, cwd: str | None, vault, out: list, neden: str, turemis: bool = False) -> None:
     """Özyinelemeli silme hedefi. `turemis`: yol `find` döngüsünden ya da yorumlayıcı kodundan geldi; yazma kapısı onu
     görmez, vault içindeyse burada yakalanır."""
@@ -656,6 +665,8 @@ def _fx_cikis_hedefi(word: str, cwd: str | None, vault, out: list, neden: str, t
         if onek:
             out.append(("yikici_silme", "cozulemeyen_hedef", gate_label(word.replace(_FX_IKAME, "$(…)"))))
         return
+    gercek = _bagli_ust(word, cwd)
+    word, turemis = gercek, turemis or gercek != word  # bağ üstünden vault'a çıkan yolu yazma kapısı görmez
     got = _sir_parts(word, cwd)
     if got is None:
         out.append(("yikici_silme", "cozulemeyen_hedef", gate_label(word)))

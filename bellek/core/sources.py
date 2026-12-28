@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -44,6 +45,8 @@ def source_elsewhere(ref: str) -> bool:
     m = _LINE_SUFFIX.match(raw)
     if m and not Path(raw).exists():
         raw = m.group(1)
+    if os.name != "nt" and re.match(r"^[A-Za-z]:[\\/]|^\\\\", raw):
+        return True
     p = Path(raw).expanduser()
     if not p.is_absolute():
         return False

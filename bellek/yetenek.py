@@ -4,7 +4,6 @@ ve nedeniyle gösterir (`bellek cihaz fark`). Özet yalnız ad ve var/yok bilgis
 from __future__ import annotations
 
 import os
-import platform
 import shutil
 import subprocess
 from pathlib import Path

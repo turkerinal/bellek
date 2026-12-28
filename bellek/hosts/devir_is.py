@@ -267,6 +267,8 @@ def durdur(is_id: str, bekle: float = 5.0) -> dict:
         os.killpg(pid, signal.SIGTERM)
     except ProcessLookupError:
         return rec
+    except PermissionError as e:
+        raise IsHatasi(f"süreç durdurulamadı: {e}") from None
     son = time.monotonic() + bekle
     while time.monotonic() < son:
         try:

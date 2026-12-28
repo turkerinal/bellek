@@ -392,10 +392,16 @@ def _ayar_yaz(root: Path, **degis) -> dict:
     new = {**old, **degis}
     new = {k: v for k, v in new.items() if v is not None and v != {}}
     pol[AYAR] = new
+    from . import bakim
     p = root / "policy.json"
-    tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps(pol, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="")
-    tmp.replace(p)
+    tmp = p.with_name(f".{p.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
+    fd = bakim.open_private(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(json.dumps(pol, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+        os.replace(tmp, p)
+    finally:
+        tmp.unlink(missing_ok=True)
     return {"onceki": old, "yeni": new}
 
 
