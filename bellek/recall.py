@@ -342,8 +342,8 @@ def _lexical(conn, query: str, *, scope: str, now: str, agent, isolate, kinds, a
                 ex["units"] = sorted(measures)
             if subject_hit:
                 ex["subject_mult"] = C.get("subject_mult")
-            if syn_hit:
-                ex["yakin_anlam"] = {t: list(a) for t, a in syn_hit.items()}
+            for t, a in syn_hit.items():
+                ex.setdefault("cekim" if a in expansion.cekim.get(t, ()) else "yakin_anlam", {})[t] = list(a)
         if mode == "strict" and r["kind"] in ("fact", "decision") and r["body"].strip() == r["text"].strip():
             evidence_by_id[r["id"]] = set(shared)
         passed.append(Hit(r["id"], r["kind"], r["scope"], r["text"], score,

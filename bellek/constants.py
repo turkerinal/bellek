@@ -65,6 +65,10 @@ CONSTANTS: dict[str, dict] = {
     # S-137: yakın anlam alternatifiyle eşleşen terim r_idf'inin bu katıyla sayılır (asıl sözcük önde kalır).
     # Kapıyı değiştirmez; 0,9'un altında olduğu için alternatif tek başına açık sorgu kapısını (explicit_term_r_idf) açmaz.
     "yakin_anlam_agirlik": {"value": 0.8, "class": "BASLANGIC", "ref": "test:test_recall_yakin_anlam"},
+    # S-206: başka çekim (ortak baş) alternatifi; ağırlığı `yakin_anlam_agirlik`tır, sayılan terim sayısı değişmez.
+    "cekim_onek_min": {"value": 5, "class": "BASLANGIC", "ref": "test:test_recall_cekim"},
+    "cekim_onek_orani": {"value": 0.6, "class": "BASLANGIC", "ref": "test:test_recall_cekim"},
+    "cekim_terim_ust": {"value": 32, "class": "BASLANGIC", "ref": "test:test_recall_cekim"},
     "missing_score_mult": {"value": 0.4, "class": "BASLANGIC", "ref": "fixture:stale"},
     "stale_score_mult": {"value": 0.7, "class": "BASLANGIC", "ref": "fixture:stale"},
     # --- blok (passage) ---

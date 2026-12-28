@@ -4,7 +4,7 @@
 
 - **Her dil, her yazı:** kayıtlar kullanıcının dilinde yazılır ve aranır (İngilizce, Almanca, Rusça, Arapça, Hintçe,
   Bengalce, Tamilce, Tayca, Khmerce, Birmanca, Çince, Japonca, Korece ve Vietnamcada uçtan uca denendi). Hafif ek budama
-  yalnız Türkçe içindir; boşluksuz yazılar karakter ikililerine bölünür. CLI'nin kendi iletileri şimdilik Türkçe.
+  yalnız Türkçe içindir, öteki dillerde sözcüğün başka çekimi uzun ortak başından tanınır; boşluksuz yazılar karakter ikililerine bölünür. CLI'nin kendi iletileri şimdilik Türkçe.
 - **Sözcüksel ve vektör arama:** salt sözcüksel arama (`--no-vektor` ya da çevrimdışı) eşanlamlı ve çapraz dil
   sorgularda zayıftır (holdout `paraphrase` 0,44). Yerel CPU vektör araması bu açığı büyük ölçüde kapatır, ancak boş
   dönmesi gereken sorgularda daha sık sonuç döndürür (kör v3: 10 vakadan 4'ü).

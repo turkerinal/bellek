@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from .. import constants as C
 from .. import textnorm, yakinanlam
 
 
@@ -141,6 +142,7 @@ class Expansion:
     phrase: tuple[tuple[str, ...], ...]
     units: set[str]
     unit_alts: dict[str, frozenset[str]]
+    cekim: dict[str, list[tuple[str, ...]]]  # yalnız --explain ayrımı için; eşleşme `alternatives`ten yapılır
 
     def matches(self, vocab: set[str], numeric: set[str], weights: dict[str, float]) -> dict[str, tuple[str, ...]]:
         """Her terim için en güçlü alternatifi seç. Birim karşılıkları sayı yanında olmalı."""
@@ -166,6 +168,38 @@ class Expansion:
         return found
 
 
+def _ortak_onek(a: str, b: str) -> int:
+    n = 0
+    for x, y in zip(a, b):
+        if x != y:
+            break
+        n += 1
+    return n
+
+
+def cekim_alternatifleri(conn, terms: list[str]) -> dict[str, list[tuple[str, ...]]]:
+    """Aynı sözcüğün kayıtlardaki başka çekimleri, dil tablosu olmadan: uzun ortak baş (S-206).
+
+    Ek budayıcı Türkçedir; "replication"/"replicated", "Rechnung"/"Rechnungen", "договор"/"договоры" ayrı terim
+    kalıyordu. Ortak baş en az `cekim_onek_min` harf ve uzun sözcüğün en az `cekim_onek_orani` kadarı olmalı. Rakam
+    taşıyan terim (sürüm, kimlik) çekim almaz. Uzun mesajda terim zaten çoktur; orada çalışmaz."""
+    en_az, oran = C.get("cekim_onek_min"), C.get("cekim_onek_orani")
+    if len(terms) > C.get("cekim_terim_ust"):
+        return {}
+    out = {}
+    for t in terms:
+        if len(t) < en_az or not t.isalpha():
+            continue
+        bas = t[:en_az]
+        found = []
+        for (v,) in conn.execute("SELECT DISTINCT term FROM terms WHERE term >= ? AND term < ?", (bas, bas + "\uffff")):
+            if v not in terms and v.isalpha() and _ortak_onek(t, v) >= oran * max(len(t), len(v)):
+                found.append((v,))
+        if found:
+            out[t] = found
+    return out
+
+
 def expand_query(conn, query: str, terms: list[str]) -> Expansion:
     """Önek tahmini bir sözlük ifadesini veya açıkça istenen birimi değiştirmesin."""
     units = requested_units(query)
@@ -175,8 +209,11 @@ def expand_query(conn, query: str, terms: list[str]) -> Expansion:
         expanded = _expand_unknown(conn, terms)
         terms = list(dict.fromkeys(t if t in unit_alts else alt for t, alt in zip(terms, expanded, strict=True)))
     alts = {terms[0]: list(phrase)} if phrase else yakinanlam.alternatifler(terms)
+    cekim = {} if phrase else cekim_alternatifleri(conn, terms)
+    for term, forms in cekim.items():
+        alts.setdefault(term, []).extend(forms)
     for term, forms in unit_alts.items():
         alts.setdefault(term, []).extend((f,) for f in sorted(forms))
         units.update(forms)
     extra = (x for members in alts.values() for member in members for x in member)
-    return Expansion(terms, list(dict.fromkeys([*terms, *extra])), alts, phrase, units, unit_alts)
+    return Expansion(terms, list(dict.fromkeys([*terms, *extra])), alts, phrase, units, unit_alts, cekim)

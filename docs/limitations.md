@@ -4,7 +4,8 @@
 
 - **Any language, any script:** records are written and searched in whatever language the user uses (tested end to end
   in English, German, Russian, Arabic, Hindi, Bengali, Tamil, Thai, Khmer, Burmese, Chinese, Japanese, Korean, and
-  Vietnamese). Light suffix stemming exists only for Turkish; scripts without spaces use character pairs. CLI status
+  Vietnamese). Light suffix stemming exists only for Turkish; elsewhere another
+  form of a word is matched by a long shared beginning; scripts without spaces use character pairs. CLI status
   messages themselves are Turkish for now.
 - **Lexical vs. vector search:** pure lexical search (`--no-vektor` or offline) is weak on synonyms and cross-language
   queries (holdout `paraphrase` 0.44). Local CPU vector search largely closes this gap, but returns results more often
