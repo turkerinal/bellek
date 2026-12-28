@@ -44,7 +44,6 @@ _ANAHTAR_ADI = frozenset({"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_ecds
 _ACIK_SERTIFIKA = frozenset({"cert", "certs", "certificate", "chain", "fullchain", "bundle", "ca", "cacert", "public",
                              "pub", "root", "crt"})
 _GREP_SESSIZ = frozenset("qlLc")
-_SIR_NEDEN = {"okuma": 1, "kopyalama": 2, "sizdirma": 3}
 
 
 def _home() -> str:
@@ -332,6 +331,9 @@ def _sir_values(args: list[str], name: str) -> tuple[list[str], list[str]]:
             upload.append(a.split("=", 1)[1])
         elif name == "curl" and a.startswith("-T") and len(a) > 2:
             upload.append(a[2:])
+        elif name == "curl" and a.startswith("-") and not a.startswith("--") and len(a) > 2 and a[:2] not in atla and (
+                a[2:].startswith(("@", "<")) or "=@" in a[2:] or "=<" in a[2:]):
+            plain.append(a[2:])
         elif not a.startswith("-") or a == "-":
             plain.append(a)
         elif "=" in a and key not in atla:

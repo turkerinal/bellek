@@ -62,12 +62,14 @@ def cmd_task(args) -> int:
         if state not in schema.TASK_STATES:
             print(f"bellek: --state {'|'.join(schema.TASK_STATES)}", file=sys.stderr)
             return 2
-        extra = {k: meta[k] for k in ("due", "owner", "contract") if meta.get(k)}
+        extra = {k: meta[k] for k in ("due", "owner", "contract", "visibility", "evidence") if meta.get(k)}
         # P4: cihaza bırakılan iş durum değişince de o cihazda kalır; `--cihaz` hedefi değiştirir.
         old_tags = [t for t in (meta.get("tags") or []) if isinstance(t, str)]
+        other_tags = [t for t in old_tags if not t.startswith(kisisel.CIHAZ_ONEK)]
         cihaz_tags = [cihaz_tag] if cihaz_tag else [t for t in old_tags if t.startswith(kisisel.CIHAZ_ONEK)]
-        if cihaz_tags:
-            extra["tags"] = cihaz_tags
+        merged_tags = other_tags + cihaz_tags
+        if merged_tags:
+            extra["tags"] = merged_tags
         if args.owner:
             extra["owner"] = args.owner
         if args.due:
@@ -76,6 +78,7 @@ def cmd_task(args) -> int:
         if args.evidence:
             extra["evidence"] = args.evidence
         dr = vault.Draft(kind="task", text=meta["text"], scope=meta["scope"], body=body,
+                         entity=meta.get("entity"), attribute=meta.get("attribute"),
                          source={"type": "tool", "ref": f"bellek-cli:task-{state}:{args.id}"},
                          supersedes=[args.id], agent=meta.get("agent"), extra=extra)
         return _do_write(root, [dr], args)

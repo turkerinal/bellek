@@ -301,10 +301,10 @@ def sync_service_text(vault: Path) -> str:
     from .gece import _systemd_unit_arg
     vault = Path(vault).resolve()
     m, *rest = sync_args(vault)
-    cmd = " ".join(_systemd_unit_arg(a) for a in [sys.executable, m, *rest])
+    cmd = " ".join([_systemd_unit_arg(sys.executable), *(_systemd_unit_arg(a.replace("$", "$$")) for a in [m, *rest])])
     return ("[Unit]\nDescription=bellek yonetici senkronu (cihaz dallarini birlestirir)\n\n"
             "[Service]\nType=oneshot\nTimeoutStartSec=1800\n"
-            f"WorkingDirectory={_systemd_unit_arg(str(vault))}\nExecStart={cmd}\n")
+            f"WorkingDirectory={str(vault).replace('%', '%%')}\nExecStart={cmd}\n")
 
 
 def sync_timer_text(dk: int = SYNC_ARALIK_DK) -> str:

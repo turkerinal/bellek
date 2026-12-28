@@ -548,11 +548,11 @@ def ders_denetle(root: Path, *, repo_root: Path | None = None,
             continue
 
         if mentry and mentry["durum"] == "kanitli":
-            notlar = [x for x in mentry["kanit"]
-                      if _is_vault_note(_resolve_existing_file(x, roots, allow_absolute=True), root)]
-            if notlar:
-                bozuk_esleme.append({"id": nid, "neden": "hafıza notu kanıt sayılmaz", "eksik": notlar})
-                kalan = [x for x in mentry["kanit"] if x not in notlar]
+            not_kanit = [x for x in mentry["kanit"]
+                         if _is_vault_note(_resolve_existing_file(x, roots, allow_absolute=True), root)]
+            if not_kanit:
+                bozuk_esleme.append({"id": nid, "neden": "hafıza notu kanıt sayılmaz", "eksik": not_kanit})
+                kalan = [x for x in mentry["kanit"] if x not in not_kanit]
                 mentry = {"durum": "kanitli", "kanit": kalan} if kalan else None
         if mentry and mentry["durum"] == "kanitli":
             found_map: list[str] = []

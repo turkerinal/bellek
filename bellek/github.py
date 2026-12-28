@@ -15,6 +15,7 @@ Bu modül YAPMAZ: push etmez, uzak adres yazmaz (`senkron.set_remote`), onay ist
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
@@ -106,7 +107,7 @@ def _rest(method: str, path: str, body: dict | None = None) -> dict:
             raw = r.read()
     except urllib.error.HTTPError as e:
         raise _Http(e.code, _scrub(getattr(e, "reason", ""))) from None
-    except (urllib.error.URLError, OSError, ValueError) as e:
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
         raise GithubError(f"ağ hatası: {type(e).__name__}") from None
     try:
         out = json.loads(raw.decode("utf-8"))

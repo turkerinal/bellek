@@ -22,7 +22,7 @@ class UnsafeCmdArgs(ValueError):
     """Argüman `.cmd`/`.bat` sarmalayıcısına güvenle geçirilemez."""
 
 
-_SAFE_TOKEN = re.compile(r"^[A-Za-z0-9_.:/\\=@+,-]*$")
+_SAFE_TOKEN = re.compile(r"^[A-Za-z0-9_.:/\\=@+,-]*\Z")
 # Sarmalayıcının hedefi: %dp0% / %~dp0 ile başlayan tırnaklı .js/.mjs/.cjs/.exe yolu; ardından %* gelir.
 _TARGET = re.compile(r'"%~?dp0%?\\?([^"%]+?\.(?:js|mjs|cjs|exe))"(?=[^\r\n]*%\*)', re.I)
 

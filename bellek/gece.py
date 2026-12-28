@@ -199,7 +199,7 @@ def service_text(vault: Path, env_file: Path, *, hata_bildir: bool = False, baki
         "Type=oneshot\n"
         f"TimeoutStartSec={timeout_start_sec()}\n"
         f"EnvironmentFile={_systemd_unit_arg(str(env_file))}\n"
-        f"ExecStart={_systemd_unit_arg(str(launcher))} night --llm{flag} --vault {_systemd_unit_arg(str(vault))}\n"
+        f"ExecStart={_systemd_unit_arg(str(launcher))} night --llm{flag} --vault {_systemd_unit_arg(str(vault).replace('$', '$$'))}\n"
     )
 
 

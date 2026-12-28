@@ -28,14 +28,15 @@ _PARCA = re.compile(r"[A-Z]?[a-z0-9]+|[A-Z]+(?![a-z])")
 
 
 def _parcalar(ad: str) -> list[str]:
-    return [x.lower() for x in _PARCA.findall(ad)]
+    return [x.lower().rstrip("0123456789") for x in _PARCA.findall(ad)]
 
 
 def mcp_gonderir(tool: str) -> bool:
     """`mcp__<sunucu>__<araç>` biçimli araç adının araç kısmı gönderim fiili taşıyor mu?"""
     if not tool.startswith("mcp__") or tool.count("__") < 2:
         return False
-    return any(p in FIILLER for p in _parcalar(tool.rsplit("__", 1)[-1]))
+    arac = tool.split("__", 2)[2]
+    return any(p in FIILLER for p in _parcalar(arac))
 
 
 def opencode_kurallari() -> list[dict]:

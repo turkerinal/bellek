@@ -14,6 +14,7 @@ Değişmeyenler: `yasak` işler, root (yalnız sudoers kataloğu), kullanıcı t
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -60,10 +61,16 @@ def yaz(vault: Path, deger: str | None) -> dict:
         pol.pop(AYAR, None)
     else:
         pol[AYAR] = deger
+    from . import bakim
     p = vault / "policy.json"
-    tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps(pol, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="")
-    tmp.replace(p)
+    tmp = p.with_name(f".{p.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
+    fd = bakim.open_private(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(json.dumps(pol, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+        os.replace(tmp, p)
+    finally:
+        tmp.unlink(missing_ok=True)
     return {"onceki": onceki, "yeni": deger}
 
 

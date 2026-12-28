@@ -71,11 +71,13 @@ def cmd_vektor(args) -> int:
         elif st is None:
             txt = "vektör araması açık; sunucu çalışmıyor (ilk aramada ya da oturum başında kendiliğinden açılır)"
         else:
-            m = st.get("mem_mb", {})
+            m = st.get("mem_mb") if isinstance(st.get("mem_mb"), dict) else {}
             want, got = vektor.device_of(cfg), st.get("device", "cpu")
             dev = got.upper() if got == want else f"{got.upper()} (ayarda {want.upper()}; GPU açılamadı, günlük: {vektor.log_path(root)})"
+            idle = st.get("idle_s")
+            idle_txt = f", boşta {idle / 60:.0f} dk sonra kapanır" if isinstance(idle, (int, float)) else ""
             txt = (f"vektör araması açık; sunucu pid {st.get('pid')}, cihaz {dev}, {st.get('count')} kayıt, "
-                   f"RAM {m.get('VmRSS')} MB (tepe {m.get('VmHWM')} MB), boşta {st.get('idle_s') / 60:.0f} dk sonra kapanır")
+                   f"RAM {m.get('VmRSS')} MB (tepe {m.get('VmHWM')} MB){idle_txt}")
         ctx._out(args, d, txt)
         return 0
     if args.op == "kaldir":

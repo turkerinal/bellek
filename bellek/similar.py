@@ -37,7 +37,7 @@ def active_rows(conn: sqlite3.Connection, *, gece_disi: bool = False,
     kasayı Python'a taşımamak için)."""
     state = index.validity(conn)
     sql = ("SELECT id, kind, scope, agent, entity, attribute, text, created, content_hash, visibility, tags FROM notes_meta "
-           "WHERE action IS NULL AND kind NOT IN ('episode','task')")
+           "WHERE action IS NULL AND kind NOT IN ('episode','task','doc')")
     args: tuple = ()
     if grup is not None:
         sql += " AND scope = ? AND kind = ? AND COALESCE(agent, '') = ?"

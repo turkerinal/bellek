@@ -396,7 +396,7 @@ def _dosya_denetimi(argv: list[str], cwd: str, vault: Path | None) -> None:
         if argv[k - 1] in metin or a.startswith("--") and a.split("=", 1)[0] in metin:
             continue
         for parca in (a, a.split("=", 1)[1] if a.startswith("-") and "=" in a else None,
-                      a.split("=", 1)[1].lstrip("@") if "=@" in a else None, a.lstrip("@") if a.startswith("@") else None,
+                      a.split("=@", 1)[1] if "=@" in a else None, a.lstrip("@") if a.startswith("@") else None,
                       a.split("#", 1)[0] if "#" in a else None,
                       a[2:] if a.startswith(("-F", "-f")) and not a.startswith("--") and len(a) > 2 else None):
             if parca:

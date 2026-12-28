@@ -85,7 +85,11 @@ def cmd_otonom(args) -> int:
         if simdiki is None:
             print("bellek otonom: zaten kapalı")
             return 0
-        res = otonom.kaydet(root, now, None, "kullanıcı kapattı")
+        try:
+            res = otonom.kaydet(root, now, None, "kullanıcı kapattı")
+        except otonom.OtonomError as e:
+            print(f"bellek otonom: {e}", file=sys.stderr)
+            return 1
         ctx._out(args, res, "otonom mod KAPATILDI: onay gereken işler yine sorulur")
         return 0
     hedef = otonom.DUGME
@@ -172,7 +176,8 @@ def cmd_uzak_onay(args) -> int:
         token = getpass.getpass("Telegram bot token'ı (yönlendiricinin token dosyası bulunamadı; 123456789:AA…): ").strip()
     print(f"Ayar root'a ait {uzakonay.AYAR_YOLU} dosyasına yazılır: sudo kendi şifreni sorar.")
     try:
-        res = uzakonay.kur(sohbetler, token, omur_sn=args.omur or uzakonay.OMUR_VARSAYILAN)
+        omur = uzakonay.OMUR_VARSAYILAN if args.omur is None else args.omur
+        res = uzakonay.kur(sohbetler, token, omur_sn=omur)
     except uzakonay.UzakOnayError as e:
         print(f"bellek uzak-onay: {e}", file=sys.stderr)
         return 1
@@ -197,7 +202,8 @@ def _uydu_kur(args) -> int:
     if os.path.lexists(uzakonay.AYAR_YOLU):
         print("UYARI: var olan uzak onay ayarının yerine geçer.")
     try:
-        res = uyduonay.kur(acik, k["id"], k.get("ad") or k["id"], omur_sn=args.omur or uzakonay.OMUR_VARSAYILAN)
+        omur = uzakonay.OMUR_VARSAYILAN if args.omur is None else args.omur
+        res = uyduonay.kur(acik, k["id"], k.get("ad") or k["id"], omur_sn=omur)
     except uzakonay.UzakOnayError as e:
         print(f"bellek uzak-onay: {e}", file=sys.stderr)
         return 1
@@ -233,8 +239,10 @@ def _uydu(args) -> int:
         if args.op == "uydu-ekle":
             if kay is None:
                 raise uzakonay.UzakOnayError(f"kasada böyle bir cihaz yok: {args.cihaz}")
+            kimlik_ham = (args.kimlik or "").strip()
+            kimlik_yol = os.path.abspath(os.path.expanduser(kimlik_ham)) if kimlik_ham else ""
             u = uyduonay.uydu_dogrula({"cihaz": kay["id"], "ad": kay.get("ad") or kay["id"], "ssh": args.ssh,
-                                       "kimlik": os.path.abspath(os.path.expanduser(args.kimlik or "")),
+                                       "kimlik": kimlik_yol,
                                        "bellek": args.bellek_yolu or (
                                            str(root / "bellek") if args.ssh == uyduonay.KASA else None)})
             yol = ("Bağlantı: kasa kutusu (kasanın özel uzak deposu)" if u["ssh"] == uyduonay.KASA else

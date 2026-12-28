@@ -70,7 +70,7 @@ def cmd_is(args) -> int:
         except SystemExit:
             return 2
         for k_, v_ in vars(ns).items():
-            if v_ not in (None, False, []):
+            if v_ is not None and v_ is not False and v_ != []:
                 setattr(args, k_, v_)
     root = ctx.find_vault(args.vault)
     now = ctx.utcnow()

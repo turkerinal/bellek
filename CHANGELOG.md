@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.140.4 — 2026-12-28
+
+- Security: `bellek iste … && <command>`, or a command hidden behind quotes or a `#` comment, could pass the permission gate unseen.
+- Security: `gh api` calls that send a file with a read request now need a PIN; `curl -d@file` and `--field=x=@file` are checked for secrets;
+  MCP tools such as `send__email` and `send2` are recognised as sending. PGP private key blocks are masked.
+- Fixed: `bellek task done` and `task set` dropped the private mark, tags, evidence and entity of a task.
+- Fixed: the sync timer failed when the vault path contained a space.
+- Fixed: `bellek is` ignored `--cikis 0`; the nightly review could archive documents with similar titles; a damaged backup manifest, a dropped
+  GitHub connection, a pre-release version tag or an ambiguous id caused a crash.
+
 ## 0.140.3 — 2026-12-28
 
 - **An unfinished `bellek cihaz kur` can be undone** with `--geri-al`: job permissions, GitHub deploy keys, downloaded folders, programs,

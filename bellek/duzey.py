@@ -120,19 +120,21 @@ def _gh_api_duzeyi(kalan: list[str]) -> tuple[str, str]:
     y, (ops, konum) = api_yontemi(kalan), api_coz(kalan)
     alanlar = [v for ad, v in ops if ad in ("--field", "--raw-field")]
     girdi = any(ad == "--input" for ad, _ in ops)
+    dosya_alani = any(ad == "--field" and v.partition("=")[2].startswith("@") for ad, v in ops)  # `-f` düz metindir
     ad = f"gh api {y}: GitHub'a doğrudan yazan çağrı"
     if any(re.fullmatch(r"(?:https?://[^/]+)?/?graphql/?(?:\?.*)?", k, re.I) for k in konum):
         # GraphQL hep POST'tur: yalnız metni TAMAMEN görünen ve değişiklik içermeyen sorgu okumadır (`$ad` sorgunun kendi
         # değişkeni de olabilir: metin `query`/`{` ile başlıyorsa öyle sayılır).
         sorgu = [v.split("=", 1)[1].strip() for v in alanlar if v.startswith("query=")]
         sorgu = [m[2].strip() if (m := _HEREDOC_METNI.fullmatch(v)) else v for v in sorgu]
-        gizli = any(v.startswith("@") or "$(" in v or "`" in v or not re.match(r"query\b|\{|fragment\b", v) for v in sorgu)
+        gizli = (any(v.startswith("@") or "$(" in v or "`" in v or not re.match(r"query\b|\{|fragment\b", v) for v in sorgu)
+                 or dosya_alani)
         if girdi or gizli or any(re.search(r"\bmutation\b", v) for v in alanlar):
             return PIN, ad
         return (ONAYSIZ if sorgu else DUGME), ad
-    if y not in _GH_API_YAZ and y in ("GET", "HEAD"):
+    if y not in _GH_API_YAZ and y in ("GET", "HEAD") and not girdi and not dosya_alani:
         return ONAYSIZ, ad
-    return (PIN if y == "DELETE" or girdi or _API_PIN.search(" ".join([*konum, *alanlar])) else DUGME), ad
+    return (PIN if y == "DELETE" or girdi or dosya_alani or _API_PIN.search(" ".join([*konum, *alanlar])) else DUGME), ad
 
 
 def gh_duzeyi(words: list[str]) -> tuple[str, str]:
@@ -141,7 +143,7 @@ def gh_duzeyi(words: list[str]) -> tuple[str, str]:
     ad = f"gh {alt} {islem}".strip()
     if alt == "api":
         return _gh_api_duzeyi(kalan)
-    if len(words) > 1 and words[-1] == "--help" and not (len(words) > 2 and words[-2].startswith("-")):
+    if len(words) > 1 and words[-1] == "--help" and "--" not in words[:-1] and not (len(words) > 2 and words[-2].startswith("-")):
         return ONAYSIZ, ad
     if alt == "repo" and islem in ("deploy-key", "autolink"):
         alt_is = next((a for a in kalan if not a.startswith("-")), "")
@@ -596,8 +598,8 @@ def degerlendir(script: str, cwd: str, vault: Path | None, hedefler: list[str] |
             sub = m.group(2)
             if sub in _VAULT_GIT_YASAK:
                 k.yasak = "vault deposu buradan gönderilmez; `bellek sync` yolundan gider"
-            d = en_yuksek(*(y for a, y in (_vault_git_duzeyi(w, Path(vault), _d or cwd) for w, _d in git_cagri) if a == sub)) \
-                if any(sub in w for w, _d in git_cagri) else PIN
+            eslesen = [y for a, y in (_vault_git_duzeyi(w, Path(vault), _d or cwd) for w, _d in git_cagri) if a == sub]
+            d = en_yuksek(*eslesen) if eslesen else PIN
             k.ekle(d, f"vault deposunda `git {sub}`" + (" (geçmişe ya da izin/kanca dosyasına dokunabilir)" if d == PIN else ""))
             continue
         try:
@@ -631,6 +633,45 @@ def degerlendir(script: str, cwd: str, vault: Path | None, hedefler: list[str] |
     return k
 
 
+def _iste_kabuk_guvenli(s: str) -> bool:
+    """Tek tırnak dışında `$`/`` ` ``, tüm tırnaklar dışında `;|<>()\\n` ya da tek `&` var mı?"""
+    tirnak = ""
+    i, n = 0, len(s)
+    while i < n:
+        ch = s[i]
+        if tirnak == "'":
+            if ch == "'":
+                tirnak = ""
+            i += 1
+            continue
+        if tirnak == '"':
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == '"':
+                tirnak = ""
+            elif ch in "$`":
+                return False
+            i += 1
+            continue
+        if ch == "\\" and i + 1 < n:
+            i += 2
+            continue
+        if ch in ("'", '"'):
+            tirnak = ch
+            i += 1
+            continue
+        if ch in "$`;|<>()\n" or ch == "#" and (i == 0 or s[i - 1].isspace()):  # `#`: yorumdaki tırnak kabukta açılmaz
+            return False
+        if ch == "&":
+            if i + 1 < n and s[i + 1] == "&" and (i + 2 == n or s[i + 2] != "&"):
+                i += 2
+                continue
+            return False
+        i += 1
+    return tirnak == ""
+
+
 def iste_cagrisi(script: str | None, cwd: str, vault: Path) -> bool:
     """Betik TEK bir `bellek iste …` çağrısı mı (önünde yalnız `cd <dizin> &&` olabilir)? Öyleyse
     içindeki komut kapıda ayrıca reddedilmez: motor onu kendisi sınıflandırır ve onayı kendisi sorar. Kabukta önceden
@@ -638,19 +679,20 @@ def iste_cagrisi(script: str | None, cwd: str, vault: Path) -> bool:
     s = (script or "").strip()
     if "iste" not in s:
         return False
-    # Tek tırnak dışında ikame/yönlendirme/ayraç: kabuk komutu değiştirir ya da ek iş yapar.
-    disi = re.sub(r"'[^']*'", "", s)
-    if re.search(r"\$|`", disi) or re.search(r"[;|<>()\n]|&(?!&)|(?<!&)&(?=&&)", re.sub(r'"(?:\\.|[^"\\])*"', "", disi).replace("&&", "")):
+    if not _iste_kabuk_guvenli(s):
         return False
     import shlex
     try:
         w = shlex.split(s)
     except ValueError:
         return False
-    if len(w) > 3 and w[0] == "cd" and w[2] == "&&":
+    ham = _ham_sozcukler(s)
+    cd_onek = len(w) > 3 and w[0] == "cd" and w[2] == "&&" and len(ham) > 3 and ham[0] == "cd" and ham[2] == "&&"
+    if cd_onek:
         cwd = os.path.join(cwd, os.path.expanduser(w[1]))
         w = w[3:]
-    if "&&" in [x for x in _ham_sozcukler(s)][3:] or len(w) < 3 or w[1] != "iste" or "/" not in w[0]:
+        ham = ham[3:]
+    if "&&" in ham or len(w) < 3 or w[1] != "iste" or "/" not in w[0]:
         return False
     try:
         return os.path.realpath(os.path.join(cwd, os.path.expanduser(w[0]))) == os.path.realpath(Path(vault) / "bellek")
@@ -660,7 +702,34 @@ def iste_cagrisi(script: str | None, cwd: str, vault: Path) -> bool:
 
 def _ham_sozcukler(s: str) -> list[str]:
     """Tırnaklı parçalar `_` yapılmış sözcükler: tırnak dışındaki `&&` işleçleri görülsün."""
-    return re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", "_", s).replace("&&", " && ").split()
+    out: list[str] = []
+    tirnak = ""
+    i, n = 0, len(s)
+    while i < n:
+        ch = s[i]
+        if tirnak == "'":
+            if ch == "'":
+                tirnak = ""
+            i += 1
+        elif tirnak == '"':
+            if ch == "\\" and i + 1 < n:
+                i += 2
+            elif ch == '"':
+                tirnak = ""
+                i += 1
+            else:
+                i += 1
+        elif ch == "\\" and i + 1 < n:
+            out.append("_")
+            i += 2
+        elif ch in ("'", '"'):
+            tirnak = ch
+            out.append("_")
+            i += 1
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out).replace("&&", " && ").split()
 
 
 def iste_yonergesi(k: Karar, script: str, vault: Path) -> str:

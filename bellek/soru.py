@@ -26,7 +26,7 @@ YONERGE = (
     "The user's answer arrives as the next message of this same session."
 )
 
-_BLOK = re.compile(r"(?:^|\n)```bellek-soru[ \t]*\n(?P<govde>.*?)\n[ \t]*```[ \t]*\s*\Z", re.S)
+_BLOK = re.compile(r"(?:^|\r?\n)```bellek-soru[ \t]*\r?\n(?P<govde>(?:(?!```bellek-soru).)*?)\r?\n[ \t]*```[ \t]*\s*\Z", re.S)
 
 
 def dogrula(v) -> list[dict]:

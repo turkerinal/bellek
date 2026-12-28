@@ -114,7 +114,7 @@ def cmd_proposals(args) -> int:
         os.replace(p, root / "proposals" / ".expired" / p.name)
         if kanal:
             audit.count(root, now, "proposal_decided", reason=f"{kanal}_{action}")
-            ctx._autocommit(root, now, f"bellek: öneri {args.id} {action} ({kanal})")
+        ctx._autocommit(root, now, f"bellek: öneri {args.id} {action}" + (f" ({kanal})" if kanal else ""))
     return code
 
 

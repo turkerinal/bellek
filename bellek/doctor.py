@@ -705,7 +705,8 @@ def _pinned_stale(root: Path, now: str, report: dict, conn) -> None:
                 if not _names_in(names, folded):
                     continue
                 versions = [tuple(int(x) for x in m.group(1).split(".")) for m in PIN_VER_RE.finditer(para)]
-                if versions and max(versions) < tuple(int(x) for x in info["version"].lstrip("v").split(".")):
+                vm = re.match(r"^v?(\d+)\.(\d+)\.(\d+)", str(info.get("version") or ""))
+                if versions and vm and max(versions) < tuple(int(x) for x in vm.groups()):
                     msg = (f"{rel}: paragraftaki {reg[pid]['title']} sürümü "
                            f"v{'.'.join(map(str, max(versions)))} → depoda {info['version']} — pinned elle "
                            "güncellenmeli (kod pinned'e yazmaz)")

@@ -1967,3 +1967,11 @@ Linux'ta çalışır ve hesap oturumlarına dokunur.
   **Reddedilen:** hatada kendiliğinden geri alma (çoğu hata geçicidir, aynı komut kaldığı yerden sürer).
 - **5 dakikalık zamanlayıcı kalır:** eşitlemeyi kutu servisi başlatır (değişince, en az 60 sn arayla; gerçek trafikte varış 35-55 sn).
   Zamanlayıcı yalnız servis kapalıysa ya da tetik kaçarsa devreye girer; kısaltmak hız kazandırmaz, boş ağ isteği ekler.
+
+**S-203 — Gece denetimi düzeltmelerinin gözden geçirilmesi (2026-12-28)**
+
+- 24 düzeltme alındı. Eski ve yeni kapı 60.913 gerçek geçmiş komutta karşılaştırıldı: yeni engel ya da gevşeme yok, 4 meşru
+  `bellek iste` çağrısı artık tanınıyor.
+- Değiştirilerek alınanlar: özel anahtar deseni (eşleşmeyen gruba geri başvuru, sıradan anahtarın gövdesini maskesiz bırakıyordu); systemd program yolunda
+  `$$` (203/EXEC verir, yalnız argümanda kaçırılır); `gh api -f x=@y` (düz metindir) ve salt okuyan sorguda `$(…)` PIN istemez.
+- Eklenen: `bellek iste … #'` yorumundan sonraki satır kapıdan gizlenebiliyordu; tırnak dışındaki `#` artık reddedilir.

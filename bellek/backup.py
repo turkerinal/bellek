@@ -100,15 +100,26 @@ def _restore(archive: Path, target: Path) -> dict:
     mf = target / "MANIFEST.json"
     if not mf.exists():
         raise CanaryFail(10, "MANIFEST.json yok")
-    manifest = json.loads(mf.read_text(encoding="utf-8"))
+    try:
+        manifest = json.loads(mf.read_text(encoding="utf-8"))
+        files = manifest["files"]
+        if not isinstance(files, dict):
+            raise TypeError("files sözlük değil")
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise CanaryFail(10, f"MANIFEST.json bozuk: {type(e).__name__}") from None
     mf.unlink()
-    for rel, digest in manifest["files"].items():
-        p = target / rel
+    target_real = target.resolve()
+    for rel, digest in files.items():
+        if not isinstance(rel, str) or Path(rel).is_absolute():
+            raise CanaryFail(10, f"manifest yolu geçersiz: {rel!r}")
+        p = (target / rel).resolve()
+        if target_real not in p.parents:
+            raise CanaryFail(10, f"manifest yolu hedef dışında: {rel}")
         if not p.is_file():
             raise CanaryFail(10, f"manifestteki dosya yok: {rel}")
         if hashlib.sha256(p.read_bytes()).hexdigest() != digest:
             raise CanaryFail(10, f"hash uyuşmuyor: {rel}")
-    extra = {p.relative_to(target).as_posix() for p in _files(target)} - set(manifest["files"])
+    extra = {p.relative_to(target).as_posix() for p in _files(target)} - set(files)
     if extra:
         raise CanaryFail(10, f"manifest dışı dosya: {sorted(extra)[:3]}")
     return manifest

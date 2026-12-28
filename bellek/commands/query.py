@@ -221,7 +221,7 @@ def _card_ozet(args, root: Path) -> int:
     if args.ozet_sil:
         try:
             nid = _resolve_one(root, args.ozet_sil)
-        except (KeyError, ValueError) as e:
+        except (KeyError, ValueError, LookupError) as e:
             print(f"bellek card: kayıt çözülemedi: {e}", file=sys.stderr)
             return 1
         try:
