@@ -66,10 +66,15 @@ Telegram botu ve uydu aracısı kullanır: `bellek kutu ilet`, `bellek kutu gele
 `bellek kutu onay-koprusu`; `bellek cihaz kur`: `bellek kutu esle-bilgi`, `bellek kutu esle-kabul`. Elle gerekmez.
 
 Riskler: [RESIDUAL-RISK.md](RESIDUAL-RISK.md) OC-10 – OC-14.
+
 ### Doğrudan açılan oturumlar
 
 Eşleşmiş cihazlar `kutu durum --json` içinde son 24 saatin en çok 30 oturumunu görebilir.
-Kaynak etkin bellek kancalarıdır (OpenCode, Claude Code, Codex, agy); devredilen işler dışarıda kalır.
-Başlık sabit konu etiketlerinden üretilir. Yalnız tanınan kısa sonuç cümleleri aktarılır.
+Kasadaki oturumları bellek kancaları yazar. Kancalar başka klasörde yüklü değildir; oradaki oturumlar yayın anında
+aracın kendi yerel deposundan salt okunur okunur (OpenCode, Claude Code, Codex, agy).
+Listelenmeyenler: alt ajanlar, devredilen, kutudan gelen ve zamanlanmış işler, ilk mesajında `[kaydetme]` geçenler,
+sistemin geçici dizini ile yolunda `tmp`, `temp`, `.cache`, `test` ya da `tests` klasörü bulunan yerler.
+Başlık sabit konu etiketlerinden üretilir; kasa dışında klasörün yalnız son adı, sır maskesinden geçirilerek eklenir
+(ev dizini `~`). Tam yol, ilk mesaj ve konuşma metni gönderilmez. Yalnız tanınan kısa sonuç cümleleri aktarılır.
 Olaylar `.index` içinde kalır; özet mevcut imzalı yayına eklenir. Normalde 5 dk yayın ve 30 sn
 yoklama aralığı vardır. Son etkinliği 10 dakikayı geçen açık tur bilinmiyor sayılır.

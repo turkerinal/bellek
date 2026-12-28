@@ -1,4 +1,4 @@
-"""Kanca olaylarından salt okunur kutu özeti. Serbest metin tel biçimine girmez."""
+"""Kanca olaylarından ve araçların yerel depolarından salt okunur kutu özeti. Serbest metin tel biçimine girmez."""
 from __future__ import annotations
 
 import os
@@ -6,7 +6,7 @@ import re
 import time
 from pathlib import Path
 
-from . import secretscan, session
+from . import oturum_depo, secretscan, session
 
 ARACLAR = ("opencode", "claude", "codex", "agy")
 KONULAR = ("telegram", "bellek", "opencode", "claude", "codex", "agy", "python", "linux",
@@ -50,6 +50,13 @@ def etkinlik(st, bitis=False, yanit=None):
     return True
 
 
+def _klasor(ad):
+    """Yalnız son ad; yol, denetim karakteri ve sır taşımaz. Uzak girdide de uygulanır."""
+    if not isinstance(ad, str) or len(ad) > 255 or re.search(r"[/\\\\]", ad):
+        return ""
+    return secretscan.redact("".join(c for c in ad if c.isprintable())).strip()[:40]
+
+
 def satir(key, arac, tur, simdi):
     """Yerel kayıt ve imzalı uzak girdiye aynı dar şemayı uygula."""
     if (not isinstance(tur, dict) or not isinstance(key, str) or not re.fullmatch("[a-f0-9]{12}", key)
@@ -60,6 +67,7 @@ def satir(key, arac, tur, simdi):
         return None
     return {"id": key, "arac": arac, "bas": bas, "son": son, "bitti": tur.get("bitti") is True,
             "konular": [k for k in tur["konular"][:4] if k in KONULAR],
+            "klasor": _klasor(tur.get("klasor")),
             "yanit": tur.get("yanit") if tur.get("yanit") in YANITLAR else ""}
 
 
@@ -80,6 +88,16 @@ def topla(root: Path):
         r = satir(key, st.get("host"), st.get("kutu_tur"), simdi)
         if r and not st.get("opt_out"):
             sonuc.append(r)
+    gorulen = {r["id"] for r in sonuc}
+    for arac, sid, ad, bas, son, bitti, ilk in oturum_depo.tara(root, int(simdi) - 86400):
+        key = session.session_key(sid)
+        if key in gorulen or session.load(root, key).get("opt_out"):
+            continue
+        r = satir(key, arac, {"bas": bas, "son": min(son, int(simdi)), "bitti": bitti, "konular": _konular(ilk),
+                              "klasor": ad}, simdi)
+        if r:
+            gorulen.add(key)
+            sonuc.append(r)
     return sorted(sonuc, key=lambda r: (r["bitti"], -r["son"]))[:30]
 
 
@@ -96,7 +114,8 @@ def oku(kutu, simdi, acik, sinir):
         if not r or r["son"] > t:
             continue
         aktif = acik and simdi - t < sinir and simdi - r["son"] < 600
-        sonuc[r["id"]] = {"id": r["id"], "arac": r["arac"], "baslik": " · ".join(r["konular"]) or "Oturum",
+        sonuc[r["id"]] = {"id": r["id"], "arac": r["arac"], "klasor": r["klasor"],
+                          "baslik": (" · ".join(r["konular"]) or "Oturum") + (f" · 📁 {r['klasor']}" if r["klasor"] else ""),
                           "durum": "boşta" if r["bitti"] else "çalışıyor" if aktif else "bilinmiyor",
                           "sure": (r["son"] if r["bitti"] else t) - r["bas"],
                           "son_sn": int(simdi - r["son"]), "yanit": r["yanit"]}

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.142.0 — 2026-12-28
+
+- Sessions opened outside the vault (OpenCode, Claude Code, Codex, agy) are now listed on paired devices too. bellek's hooks only run in the
+  vault, so these are read, read-only, from each tool's own local store. Only the last folder name is added, after secret masking; full paths,
+  first messages and conversation text stay on the device. Subagents, handed-over and scheduled jobs, temporary and test folders are left out.
+
 ## 0.141.0 — 2026-12-28
 
 - Paired devices can see each other's directly started sessions (OpenCode, Claude Code, Codex, agy): device, fixed topic labels, state and age.

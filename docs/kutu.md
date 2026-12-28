@@ -69,3 +69,12 @@ Used by the Telegram bot and the satellite relay: `bellek kutu ilet`, `bellek ku
 `bellek kutu bildirildi`, `bellek kutu onay-koprusu`; by `bellek cihaz kur`: `bellek kutu esle-bilgi`, `bellek kutu esle-kabul`. You do not need them.
 
 Risks: [RESIDUAL-RISK.md](RESIDUAL-RISK.md) OC-10 to OC-14.
+
+### Directly opened sessions
+
+Paired devices see at most 30 sessions of the last 24 hours in `kutu durum --json`. Vault sessions are recorded by the bellek hooks. Hooks are
+not loaded in other folders; sessions there are read, read-only, from each tool's own local store (OpenCode, Claude Code, Codex, agy).
+Not listed: subagents, handed-over, box and scheduled jobs, sessions whose first message contains `[kaydetme]`, the system temporary folder,
+and paths with a `tmp`, `temp`, `.cache`, `test` or `tests` folder.
+The title is made of fixed topic labels plus, outside the vault, the last folder name after secret masking (`~` for the home folder). Full paths,
+first messages and conversation text are not sent. The summary travels with the existing signed publication, normally every 5 minutes.
