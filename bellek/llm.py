@@ -4,8 +4,9 @@
 1. CLI arka ucu (`BELLEK_LLM_CLI=opencode|claude`, S-108): kullanıcının zaten giriş yaptığı ajan CLI'si
    üzerinden sohbet istemleri (iki aşama da). `agy` kapsam dışıdır (tek istisna:
    kullanıcının `gece ozet-model` ile seçtiği kart özeti, S-156). Alt süreç `BELLEK_KANCA=0`, kapalı stdin, zaman aşımı ve kullanıcı önbelleği altındaki özel
-   boş çalışma diziniyle (`~/.cache/bellek/gece-cwd`, 0700) çalışır; gece başına toplam çağrı tavanı
-   (`llm_cli_max_calls`, varsayılan 20) abonelik kotasını korur.
+   boş çalışma diziniyle (`~/.cache/bellek/gece-cwd`, 0700) çalışır; koşu başına çağrı tavanı
+   (`llm_cli_max_calls`: en çok 100 çağrı; bayat kayıt birikince o koşuda bir kez +`bakim_baski_ek_cagri`) abonelik
+   kotasını korur. `BELLEK_LLM_MAX_CALLS` ile konan tavan hiçbir durumda artırılmaz.
 2. OpenAI uyumlu HTTP uç nokta (`BELLEK_LLM_BASE` + anahtar, S-67): iki aşama da `/chat/completions`
    (aşama 1 `llm_decision_model`, aşama 2 `llm_confirm_model`; S-115: sağlayıcıya özgü uç nokta yok).
 
@@ -121,6 +122,7 @@ class CallLimitReached(LLMUnavailable):
 class _CallBudget:
     def __init__(self, limit: int | None, demote: tuple = (), deadline: float | None = None):
         self.limit = limit
+        self.kesin = False  # tavanı kullanıcı koydu (BELLEK_LLM_MAX_CALLS): baskıda da artırılmaz
         self.used = 0
         self.deadline = deadline  # S-126: duvar saati (time.time()); sonrasında yeni çağrı yapılmaz (zarif bitiş)
         self.reserved = 0  # sonraki adıma ayrılan pay: o adıma kadar harcanamaz (canlı: kart bakımı doktoru aç bırakıyordu)
@@ -152,8 +154,9 @@ class _CallBudget:
         self.reserved = 0
 
     def extend(self, n: int) -> int:
-        """Bu koşunun tavanını bir kez `n` artırır (bayat oran eşiğe yaklaşınca); eklenen çağrı sayısını döndürür."""
-        if self.limit is None or self.extra or n <= 0:
+        """Bu koşunun tavanını bir kez `n` artırır (bayat oran eşiğe yaklaşınca); eklenen çağrı sayısını döndürür.
+        Kullanıcının koyduğu tavan (`kesin`) artmaz."""
+        if self.limit is None or self.kesin or self.extra or n <= 0:
             return 0
         self.extra = int(n)
         self.limit += self.extra
@@ -196,7 +199,7 @@ class Config:
     alt_keys: tuple = ()  # S-86: ek hesap anahtarları; 5xx/zaman aşımında sırayla denenir
     cli: str = ""         # S-108: "" (HTTP uç nokta) | "opencode" | "claude"
     cli_model: str = ""   # CLI arka ucu için isteğe bağlı --model değeri (boş = CLI varsayılanı)
-    max_calls: int | None = None  # gece başına toplam CLI çağrı sınırı
+    max_calls: int | None = None  # koşu başına toplam CLI çağrı sınırı
     chain: tuple = ()     # yedek zinciri: ((cli, model), ...) sırayla denenir; boşsa (cli, cli_model) tek halka
     _budget: _CallBudget | None = field(default=None, repr=False, compare=False)
     _chain: _ChainState | None = field(default=None, repr=False, compare=False)
@@ -610,15 +613,12 @@ def load_config(fetch=None) -> Config:
                 max_timeout = max(1.0, float(raw_max))
             except ValueError:
                 pass
-        budget = None
-        if _ACTIVE_BUDGETS:
-            budget = _ACTIVE_BUDGETS[-1]
-            if budget.limit is None:
-                budget.limit = max_calls
-            chain = demote_links(chain, budget.demote)
-        st = budget.chain if budget is not None else None
+        budget = _ACTIVE_BUDGETS[-1] if _ACTIVE_BUDGETS else _CallBudget(None)
+        if budget.limit is None:
+            budget.limit, budget.kesin = max_calls, bool(raw_cap)
+        chain = demote_links(chain, budget.demote)
         return Config(chain=tuple(chain), timeout=timeout, max_timeout=max_timeout, max_calls=max_calls,
-                      _budget=budget, _chain=st)
+                      _budget=budget)
     key = os.environ.get("BELLEK_LLM_KEY", "").strip()
     if not key:
         p = _key_file()

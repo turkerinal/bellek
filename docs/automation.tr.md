@@ -16,11 +16,14 @@
   sıfırlar).
 - **Zamanlama, kapsam ve sınırlar:** `03:30`'da çalışır (Linux `systemd --user` + 12 saat sonra `bellek-bakim.timer`,
   Windows Görev Zamanlayıcısı kullanıcı oturumu açıkken, macOS launchd — yalnız birim testleriyle sınandı; kurulamazsa
-  elle yönerge), ayarlar `~/.config/bellek/` altında `0600` izinle durur, kancalar susturulur (`BELLEK_KANCA=0`) ve gece
-  başına varsayılan 20 CLI çağrısıyla sınırlıdır. Bayat dosya-kaynak alıntılarını (birebir kontrol + ikinci çağrı onayı)
-  ve bayat `Durum (tarih):` pinned paragraflarını güvenle onarır. `--private` kayıtlar hiç gönderilmez; işlemler geri
+  elle yönerge), ayarlar `~/.config/bellek/` altında `0600` izinle durur, kancalar susturulur (`BELLEK_KANCA=0`).
+  Bayat dosya-kaynak alıntılarını (birebir kontrol + ikinci çağrı onayı) ve bayat `Durum (tarih):` pinned paragraflarını güvenle onarır. `--private` kayıtlar hiç gönderilmez; işlemler geri
   alınabilir (`restore`), hatalar sonraki oturum kartında ve `gece durum`'da görünür (`--tazele` şimdi ölçer;
   `./bellek gece bakim --kapat` 12 saatlik bakım zamanlayıcısını kaldırır).
+- **Çağrı tavanı:** koşu başına en çok 100 CLI çağrısı. Bayat kayıt birikince o koşunun tavanı bir kereye mahsus 200 olur.
+  Bakım turu da aynı tavanla koşar; Linux'ta günde en çok iki koşu olur. Düşürmek için `~/.config/bellek/gece.env`
+  dosyasına `BELLEK_LLM_MAX_CALLS=20` gibi bir satır ekleyin; sonraki koşu bunu okur ve bayat kayıt birikse de sizin
+  sayınızı aşmaz. `gece kur` bu dosyayı baştan yazar; ardından satırı yeniden ekleyin.
 
 ## Zamanlanmış görevler (`bellek zamanla`)
 

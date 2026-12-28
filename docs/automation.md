@@ -15,10 +15,14 @@ Enabled by default by `bellek setup` (opt-out `--no-gece`, or manage with `./bel
   sets a separate faster model for merged card rules (`-` resets).
 - **Schedule, scope & limits:** runs at `03:30` (Linux `systemd --user` + 12 h `bellek-bakim.timer`, Windows Task
   Scheduler while logged on, macOS launchd — unit-tested only; manual instructions if unavailable) with `0600` config in
-  `~/.config/bellek/`, hooks silenced (`BELLEK_KANCA=0`), and a default cap of 20 CLI calls/night. Safely repairs
-  stale file-source quotes (verbatim check + second-call confirmation) and stale `Durum (date):` pinned paragraphs.
+  `~/.config/bellek/`, hooks silenced (`BELLEK_KANCA=0`). Safely repairs stale file-source quotes (verbatim
+  check + second-call confirmation) and stale `Durum (date):` pinned paragraphs.
   `--private` records are never sent; actions are reversible (`restore`), and failures surface on the next session card
   and in `gece durum` (`--tazele` measures now; `./bellek gece bakim --kapat` removes the 12 h maintenance timer).
+- **Call cap:** at most 100 CLI calls per run. When stale records pile up, that run's cap rises once, to 200. The
+  maintenance run has the same cap, so Linux makes up to two capped runs a day. To lower it, add a line such as
+  `BELLEK_LLM_MAX_CALLS=20` to `~/.config/bellek/gece.env`; the next run reads it and never goes above your number, even
+  when stale records pile up. `gece kur` rewrites that file, so add the line again afterwards.
 
 ## Scheduled tasks (`bellek zamanla`)
 

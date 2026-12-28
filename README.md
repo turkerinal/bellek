@@ -53,7 +53,7 @@ This creates `~/bellek-vault` (your memory) and `~/bellek-projects` (your work).
 | On by default | What to know | Skip with |
 |---|---|---|
 | Local vector search | downloads a model; ~451 MB on disk, runs on the CPU | `--no-vektor` |
-| Nightly LLM review | sends record texts to your own OpenCode or Claude Code provider; at most 20 calls a night; `--private` records are never sent | `--no-gece` |
+| Nightly LLM review | sends record texts to your own OpenCode or Claude Code provider; at most 100 calls per run (200 when stale records pile up), up to two runs a day, [adjustable](docs/automation.md); `--private` records are never sent | `--no-gece` |
 | Recommended OpenChamber/OpenCode settings | only if one is installed; files are backed up first | `--no-openchamber` |
 | Autonomous mode | reversible but far-reaching jobs run without asking; destructive ones always ask | `--otonom kapali` |
 
