@@ -22,6 +22,7 @@ from pathlib import Path
 from bellek import audit, vcs, vektor
 from bellek.hosts import install
 
+from .arac_bagla import temel_araclar
 from .helpers import CLEAN_ENV, fake_cli, claude_hook_shell
 
 REPO = Path(__file__).resolve().parents[1]
@@ -34,11 +35,7 @@ def _hermetic_bin(bindir: Path, *, with_claude: bool = False, with_opencode: boo
     Geliştirici makinesindeki `/usr/bin/claude` veya `/usr/bin/opencode` sızmasın diye kullanılır."""
     bindir.mkdir(parents=True, exist_ok=True)
     if sys.platform != "win32":
-        tools = {"git": GIT, "python3": sys.executable, "sh": shutil.which("sh"), "env": shutil.which("env"),
-                 "dirname": shutil.which("dirname")}
-        for name, target in tools.items():
-            if target and not (bindir / name).exists():
-                (bindir / name).symlink_to(target)
+        temel_araclar(bindir, python3=sys.executable)
     if with_claude:
         if claude_logged_in:
             fake_cli(
