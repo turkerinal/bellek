@@ -37,12 +37,12 @@ class AgyOturumu(unittest.TestCase):
         with mock.patch.dict(os.environ, {"HOME": str(self.ev), "USERPROFILE": str(self.ev)}):
             for k in ("DISPLAY", "WAYLAND_DISPLAY", "SSH_TTY", "SSH_CLIENT", "SSH_CONNECTION"):
                 os.environ.pop(k, None)
-            self.assertTrue(devir.child_env("terminal", "agy").get("SSH_TTY"))
-            self.assertNotIn("SSH_TTY", devir.child_env("terminal", "claude"))
             p = self.ev / "agy"
             p.write_text('#!/bin/sh\n[ -n "$SSH_TTY" ]\n', encoding="utf-8", newline="\n")
             p.chmod(0o755)
             with mock.patch.dict(os.environ, {"PATH": f"{self.ev}:{os.environ['PATH']}"}):
+                self.assertTrue(devir.child_env("terminal", "agy").get("SSH_TTY"))
+                self.assertNotIn("SSH_TTY", devir.child_env("terminal", "claude"))
                 self.assertTrue(yetenek._girisli("agy"))
 
 

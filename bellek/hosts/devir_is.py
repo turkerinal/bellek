@@ -41,7 +41,7 @@ class IsHatasi(RuntimeError):
 # agy kota metinleri "Individual quota reached" ve "Third-party quota reached" (S-97) taşır.
 _KOTA_RE = re.compile(r"you've hit your [\w -]{1,20}limit|usage limit reached|GoUsageLimitError|quota reached|"
                       r"exhausted your quota|token limitiniz aşıldı|daily_tok", re.I)
-_GIRIS_RE = re.compile(r"not logged in|please run /login|run `?codex login", re.I)
+_GIRIS_RE = re.compile(r"not logged in|not signed in|please run /login|run `?codex login", re.I)
 ENGEL_SURESI = {"kota": 60 * 60, "giris": 12 * 60 * 60}
 
 

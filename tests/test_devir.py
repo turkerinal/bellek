@@ -20,6 +20,11 @@ BIN = Path(__file__).resolve().parents[1] / "bin" / "bellek"
 
 FAKE = r'''import json, os, sys, time
 name = os.path.basename(sys.argv[0])
+if name == "agy" and sys.argv[1:] == ["login", "--status"]:
+    kaynak = "dosya" if os.environ.get("SSH_TTY") else "anahtarlik"
+    if os.environ.get("FAKE_AGY_GIRIS", "anahtarlik") != kaynak:
+        sys.stderr.write("Error: not signed in; run 'agy login' to sign in\n"); sys.exit(1)
+    print("Signed in as x (Google OAuth)."); sys.exit(0)
 rec = os.environ.get("FAKE_LOG")
 if rec:
     with open(rec, "a", encoding="utf-8") as f:
@@ -585,6 +590,39 @@ class Agy(DevirCase):
         c = [c for c in self.calls() if c["argv"][0] == "run"][0]
         self.assertFalse([k for k in c["env"] if k.startswith(("ANTIGRAVITY", "OPENCODE_SESSION"))], c["env"])
         self.assertEqual(c["env"][devir.FROM_ENV], "agy")
+
+    def _giris(self, kaynak):
+        """HOME'da giriş dosyası var, masaüstü değişkeni yok: servis altında çalışan ajanın ortamı."""
+        ev = self.root / "ev"
+        f = ev / ".gemini" / "antigravity-cli" / "antigravity-oauth-token-unified"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("x", encoding="utf-8", newline="\n")
+        env = {k: v for k, v in os.environ.items() if not k.startswith("SSH_") and k not in ("DISPLAY", "WAYLAND_DISPLAY")}
+        env.update(HOME=str(ev), USERPROFILE=str(ev), OPENCODE="1", FAKE_AGY_GIRIS=kaynak)
+        return mock.patch.dict(os.environ, env, clear=True)
+
+    @unittest.skipIf(os.name == "nt", "SSH/anahtarlık ayrımı Linux'ta")
+    def test_masaustu_degiskeni_yokken_anahtarlik_girisi_gizlenmez(self):
+        # 2026-12-28: giriş dosyası var diye SSH_TTY eklendi; agy anahtarlığa bakmadı, tarayıcıdan giriş bekledi.
+        with self._giris("anahtarlik"):
+            self.assertNotIn("SSH_TTY", devir.child_env("opencode", "agy"))
+            self.assertTrue(devir.run("agy", "x", cwd=self.root, mode="yaz").ok)
+        with self._giris("dosya"):
+            self.assertTrue(devir.child_env("opencode", "agy").get("SSH_TTY"))
+            self.assertTrue(devir.run("agy", "x", cwd=self.root, mode="yaz").ok)
+
+    def test_giris_yoksa_is_baslamadan_soyler(self):
+        from bellek.hosts import devir_is
+        with self._giris("yok"):
+            res = devir.run("agy", "x", cwd=self.root, mode="yaz")
+        self.assertFalse(res.ok)
+        self.assertIn("agy login", res.text)
+        self.assertEqual(devir_is.engel_turu(res.text), "giris")
+        self.assertEqual(self.calls(), [], "giriş yokken agy işi başlatıldı")
+
+    def test_giris_olculemezse_is_engellenmez(self):
+        with self._giris("anahtarlik"), mock.patch.object(devir._proc, "agy_girisli", return_value=None):
+            self.assertTrue(devir.run("agy", "x", cwd=self.root).ok)
 
     def test_denied_and_error_reported(self):
         with mock.patch.dict(os.environ, {"CLAUDECODE": "1", "FAKE_MODE": "agy_denied"}):

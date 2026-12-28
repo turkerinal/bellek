@@ -27,16 +27,33 @@ _SAFE_TOKEN = re.compile(r"^[A-Za-z0-9_.:/\\=@+,-]*\Z")
 _TARGET = re.compile(r'"%~?dp0%?\\?([^"%]+?\.(?:js|mjs|cjs|exe))"(?=[^\r\n]*%\*)', re.I)
 
 
+def agy_girisli(env: dict) -> bool | None:
+    """`agy login --status` bu ortamda ne diyor? Kota harcamaz, tarayıcı açmaz (~0,3 sn). None: ölçülemedi."""
+    exe = shutil.which("agy", path=env.get("PATH"))
+    if not exe:
+        return None
+    try:
+        p = subprocess.run(safe_argv(exe, ["login", "--status"]), env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=20)
+    except (OSError, UnsafeCmdArgs, subprocess.SubprocessError):
+        return None
+    if p.returncode == 0:
+        return True
+    return False if "not signed in" in (p.stdout + p.stderr).lower() else None
+
+
 def agy_ortami(env: dict) -> dict:
     """agy, SSH'de açılan girişi kendi dosyasında tutar ama o dosyaya yalnız SSH ortamı görünce bakar; cron'dan açılan iş
-    masaüstü anahtarlığını arayıp "giriş yok" der. Masaüstü yokken ve o dosya varken ortam SSH gibi bildirilir."""
+    masaüstü anahtarlığını arayıp "giriş yok" der. Masaüstü yokken ve o dosya varken ortam SSH gibi bildirilir.
+    Dosyanın varlığı yetmez: anahtarlıkla girişli cihazda da durur, SSH bildirilince agy anahtarlığa hiç bakmaz (servis
+    altında masaüstü değişkeni yoktur). Bu yüzden ortam olduğu gibi girişliyse dokunulmaz."""
     if os.name == "nt" or any(env.get(k) for k in ("DISPLAY", "WAYLAND_DISPLAY", "SSH_TTY", "SSH_CLIENT")):
         return env
     try:
         var = (Path(env.get("HOME") or Path.home()) / ".gemini/antigravity-cli/antigravity-oauth-token-unified").stat().st_size > 0
     except OSError:
         return env
-    return {**env, "SSH_TTY": "bellek"} if var else env
+    return {**env, "SSH_TTY": "bellek"} if var and not agy_girisli(env) else env
 
 
 def _shim_target(shim: str) -> list[str] | None:

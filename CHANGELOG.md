@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: `bellek devret --to agy` failed after a 60-second browser sign-in wait when the calling agent had no desktop variables (for example
+  OpenCode running as a service), although agy was signed in through the desktop keyring. bellek now asks agy first and leaves its environment
+  alone when it is signed in.
+- When agy really is not signed in, `devret` says so within seconds instead of starting the job.
+
 ## 0.142.1 — 2026-12-28
 
 - `cihaz kur` also installs Codex's `bwrap` from the same official release, digest-checked, into the user's folder. Without it Codex could not

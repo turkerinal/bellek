@@ -129,6 +129,10 @@ def _gecer(ad: str, to: str) -> bool:
             and not u.startswith(("CLAUDE_", "CODEX_", "ANTIGRAVITY_")))
 
 
+AGY_GIRIS_YOK = ("agy bu ortamda girişli değil (not signed in); iş başlatılmadı. Bir terminalde `agy login` ile giriş yapın; "
+                 "zaten girişliyseniz masaüstü anahtarlığı kilitli olabilir.")
+
+
 def child_env(source: str, to: str = "", mode: str = "yaz") -> dict:
     # Git kancasından çağrılsa da alt süreç kendi çalışma ağacının indeksini ve dalını kullanır.
     env = {k: v for k, v in vcs.clean_environ().items()
@@ -630,6 +634,9 @@ def _calistir(to: str, task: str, *, cwd: Path, model: str | None, mode: str, re
     if fresh:
         env["BELLEK_SKIP"] = "1"
     t0 = time.monotonic()
+    if to == "agy" and _proc.agy_girisli(env) is False:
+        # Başsız agy giriş yokken tarayıcıdan giriş için 60 sn bekleyip düşer; ölçülemeyen durum (None) işi engellemez.
+        return Sonuc(to, source, False, AGY_GIRIS_YOK, resume, 1, time.monotonic() - t0, {"mode": mode})
     try:
         # agy kendi --print-timeout'unda durup oturum kimliğini döndürsün diye süreç sınırı biraz geniş.
         p = (_run_group(cmd, cwd, env, timeout + 30 if to == "agy" else timeout, on_start) if on_start
