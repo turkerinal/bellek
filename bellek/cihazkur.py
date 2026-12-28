@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -34,11 +35,38 @@ AMAC = "bellek-cihaz-kur-v1"
 KLASOR = "bellek-vault"
 
 # Codex 0.180+ komutları yanındaki `codex-code-mode-host` ile çalıştırır; bizim kurduğumuz tek dosya yetmez.
-CODEX_TAM = r'''
-import os, shutil
+# Korumalı alan için bwrap da gerekir: önce sistemdekine, yoksa yanındaki `codex-resources/bwrap`a bakar.
+def codex_eksik():
+    """Codex'in eksik ya da elle güncellemede eski kalmış yardımcıları. Uzakta da tek başına çalışır (paket yok)."""
+    import json, os, shutil
+    b = os.path.expanduser("~/.local/bin/"); p = shutil.which("codex")
+    if not p or os.path.islink(b + "codex") or os.path.realpath(p) != os.path.realpath(b + "codex"):
+        return []  # başka kurucunun düzeni
+    try:
+        with open(b + "codex-resources/bellek-kurulum.json", encoding="utf-8") as f: d = dict(json.load(f))
+    except (OSError, ValueError, TypeError): d = {}
+    def ayni(x):
+        s = os.stat(b + x); return d.get(x) == [s.st_size, s.st_mtime_ns]
+    yeni = "codex" in d and not ayni("codex"); out = []
+    for x in ("codex-code-mode-host", "codex-resources/bwrap"):
+        if x.endswith("bwrap") and shutil.which("bwrap"): continue  # Codex önce sistemdekini kullanır
+        if not os.access(b + x, os.X_OK) or yeni and ayni(x): out.append(x.split("/")[-1])
+    return out
+
+
 def codex_tam():
-    p = shutil.which("codex"); b = os.path.expanduser("~/.local/bin")
-    return bool(p) and (os.path.realpath(p) != os.path.realpath(b + "/codex") or os.path.exists(b + "/codex-code-mode-host"))
+    import shutil
+    return bool(shutil.which("codex")) and not codex_eksik()
+
+
+CODEX_TAM = "\n" + inspect.getsource(codex_eksik) + "\n" + inspect.getsource(codex_tam)
+# Kurulumdaki boyut ve zaman: sonra yalnız `codex` değişirse yardımcılar eski kalmıştır.
+CODEX_DAMGA = r'''
+import json, os
+b = os.path.expanduser("~/.local/bin/"); d = {}
+for x in ("codex", "codex-code-mode-host", "codex-resources/bwrap"):
+    s = os.stat(b + x); d[x] = [s.st_size, s.st_mtime_ns]
+with open(b + "codex-resources/bellek-kurulum.json", "w", encoding="utf-8") as f: json.dump(d, f)
 '''
 
 KESIF = CODEX_TAM + r'''
@@ -100,14 +128,14 @@ KLI_KUR = {
 import hashlib, io, json, os, platform, tarfile, urllib.request as u
 m = {"x86_64": "x86_64", "aarch64": "aarch64"}[platform.machine()]
 y = json.load(u.urlopen("https://api.github.com/repos/openai/codex/releases/latest", timeout=60))
-for x in ("codex-code-mode-host", "codex"):
+os.makedirs(os.path.expanduser("~/.local/bin/codex-resources"), exist_ok=True)
+for x in ("bwrap", "codex-code-mode-host", "codex"):
     ad = f"{x}-{m}-unknown-linux-musl"; v = next(a for a in y["assets"] if a["name"] == ad + ".tar.gz")
     assert v["browser_download_url"].startswith("https://github.com/openai/codex/releases/download/") and v["digest"].startswith("sha256:")
     b = u.urlopen(v["browser_download_url"], timeout=300).read()
     assert hashlib.sha256(b).hexdigest() == v["digest"][7:], "codex özeti uyuşmuyor"
-    h = os.path.expanduser("~/.local/bin/") + x
-    open(h + ".yeni", "wb").write(tarfile.open(fileobj=io.BytesIO(b)).extractfile(ad).read()); os.chmod(h + ".yeni", 0o755); os.replace(h + ".yeni", h)
-PY''',
+    h = os.path.expanduser("~/.local/bin/") + ("codex-resources/" if x == "bwrap" else "") + x
+    open(h + ".yeni", "wb").write(tarfile.open(fileobj=io.BytesIO(b)).extractfile(ad).read()); os.chmod(h + ".yeni", 0o755); os.replace(h + ".yeni", h)''' + CODEX_DAMGA + "PY",
     "agy": r'''python3 - <<'PY'
 import hashlib, io, json, os, platform, re, tarfile, urllib.request as u
 a, x = {"x86_64": ("amd64", "x64"), "aarch64": ("arm64", "arm64")}[platform.machine()]

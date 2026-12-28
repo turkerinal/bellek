@@ -69,7 +69,7 @@ def ozet(root: Path) -> dict:
     gh = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "gh" / "hosts.yml"
     projeler = {(cihazkur._depo_adi(u) or f"/{ad}").split("/")[1] for ad, u in cihazkur.proje_uzaklari(root).items()}
     return {"motor": __version__, "arac": {x: bool(shutil.which(x)) for x in (*GIRIS, *ARACLAR)},
-            "giris": {x: _girisli(x) for x in GIRIS}, "gh_giris": gh.is_file(), "mcp": _mcp(), "skill": _skill(),
+            "giris": {x: _girisli(x) for x in GIRIS}, "codex_eksik": cihazkur.codex_eksik(), "gh_giris": gh.is_file(), "mcp": _mcp(), "skill": _skill(),
             "paket": cihazkur.ek_paketler(root), "proje": sorted(projeler)[:200], "ajanlar": izin["ajanlar"],
             "tam": sorted(c for c, e in izin["esler"].items() if e.get("tam")), "is": isler.izin_oku()["seviye"],
             "onay": uzakonay._kanal_ayari() is not None, "sudo": os.path.exists(ROOT_STATE_PATH), "ekran": _ekran(),
@@ -97,6 +97,9 @@ def fark(ana: dict, uydu: dict, ana_id: str) -> list[dict]:
             ekle(f"{x} hesabı", f"giriş yapılmamış; {KUR}")
         if x not in (uydu.get("ajanlar") or []):
             ekle(f"{x} ile iş", f"izin verilmemiş; {KUR}")
+    eski = [x for x in ("codex-code-mode-host", "bwrap") if x in (uydu.get("codex_eksik") or [])]
+    if arac.get("codex") and eski:
+        ekle(f"güncel codex yardımcıları ({', '.join(eski)})", f"eksik ya da eski kalmış; {KUR}")
     for x in ARACLAR:
         if ana["arac"].get(x) and not arac.get(x):
             ekle(x, ARAC_NEDEN.get(x, f"kurulu değil; {KUR}"))

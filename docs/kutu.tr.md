@@ -24,6 +24,7 @@ Varsayılan kapsam ana cihazla aynı yetenektir:
 - `rg`, `jq`, `gh`, `node` eksikse yönetici yetkisi olmadan kurulur.
 
 `--dar` bunları kapatır: yalnız Claude, projesiz iş salt okunur, proje yok. Kalan farkı ve nedenini `./bellek cihaz fark <ad>` gösterir.
+Codex elle güncellenip yanındaki iki program eski kalırsa bunu `cihaz fark` ve `doctor` bildirir, `cihaz kur` yeniler.
 
 ## Elle kurulum
 

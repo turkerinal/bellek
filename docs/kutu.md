@@ -25,7 +25,7 @@ By default the new device can do what the main device can:
 - Missing `rg`, `jq`, `gh` and `node` are installed without root.
 
 `--dar` turns all of this off: Claude only, read-only jobs without a project, no projects. `./bellek cihaz fark <name>` shows what is still
-missing there and why.
+missing there and why. It also reports, like `doctor`, when Codex was updated by hand but its two helper programs stayed old.
 
 ## Manual setup
 

@@ -33,7 +33,7 @@ TOPLU = {"cli:claude": [".local/share/claude"], "cli:opencode": [".opencode"], "
 GIRIS = {"claude": ".claude/.credentials.json", "codex": ".codex/auth.json", "opencode": ".local/share/opencode/auth.json",
          "agy": ".gemini/antigravity-cli/antigravity-oauth-token"}
 SIR = ("*/.credentials.json", "*/auth.json", "*oauth*", "*/id_*", "*token*")
-DIZIN = ("bellek-projects", ".claude", ".codex", ".gemini", ".gemini/antigravity-cli", ".config", ".config/systemd", ".local", ".local/share", ".local/state",
+DIZIN = ("bellek-projects", ".claude", ".codex", ".gemini", ".gemini/antigravity-cli", ".config", ".config/systemd", ".local", ".local/bin/codex-resources", ".local/share", ".local/state",
          ".local/share/bellek", ".local/state/bellek", ".local/state/bellek-servis", ".local/share/systemd", ".local/share/systemd/timers", ".local/share/opencode", ".agents/skills")
 KENDI = (".local/share/bellek", ".local/state/bellek", ".local/state/bellek-servis")  # yalnız bellek yazar: içlerine kurulumla gelen her şey kalkar
 BIZIM = (".config/bellek/*", ".config/systemd/user/bellek-*", ".local/bin/*")  # önceden yoksa sonradan değişse de bizimdir

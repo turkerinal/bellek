@@ -51,6 +51,7 @@ def check(root: Path, now: str, fix_safe: bool = False) -> dict:
     _git_lock(root, now, report, fix_safe)
     _opencode(root, report)
     _agy(root, report)
+    _codex(report)
     _senkron(root, now, report)
     from . import kasa
     kasa.doktor(root, report)  # S-129: motor deposuna bağlı uzak, taşınmış kasa, eski yol izleri
@@ -1148,6 +1149,14 @@ def _agy(root: Path, report: dict) -> None:
     if kalan:
         report["warnings"].append(f"eski genel köprü girdisi duruyor ({', '.join(kalan)}); bellek yalnız kasa klasöründe "
                                   "çalışır: `bellek install --refresh` temizler")
+
+
+def _codex(report: dict) -> None:
+    """Codex elle güncellenince yanındaki programlar eski kalabilir; o zaman komut çalıştıramayabilir."""
+    from . import cihazkur
+    x = cihazkur.codex_eksik()
+    if x:
+        report["warnings"].append(f"codex: yanındaki program eksik ya da eski ({', '.join(x)}); ana cihazda `bellek cihaz kur` yeniler")
 
 
 def _backups(root: Path, now: str, report: dict, fix_safe: bool) -> None:

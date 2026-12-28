@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.142.1 — 2026-12-28
+
+- `cihaz kur` also installs Codex's `bwrap` from the same official release, digest-checked, into the user's folder. Without it Codex could not
+  run any command on a device that has no system `bwrap`.
+- `doctor` and `cihaz fark` report when Codex was updated by hand but its two helper programs stayed old; `cihaz kur` renews them.
+
 ## 0.142.0 — 2026-12-28
 
 - Sessions opened outside the vault (OpenCode, Claude Code, Codex, agy) are now listed on paired devices too. bellek's hooks only run in the

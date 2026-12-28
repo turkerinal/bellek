@@ -1,4 +1,5 @@
 """112'nin ilk gerçek tam profil denemesinde (2026-12-28) çıkan üç kusur."""
+import json
 import os
 import subprocess
 import sys
@@ -7,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from bellek import _proc, cihaz, cihazkur, kutu, yetenek
+from bellek import _proc, cihaz, cihazkur, doctor, kutu, yetenek
 from bellek.hosts import devir
 
 
@@ -47,9 +48,10 @@ class AgyOturumu(unittest.TestCase):
 
 @unittest.skipIf(os.name == "nt", "uydu Linux'tur")
 class CodexKurulumu(unittest.TestCase):
-    """Codex 0.180 komutları ayrı `codex-code-mode-host` ile çalıştırır; yalnız ana program kurulunca iş komut çalıştıramıyordu."""
+    """Codex 0.180 komutları ayrı `codex-code-mode-host` ile çalıştırır; yalnız ana program kurulunca iş komut çalıştıramıyordu.
+    Korumalı alan için de bwrap ister: sistemde yoksa `codex-resources/bwrap`a bakar (Debian 13, 2026-12-28)."""
 
-    def test_iki_program_da_ozetiyle_kurulur(self):
+    def test_uc_program_da_ozetiyle_kurulur(self):
         kod = cihazkur.KLI_KUR["codex"].split("<<'PY'\n")[1].rsplit("\nPY", 1)[0]
         sahte = '''
 import hashlib, io, json, platform, tarfile, urllib.request as u
@@ -59,7 +61,7 @@ def paket(ad):
         i = tarfile.TarInfo(ad); i.size = len(ad); t.addfile(i, io.BytesIO(ad.encode()))
     return b.getvalue()
 K = "https://github.com/openai/codex/releases/download/v/"
-P = {f"{x}-{platform.machine()}-unknown-linux-musl": 0 for x in ("codex", "codex-code-mode-host")}
+P = {f"{x}-{platform.machine()}-unknown-linux-musl": 0 for x in ("codex", "codex-code-mode-host", "bwrap")}
 P = {a: paket(a) for a in P}
 Y = {"assets": [{"name": a + ".tar.gz", "browser_download_url": K + a, "digest": "sha256:" + hashlib.sha256(b).hexdigest()} for a, b in P.items()]}
 u.urlopen = lambda a, timeout: io.BytesIO(json.dumps(Y).encode() if "api.github" in a else P[a[len(K):]])
@@ -68,9 +70,11 @@ u.urlopen = lambda a, timeout: io.BytesIO(json.dumps(Y).encode() if "api.github"
             (Path(d) / ".local" / "bin").mkdir(parents=True)
             r = subprocess.run([sys.executable, "-c", sahte + kod], env={**os.environ, "HOME": d}, capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
-            for x in ("codex", "codex-code-mode-host"):
+            for x in ("codex", "codex-code-mode-host", "codex-resources/bwrap"):
                 p = Path(d) / ".local" / "bin" / x
-                self.assertTrue(p.read_text(encoding="utf-8").startswith(x + "-") and os.access(p, os.X_OK))
+                self.assertTrue(p.read_text(encoding="utf-8").startswith(p.name + "-"))
+                self.assertEqual(p.stat().st_mode & 0o7777, 0o755)  # setuid yok
+            self.assertEqual(len(json.loads((p.parent / "bellek-kurulum.json").read_text(encoding="utf-8"))), 3)
 
     def test_eksik_yardimci_program_kesifte_gorunur(self):
         with tempfile.TemporaryDirectory() as d:
@@ -78,13 +82,55 @@ u.urlopen = lambda a, timeout: io.BytesIO(json.dumps(Y).encode() if "api.github"
             b.mkdir(parents=True)
             def bak():
                 r = subprocess.run([sys.executable, "-c", cihazkur.CODEX_TAM + "print(codex_tam())"], capture_output=True, text=True,
-                                   env={**os.environ, "HOME": d, "PATH": f"{b}:/usr/bin:/bin"})
+                                   env={**os.environ, "HOME": d, "PATH": f"{b}:{d}/sistem"})
                 return r.stdout.strip() or r.stderr
-            for x in ("codex", "codex-code-mode-host"):
+            def koy(p):
+                p.parent.mkdir(exist_ok=True)
+                p.write_text("#!/bin/sh\n", encoding="utf-8", newline="\n")
+                p.chmod(0o755)
+            for x in ("codex", "codex-code-mode-host", "codex-resources/bwrap"):
+                koy(b / x)
+                self.assertEqual(bak(), str(x == "codex-resources/bwrap"))
+            (b / x).unlink()
+            self.assertEqual(bak(), "False")
+            koy(Path(d) / "sistem" / "bwrap")  # dağıtımın bwrap'ı da yeter
+            self.assertEqual(bak(), "True")
+        self.assertIn(cihazkur.CODEX_TAM.strip(), cihazkur.KESIF)
+
+    def test_elle_guncellenince_eski_kalan_yardimci_gorunur(self):
+        with tempfile.TemporaryDirectory() as d:
+            b = Path(d) / ".local" / "bin"
+            (b / "codex-resources").mkdir(parents=True)
+            adlar = ("codex", "codex-code-mode-host", "codex-resources/bwrap")
+            def koy(x, ns):
                 (b / x).write_text("#!/bin/sh\n", encoding="utf-8", newline="\n")
                 (b / x).chmod(0o755)
-                self.assertEqual(bak(), str(x != "codex"))
-        self.assertIn(cihazkur.CODEX_TAM.strip(), cihazkur.KESIF)
+                os.utime(b / x, ns=(ns, ns))
+            for x in adlar:
+                koy(x, 10**18)
+            with mock.patch.dict(os.environ, {"HOME": d, "USERPROFILE": d, "PATH": str(b)}):
+                self.assertEqual(cihazkur.codex_eksik(), [])  # damgasız eski kurulum: bilinmeyen için uyarı yok
+                exec(cihazkur.CODEX_DAMGA, {})  # noqa: S102 - uzakta çalışan parçanın kendisi
+                self.assertEqual(cihazkur.codex_eksik(), [])
+                koy("codex", 2 * 10**18)
+                self.assertEqual(cihazkur.codex_eksik(), ["codex-code-mode-host", "bwrap"])
+                self.assertFalse(cihazkur.codex_tam())  # `cihaz kur` yeniden kurar
+                rapor = {"warnings": []}
+                doctor._codex(rapor)
+                self.assertIn("codex-code-mode-host, bwrap", rapor["warnings"][0])
+                ana = {"motor": "1", "arac": {"codex": True}, "giris": {}}
+                uydu = {**ana, "tam": ["c-1"], "ajanlar": list(yetenek.GIRIS)}
+                self.assertEqual(yetenek.fark(ana, uydu, "c-1"), [])
+                f, = yetenek.fark(ana, {**uydu, "codex_eksik": cihazkur.codex_eksik()}, "c-1")
+                self.assertIn("bwrap", f["ne"])
+                koy(adlar[1], 2 * 10**18)
+                self.assertEqual(cihazkur.codex_eksik(), ["bwrap"])
+                koy(adlar[2], 2 * 10**18)
+                self.assertEqual(cihazkur.codex_eksik(), [])
+                (b / "codex").rename(b / "asil")
+                (b / "codex").symlink_to(b / "asil")
+                (b / adlar[1]).unlink()
+                self.assertEqual(cihazkur.codex_eksik(), [])  # başka kurucunun bağlantısı: bizim düzenimiz değil
 
 
 class GidenKayit(unittest.TestCase):
