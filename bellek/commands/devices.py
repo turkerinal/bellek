@@ -16,12 +16,12 @@ from . import context as ctx
 _CIHAZ_PIN = ("is izin", "cihaz yonetici-ol", "cihaz ozel ac", "kutu es-ekle", "kutu izin", "kutu proje", "cihaz kur")
 
 
-def _cihaz_onay(root: Path, now: str, baslik: str, metin: str, komut: str) -> bool:
+def _cihaz_onay(root: Path, now: str, baslik: str, metin: str, komut: str, pin: bool = False) -> bool:
     """Geri alınabilir cihaz ayarı tek dokunuş; yönetici olmak ve öbür cihazlara komut izni açmak (izin sisteminin
     gevşemesi) PIN. Ajan oturumundan da istenebilir: kararı kullanıcı verir (pencere, terminal ya da Telegram)."""
     from .. import duzey
     return ctx._insan_onayi(root, now, baslik, metin, {
-        "tur": "cihaz", "komut": komut, "duzey": duzey.PIN if komut.startswith(_CIHAZ_PIN) else duzey.DUGME},
+        "tur": "cihaz", "komut": komut, "duzey": duzey.PIN if pin or komut.startswith(_CIHAZ_PIN) else duzey.DUGME},
         f"bellek cihaz: bu değişiklik insan onayı ister; kendi terminalinde çalıştır: ./bellek {komut}",
         "cihaz_non_interactive")
 

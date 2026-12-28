@@ -1975,3 +1975,14 @@ Linux'ta çalışır ve hesap oturumlarına dokunur.
 - Değiştirilerek alınanlar: özel anahtar deseni (eşleşmeyen gruba geri başvuru, sıradan anahtarın gövdesini maskesiz bırakıyordu); systemd program yolunda
   `$$` (203/EXEC verir, yalnız argümanda kaçırılır); `gh api -f x=@y` (düz metindir) ve salt okuyan sorguda `$(…)` PIN istemez.
 - Eklenen: `bellek iste … #'` yorumundan sonraki satır kapıdan gizlenebiliyordu; tırnak dışındaki `#` artık reddedilir.
+
+**S-204 — Kutu işi durum kaybında yinelenmez; otonom mod uzak komutu onaylamaz (2026-12-28)**
+
+- Sorun 1: durum dosyası yitince kurtarma, dosyanın varlığına bakıyordu. Ağsız açılış ya da `kutu ver` onu boş açınca kurtarma atlanıyor, sonucu veren
+  cihaza ulaşmamış iş yeniden koşuyordu. Eski yedekten dönen dosya ve okunamayan kendi kutusu da aynı sonucu veriyordu.
+- Karar: ölçü dosyanın varlığı değil sıra sayısıdır. Süreç başına bir kez, yerel durum kendi kutusundan gerideyse ondan tamamlanır; bu bitmeden iş
+  alınmaz, kutu yayınlanmaz. Ajan başlamadan `basladi/<iş>` izi yazılır: iz varsa `kesildi`, izler duruyor ve bu işinki yoksa iş çalışır, izler de
+  yittiyse `kesildi` (kullanıcı görür, isterse yeniden verir). **Reddedilen:** başlamadan önce yayını beklemek (ağsız çalışma biterdi).
+- Sorun 2: `is calistir` tek dokunuş düzeyindeydi; otonom mod `onayli` seviyeyi fiilen `serbest` yapıyor, sonuca da `onay: insan` yazıyordu.
+- Karar: izinli olmayan uzak komut PIN'dir. BELLEK_GUVENLI komutları otonom modda sorulmaz ve `onay: otonom` yazılır; `bellek`/`serbest` izinleri değişmedi.
+- Testler: `test_kutu.DurumKaybi`, `test_isler.Izin.test_otonom_mod_uzak_komutu_onaylamaz`.

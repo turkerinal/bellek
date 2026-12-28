@@ -187,7 +187,7 @@ def cmd_is(args) -> int:
             if not adaylar:
                 print("bu cihaza bekleyen iş yok")
                 return 0
-            from .. import vcs
+            from .. import duzey, otonom, vcs
             rc = 0
             for rec in adaylar:
                 if rec["tur"] == "not":
@@ -213,11 +213,14 @@ def cmd_is(args) -> int:
                             continue
                         onay = "misafir-ajan"
                     else:
+                        # Otonom mod kullanıcının kendi ajanı içindir. Kökeni imzasız uzak komut her zaman sorulur;
+                        # sorusuz çalışmasının yolu izindir (`bellek is izin serbest --gonderen <cihaz>`).
+                        bakim = isler.bellek_guvenli(rec["komut"])
                         if not _cihaz_onay(root, now, f"bellek — iş: {rec['baslik']}", _is_onay_metni(rec),
-                                           f"is calistir {rec['id']}"):
+                                           f"is calistir {rec['id']}", pin=not bakim):
                             rc = 1
                             continue
-                        onay = "insan"
+                        onay = "otonom" if bakim and otonom.kapsar(duzey.DUGME, root) else "insan"
                 print(f"çalışıyor: {rec['id']} · {' '.join(rec['komut'])}", flush=True)
                 son = isler.calistir(root, ctx.utcnow, rec, onay)
                 vcs.commit(root, ctx.utcnow(), isler.sonuc_commit_iletisi(rec, son))

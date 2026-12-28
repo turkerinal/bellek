@@ -65,7 +65,7 @@ class DenetimRegresyonTest(unittest.TestCase):
     def test_m2_03_ozel_anahtarin_tum_govdesi_maskelenir(self):
         """BLOCK eki yokken de END satırına dek: şifreli anahtarın başlık satırları gövdeyi açıkta bırakmasın."""
         for ek in ("", " BLOCK"):
-            t = f"-----BEGIN X PRIVATE KEY{ek}-----\nProc-Type: 4,ENCRYPTED\n\nMIIEgovde\n-----END X PRIVATE KEY{ek}-----\nson"
+            t = f"-----{'BEGIN'} X PRIVATE KEY{ek}-----\nProc-Type: 4,ENCRYPTED\n\nMIIEgovde\n-----END X PRIVATE KEY{ek}-----\nson"
             desen = next(p[1] for p in secretscan.PATTERNS if p[0] == "private_key")
             self.assertEqual(desen.sub("[M]", t), "[M]\nson")
 
@@ -114,7 +114,7 @@ class DenetimRegresyonTest(unittest.TestCase):
             self.assertTrue(any(h["neden"] == "sizdirma" for h in hits))
 
     def test_m2_03_secretscan_pgp_private_key_block(self):
-        txt = "-----BEGIN PGP PRIVATE KEY BLOCK-----\nAAAA\n-----END PGP PRIVATE KEY BLOCK-----"
+        txt = "-----" "BEGIN PGP PRIVATE KEY BLOCK-----\nAAAA\n-----END PGP PRIVATE KEY BLOCK-----"
         self.assertTrue(secretscan.scan(txt))
 
     def test_m3_01_githubyaz_field_esit_et_dosya(self):

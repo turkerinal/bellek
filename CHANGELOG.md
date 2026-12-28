@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.140.5 — 2026-12-28
+
+- Fixed: an agent job sent to another device could run twice when that device's local job state was lost, damaged or restored from an old
+  copy before the sender had received the result. The state is now rebuilt from the device's own signed box before any job is taken; a job
+  that certainly never started still runs, and one whose state is unknown is reported as interrupted instead of being repeated.
+- Security: `bellek is calistir` no longer runs another device's command without asking in autonomous mode; it needs a PIN. Read-only
+  maintenance commands and senders allowed with `bellek is izin` still run without a question.
+
 ## 0.140.4 — 2026-12-28
 
 - Security: `bellek iste … && <command>`, or a command hidden behind quotes or a `#` comment, could pass the permission gate unseen.

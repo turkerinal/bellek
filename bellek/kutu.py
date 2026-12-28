@@ -16,7 +16,9 @@ alınmaz. Ne çalışacağına alan cihazın YEREL izni karar verir (`~/.config/
 projeler. Varsayılan boştur. İş yalnız ajan adı, proje adı ve metin taşır; komut, yol ve test komutu taşıyamaz.
 
 Bir kez çalışma. İşin hedefi tek cihazdır; durum `suruyor` diske yazılmadan ajan başlamaz ve başlamış iş hiçbir koşulda
-yeniden başlatılmaz: süreç ölürse durum `kesildi` olur, karar kullanıcınındır.
+yeniden başlatılmaz: süreç ölürse durum `kesildi` olur, karar kullanıcınındır. Durum dosyası yiter, bozulur ya da eski
+bir yedekten dönerse kendi imzalı kutusundan tamamlanır; bu bitmeden iş alınmaz ve kutu yayınlanmaz (`_kendini_kur`).
+Haberi kutuya gitmemiş başlangıcı `basladi/<iş>` izi gösterir. İz yoksa iş çalışır; bilinemiyorsa `kesildi` olur.
 """
 
 from __future__ import annotations
@@ -179,6 +181,10 @@ def _kilit(root: Path):
         yield
 
 
+def _basladi_yolu(root: Path, iid: str) -> Path:
+    return dizin(root) / "basladi" / iid
+
+
 def _durum_yolu(root: Path) -> Path:
     return dizin(root) / "durum.json"
 
@@ -274,6 +280,8 @@ def _imzala(veri: bytes) -> str:
 def yayinla(root: Path, kapaniyor: bool = False) -> bool:
     """Kendi ref'ini bu anki durumla değiştirir. Uzağın gizli olduğu doğrulanamazsa hiçbir şey göndermez."""
     from . import senkron
+    if not _uzlasti(root):  # yiten durumun tek kopyası uzaktaki kutu olabilir: üzerine yazma
+        return False
     k = cihaz.kimlik()
     url = _uzak(root)
     gz = senkron.gizlilik_karari(root, url, isler.utcnow())
@@ -389,19 +397,53 @@ def _kasa_tetikle(root: Path, uclar: dict[str, str]) -> None:
         _tetiklenen[str(root)] = (iz, time.monotonic())
 
 
+_uzlasan: set[str] = set()
+YARIM_IZ = "Bu iş bu cihazda daha önce başlamış, sonucu yerel kayıtla birlikte yitmiş. İki kez çalışmasın diye yeniden başlatılmadı."
+BILINMIYOR = "Bu cihazın yerel iş kaydı yitti; işin başlayıp başlamadığı bilinmiyor. İki kez çalışmasın diye başlatılmadı, gerekirse yeniden verin."
+
+
+def _uzlasti(root: Path) -> bool:
+    return str(root) in _uzlasan and durum_oku(root).get("uzlasti") is True
+
+
 def _kendini_kur(root: Path, k: dict) -> None:
-    """Yerel durum dosyası yitmişse başladığı işleri kendi (imzalı) kutusundan geri al: iş yeniden çalışmasın."""
-    if _durum_yolu(root).exists() or not acik_anahtar():
+    """Süreç başına bir kez (ve durum dosyası yitince): yerel durum kendi yayınladığı kutudan gerideyse ondan tamamlanır.
+    Dosyanın varlığına bakılmaz: ağsız açılış ya da bir komut onu boş açmış olabilir."""
+    if _uzlasti(root):
         return
-    v = _coz(root, k["id"], acik_anahtar())
-    if v is None:
-        return
+    var = not vcs._git(_depo(root), "rev-parse", "-q", "--verify", f"{REF}{k['id']}").returncode
+    acik = acik_anahtar()
+    v = _coz(root, k["id"], acik) if var and acik else None
+    izli = _basladi_yolu(root, "x").parent.is_dir()
     with degistir(root) as d:
-        for b in _BOLUMLER:
-            d[b] = v[b]
-        d["verilen"] = {i: {"is": j} for i, j in v["isler"].items()}
-        d["sira"] = v["sira"]
-    yarim_kalanlar(root)
+        yerel = int(d.get("sira") or 0)
+        geri = v is not None and v["sira"] > yerel
+        if geri:
+            for b in _BOLUMLER:
+                d[b] = {**v[b], **d[b]}
+            for iid, kay in v["durum"].items():
+                if d["durum"][iid]["durum"] not in SON_DURUMLAR:
+                    d["durum"][iid] = dict(kay)
+                if d["durum"][iid]["durum"] != ALINDI:
+                    d.get("alinan", {}).pop(iid, None)
+                elif iid not in d.get("alinan", {}):
+                    if izli:  # `basladi` izi karar verir: işi veren cihazın kutusundan yeniden alınır
+                        del d["durum"][iid]
+                    else:
+                        d["durum"][iid].update(durum=KESILDI, zaman=_iso(time.time()), ozet=BILINMIYOR)
+            for i, j in v["isler"].items():
+                d["verilen"].setdefault(i, {"is": j})
+            for e in d["esler"].values():
+                if e.get("sira"):
+                    e["sira"] -= 1  # görülmüş kutu bir kez daha işlensin
+            d["sira"] = v["sira"]
+        elif var and v is None and not yerel:  # kendi kutusu var ama okunamıyor (anahtar da değişmiş)
+            d["belirsiz"] = _iso(time.time())
+        d["uzlasti"] = True
+    if geri:
+        yarim_kalanlar(root)
+    _basladi_yolu(root, "x").parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    _uzlasan.add(str(root))
 
 
 # ---------------------------------------------------------------- gelen kutuyu işleme
@@ -443,7 +485,12 @@ def _isle(root: Path, d: dict, k: dict, izin: dict, cid: str, v: dict) -> None:
             sorun = is_sorunu(j, cid, k["id"], izin, simdi)
             if not sorun and j.get("iptal") is True:
                 sorun = "başlamadan iptal edildi"
-            d["durum"][iid] = {"durum": ALINDI if not sorun else IPTAL if j.get("iptal") is True else REDDEDILDI, "kimden": cid, "zaman": _iso(simdi),
+            durum = ALINDI if not sorun else IPTAL if j.get("iptal") is True else REDDEDILDI
+            if _basladi_yolu(root, iid).exists():
+                durum, sorun = KESILDI, YARIM_IZ
+            elif not sorun and _zaman(j["olusturma"]) <= _zaman(d.get("belirsiz")):
+                durum, sorun = KESILDI, BILINMIYOR
+            d["durum"][iid] = {"durum": durum, "kimden": cid, "zaman": _iso(simdi),
                                "baslik": str(j.get("baslik"))[:isler.BASLIK_AZAMI], "ozet": sorun or "",
                                "ajan": str(j.get("ajan"))[:20], "proje": str(j.get("proje"))[:64]}
             if not sorun:
@@ -459,6 +506,7 @@ def _isle(root: Path, d: dict, k: dict, izin: dict, cid: str, v: dict) -> None:
         if (kay.get("kimden") == cid and kay["durum"] in SON_DURUMLAR and iid not in v["isler"]
                 and simdi - _zaman(kay["zaman"]) > SAKLA_SN):
             del d["durum"][iid]
+            _basladi_yolu(root, iid).unlink(missing_ok=True)
     # Verdiğim işlerin durumu
     for iid, kay in v["durum"].items():
         w = d["verilen"].get(iid)
@@ -640,18 +688,25 @@ def agac_yolu(root: Path, iid: str) -> Path:
 
 
 def sonraki_is(root: Path) -> dict | None:
-    """Sıradaki işi `suruyor` yapar (diske yazar) ve döner."""
+    """Sıradaki işi `suruyor` yapar (diske yazar), başlama izini bırakır ve döner."""
     izin, simdi, k = izin_oku(), time.time(), cihaz.kimlik()
+    secilen = None
     with degistir(root) as d:
         for iid in sorted(d.get("alinan", {})):
             j, kay = d["alinan"].pop(iid), d["durum"].get(iid)
             if not kay or kay["durum"] != ALINDI:
                 continue
+            if _basladi_yolu(root, iid).exists():  # durum dosyası eski bir kopya
+                kay.update(durum=KESILDI, zaman=_iso(simdi), ozet=YARIM_IZ)
+                continue
             sorun = is_sorunu(j, kay["kimden"], k["id"], izin, simdi)  # izin sırada beklerken daralmış olabilir
             kay.update(durum=REDDEDILDI if sorun else SURUYOR, zaman=_iso(simdi), ozet=sorun or "")
             if not sorun:
-                return j
-    return None
+                secilen = j
+                break
+    if secilen:
+        _json_yaz(_basladi_yolu(root, secilen["id"]), {"t": simdi})
+    return secilen
 
 
 def isi_yap(root: Path, j: dict, dur: threading.Event) -> None:
@@ -662,7 +717,7 @@ def isi_yap(root: Path, j: dict, dur: threading.Event) -> None:
         return dur.is_set() or bool(durum_oku(root).get("iptal", {}).get(iid))
     try:
         izin = izin_oku()
-        kimden = durum_oku(root)["durum"].get(iid, {}).get("kimden")
+        kimden = j["kimden"]
         s = kutu_is.yap(root, j, izin["projeler"].get(j["proje"]), agac_yolu(root, iid), iptal_mi,
                         (izin["esler"].get(kimden) or {}).get("tam") is True)
     except Exception as e:  # noqa: BLE001 — iş hatası servisi düşürmesin, sonucu görünsün
@@ -674,7 +729,7 @@ def isi_yap(root: Path, j: dict, dur: threading.Event) -> None:
     if secretscan.redact(ham) != ham:  # sır taşıyan soru depoya yazılmaz
         s.pop("sorular")
     with degistir(root) as d:
-        d["durum"][iid].update({**s, "zaman": _iso(time.time())})
+        d["durum"].setdefault(iid, {a: j[a] for a in ("kimden", "baslik", "ajan", "proje")}).update({**s, "zaman": _iso(time.time())})
         d.get("iptal", {}).pop(iid, None)
 
 

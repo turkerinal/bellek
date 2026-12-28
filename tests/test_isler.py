@@ -334,6 +334,35 @@ class Izin(IsCase):
         self.assertIn("print(1)", ask.call_args[0][1], "onay penceresi komutu gösterir")
         self.assertEqual(isler.oku(self.root, rec["id"])["sonuc"]["onay"], "insan")
 
+    def test_otonom_mod_uzak_komutu_onaylamaz(self):
+        """`onayli` seviyede uzak komut, otonom modda da insana sorulur; bakım komutu ve izinli gönderen sorulmaz."""
+        from bellek import otonom, yetki
+        otonom.yaz(self.root, "dugme")
+        self.b()
+        kotu = self.ver(A, "Uzak komut", komut=[*PY, "print(1)"])
+        bakim = self.ver(A, "Bakım", komut=["bellek", "--version"])
+        self.a()
+        isler.izin_yaz("onayli", [])
+
+        def calistir(is_id):
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.object(yetki, "_human_tty", return_value=False), \
+                    mock.patch("bellek.ekrankod.ortam_hostu", return_value=("", "")), \
+                    mock.patch.object(yetki, "_uzak_istek", return_value=None), \
+                    mock.patch.object(cli.context, "utcnow", return_value=NOW), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                return cli.main(["is", "calistir", is_id, "--vault", str(self.root)]), err.getvalue()
+        rc, err = calistir(kotu["id"])
+        self.assertEqual(rc, 1, err)
+        self.assertIsNone(isler.oku(self.root, kotu["id"])["sonuc"])
+        rc, err = calistir(bakim["id"])
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(isler.oku(self.root, bakim["id"])["sonuc"]["onay"], "otonom", "insan onayı diye yazılmaz")
+        isler.izin_yaz("serbest", [B])
+        rc, err = calistir(kotu["id"])
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(isler.oku(self.root, kotu["id"])["sonuc"]["onay"], "otomatik")
+
     def test_gevsetme_insan_onayi_daraltma_serbest(self):
         rc, _, err, ask = self.cli("izin", "serbest", "--gonderen", B, onay=False)
         self.assertEqual(rc, 1)

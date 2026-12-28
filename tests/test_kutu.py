@@ -321,6 +321,135 @@ class UctanUca(Ortam):
         self.assertTrue(self.a.durum()["isler"][0]["soylendi"])
 
 
+class DurumKaybi(Ortam):
+    """Yerel durum yiter, bozulur ya da eskirse: başlamış iş yinelenmez, başlamadığı kesin iş yine çalışır."""
+
+    def yer(self, c):
+        return next((c.ev / ".local/state/bellek/kutu").iterdir())
+
+    def oldur(self, c):
+        c.kapat(oldur=True)
+        subprocess.run(["pkill", "-f", f"^{sys.executable} {self.bin}/claude"], check=False)
+
+    def biten(self, ad="tek"):
+        """Biten iş; veren cihaz sonucu almadan kapanmıştır, kutusunda iş hâlâ açık durur."""
+        kapi = self.d / f"dur-{ad}"
+        x = self.a.ver("yedek", f"KAPI {kapi}", ad, proje="")
+        self.ac()
+        self.a.bekle(x, "suruyor")
+        self.a.kapat()
+        kapi.touch()
+        self.b.bekle(x, "bitti")
+        time.sleep(1)  # sonuç kutuya gitsin
+        return x
+
+    def saglam(self, *onceki):
+        """Eski iş yinelenmedi; servis yeni işi almayı sürdürüyor."""
+        if self.a.p.poll() is not None:
+            self.a.ac()
+        self.a.bekle(self.a.ver("yedek", "bak", "yeni", proje=""), "bitti")
+        self.assertEqual(self.b.calisanlar(), [*onceki, "yeni"])
+
+    def test_agsiz_acilista_yiten_durum(self):
+        x = self.biten()
+        self.b.kapat()
+        with self.kopuk():
+            shutil.rmtree(self.yer(self.b))
+            self.b.ac()
+            time.sleep(2.5)
+        time.sleep(6)  # veren cihaz hâlâ kapalı: kutusunda iş açık
+        self.assertEqual(self.b.calisanlar(), ["tek"])
+        self.saglam("tek")
+        self.assertEqual(self.a.isi(x)["durum"], "bitti")
+
+    def test_servisten_once_komut_durum_dosyasini_acar(self):
+        self.biten()
+        self.b.kapat()
+        (self.yer(self.b) / "durum.json").unlink()
+        y = self.b.ver("ana", "bak", "karsi", proje="")
+        self.b.ac()
+        time.sleep(2)
+        self.saglam("tek")
+        self.b.bekle(y, "bitti")
+
+    def test_bozuk_ve_eski_durum_dosyasi(self):
+        self.biten("ilk")
+        self.b.kapat()
+        p = self.yer(self.b) / "durum.json"
+        eski = p.read_bytes()
+        self.biten("iki")
+        for ham in (b"{yarim", eski):
+            self.b.kapat()
+            p.write_bytes(ham)
+            self.b.ac()
+            time.sleep(2)
+            self.assertEqual(self.b.calisanlar(), ["ilk", "iki"], ham[:10])
+        self.saglam("ilk", "iki")
+
+    def test_servis_calisirken_yiten_durum(self):
+        self.biten()
+        (self.yer(self.b) / "durum.json").unlink()
+        time.sleep(2)
+        self.saglam("tek")
+
+    def iki_is(self):
+        self.ac()
+        x = self.a.ver("yedek", f"KAPI {self.d}/dur", "suren", proje="")
+        self.a.bekle(x, "suruyor")
+        y = self.a.ver("yedek", "bak", "sirada", proje="")
+        self.a.bekle(y, "alindi")
+        return x, y
+
+    def test_haberi_gitmemis_kosu_yinelenmez(self):
+        """Eşitleme gecikmesi: uzak kutu işi hâlâ `alindi` gösterir ama iş ağsızken başlamıştır."""
+        x, y = self.iki_is()
+        with self.kopuk():
+            (self.d / "dur").touch()
+            self.b.bekle(y, "bitti")
+            self.oldur(self.b)
+            (self.yer(self.b) / "durum.json").unlink()
+        self.b.ac()
+        self.a.bekle(x, "kesildi")
+        self.a.bekle(y, "kesildi")
+        self.saglam("suren", "sirada")
+
+    def test_baslamamis_is_kaybolmaz(self):
+        x, y = self.iki_is()
+        self.oldur(self.b)
+        (self.yer(self.b) / "durum.json").unlink()
+        self.b.ac()
+        self.a.bekle(x, "kesildi")
+        self.a.bekle(y, "bitti")
+        self.assertEqual(self.b.calisanlar(), ["suren", "sirada"])
+
+    def test_yeniden_baslayan_servis_siradaki_isi_yapar(self):
+        x, y = self.iki_is()
+        self.oldur(self.b)
+        self.b.ac()
+        self.a.bekle(x, "kesildi")
+        self.a.bekle(y, "bitti")
+        self.assertEqual(self.b.calisanlar(), ["suren", "sirada"])
+
+    def test_iz_de_yittiyse_kullaniciya_sorulur(self):
+        x, y = self.iki_is()
+        self.oldur(self.b)
+        shutil.rmtree(self.yer(self.b))
+        self.b.ac()
+        self.a.bekle(x, "kesildi")
+        self.assertIn("bilinmiyor", self.a.bekle(y, "kesildi")["ozet"])
+        self.saglam("suren")
+
+    def test_kendi_kutusu_dogrulanamiyorsa_eski_is_calismaz(self):
+        self.biten()
+        self.b.kapat()
+        shutil.rmtree(self.yer(self.b))
+        self.b.yenile()
+        self.izinli(self.a)
+        self.b.ac()
+        time.sleep(2)
+        self.saglam("tek")
+
+
 class Guven(Ortam):
     def test_yerel_izin_belirler(self):
         self.izinli(self.b)
