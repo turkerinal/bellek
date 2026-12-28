@@ -12,6 +12,10 @@ Installs and pairs a new Linux device from the main one, with nothing to run on 
 list of what it will do and skip, then asks for one PIN approval; if it is interrupted, the same command continues. `--plan` only
 shows the list, `--hesapsiz` skips account sign-ins. Tokens, cookies and the bot key are not copied.
 
+To give up on an unfinished setup, add `--geri-al` to the same command. It removes only what that setup added: permissions, GitHub deploy
+keys, folders, programs, services and sign-ins. Files that existed before or that you changed, and folders with unsent work, stay and are
+listed. A finished setup cannot be undone this way.
+
 By default the new device can do what the main device can:
 
 - All four agents take jobs; a job without a project may also write files and run commands.

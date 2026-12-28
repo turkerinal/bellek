@@ -609,5 +609,6 @@ def _devices(p) -> None:
     s.add_argument("--hesap", action="append", metavar="PROGRAM=EPOSTA", help="kur: girilecek hesap (varsayılan: bu cihazdaki)")
     s.add_argument("--hesapsiz", action="store_true", help="kur: hesap girişlerini atla")
     s.add_argument("--kasa", help="kur: kasanın adresi (varsayılan: bu kasanın uzak deposu)")
+    s.add_argument("--geri-al", action="store_true", help="kur: yarım kalan kurulumun eklediklerini kaldır (onay ister)")
     s.add_argument("--plan", action="store_true", help="kur: yalnız planı göster; hiçbir şey değiştirmez")
     s.add_argument("--surekli-acik", action="store_true", help="tanit: bu cihaz sürekli açık (yönetici adayı)")

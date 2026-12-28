@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.140.3 — 2026-12-28
+
+- **An unfinished `bellek cihaz kur` can be undone** with `--geri-al`: job permissions, GitHub deploy keys, downloaded folders, programs,
+  services and sign-ins added by that run are removed. Anything that existed before, was changed by you, or holds unsent work stays and is listed.
+- Fixed: replacing a leaked signing key deleted the old one first, so a failure left the device without a key. The new pair is now
+  created and checked before it takes over. A paired device moves to the new key when `cihaz kur` runs for it again.
+- Fixed: `bellek cihaz kur` stops before pairing when a project download fails, starts no new step after the two-hour approval has expired,
+  and lists the other devices that can already send commands to the new one.
+
 ## 0.140.2 — 2026-12-28
 
 - Fixed: on a second device, jobs given to agy failed with "not signed in" although agy was signed in there over SSH.

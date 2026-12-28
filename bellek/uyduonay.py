@@ -27,6 +27,7 @@ import os
 import re
 import select
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -300,16 +301,75 @@ def acik_anahtar() -> str | None:
     return a if ACIK_RE.fullmatch(a) else None
 
 
+def ozelden_acik(yol: Path) -> str | None:
+    """Özel yarıdan türetilen açık anahtar; dosya yok, bozuk ya da parolalıysa None."""
+    r = _keygen(["-y", "-P", "", "-f", str(yol)])
+    a = " ".join(r.stdout.decode("ascii", "replace").split()[:2]) if r is not None and r.returncode == 0 else ""
+    return a if ACIK_RE.fullmatch(a) else None
+
+
+def eski_anahtar_yolu(yol: Path, acik: str) -> Path:
+    """Yenilemede saklanan eski özel anahtar: yalnız ona sabitlenmiş uydunun yenisine geçişini imzalar (`esleme`)."""
+    return yol.with_name(f"{yol.name}.eski-{hashlib.sha256(acik.encode()).hexdigest()[:16]}")
+
+
+def cifti_onar(yol: Path) -> None:
+    """Yer değiştirme iki dosyanın arasında kesilmişse açık yarıyı özel yarıdan yeniden yazar."""
+    a = ozelden_acik(yol)
+    pub = yol.with_suffix(".pub")
+    try:
+        eski = " ".join(pub.read_text(encoding="ascii").split()[:2])
+    except (OSError, ValueError):
+        eski = ""
+    if a and a != eski:
+        test_korumasi(yol)
+        with tempfile.TemporaryDirectory(prefix=".yeni-", dir=yol.parent) as d:
+            (Path(d) / "pub").write_text(a + "\n", encoding="ascii", newline="\n")
+            os.replace(Path(d) / "pub", pub)
+
+
+def anahtar_uret(yol: Path, amac: str, sakla: bool = False) -> bool:
+    """Yeni çifti yanında üretir ve DOĞRULAR; ancak hazırsa eskisinin yerine koyar. Herhangi bir hatada eski çift aynen kalır."""
+    test_korumasi(yol)
+    yol.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(yol.parent, 0o700)
+    with tempfile.TemporaryDirectory(prefix=".yeni-", dir=yol.parent) as d:
+        y, onceki = Path(d) / yol.name, Path(d) / "onceki"
+        r = _keygen(["-q", "-t", "ed25519", "-N", "", "-C", amac, "-f", str(y)])
+        a = ozelden_acik(y) if r is not None and r.returncode == 0 else None
+        try:
+            pub = " ".join(y.with_suffix(".pub").read_text(encoding="ascii").split()[:2])
+        except (OSError, ValueError):
+            pub = ""
+        im = _keygen(["-Y", "sign", "-f", str(y), "-n", amac], b"deneme") if a and a == pub else None
+        if im is None or im.returncode or not imza_dogru(a, b"deneme", im.stdout.decode("ascii", "replace"), amac):
+            return False
+        try:
+            eski = ozelden_acik(yol) if yol.exists() else None
+            if yol.exists():
+                shutil.copy2(yol, onceki)
+            if eski and sakla:
+                shutil.copy2(yol, Path(d) / "eski")
+                os.replace(Path(d) / "eski", eski_anahtar_yolu(yol, eski))
+            os.replace(y, yol)
+            try:
+                os.replace(y.with_suffix(".pub"), yol.with_suffix(".pub"))
+            except OSError:
+                if onceki.exists():
+                    os.replace(onceki, yol)
+                raise
+        except OSError:
+            return False
+    return True
+
+
 def anahtar_olustur() -> str:
     """Yalnız bu iş için imza anahtarı (yoksa). SSH girişinde kullanılmaz."""
     y = anahtar_yolu()
-    if not y.exists():
-        test_korumasi(y)
-        y.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        os.chmod(y.parent, 0o700)
-        r = _keygen(["-q", "-t", "ed25519", "-N", "", "-C", AMAC, "-f", str(y)])
-        if r is None or r.returncode != 0:
-            raise uzakonay.UzakOnayError("imza anahtarı üretilemedi (ssh-keygen gerekir)")
+    if y.exists():
+        cifti_onar(y)
+    elif not anahtar_uret(y, AMAC):
+        raise uzakonay.UzakOnayError("imza anahtarı üretilemedi (ssh-keygen gerekir)")
     a = acik_anahtar()
     if a is None:
         raise uzakonay.UzakOnayError(f"imza anahtarının açık yarısı okunamadı: {y}.pub")

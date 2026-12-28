@@ -221,6 +221,54 @@ class Plan(unittest.TestCase):
         k = lambda s: K.mevcut_izin({**KESIF, "is": {"seviye": s}}, "c-0", {}, "serbest")  # noqa: E731
         self.assertEqual(k("kapali"), k("serbest"))
 
+    def test_komut_gonderenleri_onay_kapsaminda(self):
+        def mevcut(*ids):
+            return K.mevcut_izin({"is": {"gonderenler": list(ids)}}, "c-0", {}, "serbest")
+        self.assertEqual(mevcut(), mevcut("c-0"))
+        self.assertNotEqual(mevcut(), mevcut("c-1"))
+        kap = self.kapsam(mevcut=mevcut("c-1"), is_izin="serbest")
+        m = K.onay_metni("a@b", 22, "x", KESIF, uyduonay.anahtar_olustur(), False, [], [], kap, "u")
+        self.assertIn("c-1", m)
+        self.assertIn("otomatik", m)
+
+    def test_sure_dolunca_yeni_adim_baslamaz(self):
+        saat = [1000]
+        adimlar = []
+
+        def calis(a):
+            adimlar.append(a)
+            saat[0] += K.ONAY_OMRU_SN
+
+        with mock.patch.object(K, "Ssh") as ssh, mock.patch.object(K, "host_anahtari", return_value=(uyduonay.anahtar_olustur(), True)), \
+                mock.patch.object(K.cihaz, "kimlik", return_value={"tanitildi": True, "misafir": False, "id": "c-0"}), \
+                mock.patch.object(K.esleme, "anahtarlari_tazele"), mock.patch.object(K.Kurulum, "calis", side_effect=calis), \
+                mock.patch.object(K.time, "time", lambda: saat[0]):
+            ssh.return_value.calis.return_value = json.dumps({**KESIF, "cihaz": {}})
+            r = K.kur(self.d, "a@b", "x", kimlik="test", kasa_uzak="u", onay=lambda m: True, yaz=lambda s: None)
+            self.assertEqual(adimlar, ["kasa"])
+            self.assertFalse(r["tamam"])
+            self.assertIn("süresi", r["adimlar"][-1]["neden"])
+
+    def test_proje_hatasinda_eslesme_yapilmaz(self):
+        pr = {"p": {"depo": "u/p", "dal": "main", "acik": True}}
+        adimlar = []
+
+        def calis(a):
+            adimlar.append(a)
+            if a == "proje:p":
+                raise K.KurError("klon başarısız")
+
+        with mock.patch.object(K, "Ssh") as ssh, mock.patch.object(K, "host_anahtari", return_value=(uyduonay.anahtar_olustur(), True)), \
+                mock.patch.object(K.cihaz, "kimlik", return_value={"tanitildi": True, "misafir": False, "id": "c-0"}), \
+                mock.patch.object(K.esleme, "anahtarlari_tazele"), mock.patch.object(K.Kurulum, "calis", side_effect=calis):
+            ssh.return_value.calis.return_value = json.dumps({**KESIF, "cihaz": {}})
+            def kur(onay):
+                return K.kur(self.d, "a@b", "x", kimlik="test", projeler=pr, kasa_uzak="u", onay=onay, yaz=lambda s: None)
+            self.assertFalse(kur(lambda m: True)["tamam"])
+            self.assertNotIn("esles", adimlar)
+            self.assertFalse(kur(None)["tamam"])
+            self.assertEqual(adimlar.count("proje:p"), 2)
+
     def test_farkta_yalniz_eksik_olan_gorunur(self):
         from bellek import yetenek
         o = lambda s: {"motor": "1", "arac": {}, "giris": {}, "is": s, "tam": ["c-0"], "ajanlar": list(K.KLI)}  # noqa: E731

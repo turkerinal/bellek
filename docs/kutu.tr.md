@@ -11,6 +11,10 @@ Yeni Linux cihazını ana cihazdan, orada bir şey çalıştırmadan kurar ve e�
 yapılacakların ve atlanacakların tam listesini gösterir, tek PIN onayı ister; yarıda kalırsa aynı komut sürdürür. `--plan` yalnız
 listeyi gösterir, `--hesapsiz` hesap girişlerini atlar. Belirteç, çerez ve bot anahtarı kopyalanmaz.
 
+Yarıda kalan kurulumdan vazgeçmek için aynı komuta `--geri-al` ekleyin. Yalnız o kurulumun eklediği izinler, GitHub depo anahtarları,
+klasörler, programlar, servisler ve hesap girişleri kaldırılır. Önceden var olan ya da sizin değiştirdiğiniz dosyalar ve gönderilmemiş işi
+olan klasörler kalır, raporda yazılır. Bitmiş kurulum bu komutla geri alınmaz.
+
 Varsayılan kapsam ana cihazla aynı yetenektir:
 
 - Dört ajan da iş alır; projesiz işte de dosya yazar ve komut çalıştırır.

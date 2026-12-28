@@ -239,5 +239,91 @@ class Yedek(Ortam):
             self.assertFalse(esleme.sizmis(self.root, kutu.acik_anahtar()))
 
 
+class Yenileme(Ortam):
+    """Yeni anahtar hazır ve doğrulanmış olmadan eskisi değişmez; sabitlenmiş uydu yeni anahtara eskisinin imzasıyla geçer."""
+
+    def dosyalar(self):
+        return {y.name: y.read_bytes() for y in uyduonay._dizin().iterdir() if y.is_file()}
+
+    def yenile(self):
+        with self.ev("ana"), mock.patch.object(esleme, "sizmis", lambda r, a: True):
+            eski = uyduonay.acik_anahtar()
+            esleme.anahtarlari_tazele(self.root)
+            self.ana["anahtar"] = kutu.acik_anahtar()
+            self.assertNotEqual(uyduonay.acik_anahtar(), eski)
+        return eski
+
+    def test_uretim_basarisizsa_eski_cift_kalir(self):
+        asil = uyduonay._keygen
+
+        def uretmez(a, *x, **k):
+            return None if "-t" in a else asil(a, *x, **k)
+
+        def bozuk(a, *x, **k):  # program "başarılı" der, açık yarı başka anahtarındır
+            r = asil(a, *x, **k)
+            if "-t" in a:
+                shutil.copy(self.giris.with_suffix(".pub"), a[-1] + ".pub")
+            return r
+        with self.ev("ana"), mock.patch.object(esleme, "sizmis", lambda r, a: True):
+            once = self.dosyalar()
+            for sahte in (uretmez, bozuk):
+                with mock.patch.object(uyduonay, "_keygen", sahte), self.assertRaises(kutu.KutuError):
+                    esleme.anahtarlari_tazele(self.root)
+                self.assertEqual(self.dosyalar(), once)
+
+    def test_yer_degistirme_yarida_kalirsa(self):
+        asil = os.replace
+
+        def olmaz(a, b):
+            if str(b).endswith("id_ed25519.pub"):
+                raise OSError("disk")
+            return asil(a, b)
+        with self.ev("ana"), mock.patch.object(esleme, "sizmis", lambda r, a: True):
+            once = self.dosyalar()
+            with mock.patch.object(os, "replace", olmaz), self.assertRaises(kutu.KutuError):
+                esleme.anahtarlari_tazele(self.root)
+            self.assertLessEqual(once.items(), self.dosyalar().items())
+            self.assertEqual(uyduonay.ozelden_acik(uyduonay.anahtar_yolu()), uyduonay.acik_anahtar())
+
+    def test_surec_iki_dosya_arasinda_olurse_acik_yari_onarilir(self):
+        with self.ev("ana"):
+            uyduonay.anahtar_yolu().with_suffix(".pub").write_bytes(self.giris.with_suffix(".pub").read_bytes())
+            self.assertEqual(uyduonay.anahtar_olustur(), uyduonay.ozelden_acik(uyduonay.anahtar_yolu()))
+
+    def test_sabitlenmis_uydu_yeni_anahtara_gecer(self):
+        self.kabul(self.paket())
+        self.yenile()
+        self.yenile()  # iki kez yenilense de uydunun tanıdığı bulunur
+        self.kabul(self.paket(ajanlar=["claude", "codex"]))
+        with self.ev("ana"):
+            yeni = uyduonay.acik_anahtar()
+        with self.ev("uydu"):
+            self.assertEqual(kutu._json_oku(esleme._yol(esleme.YETKI_DOSYA))["onaylayan"], yeni)
+        self.kabul(self.paket())
+
+    def test_gecis_eski_imza_olmadan_ya_da_sahteyle_olmaz(self):
+        self.kabul(self.paket())
+        self.yenile()
+        p = self.paket()
+        self.ret({k: v for k, v in p.items() if k != "eski"}, "onaylayan")
+        self.ret({**p, "eski": p["onay"]}, "onaylayan")
+        with mock.patch.object(uyduonay, "_root_yetkisi_var", lambda: True):  # root'un sabitlediği buradan değişmez
+            self.ret(p, "onaylayan")
+
+    def test_calinan_eski_anahtar_tek_basina_yetmez(self):
+        """Eski anahtar kasaya sızmıştır: onu bilen ajan, giriş anahtarı olmadan kendine geçiş yapamaz."""
+        self.kabul(self.paket())
+        eski = self.yenile()
+        with self.ev("ana"):
+            calinan = uyduonay.eski_anahtar_yolu(uyduonay.anahtar_yolu(), eski)
+        b = self.bilgi()
+        with self.ev("uydu"):
+            uyduonay.anahtar_olustur()
+            shutil.copy2(calinan, uyduonay.eski_anahtar_yolu(uyduonay.anahtar_yolu(), eski))
+            p = esleme.paketle(b, {"ana": self.ana, "is_al": True, "ajanlar": ["claude"], "is_izin": "serbest"}, str(uyduonay.anahtar_yolu()))
+        self.assertIn("eski", p)
+        self.ret(p, "giriş anahtarı")
+
+
 if __name__ == "__main__":
     unittest.main()

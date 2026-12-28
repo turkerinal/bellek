@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -88,6 +89,8 @@ def _cihaz_kur(args, root: Path, now: str) -> int:
         secim = dict(h.partition("=")[::2] for h in args.hesap or [])
         if set(secim) - set(cihazkur.KLI) or not all(cihazgiris.EPOSTA.fullmatch(e) for e in secim.values()):
             raise kutu.KutuError("--hesap biçimi: claude=<e-posta>")
+        if args.geri_al:
+            return _cihaz_kur_geri(args, root, now, hedef, kimlik)
         engel = "istenmedi (--hesapsiz)" if args.hesapsiz else cihazgiris.engel()
         res = cihazkur.kur(
             root, hedef, args.ad, kimlik=kimlik, port=args.port, ajanlar=tuple(sorted(set(args.ajanlar.split(",")))) if args.ajanlar else (("claude",) if args.dar else cihazkur.KLI),
@@ -107,7 +110,27 @@ def _cihaz_kur(args, root: Path, now: str) -> int:
         if res["atlanan"] and not res.get("red"):
             print("Atlananlar:\n" + "\n".join(f"- {x}" for x in res["atlanan"]))
         if not res["tamam"] and not res.get("red"):
-            print("Yarım kaldı. Aynı komut kaldığı yerden sürer (2 saat içinde yeni onay istemez).")
+            print("Yarım kaldı. Aynı komutu yeniden çalıştırın. Kapsam değişmediyse ilk onay 2 saat geçerlidir. "
+                  f"Vazgeçmek için: ./bellek cihaz kur {hedef} --ad {args.ad} --geri-al")
+    return 0 if res["tamam"] else 1
+
+
+def _cihaz_kur_geri(args, root: Path, now: str, hedef: str, kimlik: str) -> int:
+    from .. import cihaz, cihazgeri
+    res = cihazgeri.geri_al(root, hedef, kimlik=kimlik, port=args.port,
+                            yaz=lambda s: print(s, file=sys.stderr if args.json else sys.stdout, flush=True),
+                            onay=lambda m: _cihaz_onay(root, now, "bellek — yarım cihaz kurulumunu geri alma", m, f"cihaz kur {hedef} --ad {args.ad} --geri-al"))
+    if res["cikar"] and not cihaz.bul(root, res["cikar"]):  # eşleşmeden önce kesildiyse kaydı henüz bu kasaya inmemiştir
+        subprocess.run([sys.executable, str(root / ".bellek" / "motor" / "bin" / "bellek"), "sync"], cwd=root, capture_output=True, timeout=600, check=False)
+        if not cihaz.bul(root, res["cikar"]):
+            res["kalan"].append(f"kasadaki cihaz kaydı henüz inmedi; eşitlemeden sonra: ./bellek cihaz cikar {res['cikar']}")
+    if res["cikar"] and cihaz.bul(root, res["cikar"]):
+        pre = ctx._guard_pre(root)
+        c = cihaz.cikar(root, now, res["cikar"])
+        if not c["zaten"]:
+            ctx._engine_commit(root, now, f"bellek: yarım kurulan cihaz çıkarıldı ({res['cikar']})", pre, (c["yol"],))
+    ctx._out(args, res, "\n".join(["geri alındı" if res["tamam"] else "onay verilmedi; bir şey değişmedi" if res.get("red") else
+                                    "geri alma eksik kaldı; aynı komut kalanından sürer", *(f"- {x}" for x in res["kalan"])]))
     return 0 if res["tamam"] else 1
 
 

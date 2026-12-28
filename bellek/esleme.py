@@ -5,7 +5,7 @@ Uydunun terminali ya da kendi Telegram onayı yoktur; izin paketi SSH ile gelir 
   onay   ana cihazın onay anahtarı (`uydu-onay`); motor onu yalnız kullanıcı PIN'i girdikten sonra kullanır
   giris  SSH giriş anahtarı; uydunun `authorized_keys` dosyasında SEÇENEKSİZ durur, yani zaten tam kabuk yetkisi vardır
 İlk eşleşmede güven kökü `giris`tir (uydu onaylayanı henüz tanımaz); kabulden sonra onay anahtarı sabitlenir ve başka
-anahtarın paketi geçmez. Paket tek cihaza, onun tek kullanımlık sayısına, host anahtarına, o anki izinlerine ve süreye
+anahtarın paketi geçmez; ana cihaz anahtarını yenilerse geçiş paketini sabitlenen eski anahtar da imzalar. Paket tek cihaza, onun tek kullanımlık sayısına, host anahtarına, o anki izinlerine ve süreye
 bağlıdır. Kapsam: kutu eşi, izinli ajanlar, `is` izni; S-201 ile `tam` yetki, Telegram onay kanalı ve yeni proje izinleri.
 Projede birleştirme izni bu yolla açılamaz, var olan proje izni de değişmez."""
 
@@ -65,25 +65,23 @@ def sizmis(root: Path, acik: str) -> bool:
     return r.returncode == 0 and bool(r.stdout.strip())
 
 
-def _tazele(root: Path, yol: Path, uret) -> bool:
+def _tazele(root: Path, yol: Path, amac: str, sakla: bool = False) -> bool:
+    """Sızmış anahtarı yeniler. Yeni çift hazır ve doğrulanmış değilse eskisi kalır ve kurulum durur."""
+    if yol.exists():
+        uyduonay.cifti_onar(yol)
     a = _acik(yol.with_suffix(".pub"))
     if a is None or not sizmis(root, a):
         return False
-    uyduonay.test_korumasi(yol)
-    yol.unlink(missing_ok=True)
-    yol.with_suffix(".pub").unlink(missing_ok=True)
-    uret()
+    if not uyduonay.anahtar_uret(yol, amac, sakla):
+        raise kutu.KutuError("sızmış imza anahtarı yenilenemedi; eski anahtar yerinde duruyor")
     return True
 
 
 def anahtarlari_tazele(root: Path) -> list[str]:
-    """Kasaya düşmüş imza anahtarlarını yeniler (eşler yeni anahtarı eşleştirmede öğrenir)."""
-    out = []
-    for ad, yol, uret in (("onay", uyduonay.anahtar_yolu(), uyduonay.anahtar_olustur),
-                          ("kutu", kutu.anahtar_yolu(), lambda: kutu.acik_anahtar(olustur=True))):
-        if _tazele(root, yol, uret):
-            out.append(ad)
-    return out
+    """Kasaya düşmüş imza anahtarlarını yeniler. Eşler yeni anahtarı yeniden eşleştirmede öğrenir; eski onay anahtarına
+    sabitlenmiş uydu geçişi, eski anahtarın da imzaladığı paketle kabul eder."""
+    return [ad for ad, yol, amac in (("onay", uyduonay.anahtar_yolu(), uyduonay.AMAC), ("kutu", kutu.anahtar_yolu(), kutu.AMAC))
+            if _tazele(root, yol, amac, sakla=ad == "onay")]
 
 
 # ---------------------------------------------------------------- uydu
@@ -94,14 +92,14 @@ def bilgi(root: Path) -> dict:
     k = cihaz.kimlik()
     if not k["tanitildi"] or k["misafir"]:
         raise kutu.KutuError("önce bu cihazı tanıtın: `bellek cihaz tanit --ad <ad>`")
-    _tazele(root, kutu.anahtar_yolu(), lambda: kutu.acik_anahtar(olustur=True))
+    _tazele(root, kutu.anahtar_yolu(), kutu.AMAC)
     a, host = kutu.acik_anahtar(olustur=True), _acik(HOST_ANAHTARI)
     if a is None or host is None:
         raise kutu.KutuError("kutu anahtarı ya da SSH host anahtarı (ed25519) okunamadı")
     n = secrets.token_hex(16)
     kutu._json_yaz(_yol(NONCE_DOSYA), {"nonce": n, "bitis": _simdi() + OMUR_SN})
     return {"cihaz": k["id"], "ad": k.get("ad") or k["id"], "anahtar": a, "host": host, "nonce": n, "onceki": izin_ozeti(),
-            "izin": {**kutu.izin_oku(), "is": isler.izin_oku()}}
+            "onaylayan": kutu._json_oku(_yol(YETKI_DOSYA)).get("onaylayan"), "izin": {**kutu.izin_oku(), "is": isler.izin_oku()}}
 
 
 def _giris_izinli(acik: str) -> bool:
@@ -157,7 +155,10 @@ def kabul(root: Path, p) -> dict:
         raise kutu.KutuError("imza geçersiz")
     y = kutu._json_oku(_yol(YETKI_DOSYA))
     sabit = (uyduonay.ayar() or {}).get("anahtar") or y.get("onaylayan")
-    if sabit and sabit != g["onaylayan"]:
+    # Ana cihaz anahtarını yenilemişse: sabitlenen ESKİ anahtar da aynı paketi (yeni anahtar, tek kullanımlık sayı ve host
+    # içinde) imzalar. Eski anahtar tek başına yetmez: giriş anahtarının imzası yukarıda arandı. root'un ayarı buradan değişmez.
+    if sabit and sabit != g["onaylayan"] and (sabit != y.get("onaylayan") or uyduonay._root_yetkisi_var()
+                                              or not uyduonay.imza_dogru(sabit, veri, p.get("eski"), AMAC)):
         raise kutu.KutuError("onaylayan, bu cihazın tanıdığı ana cihaz değil")
     if g["cihaz"] != cihaz.kimlik()["id"]:
         raise kutu.KutuError("paket başka cihaza ait")
@@ -204,4 +205,10 @@ def paketle(b: dict, kapsam: dict, giris: str) -> dict:
     govde = json.dumps({"amac": AMAC, "cihaz": b["cihaz"], "nonce": b["nonce"], "host": b["host"], "onceki": b["onceki"],
                         "bitis": _simdi() + OMUR_SN, "sira": int(_simdi() * 1000), "kapsam": kapsam, "onaylayan": onay,
                         "giris": ga}, sort_keys=True, ensure_ascii=False)
-    return {"govde": govde, "onay": _imzala(str(uyduonay.anahtar_yolu()), govde), "giris": _imzala(giris, govde)}
+    p = {"govde": govde, "onay": _imzala(str(uyduonay.anahtar_yolu()), govde), "giris": _imzala(giris, govde)}
+    sabit = b.get("onaylayan")
+    if isinstance(sabit, str) and uyduonay.ACIK_RE.fullmatch(sabit) and sabit != onay:
+        eski = uyduonay.eski_anahtar_yolu(uyduonay.anahtar_yolu(), sabit)
+        if eski.exists():
+            p["eski"] = _imzala(str(eski), govde)
+    return p

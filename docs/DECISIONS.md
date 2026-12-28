@@ -1953,3 +1953,17 @@ Linux'ta çalışır ve hesap oturumlarına dokunur.
 - **Reddedilen:** 60 saniyenin altı (üç cihazda gönderim sınırına yaklaşır, pil yer); belirteç kopyalamak; tek anahtarı bütün depolara vermek
   (GitHub depo anahtarı tek depoya bağlanır, hesap anahtarı fazla yetkidir); uyduda bot çalıştırmak.
 - Testler: `test_esleme`, `test_kutu`, `test_cihazkur`, `test_senkron_dalli`; iki temiz Debian 13 sanal makinesinde uçtan uca.
+
+**S-202 — Anahtar yenilemede kesintisiz geçiş, yarım kurulumu geri alma (2026-12-28)**
+
+- **Yenileme:** yeni çift aynı klasörde geçici adla üretilir, imzalayıp doğrular, sonra yer değiştirir; hata olursa eski çift kalır ve kurulum
+  durur. İki dosyanın arasında ölen süreçten sonra açık yarı özel yarıdan onarılır.
+- **Sabitlenmiş uydu:** onaylayan anahtarı değişirse paketi eski anahtar da imzalar (`eski`). Eski anahtar kasaya sızmış olduğu için tek
+  başına yetmez: giriş anahtarının imzası, host ve tek kullanımlık sayı yine aranır. root'un sabitlediği anahtar bu yolla değişmez.
+- **Geri alma (`cihaz kur --geri-al`):** her uzak adımdan önce ve sonra yolların izi alınır; kayıt kurulumun kendi numarasını taşır, biten
+  kurulumun izi sonrakine karışmaz. İzin dosyaları kayıt düzeyinde geri alınır. Depo anahtarı eklenmeden önce yazılır. Uzağa ulaşılamasa da
+  ana cihazdaki eşleşme ve depo anahtarları kalkar; komut kalanından sürer. Gönderilmemiş işi olan klasör silinmez.
+  Kasadaki kanca dosyaları kaldırılmaz: ortaktır, silinmeleri eşitlemeyle ana cihazın kancalarını da silerdi (sanal cihazda görüldü).
+  **Reddedilen:** hatada kendiliğinden geri alma (çoğu hata geçicidir, aynı komut kaldığı yerden sürer).
+- **5 dakikalık zamanlayıcı kalır:** eşitlemeyi kutu servisi başlatır (değişince, en az 60 sn arayla; gerçek trafikte varış 35-55 sn).
+  Zamanlayıcı yalnız servis kapalıysa ya da tetik kaçarsa devreye girer; kısaltmak hız kazandırmaz, boş ağ isteği ekler.

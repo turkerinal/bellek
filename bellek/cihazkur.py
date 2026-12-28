@@ -10,10 +10,11 @@ Bütün iş ana cihazdan yürür; yeni cihazda kimse bir şey çalıştırmaz. Y
   deposuna eklenir; CLI hesaplarına her cihazda resmî girişle girilir (`cihazgiris`).
 - Varsayılan kapsam ana cihazla aynı yetenektir (S-201): dört ajan, projesiz işte yazma ve komut, tehlikeli işte Telegram onayı,
   uzak deposu olan projeler. Her gizli proje deposuna yalnız o depoya yetkili ayrı anahtar eklenir. `--dar` hepsini kapatır.
-- Her adım yinelenebilir: zaten kurulu olan atlanır."""
+- Her adım yinelenebilir: zaten kurulu olan atlanır. Yarım kalan kurulum geri alınabilir (`--geri-al`, `cihazgeri`)."""
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -25,7 +26,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import _io, cihaz, esleme, isler, kutu, uyduonay
+from . import _io, cihaz, cihazgeri, esleme, isler, kutu, uyduonay
 
 KLI = ("claude", "codex", "opencode", "agy")
 ONAY_OMRU_SN = 2 * 3600
@@ -210,12 +211,15 @@ def host_anahtari(adres: str, port: int) -> tuple[str, bool]:
     return a[0], bool(bilinen)
 
 
-def _host_tani(adres: str, port: int, anahtar: str) -> None:
-    ad = adres if port == 22 else f"[{adres}]:{port}"
+def _host_satiri(adres: str, port: int, anahtar: str) -> str:
+    return f"{adres if port == 22 else f'[{adres}]:{port}'} {anahtar}\n"
+
+
+def _host_tani(satir: str) -> None:
     y = Path.home() / ".ssh" / "known_hosts"
     y.parent.mkdir(exist_ok=True, mode=0o700)
     with open(y, "a", encoding="ascii", newline="\n") as f:
-        f.write(f"{ad} {anahtar}\n")
+        f.write(satir)
 
 
 # ---------------------------------------------------------------- plan
@@ -425,7 +429,8 @@ def onay_gecerli(o, kapsam: dict) -> bool:
 
 class Kurulum:
     def __init__(self, root: Path, ssh: Ssh, k: dict, *, hedef: str, ad: str, kimlik: str, kapsam: dict, hesaplar: dict,
-                 kasa_uzak: str, giris=None, projeler: dict | None = None):
+                 kasa_uzak: str, giris=None, projeler: dict | None = None, kayit: cihazgeri.Kayit | None = None):
+        self.kayit = kayit or cihazgeri.Kayit()
         self.projeler = projeler or {}
         self.root, self.ssh, self.k, self.hedef, self.ad = root, ssh, k, hedef, ad
         self.kimlik, self.kapsam, self.hesaplar, self.kasa_uzak, self.giris = kimlik, kapsam, hesaplar, kasa_uzak, giris
@@ -464,6 +469,7 @@ class Kurulum:
         if r.returncode:
             raise KurError("GitHub'a ulaşılamadı (`gh auth status`)")
         if acik not in r.stdout.splitlines():
+            self.kayit.depo(depo, acik)  # eklemeden önce: kesinti olsa da geri alma bulur
             r = gh("repo", "deploy-key", "add", "-", "--repo", depo, "--title", f"bellek {self.ad}", "--allow-write", input=acik + "\n")
             if r.returncode:
                 raise KurError(f"{depo} anahtarı GitHub'a eklenemedi: {' '.join(r.stderr.split())[-200:]}")
@@ -541,8 +547,13 @@ chmod 755 "$HOME/.local/bin/{x}"; {x} --help >/dev/null""")
     def _giris(self, x: str) -> None:
         self.giris(x, self.hesaplar[x], self.ssh)
 
+    def anahtar_notu(self, yenilenen: list[str]) -> None:
+        diger = [e["ad"] for e in kutu.izin_oku()["esler"].values() if e["ad"] != self.ad]
+        if yenilenen and diger:
+            self.notlar.append(f"DİKKAT: imza anahtarı yenilendi; şu cihazlar için de `bellek cihaz kur` yeniden çalıştırılmalı: {', '.join(sorted(diger))}")
+
     def _esles(self) -> None:
-        esleme.anahtarlari_tazele(self.root)
+        self.anahtar_notu(esleme.anahtarlari_tazele(self.root))
         b = json.loads(self.bellek("kutu", "esle-bilgi"))
         izinler = self.kapsam["projeler"]
         if mevcut_izin({"kutu": b["izin"], "is": b["izin"]["is"]}, cihaz.kimlik()["id"], izinler, self.kapsam["is_izin"]) != self.kapsam["mevcut"]:
@@ -551,14 +562,21 @@ chmod 755 "$HOME/.local/bin/{x}"; {x} --help >/dev/null""")
         p = esleme.paketle(b, {"ana": {"id": k["id"], "ad": k.get("ad") or k["id"], "anahtar": kutu.acik_anahtar(olustur=True)},
                                "is_al": True, "ajanlar": self.kapsam["ajanlar"], "is_izin": self.kapsam["is_izin"],
                                "tam": self.kapsam["tam"], "onay": self.kapsam["onay"], "projeler": izinler}, self.kimlik)
-        self.ssh.calis(f'cd "$HOME/{KLASOR}" && ./bellek kutu esle-kabul <<< {shlex.quote(json.dumps(p))}')
         v = kutu.izin_oku()
         eski = v["esler"].get(b["cihaz"], {})
+        self.kayit.ilk("es_once", eski or None)
         v["esler"][b["cihaz"]] = {"ad": b["ad"], "anahtar": b["anahtar"], "is_al": eski.get("is_al") is True}
+        self.kayit.yaz(cihaz=b["cihaz"], es_sonra=v["esler"][b["cihaz"]])
+        self.ssh.calis(f'cd "$HOME/{KLASOR}" && ./bellek kutu esle-kabul <<< {shlex.quote(json.dumps(p))}')
         kutu.izin_yaz(v)
         self.uydu = b
+        from . import gece
+        d = gece.systemd_user_dir()
+        self.kayit.ilk("kutu_yeni", not (d / kutu.SERVIS_ADI).exists())
         ana_kutusu(self.root)
         if self.kapsam["onay"]:
+            self.kayit.ilk("role_yeni", not (d / ROLE_ADI).exists())
+            self.kayit.ilk("uydu_once", next((u for u in uyduonay.uydular() if u["cihaz"] == b["cihaz"]), None))
             uyduonay.uydu_yaz({"cihaz": b["cihaz"], "ad": b["ad"], "ssh": uyduonay.KASA, "bellek": str(self.root / "bellek")})
             role_servisi(self.root)
 
@@ -590,13 +608,26 @@ def ana_kutusu(root: Path) -> None:
         kutu.servis_kur(root)
 
 
+ROLE_ADI = "bellek-uydu-role.service"
+
+
+def role_kaldir() -> None:
+    from . import gece, zamanlayici
+    ctl = gece.systemd_available()
+    for a in (["disable", "--now", ROLE_ADI], None, ["daemon-reload"]):
+        if a is None:
+            (gece.systemd_user_dir() / ROLE_ADI).unlink(missing_ok=True)
+        elif ctl:
+            zamanlayici._run([ctl, "--user", *a])
+
+
 def role_servisi(root: Path) -> None:
     """Ana cihazda onay aracısı: uydu listesini açılışta okur, bu yüzden her eklemede yeniden başlar."""
     from . import gece, zamanlayici
     ctl = gece.systemd_available()
     if not ctl:
         raise KurError("systemd --user yok: Telegram onay aracısını `bellek uzak-onay uydu-role` ile başlatın")
-    y = gece.systemd_user_dir() / "bellek-uydu-role.service"
+    y = gece.systemd_user_dir() / ROLE_ADI
     if not y.exists():
         q = gece._systemd_unit_arg
         gece._write_private(y, f"[Unit]\nDescription=bellek uydu onay aracisi\n\n[Service]\nWorkingDirectory={q(str(root))}\n"
@@ -656,7 +687,10 @@ def mevcut_izin(k: dict, ana: str, projeler: dict | None = None, is_izin: str | 
     kurulum kendi verdiği izin yüzünden yeniden onay istemez."""
     projeler = projeler or {}
     v = k.get("kutu") or {}
+    # Komut seviyesi tüm izinli gönderenlere uygulanır. Kurulumun eklediği ana cihazı yeniden onaylatma.
+    gonderenler = (k.get("is") or {}).get("gonderenler") or []
     return {"diger_is_al": sorted(x for x, e in (v.get("esler") or {}).items() if x != ana and e.get("is_al")),
+            "diger_gonderenler": sorted({x for x in gonderenler if isinstance(x, str) and x and x != ana}),
             "projeler": sorted(x for x, p in (v.get("projeler") or {}).items() if x not in projeler or not _ayni_izin(p, projeler[x])),
             "is": is_izin or (k.get("is") or {}).get("seviye") or isler.VARSAYILAN_SEVIYE}
 
@@ -678,6 +712,10 @@ def onay_metni(hedef: str, port: int, ad: str, k: dict, host: str, tanidik: bool
         *(["• Oradaki tehlikeli işlerin onayı bu cihazın Telegram botuna gelir; onayınızı bu cihaz imzalar. Bu güven orada yönetici "
            "yetkisi olmadan, kullanıcı dosyasında tutulur. Bu cihazda onay aracısı servisi çalışır."] if kapsam.get("onay") else []),
         f"• Doğrudan komut izni: {kapsam['is_izin'] or m['is'] + ' (değişmez)'}",
+        *(["• Serbest düzeyinde izinli gönderenlerin komutları ayrıca sorulmadan otomatik çalışır."]
+          if (kapsam["is_izin"] or m["is"]) == "serbest" else []),
+        *([f"• Bu düzey şu diğer komut gönderenleri için de geçerlidir: {', '.join(m['diger_gonderenler'])}"]
+          if m.get("diger_gonderenler") else []),
         *([f"• DİKKAT: orada iş izni olan başka cihaz var: {', '.join(m['diger_is_al'])}"] if m["diger_is_al"] else []), "",
         "Atlanacaklar:", *(f"• {x}" for x in atlanan), "",
         "Belirteç, çerez ve bot anahtarı kopyalanmaz. Onay 2 saat ve yalnız bu liste için geçerlidir."])
@@ -716,21 +754,43 @@ def kur(root: Path, hedef: str, ad: str, *, kimlik: str, port: int = 22, ajanlar
             return {"tamam": True, "plan": True, "adimlar": [a for a, _ in adimlar], "atlanan": atlanan, "notlar": []}
         y = _durum_yolu(hedef, port)
         uyduonay.anahtar_olustur()
-        d = kutu._json_oku(y)
+        d, yenilenen = kutu._json_oku(y), []
         if not onay_gecerli(d.get("onay"), kapsam):
             if onay is None or not onay(metin):
                 return {"tamam": False, "red": True, "adimlar": [], "atlanan": atlanan, "notlar": []}
-            esleme.anahtarlari_tazele(root)
-            d = {"onay": onay_yaz(kapsam)}
+            yenilenen = esleme.anahtarlari_tazele(root)
+            d = {**({"geri": d["geri"]} if d.get("geri") else {}), "onay": onay_yaz(kapsam)}
             kutu._json_yaz(y, d)
+        kayit = cihazgeri.Kayit(y)
+        kayit.ilk("no", os.urandom(8).hex())
+        kayit.ilk("cihaz_yeni", not k["cihaz"].get("id"))
+        kayit.yaz(host=host, uzak_bitti=False)
         if not tanidik:
-            _host_tani(hedef.split("@", 1)[1], port, host)
-        ks = Kurulum(root, ssh, k, hedef=hedef, ad=ad, kimlik=kimlik, kapsam=kapsam, hesaplar=hesaplar or {}, kasa_uzak=kasa_uzak, giris=giris, projeler=projeler)
+            satir = _host_satiri(hedef.split("@", 1)[1], port, host)
+            kayit.yaz(host_satiri=satir)
+            _host_tani(satir)
+        ks = Kurulum(root, ssh, k, hedef=hedef, ad=ad, kimlik=kimlik, kapsam=kapsam, hesaplar=hesaplar or {}, kasa_uzak=kasa_uzak, giris=giris, projeler=projeler, kayit=kayit)
+        ks.anahtar_notu(yenilenen)
+        bitis = json.loads(d["onay"]["govde"])["bitis"]
         sonuc, tamam = [], True
         for a, baslik in adimlar:
             t = time.time()
+            if t >= bitis:
+                neden = "Kurulum onayının süresi doldu; devam etmek için yeniden onay gerekir."
+                sonuc.append({"adim": a, "tamam": False, "neden": neden})
+                yaz(f"✗ {baslik}: {neden}")
+                tamam = False
+                break
             try:
-                ks.calis(a)
+                if a == "dogrula":
+                    ks.calis(a)
+                else:
+                    cihazgeri.uzak(ssh, "basla", adim=a, no=kayit.v["no"])
+                    try:
+                        ks.calis(a)
+                    finally:
+                        with contextlib.suppress(KurError, ValueError):  # bağlantı koptuysa sonraki koşu ya da geri alma yapar
+                            cihazgeri.uzak(ssh, "bitti")
                 sonuc.append({"adim": a, "tamam": True, "sn": round(time.time() - t)})
                 yaz(f"✓ {baslik} ({round(time.time() - t)} sn)")
             except (KurError, kutu.KutuError, ValueError, OSError, subprocess.SubprocessError) as e:
@@ -738,10 +798,13 @@ def kur(root: Path, hedef: str, ad: str, *, kimlik: str, port: int = 22, ajanlar
                 sonuc.append({"adim": a, "tamam": False, "neden": neden})
                 yaz(f"✗ {baslik}: {neden}")
                 tamam = False
-                if a.split(":")[0] not in ("giris", "paket", "ortam", "cli", "arac", "proje"):  # sonraki adımlar buna dayanır
+                # Eşleşme tüm projelerin iznini yazar; başarısız indirme de kurulu sanılıp sonraki plandan düşmesin.
+                if a.split(":")[0] not in ("giris", "paket", "ortam", "cli", "arac"):
                     break
         if tamam:
             y.unlink(missing_ok=True)  # onay tek kullanımlıktır
+            with contextlib.suppress(KurError, ValueError):
+                cihazgeri.uzak(ssh, "tamam")
         return {"tamam": tamam, "adimlar": sonuc, "atlanan": atlanan, "notlar": [x for x in ks.notlar if x]}
     finally:
         ssh.kapat()

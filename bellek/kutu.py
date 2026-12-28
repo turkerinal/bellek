@@ -156,12 +156,10 @@ def anahtar_yolu() -> Path:
 
 def acik_anahtar(olustur: bool = False) -> str | None:
     y = anahtar_yolu()
-    if olustur and not y.exists():
-        uyduonay.test_korumasi(y)
-        y.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        r = uyduonay._keygen(["-q", "-t", "ed25519", "-N", "", "-C", AMAC, "-f", str(y)])
-        if r is None or r.returncode:
-            raise KutuError("imza anahtarı üretilemedi (ssh-keygen gerekir)")
+    if olustur and y.exists():
+        uyduonay.cifti_onar(y)
+    elif olustur and not uyduonay.anahtar_uret(y, AMAC):
+        raise KutuError("imza anahtarı üretilemedi (ssh-keygen gerekir)")
     try:
         a = " ".join(y.with_suffix(".pub").read_text(encoding="ascii").split()[:2])
     except (OSError, ValueError):
