@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.142.2 — 2026-12-28
 
 - Fixed: `bellek devret --to agy` failed after a 60-second browser sign-in wait when the calling agent had no desktop variables (for example
   OpenCode running as a service), although agy was signed in through the desktop keyring. bellek now asks agy first and leaves its environment
