@@ -107,13 +107,15 @@ class Card:
 
 
 def _rows(conn, scope: str, agent: str | None, ozel_kapali: bool = False):
-    """Kartın aday kayıtları. P4: `ozel_kapali` (özel kayıt kapalı cihaz); private zaten yok."""
+    """Kartın aday kayıtları. P4: `ozel_kapali` (özel kayıt kapalı cihaz); private ve zamanlanmış web sonucu zaten yok."""
     scopes = recall.visible_scopes(scope)
     q = (f"SELECT * FROM notes_meta WHERE action IS NULL AND visibility != 'private' AND (scope IN ({','.join('?' * len(scopes))}) "
          f"OR (kind='lesson' AND (',' || applies_to || ',') LIKE ?))")
     if ozel_kapali:
         q += " " + kisisel.ozel_disi_sql()
-    args: list = [*scopes, f"%,{scope},%"]
+    wsql, wargs = recall.web_disi_sql()
+    q += " " + wsql
+    args: list = [*scopes, f"%,{scope},%", *wargs]
     if agent:
         q += " AND (agent IS NULL OR agent = ?)"
         args.append(agent)
