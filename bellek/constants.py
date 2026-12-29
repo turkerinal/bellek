@@ -279,6 +279,28 @@ CONSTANTS: dict[str, dict] = {
     # dikkat satırı (kısa ağ kesintisi gürültü yapmaz; yedeğin saatlerce geride kalması sessiz geçmez).
     "senkron_kritik_saat": {"value": 6, "class": "VARSAYILAN", "ref": "test:test_otosenkron.Durum"},
     "senkron_kilit_bayat_sn": {"value": 1800, "class": "VARSAYILAN", "ref": "test:test_otosenkron.Kanca"},
+    # --- S-208 iş kademesine göre model seçimi ---
+    # Kademe sınırı, modelin çıktı fiyatıdır (USD / 1M token, models.dev): fatura değil ağırlık ölçüsü. 2026-12-29
+    # listesinde haiku/luna/flash 3'ün altında, sonnet/sol/helium 7,5-10, opus/carbon 20 ve üstü.
+    "model_hafif_usd": {"value": 3.0, "class": "VARSAYILAN", "ref": "test:test_model_secim.Kademe"},
+    "model_orta_usd": {"value": 15.0, "class": "VARSAYILAN", "ref": "test:test_model_secim.Kademe"},
+    "model_zincir": {"value": 4, "class": "VARSAYILAN", "ref": "test:test_model_secim.Kurulum"},
+    # Bundan eski model, daha yeni aday varken kendiliğinden önerilmez.
+    "model_taze_gun": {"value": 180, "class": "VARSAYILAN", "ref": "test:test_model_secim.Kurulum"},
+    # Tarama model çağırmaz; oturum başında ayrık süreçte en çok bu arayla koşar. Fiyat listesi haftada bir iner.
+    "model_tarama_saat": {"value": 24, "class": "VARSAYILAN", "ref": "test:test_model_secim.Tetik"},
+    "model_fiyat_gun": {"value": 7, "class": "VARSAYILAN", "ref": "test:test_model_tara.Fiyat"},
+    # Aynı öneri en çok bu kadar kez, en az bu arayla sohbette söylenir; sonra yalnız `bellek model`de durur.
+    "model_oneri_kez": {"value": 3, "class": "VARSAYILAN", "ref": "test:test_model_secim.Bildirim"},
+    "model_oneri_ara_saat": {"value": 72, "class": "VARSAYILAN", "ref": "test:test_model_secim.Bildirim"},
+    # Kota: dolu havuzun modeli atlanır; son 14 günün en az üçünde %80'i aşan havuz "sık doluyor" sayılır.
+    "model_kota_dolu": {"value": 0.95, "class": "VARSAYILAN", "ref": "test:test_model_secim.Cozum"},
+    "model_kota_basinc": {"value": 0.80, "class": "VARSAYILAN", "ref": "test:test_model_secim.Oneri"},
+    "model_kota_gun": {"value": 14, "class": "VARSAYILAN", "ref": "test:test_model_secim.Oneri"},
+    "model_kota_sik": {"value": 3, "class": "VARSAYILAN", "ref": "test:test_model_secim.Oneri"},
+    # Ölçüm: bu kadar az adım ve çıktıyla biten devir "kısa iş" sayılır (kaba tahmin; işin zorluğunu ölçmez).
+    "model_kisa_adim": {"value": 8, "class": "BASLANGIC", "ref": "PROVISIONAL"},
+    "model_kisa_cikti": {"value": 3000, "class": "BASLANGIC", "ref": "PROVISIONAL"},
     # --- fixture tabanı (Faz 0') ---
     "fixture_recall5_floor": {"value": 0.90, "class": "BASLANGIC", "ref": "fixture:tr32"},
     "fixture_mrr_floor": {"value": 0.85, "class": "BASLANGIC", "ref": "fixture:tr32"},

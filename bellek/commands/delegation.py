@@ -47,24 +47,32 @@ def cmd_zamanla(args) -> int:
         eski = zamanla.yukle().get(args.ad)
         if surdur:
             is_ = zamanla.is_oku(args.ad)
+        elif args.op == "kademe":
+            if not args.kademe:
+                print("bellek zamanla kademe: --kademe hafif | orta | guclu gerekli", file=sys.stderr)
+                return 2
+            is_ = zamanla.kademe_ver(zamanla.is_oku(args.ad), args.kademe)
         else:
             is_ = zamanla.hazirla(root, args.ad, args.istem or "", simdi=zamanla.an(now), ajan=args.ajan, saat=args.saat,
                                   her_dk=args.her, gun=args.gun, tarih=args.tarih, yaz=args.yaz, model=args.model,
                                   efor=args.efor, zincir=args.zincir, on_betik=args.on_betik, web=args.web,
                                   site=args.site, sayfa=args.sayfa, sure=args.sure, yetki=args.yetki,
-                                  oturum=args.oturum, bildirim=args.bildirim)
+                                  oturum=args.oturum, bildirim=args.bildirim, kademe=args.kademe)
         if zamanla.onay_gerekir(is_) and not ctx._interactive_human():
             # Salt okunurun ötesine geçen gözetimsiz iş, ajan oturumundan kullanıcının haberi olmadan kurulmasın.
             if not _onay_al(root, now, zamanla.onay_istegi(args.ad, is_, eski, surdur=surdur)):
                 print("bellek zamanla: onaylanmadı; hiçbir şey değişmedi", file=sys.stderr)
                 return 1
         r = zamanla.surdur(args.ad, is_, now) if surdur else zamanla.kur(args.ad, is_, now)
+        if args.op == "kademe" and eski.get("durakladi"):
+            zamanla.duraklat(args.ad)  # `kur` işi yeniden başlatır; duraklatılmış iş öyle kalsın
+            r["uyarilar"].append(f"iş duraklatılmış durumda; `bellek zamanla surdur {args.ad}` başlatır")
     except zamanla.ZamanlaError as e:
         print(f"bellek zamanla: {e}", file=sys.stderr)
         return 2
     genis = [] if surdur else zamanla.genisleme(eski, is_)
     ctx._out(args, r, "\n".join([
-        f"{r['ad']}: {zamanla.takvim_.metin(r['takvim'])} · {r['ajan']} · {r['mod']} · zamanlayıcı {r['zamanlayici']}",
+        f"{r['ad']}: {zamanla.takvim_.metin(r['takvim'])} · {zamanla.ajan_metni(is_)} · {r['mod']} · zamanlayıcı {r['zamanlayici']}",
         *[f"yetki: {y}" for y in zamanla.yetki_satirlari(is_)],
         *([f"var olan işin yetkisi genişledi: {'; '.join(genis)}"] if genis else []),
         *[f"uyarı: {u}" for u in r["uyarilar"]],
@@ -90,7 +98,7 @@ def _zamanla_satirlari(ad: str, i: dict) -> list[str]:
         sonraki = f"sonraki {i['sonraki'][:16].replace('T', ' ')}" if i["sonraki"] else "sonraki koşu yok"
     son = i["son"]
     zaman = f"{zamanla.an(son['son_bitis']):%Y-%m-%d %H:%M}" if son.get("son_bitis") else "-"
-    return [f"{ad}: {zamanla.takvim_.metin(i['takvim'])} · {i['ajan']} · {i['mod']} · {sonraki} · "
+    return [f"{ad}: {zamanla.takvim_.metin(i['takvim'])} · {zamanla.ajan_metni(i)} · {i['mod']} · {sonraki} · "
             f"{' '.join(i['istem'].split())[:80]}",
             *([f"  web: {', '.join(w['siteler'])} · yetki {w['yetki']} · oturum {w['oturum'] or 'yok'}"] if w else []),
             *([f"  ön betik: {' '.join(i['on_betik'])}"] if i["on_betik"] else []),
@@ -152,12 +160,18 @@ def cmd_devret(args) -> int:
         args.cwd = args.cwd or yarim.get("cwd")
         args.model = args.model or yarim.get("model")
         task = devir_is.surdurme_istemi({**yarim, "durum": devir_is.durumu(yarim)}, task)
-    if not args.to:
-        print("bellek devret: --to gerekli (claude | opencode | agy | codex | hepsi)", file=sys.stderr)
+    if args.kademe and args.devam:
+        print("bellek devret: --devam aynı oturumu sürdürür; --kademe yeni iş içindir", file=sys.stderr)
+        return 2
+    if not args.to and not args.kademe:
+        print("bellek devret: --to (claude | opencode | agy | codex | hepsi) ya da --kademe (hafif | orta | guclu) gerekli",
+              file=sys.stderr)
         return 2
     if not task.strip():
         print("bellek devret: görev metni gerekli", file=sys.stderr)
         return 2
+    if not args.to:
+        return _devret_kademe(args, root, task)
     try:
         targets = devir.hedefler(args.to)
     except devir.DevirError as e:
@@ -175,6 +189,14 @@ def cmd_devret(args) -> int:
         return 2
     if args.worktree or len(targets) > 1 or "," in args.to or "hepsi" in args.to:
         return _devret_suru(args, root, targets, task, cwd)
+    if args.kademe and not args.model:
+        from ..hosts import model_secim
+        try:
+            args.model, efor = model_secim.cli_icin(args.kademe, targets[0], root, ctx.utcnow())
+        except model_secim.SecimHatasi as e:
+            print(f"bellek devret: {e}", file=sys.stderr)
+            return 2
+        args.efor = args.efor or efor
     if args.tur != 1 or args.hakem:
         print("bellek devret: --tur ve --hakem sürü içindir (--to a,b ya da hepsi)", file=sys.stderr)
         return 2
@@ -192,6 +214,8 @@ def cmd_devret(args) -> int:
     except devir.DevirError as e:
         print(f"bellek devret: {e}", file=sys.stderr)
         return 2
+    if not res.ok:
+        args._engel = devir_is.engel_turu(" ".join([res.text or "", *map(str, res.extra.get("errors") or [])]))
     rec = _devir_kaydet(args, root, res, task)
     cont = devir.devam_komutu(res, str(root / "bellek"))
     d = {"to": res.to, "from": res.source, "ok": res.ok, "result": res.text, "session": res.session,
@@ -203,10 +227,45 @@ def cmd_devret(args) -> int:
         print(f"bellek devret: istenen model {args.model}, çalışan {model}", file=sys.stderr)
     if res.extra.get("sorular"):
         warn += "\nSoru bekliyor: kullanıcıya sorun (kendiniz yanıtlamayın), yanıtını 'sürdür' komutuyla iletin."
+    if getattr(args, "_yedek_var", False) and getattr(args, "_engel", None):
+        return 1  # `--kademe`: sıradaki model denenecek; çıktı tek sonuç olsun
     ctx._out(args, d, f"{res.text}\n\n— devir {res.source} → {res.to} · {'tamam' if res.ok else 'BAŞARISIZ'} · "
                   f"model {model} · {res.seconds:.0f} sn · kayıt {rec or '-'} · iş {res.extra.get('is') or '-'} · "
                   f"sürdür: {cont}{warn}")
     return 0 if res.ok else 1
+
+
+def _devret_kademe(args, root: Path, task: str) -> int:
+    """`--to` verilmeden `--kademe`: işi kademenin ilk kullanılabilir modeline verir (S-208). Salt okunur işte model kotaya
+    ya da girişe takılırsa sıradakine geçilir; `yaz` işi yarım kalmış olabilir, kendiliğinden yinelenmez."""
+    from ..hosts import model_secim
+    from ..hosts import devir
+    if args.model or args.tur != 1 or args.hakem:
+        print("bellek devret: --kademe modeli kendisi seçer; --model, --tur ve --hakem için --to da verin", file=sys.stderr)
+        return 2
+    kaynak = devir.caller()
+    try:
+        zincir, notlar = model_secim.coz(args.kademe, root, ctx.utcnow(), haric=kaynak)
+    except model_secim.SecimHatasi as e:
+        print(f"bellek devret: {e}", file=sys.stderr)
+        return 2
+    for n in notlar:
+        print(f"bellek devret: {n}", file=sys.stderr)
+    if not zincir:
+        print(f"bellek devret: {args.kademe} kademesinde {kaynak} dışında kullanılabilir model yok; --to ile araç seçin "
+              "(tablo: `bellek model`)", file=sys.stderr)
+        return 2
+    kademe, efor, args.kademe = args.kademe, args.efor, None
+    for i, h in enumerate(zincir):
+        args.to, args.model, args.efor, args._engel = h["cli"], h["model"], efor or h["efor"], None
+        args._yedek_var = args.mode == "oku" and i < len(zincir) - 1
+        print(f"bellek devret: {kademe} iş → {h['ad']} ({h['cli']})", file=sys.stderr)
+        kod = cmd_devret(args)
+        if kod == 0 or not args._engel or not args._yedek_var:
+            return kod
+        print(f"bellek devret: {h['ad']} {'kotaya' if args._engel == 'kota' else 'girişe'} takıldı, sıradaki model deneniyor",
+              file=sys.stderr)
+    return kod
 
 
 def _engelli_hedefler(args, targets: list[str]) -> list[dict] | None:
@@ -319,6 +378,19 @@ def _suru_modelleri(spec: str | None, targets: list[str]) -> dict:
     return out
 
 
+def _kademe_modelleri(args, root: Path, targets: list[str], models: dict) -> None:
+    """Sürüde `--kademe`: modeli elle verilmemiş her hedef, kademenin o CLI'deki modelini ve eforunu alır."""
+    from ..hosts import model_secim
+    now, eforlar = ctx.utcnow(), {}
+    for t in [*targets, *([args.hakem] if args.hakem else [])]:
+        if t not in models:
+            model, efor = model_secim.cli_icin(args.kademe, t, root, now)
+            if model:
+                models[t] = model
+                eforlar[t] = args.efor or efor
+    args.efor = {t: eforlar.get(t, args.efor) for t in {*targets, args.hakem} - {None}}
+
+
 def _devret_suru(args, root: Path, targets: list[str], task: str, cwd: Path) -> int:
     """Sürü: aynı görev paralel; her CLI'nin sonucu ayrı bölüm, ayrı hafıza kaydı. 0 hepsi tamam, 1 en az biri değil."""
     from ..hosts import devir
@@ -329,6 +401,8 @@ def _devret_suru(args, root: Path, targets: list[str], task: str, cwd: Path) -> 
         # Atlanan hedefin (S-174) modeli de geçerli sayılır: kullanıcı onu `hepsi` için vermişti.
         atlanan = [a["to"] for a in getattr(args, "_atlanan", [])]
         models = _suru_modelleri(args.model, targets + atlanan + ([args.hakem] if args.hakem else []))
+        if args.kademe:
+            _kademe_modelleri(args, root, targets, models)
     except ValueError as e:
         print(f"bellek devret: {e}", file=sys.stderr)
         return 2
@@ -415,6 +489,21 @@ def _devret_review(args) -> int:
 
     if args.mode == "yaz":
         return hata("inceleme yalnız salt okunurdur (--mode yaz verilemez)")
+    if args.kademe and not args.model:
+        from ..hosts import model_secim
+        try:
+            if args.to in devir.TARGETS:
+                args.model, efor = model_secim.cli_icin(args.kademe, args.to, root, ctx.utcnow())
+            elif not args.to:
+                h = next(iter(model_secim.coz(args.kademe, root, ctx.utcnow())[0]), None)
+                if h is None:
+                    return hata(f"{args.kademe} kademesinde kullanılabilir model yok; --to ile araç seçin")
+                args.to, args.model, efor = h["cli"], h["model"], h["efor"]
+            else:
+                efor = None
+        except model_secim.SecimHatasi as e:
+            return hata(str(e))
+        args.efor = args.efor or efor
     if args.to not in devir.TARGETS:
         return hata(f"inceleme tek hedefe verilir: {', '.join(devir.TARGETS)}")
     if args.devam:

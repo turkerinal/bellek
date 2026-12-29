@@ -325,6 +325,7 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
         text += "\n\n" + rules
         _guncelleme_kontrol(root, now)  # S-121: bildirim kartın sonuna DEĞİL, ilk tur bağlamının başına girer
         _openchamber_oto(root, now)  # S-123: OpenChamber/OpenCode fark edilince önerilen ayarlar kendiliğinden
+        _model_tarama(root, now)  # S-208: model ve kota dökümü günde bir, ayrık süreçte
         if host == "opencode":
             st["kart"], st["kart_oturum"] = text, sess
         session.save(root, st)
@@ -374,6 +375,9 @@ def _handle(host: str, root: Path, payload: dict, event: str | None, now: str, n
         if not st.get("started"):
             st["started"] = now
         gunc = _guncelleme_bildirimi(root, now, st)  # S-121: oturum başına bir kez, tur bağlamının EN BAŞINDA
+        if not st.get("model_haberi") and not prompt.startswith(BOT_ONEKLERI):
+            st["model_haberi"] = True
+            gunc = "\n".join(filter(None, (gunc, _model_haberi(now))))
         session.save(root, st)
         text = ""
         if prefs["auto"] and not prompt.startswith(BOT_ONEKLERI):
@@ -1263,6 +1267,25 @@ def _openchamber_oto(root: Path, now: str) -> None:
                          cwd=str(root))
     except Exception as e:  # noqa: BLE001 — fail-open
         print(f"bellek: OpenChamber otomatik ayarı atlandı: {type(e).__name__}: {e}", file=sys.stderr)
+
+
+def _model_tarama(root: Path, now: str) -> None:
+    """S-208: zamanı geldiyse `bellek model tara --oto`yu ayrık başlatır. Beklemez, turu bozmaz."""
+    try:
+        from . import model_secim
+        model_secim.spawn_tara(root, now)
+    except Exception as e:  # noqa: BLE001 — fail-open
+        print(f"bellek: model taraması atlandı: {type(e).__name__}: {e}", file=sys.stderr)
+
+
+def _model_haberi(now: str) -> str:
+    """S-208: bekleyen model önerisi (hazır özet okunur, hesap yapılmaz); yoksa ""."""
+    try:
+        from . import model_secim
+        return model_secim.bildirim(now)
+    except Exception as e:  # noqa: BLE001 — fail-open
+        print(f"bellek: model önerisi atlandı: {type(e).__name__}: {e}", file=sys.stderr)
+        return ""
 
 
 def _guncelleme_bildirimi(root: Path, now: str, st: dict) -> str:

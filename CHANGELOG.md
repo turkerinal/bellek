@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **New: `bellek model`.** Delegated and scheduled jobs can now run on a model that fits their difficulty (light, medium, strong) instead of each
+  agent CLI's default. bellek reads the CLIs, models and quotas on your device once a day (no model call, no token file read), suggests a table and
+  later changes, and applies nothing without your yes; `bellek model geri` undoes. See [docs/models.md](docs/models.md).
+- `bellek devret --kademe hafif|orta|guclu` picks CLI, model and effort, skipping full quotas; `--to` becomes optional with it. `bellek zamanla
+  ekle … --kademe` and `bellek zamanla kademe NAME --kademe …` do the same for scheduled jobs. Nothing changes for jobs without a level;
+  `bellek zamanla liste` now also shows each job's model.
+
 ## 0.143.0 — 2026-12-29
 
 - **Quota:** the nightly LLM review now allows up to 10000 model calls per run by default (was 100, or 200 when stale records piled up), and

@@ -25,6 +25,7 @@ _KOMUT_ADLARI = {
     "commands.extensions": "_mcp_yardimci cmd_extra cmd_openchamber cmd_ortak cmd_skill",
     "commands.health": "cmd_ders cmd_doctor cmd_hata cmd_karar",
     "commands.jobs": "cmd_is",
+    "commands.model": "cmd_model",
     "commands.nightly": "_night_llm cmd_gece cmd_night doktorbakim_kalan",
     "commands.parser": "KOMUT_GRUPLARI _KOMUT_YARDIM _tum_yardim build_parser",
     "commands.permission": "_uzak_onay_sohbet_sec cmd_gate cmd_iste cmd_otonom cmd_uzak_onay cmd_yetki",

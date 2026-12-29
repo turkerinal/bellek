@@ -26,6 +26,7 @@ bellek sync durum                                            # senkron ayarı: d
 bellek rollback
 bellek doctor && bellek status
 bellek zamanla liste                                         # zamanlanmış ajan görevleri (docs/automation.tr.md)
+bellek model                                                 # hafif/orta/güçlü işi hangi model yapar (docs/models.tr.md)
 bellek web "SORU" --site example.com                         # yazdığınız sitelerde salt okunur web görevi
 bellek web izle [ad|koşu] [--acma] [--json]                  # çalışan web işlerini salt okunur yerelde izle
 bellek istatistik --gun 7 --donem gun                        # yerel anonim model/efor/token/kota özeti

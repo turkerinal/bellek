@@ -43,6 +43,7 @@ ZAMAN_ASIMI = 1800  # tek ajan denemesi (sn)
 ON_BETIK_SURESI = 600
 ONAY_BEKLEME = 3600  # `--yetki tam`: bir koşudaki onay beklemelerinin toplam payı (sn)
 ZINCIR_EN_COK = 5
+KADEME_HALKA = 3  # kademeli işte en çok bu kadar model denenir; zamanlayıcının süre sınırı buna göre kurulur
 NOBET = "nobet"
 NOBET_DK = 15
 # Çıkış kodu: kota ve meşgul sonradan yeniden denenir, bildirimini motor yapar. systemd bunu başarı sayar
@@ -118,7 +119,7 @@ def normalle(is_: dict) -> dict:
     if not isinstance(is_, dict):
         raise ZamanlaError("iş kaydı bozuk")
     d = {"istem": "", "ajan": "", "mod": "oku", "vault": "", "model": None, "efor": None, "zincir": [],
-         "on_betik": None, "web": None, "bildirim": "hata",
+         "on_betik": None, "web": None, "bildirim": "hata", "kademe": None, "araclar": None,
          **{k: v for k, v in is_.items() if k not in ("saat", "her_dk")}, "surum": 2}
     if "takvim" not in d:
         d["takvim"] = ({"tur": "gunluk", "saatler": [is_["saat"]]} if is_.get("saat")
@@ -129,6 +130,11 @@ def normalle(is_: dict) -> dict:
         raise ZamanlaError(str(e)) from None
     if d["mod"] not in ("oku", "yaz", "web") or (d["mod"] == "web") != isinstance(d["web"], dict):
         raise ZamanlaError("iş kaydının kipi geçersiz")
+    from . import model_secim
+    if d["kademe"] is not None and d["kademe"] not in model_secim.KADEMELER:
+        raise ZamanlaError("iş kaydının kademesi geçersiz")
+    if d["araclar"] is not None and not (isinstance(d["araclar"], list) and set(map(str, d["araclar"])) <= set(AJANLAR)):
+        raise ZamanlaError("iş kaydının araç listesi geçersiz")
     if d["web"]:
         from . import web_gorev
         d["web"] = {"siteler": [], "sayfa": web_gorev.SAYFA_VARSAYILAN,
@@ -246,7 +252,8 @@ def hazirla(vault: Path, ad: str, istem: str, *, simdi: datetime, ajan: str | No
             her_dk: int | None = None, gun: str | None = None, tarih: str | None = None, yaz: bool = False,
             model: str | None = None, efor: str | None = None, zincir: str | None = None, on_betik: str | None = None,
             web: bool = False, site: str | None = None, sayfa: int | None = None, sure: int | None = None,
-            yetki: str | None = None, oturum: str | None = None, bildirim: str | None = None) -> dict:
+            yetki: str | None = None, oturum: str | None = None, bildirim: str | None = None,
+            kademe: str | None = None) -> dict:
     """Seçenekleri denetleyip iş kaydını kurar; hiçbir şey yazmaz (onaydan önce çağrılır)."""
     _ad_dogrula(ad)
     if ad == NOBET:
@@ -257,6 +264,8 @@ def hazirla(vault: Path, ad: str, istem: str, *, simdi: datetime, ajan: str | No
         raise ZamanlaError("--yaz ile --web birlikte kullanılmaz: web işi dosya değiştiremez")
     if not web and any(v is not None for v in (site, sayfa, sure, yetki, oturum)):
         raise ZamanlaError("--site, --sayfa, --sure, --yetki ve --oturum yalnız --web ile kullanılır")
+    if kademe and (ajan or model or efor or zincir):
+        raise ZamanlaError("--kademe aracı ve modeli kendisi seçer; --ajan, --model, --efor ve --zincir ile birlikte verilmez")
     ajan = ajan or varsayilan_ajan(web) or ""
     _halka(ajan, model or "", web)
     halkalar = [h for h in zincir_coz(zincir, web=web) if h != (f"{ajan}:{model}" if model else ajan)]
@@ -275,10 +284,28 @@ def hazirla(vault: Path, ad: str, istem: str, *, simdi: datetime, ajan: str | No
         raise ZamanlaError(str(e)) from None
     if takvim_.sonraki(t, simdi) is None:
         raise ZamanlaError(f"zaman geçmiş: {takvim_.metin(t)}")
-    return {"surum": 2, "istem": istem.strip(), "ajan": ajan, "mod": "web" if web else "yaz" if yaz else "oku",
+    d = {"surum": 2, "istem": istem.strip(), "ajan": ajan, "mod": "web" if web else "yaz" if yaz else "oku",
             "vault": kasa, "takvim": t, "model": model or None, "efor": efor, "zincir": halkalar,
             "on_betik": betik_coz(on_betik) if on_betik is not None else None,
-            "web": _web_alani(vault, site, sayfa, sure, yetki, oturum) if web else None, "bildirim": bildirim or "hata"}
+            "web": _web_alani(vault, site, sayfa, sure, yetki, oturum) if web else None, "bildirim": bildirim or "hata",
+            "kademe": None, "araclar": None}
+    return kademe_ver(d, kademe) if kademe else d
+
+
+def kademe_ver(is_: dict, kademe: str) -> dict:
+    """İşi kademeye bağlar: araç ve model her koşuda `bellek model` tablosundan seçilir, gerisi aynı kalır. Tabloyu ajan da
+    değiştirebilir; onay gereken iş bu yüzden yalnız onay anında kurulu olan ve onay metninde yazan araçlarla koşar."""
+    web = is_["mod"] == "web"
+    return {**is_, "kademe": kademe, "ajan": varsayilan_ajan(web) or is_["ajan"], "model": None, "efor": None, "zincir": [],
+            "araclar": [a for a in (WEB_AJANLARI if web else AJANLAR) if shutil.which(a)] if onay_gerekir(is_) else None}
+
+
+def ajan_metni(is_: dict) -> str:
+    if is_["kademe"]:
+        from . import model_secim
+        return (f"{model_secim.KADEMELER[is_['kademe']][0].lower()} kademe (model `bellek model` tablosundan; araç: "
+                f"{' ya da '.join(is_['araclar']) if is_['araclar'] else 'tablodaki'})")
+    return " → ".join([f"{is_['ajan']}:{is_['model']}" if is_["model"] else is_["ajan"], *is_["zincir"]])
 
 
 # ---------------------------------------------------------------- izin
@@ -301,7 +328,8 @@ def pin_gerekir(is_: dict) -> bool:
 
 def _izin_ozeti(is_: dict) -> str:
     d = normalle(is_)
-    d = {k: d[k] for k in ("istem", "ajan", "model", "efor", "zincir", "on_betik", "mod", "web", "vault")}
+    d = {k: d[k] for k in ("istem", "ajan", "model", "efor", "zincir", "on_betik", "mod", "web", "vault")
+         } | ({k: d[k] for k in ("kademe", "araclar")} if d["kademe"] else {})  # kademesiz eski onaylar geçerli kalır
     return hashlib.sha256(json.dumps(d, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
@@ -385,11 +413,10 @@ def onay_istegi(ad: str, is_: dict, eski: dict | None = None, *, surdur: bool = 
     istem = "".join(c if c.isprintable() or c == "\n" else "\ufffd" for c in is_["istem"])
     if len(istem) > 3000:
         istem = f"{istem[:3000]}\n[… istemin {len(istem) - 3000} karakteri daha var, burada gösterilmedi]"
-    ajanlar = [f"{is_['ajan']}:{is_['model']}" if is_["model"] else is_["ajan"], *is_["zincir"]]
     soru = "yeniden başlatılsın mı?" if surdur else "değiştirilsin mi?" if eski else "kurulsun mu?"
     s = [f"Zamanlanmış görev '{ad}' {soru}", "", "Başında kimse yokken çalışır:",
          *(f"- {y}" for y in yetki_satirlari(is_)), f"Takvim: {takvim_.metin(is_['takvim'])}",
-         f"Ajan: {' → '.join(ajanlar)}", f"Kasa: {is_['vault']}"]
+         f"Ajan: {ajan_metni(is_)}", f"Kasa: {is_['vault']}"]
     g = [] if surdur else genisleme(eski, is_)
     if g:
         s.append(f"Var olan işin yetkisi GENİŞLİYOR: {'; '.join(g)}")
@@ -406,12 +433,14 @@ def sure_siniri(is_: dict) -> int:
     payı. Motorun kendi sınırları önce dolar; işletim sisteminin sınırı motor asılırsa devreye girer."""
     web = is_["web"] or {}
     deneme = max(ZAMAN_ASIMI, web.get("sure_sn", 0) + 600) + 60
-    return ((1 + len(is_["zincir"])) * deneme + (ON_BETIK_SURESI if is_["on_betik"] else 0)
+    halka = KADEME_HALKA if is_["kademe"] else 1 + len(is_["zincir"])
+    return (halka * deneme + (ON_BETIK_SURESI if is_["on_betik"] else 0)
             + (ONAY_BEKLEME if web.get("yetki") == "tam" else 0) + 300)
 
 
 def _programlar(is_: dict) -> list[str]:
-    return list(dict.fromkeys([is_["ajan"], *(h.partition(":")[0] for h in is_["zincir"]),
+    kademeli = [a for a in (WEB_AJANLARI if is_["web"] else AJANLAR) if shutil.which(a)] if is_["kademe"] else []
+    return list(dict.fromkeys([is_["ajan"], *kademeli, *(h.partition(":")[0] for h in is_["zincir"]),
                                *(["agent-browser"] if is_["web"] else [])]))
 
 

@@ -49,6 +49,8 @@ vault. OpenChamber does not need to be open. Read-only unless you widen it. The 
   saved definition was edited by hand, an `oku` job was widened without approval, or no approval record exists yet, it
   stops and asks you to run `zamanla surdur NAME`. If the approval record cannot be written during `ekle`, no timer is
   left installed.
+- **Model by difficulty:** `--kademe hafif|orta|guclu` replaces `--ajan`, `--model` and `--zincir`: the model comes from
+  your [`bellek model`](models.md) table at each run. For an existing job: `bellek zamanla kademe NAME --kademe hafif`.
 - **Fallback:** if the agent is out of quota, signed out or failing, `--zincir` models are tried in order. A job that may
   already have changed something is never repeated with another model; it is reported instead.
 - **Missed runs:** if the computer was off, the shared watch (`zamanla yokla`, called by the timer) runs the job once,

@@ -20,7 +20,8 @@ record (a cursor in the session state; history is never rescanned) and appends g
 | Claude Code | `transcript_path` | explicit `effort` field only | rate-limit rejections (window, reset) |
 | Codex | `transcript_path` | `turn_context` effort | `rate_limits` primary/secondary used % |
 | OpenCode 2 | local `opencode.db`, sub-agent sessions linked to the root | model `variant` | Claude `rateLimit` windows; limit errors |
-| agy, Hermes | not collected (the hook carries no model data) | | |
+| agy | not collected (the hook carries no model data) | | daily scan ([`bellek model`](models.md)) |
+| Hermes | not collected | | |
 
 ## Rules
 

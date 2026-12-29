@@ -32,6 +32,7 @@ import secrets
 import shutil
 import signal
 import subprocess
+import sys
 import threading
 import time
 from datetime import datetime, timezone
@@ -631,7 +632,21 @@ def _istem(ad: str, is_: dict, veri: str | None) -> str:
 
 
 def _halkalar(is_: dict) -> list[tuple[str, str | None, str | None]]:
-    """Asıl ajan/model, sonra zincir. Efor yalnız asıl halkaya gider: başka modelde o düzey bulunmayabilir."""
+    """Asıl ajan/model, sonra zincir. Efor yalnız asıl halkaya gider: başka modelde o düzey bulunmayabilir. Kademeli işte
+    (S-208) sıra her koşuda model tablosundan gelir; tablo okunamazsa iş kayıttaki aracın varsayılan modeliyle yine koşar."""
+    if is_.get("kademe"):
+        from . import model_secim
+        from . import zamanla
+        try:
+            zincir, _ = model_secim.coz(is_["kademe"], Path(is_["vault"]), _iso(time.time()),
+                                        araclar=is_.get("araclar") or (zamanla.WEB_AJANLARI if is_.get("mod") == "web"
+                                                                       else zamanla.AJANLAR))
+            if zincir:
+                return [(h["cli"], h["model"], h["efor"]) for h in zincir][:zamanla.KADEME_HALKA]
+            # Tablodaki araçların hiçbiri bu işte kullanılamıyor (ör. yalnız codex): kayıttaki aracın o kademedeki modeli.
+            return [(is_["ajan"], *model_secim.cli_icin(is_["kademe"], is_["ajan"], Path(is_["vault"]), _iso(time.time())))]
+        except Exception as e:  # noqa: BLE001 — tablo ya da döküm bozuk: iş durmasın
+            print(f"bellek zamanla: model tablosu okunamadı ({type(e).__name__}); varsayılan model", file=sys.stderr)
     out = [(is_.get("ajan") or "", is_.get("model") or None, is_.get("efor") or None)]
     for h in is_.get("zincir") or []:
         ajan, _, model = str(h).partition(":")

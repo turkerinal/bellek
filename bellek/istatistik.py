@@ -9,7 +9,8 @@ Okunan kaynaklar (salt okunur):
 - Codex: `transcript_path` (turn_context modeli/eforu, token_count, rate_limits).
 - OpenCode 2: yerel `opencode.db` (`session_message`; varyant, token, hata, Claude `rateLimit` pencereleri);
   alt ajan oturumları köke bağlanır.
-agy ve Hermes kancaları model bilgisi taşımaz: kapsam dışı.
+agy ve Hermes kancaları model bilgisi taşımaz: adımları kapsam dışı. Kota pencereleri günlük taramayla da gelir
+(`kota_yaz`, S-208).
 
 Mahremiyet: sohbet metni, hata iletisi, hesap kimliği ya da sağlayıcı adı yazılmaz. Bilinen genel sağlayıcılar
 adıyla, kullanıcı tanımlı sağlayıcılar kasaya özgü anahtarla özetlenmiş takma adla (`ozel-xxxxxx`) yazılır.
@@ -347,6 +348,12 @@ def tur_sonu(root: Path, host: str, payload: dict, st: dict, now: str, kaynak: s
     for s in satirlar:
         audit._append_line(yol, s)
     return True
+
+
+def kota_yaz(root: Path, now: str, host: str, havuz_: str, pencere: str, y: float, s) -> None:
+    """Taramanın (`model_tara`) okuduğu kota penceresini günlüğe ekler; agy kotası yalnız buradan gelir."""
+    audit._append_line(Path(root) / "log" / DOSYA, {"ts": now, "t": "kota", "h": host, "p": havuz_, "pen": pencere,
+                                                    "y": y, "s": s})
 
 
 def _gecisler(adimlar: list[dict], st: dict, host: str, o: str, now: str) -> list[dict]:

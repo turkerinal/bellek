@@ -2013,3 +2013,21 @@ Linux'ta çalışır ve hesap oturumlarına dokunur.
   metindeki adreslerden tahmin etmek ("bilinmiyor" yazılır); web sonucunu hiç saklamamak.
 - **Bilinen:** etiket modeli uyarır, zorlamaz; kayıt dosyasını doğrudan açan ya da sonucu kendi kaydı olarak yazan ajanı kapsamaz.
 - Testler: `test_zamanla_web_baglam`.
+
+**S-208 — İşin modeli cihazdaki üç kademeli tablodan seçilir; sistem ölçer ve önerir, kullanıcı değiştirir (2026-12-29)**
+
+- Sorun: devredilen ve zamanlanmış işler aracın varsayılan (çoğu kez en pahalı) modelinde koşuyordu; model adı elle yazılınca da bir ay sonra eskiyordu.
+- Karar: `hafif`, `orta`, `guclu` kademelerinin her biri `araç:model#efor` zinciridir (`~/.config/bellek/model.json`). `devret --kademe` ve
+  `zamanla --kademe` modeli iş anında çözer: çağıran, kotası dolu ve girişi düşmüş araç atlanır. Tablo yalnız kullanıcı onaylayınca ya da seçince
+  değişir, her değişiklik `geri` ile alınır. PIN istemez: en kötü sonuç başka bir modeldir. Onaylı zamanlanmış iş onay anındaki araçların
+  dışına çıkmaz; yoksa tabloyu değiştiren ajan işi daha geniş izinli araca taşıyabilirdi.
+- Döküm (`model_tara`) günde bir, ayrık süreçte, araçların kendi komutlarından alınır; model çağrılmaz, belirteç okunmaz. Cihazda kalır, kasaya
+  girmez (cihazların araçları farklıdır). Kademe sınırı liste fiyatıdır; kota ağırlığı araçlarca açıklanmadığı için eldeki en yakın ölçü odur.
+- Var olan tabloya en az dokunuşla öneri çıkar (yeni sürüm, kalkan model, sık dolan kota, eksik yedek); "daha iyi" bir model var diye
+  kullanıcının sırası değiştirilmez. Ulaşılamayan araç geçici sayılır, tek taramada görünmeyen model silinmez.
+- **Reddedilen:** işin zorluğunu metinden tahmin etmek (yanlış tahmin sessizce kaliteyi düşürür; kademeyi işi veren ajan yazar); onaysız geçiş;
+  sohbetin kendi modelini değiştirmek (kullanıcının açık seçimidir, yalnız bilgi satırı); yönlendirici vekil ya da sürekli servis; modele
+  kendini sınatmak (kota harcar); kıyas puanı tablosu tutmak (hızla eskir, bakım ister).
+- **Bilinen:** Claude Code, OpenCode 2 ve agy'nin kota çıktısı belgelenmiş arayüz değildir; biçim değişirse kota "bilinmiyor" olur, iş durmaz. agy
+  biçimi canlı araçla değil, belgeden ve `agy-kota` paketinden doğrulandı.
+- Testler: `test_model_tara`, `test_model_secim`.

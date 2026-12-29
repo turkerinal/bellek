@@ -90,6 +90,8 @@ Run these in the vault folder:
   prompts or run read-only watched web tasks (`bellek web izle`) ([automation](docs/automation.md)).
 - **Work across agents:** hand a job to another agent, get a [fresh-context review](docs/review.md), or run
   [parallel worktrees](docs/automation.md#parallel-worktrees-bellek-devret---worktree).
+- **Models by difficulty:** light jobs go to a cheap model and hard ones to a strong one, from the tools and quotas on
+  your device; changes are suggested, never applied without your yes ([details](docs/models.md)).
 - **Development mode:** reminds the agent to run tests after code changes ([details](docs/development-mode.md)).
 - **Private GitHub backup and several devices:** optional sync through your own private repository
   ([backup and devices](docs/github-backup.md)).

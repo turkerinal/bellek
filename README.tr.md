@@ -91,6 +91,8 @@ Kasa klasöründe çalıştırın:
   ([otomasyon](docs/automation.tr.md)).
 - **Ajanlar arası çalışma:** işi başka ajana devredin, [taze bağlamda inceletin](docs/review.tr.md) ya da
   [paralel worktree'lerde](docs/automation.tr.md#paralel-worktree-bellek-devret---worktree) çalıştırın.
+- **İşe göre model:** hafif iş ucuz modele, zor iş güçlü modele gider; cihazınızdaki araç ve kotalara bakar, değişikliği
+  önerir ve onayınız olmadan uygulamaz ([ayrıntı](docs/models.tr.md)).
 - **Geliştirme modu:** kod değişince ajana testleri koşmasını hatırlatır ([ayrıntı](docs/development-mode.tr.md)).
 - **Gizli GitHub yedeği ve birden çok cihaz:** kendi gizli deponuz üzerinden isteğe bağlı senkron
   ([yedek ve cihazlar](docs/github-backup.tr.md)).

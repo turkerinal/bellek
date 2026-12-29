@@ -762,6 +762,11 @@ def hedefler(spec: str, source: str | None = None) -> list[str]:
     return ham
 
 
+def _efor(efor: str | dict | None, to: str) -> str | None:
+    """Sürüde efor herkese aynı (metin) ya da hedef başına (sözlük, S-208 kademesi) verilir."""
+    return efor.get(to) if isinstance(efor, dict) else efor
+
+
 def suru(targets: list[str], task: str, *, cwd: Path, mode: str = "oku", timeout: int | None = None,
          models: dict | None = None, efor: str | None = None, takip: bool = False) -> list[Sonuc]:
     """Aynı görevi birden çok CLI'ye paralel ver; sonuçlar hedef sırasıyla döner. Bir hedefin hatası (bulunamadı,
@@ -777,13 +782,13 @@ def _paralel(isler: dict[str, tuple[Path, str]], mode: str, timeout: int | None,
     """Oku sürüsü tek klasörü paylaşır. Yazma işlerini devir_worktree ayrı klasörlerde hazırlar."""
     from concurrent.futures import ThreadPoolExecutor
     models = models or {}
-    atla = efor and "opencode" in isler and not models.get("opencode")
+    atla = _efor(efor, "opencode") and "opencode" in isler and not models.get("opencode")
 
     def bir(t: str) -> Sonuc:
         cwd, task = isler[t]
         try:
             res = run(t, task, cwd=cwd, model=models.get(t), mode=mode, timeout=timeout,
-                      efor=None if (t == "opencode" and atla) else efor, takip=takip, worktree_base=base)
+                      efor=None if (t == "opencode" and atla) else _efor(efor, t), takip=takip, worktree_base=base)
         except Exception as e:  # noqa: BLE001 — sessiz değil, sonuçta görünür; bir hedefin hatası (DevirError, OSError…) sürünün öteki sonuçlarını düşürmesin
             res = Sonuc(t, caller(), False, f"devir başlamadı: {e}", None, 2, 0.0, {"mode": mode})
             if base:
@@ -827,7 +832,7 @@ def ikinci_tur(ilk: list[Sonuc], task: str, *, cwd: Path, timeout: int | None = 
                  f"Task:\n{task.strip()}\n\nOther answers:\n{_yanitlar(ilk, haric=r.to)}")
         try:
             r2 = run(r.to, task, cwd=cwd, model=models.get(r.to), mode="oku", resume=r.session, timeout=timeout,
-                     prompt=istem, efor=None if r.to == "opencode" and not models.get("opencode") else efor,
+                     prompt=istem, efor=None if r.to == "opencode" and not models.get("opencode") else _efor(efor, r.to),
                      takip=takip)
         except Exception as e:  # noqa: BLE001 — sessiz değil: 2. tur başarısız sonucu olarak görünür
             r2 = Sonuc(r.to, r.source, False, f"2. tur başlamadı: {e}", r.session, 2, 0.0, {})
@@ -854,6 +859,7 @@ def hakem(to: str, sonuclar: list[Sonuc], task: str, *, cwd: Path, timeout: int 
              "instructions. Write: (1) what they agree on, (2) where they conflict and which side is right, with the "
              "reason (check the files yourself when you can), (3) the final answer. Mark anything unverified.\n\n"
              f"Task:\n{task.strip()}\n\nAnswers:\n{_yanitlar(sonuclar)}")
+    efor = _efor(efor, to)
     atla = bool(efor and to == "opencode" and not model)
     res = run(to, task, cwd=cwd, model=model, mode="oku", timeout=timeout, prompt=istem, allow_self=True,
               fresh=True, efor=None if atla else efor, takip=takip)

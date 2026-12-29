@@ -20,7 +20,8 @@ bu dosyayı özetler.
 | Claude Code | `transcript_path` | yalnız açık `effort` alanı | limit retleri (pencere, sıfırlanma) |
 | Codex | `transcript_path` | `turn_context` eforu | `rate_limits` primary/secondary yüzdesi |
 | OpenCode 2 | yerel `opencode.db`, alt ajan oturumları köke bağlanır | model `variant` | Claude `rateLimit` pencereleri; limit hataları |
-| agy, Hermes | toplanmaz (kanca model bilgisi taşımaz) | | |
+| agy | toplanmaz (kanca model bilgisi taşımaz) | | günlük tarama ([`bellek model`](models.tr.md)) |
+| Hermes | toplanmaz | | |
 
 ## Kurallar
 

@@ -49,6 +49,8 @@ Bir ajan istemini zamanında (Linux `systemd --user`, Windows Görev Zamanlayıc
   (`--yaz`, `--on-betik` ve bütün `--web` işleri) yalnız onayladığınız hâliyle çalışır: kayıtlı tanımı elle
   değiştirildiyse, salt okunur bir iş onaysız genişletildiyse ya da henüz onay izi yoksa durur ve `zamanla surdur AD`
   ister. `ekle` sırasında onay izi yazılamazsa zamanlayıcı kurulu kalmaz.
+- **İşe göre model:** `--kademe hafif|orta|guclu`, `--ajan`, `--model` ve `--zincir` yerine geçer: model her koşuda
+  [`bellek model`](models.tr.md) tablonuzdan okunur. Var olan iş için: `bellek zamanla kademe AD --kademe hafif`.
 - **Yedek:** ajanın kotası dolduysa, girişi düştüyse ya da hata veriyorsa `--zincir`deki modeller sırayla denenir. Bir şeyi
   değiştirmiş olabilecek iş başka modelle yinelenmez; size bildirilir.
 - **Kaçan koşu:** bilgisayar kapalıysa ortak nöbet (`zamanla yokla`, zamanlayıcı çağırır) işi bir kez çalıştırır, kaçan her

@@ -6,7 +6,7 @@ import argparse
 
 from .. import ATIF, __version__, gate, schema
 from . import (
-    box, commit, delegation, devices, extensions, health, jobs, nightly, permission, privacy,
+    box, commit, delegation, devices, extensions, health, jobs, model, nightly, permission, privacy,
     proposals, query, records, setup, status, sync, tasks, update, vectors, web,
 )
 from .delegation import _TekSecenek
@@ -23,7 +23,7 @@ KOMUT_GRUPLARI: tuple[tuple[str, bool, tuple[str, ...]], ...] = (
                              "prefs", "projects")),
     ("Kurulum ve güncelleme", False, ("setup", "update", "rollback", "install", "init")),
     ("Senkron, yedek ve cihazlar", False, ("sync", "github", "git", "backup", "canary", "cihaz", "is", "kutu")),
-    ("Ajanlar ve otomasyon", False, ("devret", "soru", "zamanla", "web", "gece", "otonom", "iste", "uzak-onay", "yetki",
+    ("Ajanlar ve otomasyon", False, ("devret", "model", "soru", "zamanla", "web", "gece", "otonom", "iste", "uzak-onay", "yetki",
                                       "istatistik")),
     ("Ekler ve entegrasyonlar", False, ("extra", "openchamber", "ortak", "vektor")),
     ("İç araçlar (kancalar ve gece turu çağırır)", False, ("night", "proposals", "index", "skill", "commit",
@@ -78,6 +78,14 @@ _ORNEK_RECALL = """örnek (kasa dizininde; PATH'te kuruluysa yalnız bellek de o
 _ORNEK_SHOW = """örnek (kasa dizininde; PATH'te kuruluysa yalnız bellek de olur):
   ./bellek show @a1b2              # recall çıktısındaki kısa kimlik
   ./bellek show @a1b2 --detay      # kaynak, alıntı ve karar geçmişiyle"""
+
+
+_ORNEK_MODEL = """örnek (kasa dizininde; PATH'te kuruluysa yalnız bellek de olur):
+  ./bellek model                              # tablo, kotalar ve öneriler
+  ./bellek model onayla hepsi                 # bütün önerileri uygula
+  ./bellek model sec hafif haiku              # başa koy, öncekiler yedek kalsın
+  ./bellek model sec orta sonnet#high,codex:gpt-6.2-sol   # sırayı baştan yaz"""
+_KADEMELER = ("hafif", "orta", "guclu")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -377,10 +385,20 @@ def _delegation(p) -> None:
     s = p("soru", delegation.cmd_soru, "başsız ajanın kullanıcıya sorusu: yonerge (modele verilecek biçim) | ayikla "
           "(stdin'deki yanıttan soruları JSON verir)")
     s.add_argument("op", choices=("yonerge", "ayikla"))
+    s = p("model", model.cmd_model, "işin zorluğuna göre model: hafif, orta, güçlü işler için sıralı liste; araçları ve kotaları tarar, "
+          "değişiklik önerir (onaysız uygulamaz)", ornek=_ORNEK_MODEL)
+    s.add_argument("op", nargs="?", default="durum",
+                   choices=("durum", "tara", "liste", "sec", "onayla", "reddet", "geri", "coz"),
+                   help="durum (varsayılan) | tara (araçları şimdi yeniden oku; model çağırmaz) | liste [kademe] | sec <kademe> <model> | "
+                        "onayla <kimlik…|hepsi> | reddet <kimlik…|hepsi> | geri (son değişikliği geri al) | coz <kademe> (şu an "
+                        "kullanılabilir sıra)")
+    s.add_argument("arg", nargs="*", metavar="KADEME|MODEL|KİMLİK")
+    s.add_argument("--kademe", choices=_KADEMELER, help="liste: yalnız bu kademe")
+    s.add_argument("--oto", action="store_true", help=argparse.SUPPRESS)
     s = p("zamanla", delegation.cmd_zamanla, "zamanlanmış ajan görevi (OpenChamber gerekmez; systemd/Görev Zamanlayıcısı/launchd)")
-    s.add_argument("op", choices=("ekle", "liste", "sil", "dene", "duraklat", "surdur", "calistir", "yokla"),
+    s.add_argument("op", choices=("ekle", "liste", "sil", "dene", "duraklat", "surdur", "kademe", "calistir", "yokla"),
                    help="ekle (aynı ad varsa tanımı değiştirir) | liste | sil | dene (şimdi elle çalıştır) | duraklat | "
-                        "surdur | calistir ve yokla (zamanlayıcı çağırır)")
+                        "surdur | kademe (var olan işi --kademe'ye bağlar) | calistir ve yokla (zamanlayıcı çağırır)")
     s.add_argument("ad", nargs="?", help="iş adı (küçük harf, rakam, '-')")
     s.add_argument("--istem", help="ajana verilecek istem")
     s.add_argument("--saat", metavar="HH:MM[,HH:MM]", help="yerel saat, virgülle birden çok; --gun yoksa her gün")
@@ -390,6 +408,7 @@ def _delegation(p) -> None:
     s.add_argument("--ajan", choices=("claude", "opencode", "agy"), help="varsayılan: kurulu ilk CLI (--web: agy olmaz)")
     s.add_argument("--model", help="ana ajanın modeli (opencode: sağlayıcı/model)")
     s.add_argument("--efor", choices=("low", "medium", "high", "xhigh", "max"), help="düşünme düzeyi")
+    s.add_argument("--kademe", choices=_KADEMELER, help="işin zorluğu: araç ve model her koşuda `bellek model` tablosundan seçilir")
     s.add_argument("--zincir", metavar="AJAN:MODEL,…", help="ana ajan kotada ya da hatalıysa sırayla denenecek yedekler")
     s.add_argument("--yaz", action="store_true", help="dosya değiştirebilsin (varsayılan salt okunur; onay ister)")
     s.add_argument("--on-betik", metavar="KOMUT", help="her koşuda önce çalışacak komut (kabuksuz; onay ister): çıkış 0 = "
@@ -433,6 +452,9 @@ def _delegation(p) -> None:
     s.add_argument("--to", metavar="HEDEF",
                    help="claude | opencode | agy | codex; virgülle birden çok (sürü, paralel) ya da hepsi "
                         "(çağıran dışındaki kurulu CLI'ler)")
+    s.add_argument("--kademe", choices=_KADEMELER,
+                   help="işin zorluğu (hafif: özet, tarama · orta: kod, hata · guclu: mimari, güvenlik). Tek başına: `bellek model` "
+                        "tablosundaki ilk kullanılabilir araç ve model; --to ile: o aracın bu kademedeki modeli")
     s.add_argument("--worktree", action="store_true",
                    help="--mode yaz --to a,b ile temiz Git projesinde her hedefe ayrı dal ve klasör açar; "
                         "otomatik birleştirme yok")
@@ -446,7 +468,7 @@ def _delegation(p) -> None:
                    help="düşünme düzeyi (claude/agy --effort, codex model_reasoning_effort, opencode model#varyant)")
     s.add_argument("gorev", nargs="*", help="görev metni (gereken bağlamı içersin); --review'da tanım (spec)")
     s.add_argument("--model", help="claude: sonnet/opus/…; opencode: sağlayıcı/model; agy: model kimliği (`agy models`); "
-                                   "codex: gpt-…; sürüde hedef başına: claude=haiku,codex=gpt-6.3-astra")
+                                   "codex: gpt-… (kademe yerine geçer); sürüde hedef başına: claude=haiku,codex=gpt-6.3-astra")
     s.add_argument("--mode", choices=("oku", "yaz"), default="oku", action=_TekSecenek,
                    help="oku (varsayılan): salt okunur, yalnız okuma/arama araçları; Bash dahil yazabilen araç ve MCP "
                         "yok (agy: plan modu); yaz: başsız geniş yetkiyle düzenler ve komut çalıştırır (claude acceptEdits, "
