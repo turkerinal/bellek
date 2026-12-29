@@ -2023,8 +2023,8 @@ programlarını bağlar; Git ayarı, kancalar, kasanın motoru salt okunur; `--n
 başlamaz. Kasada `oku` kipinde de kasa yazılabilir bağlanır (kancalar kayıt tutar); yazmayı agy'nin `plan` kipi keser.
 - Giriş: oturum veri yolu bağlanmaz (`systemd-run --user` ile dışarı çıkılırdı); adresi ulaşılamaz verilince agy kendi giriş dosyasına düşüyor.
 - **Reddedilen:** agy ret kuralları (proje de ev dizininin içinde), ayrı sistem kullanıcısı (yeni giriş ve izin ister).
-- İş bitince `Kafes.bitir` yeni ajan ayarını `.agy-karantina` ekiyle kenara alır, yeni Git deposunun ayarını beyaz listeyle yeniden yazar:
-  olmayan dosya önceden bağlanamaz. Projesiz `tam` iş bütün projeleri değil tek yeni klasörü alır.
+- İş bitince `Kafes.bitir` yeni ajan ayarlarını (`.agents`, `.agent`, `_agents`, `_agent`, eklenti bildirimleri dahil) `.agy-karantina` ekiyle kenara alır, yeni Git deposunun ayarını beyaz listeyle yeniden yazar:
+  olmayan dosya önceden bağlanamaz. Var olan `.agents`/`.agent`/`_agents`/`_agent` kökleri salt okunur bağlanır. SIGTERM/SIGHUP `kesinti_koru` ile ayıklamayı hemen çalıştırır; SIGKILL sonrası kurtarma kaydı (`~/.local/state/bellek/agy-kafes/`) bir sonraki kafes açılışında ya da bot yoklamasında `yarim_temizle` ile temizlenir. Projesiz `tam` iş bütün projeleri değil tek yeni klasörü alır.
 - Yazılabilir proje altındaki bağların sırası üstten alta zorlanır (`_sirala`): sonradan bağlanan üst klasör alttaki salt okunur bağı örterdi.
-- **Kalan:** ağ açık (X11'in soyut soketi dahil); agy girişi ve eski konuşmaları içeriden görünür; bellek iş ortasında öldürülürse ayıklama yapılmaz.
+- **Kalan:** ağ açık (X11'in soyut soketi dahil); agy girişi ve eski konuşmaları içeriden görünür; SIGKILL sonrası kurtarma çalışmadan önce o klasörde elle kafessiz agy açılırsa dar bir pencere kalır.
 - `bellek/agy_kafes.py` telegram-yonlendirici'de de aynen durur; biri değişince öteki de değişir.

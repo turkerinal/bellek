@@ -108,6 +108,13 @@ def run_group(cmd, cwd, env, timeout, on_start=None):
         except subprocess.TimeoutExpired:
             out, err = "", ""
         raise subprocess.TimeoutExpired(cmd, timeout, output=out, stderr=err) from e
+    except BaseException:
+        kill_tree(proc)
+        try:
+            proc.wait(timeout=5)
+        except subprocess.SubprocessError:
+            pass
+        raise
     return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
 
 

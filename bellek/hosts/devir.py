@@ -654,12 +654,17 @@ def _calistir(to: str, task: str, *, cwd: Path, model: str | None, mode: str, re
         cmd = kafes.argv(cmd)
         if env is None:
             # Başsız agy giriş yokken tarayıcıdan giriş için 60 sn bekleyip düşer.
+            kafes.iz_sil()
             bosu_sil()
             return Sonuc(to, source, False, agy_kafes.GIRIS_YOK, resume, 1, time.monotonic() - t0, {"mode": mode})
     try:
         # agy kendi --print-timeout'unda durup oturum kimliğini döndürsün diye süreç sınırı biraz geniş.
-        p = (_run_group(cmd, cwd, env, timeout + 30 if to == "agy" else timeout, on_start) if on_start
-             else _run_group(cmd, cwd, env, timeout + 30 if to == "agy" else timeout))
+        with agy_kafes.kesinti_koru() if to == "agy" else contextlib.nullcontext():
+            p = (_run_group(cmd, cwd, env, timeout + 30 if to == "agy" else timeout, on_start) if on_start
+                 else _run_group(cmd, cwd, env, timeout + 30 if to == "agy" else timeout))
+    except agy_kafes.Kesildi as e:
+        asim = Sonuc(to, source, False, f"iş kesildi (sinyal {e.sig})", on_sid or resume, 128 + e.sig,
+                     time.monotonic() - t0, {"mode": mode, "kesildi": e.sig})
     except OSError as e:
         if e.errno == errno.E2BIG:
             raise DevirError("istem komut satırı sınırını aşıyor (E2BIG); görevi ya da ek veriyi kısaltın") from None
@@ -681,6 +686,7 @@ def _calistir(to: str, task: str, *, cwd: Path, model: str | None, mode: str, re
     if asim is not None:
         if notlar:
             asim.text += "\n\n" + "\n".join(notlar)
+            asim.extra["agy_notlar"] = notlar
         return asim
     text, sid, extra = _parse_aracsiz(to, p.stdout) if mode == "aracsiz" else parse(to, p.stdout)
     if mode != "aracsiz" and prompt is None:

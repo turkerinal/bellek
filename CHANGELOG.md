@@ -4,14 +4,16 @@
 
 - Security: agy jobs (`devret --to agy` in every mode, and the card summary model) now run inside bubblewrap. agy's own `--sandbox` let its
   file tool, and commands it chose to run outside the sandbox, read the whole home folder without asking. Now only the project, agy's own
-  `~/.gemini` and system programs are visible. Git settings and hooks, agy's settings and the vault's engine are read-only; Git works in
-  worktrees too. Agent settings the job creates are set aside with the suffix `.agy-karantina` when it ends, and Git repositories it
-  creates keep only harmless settings; the job's answer lists what was set aside.
+  `~/.gemini` and system programs are visible. Git settings and hooks, agy's settings, workspace customization roots (`.agents`, `.agent`,
+  `_agents`, `_agent`, plugin manifests) and the vault's engine are read-only; Git works in worktrees too. Agent settings and plugins the
+  job creates are set aside with the suffix `.agy-karantina` when it ends (including on timeout, SIGTERM/SIGHUP, or recovery after SIGKILL),
+  and Git repositories it creates keep only harmless settings; the job's answer lists what was set aside.
 - Changed: a `tam` agy job from another device without a project gets one new folder under the projects folder, not all projects.
 - Changed: without `bwrap` agy does not start and says why. The desktop keyring is not reachable from inside, so agy uses its own sign-in
   file; if that is missing, run `SSH_TTY=1 agy login` once. agy cannot run in the home folder, system folders or hidden settings folders.
 - Still open: the network stays on, and agy's own sign-in, MCP settings and past conversations are visible to the job. Project scripts it
-  changed are not checked, and the clean-up is skipped if bellek itself is killed mid-job.
+  changed are not checked. After a hard `SIGKILL`, recovery runs automatically on the next caged run or bot sweep, leaving only the narrow
+  window before recovery if uncaged agy is started manually in that folder.
 
 ## 0.143.1 — 2026-12-29
 

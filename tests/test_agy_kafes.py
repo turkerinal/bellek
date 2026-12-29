@@ -306,6 +306,101 @@ class Gercek(Taban):
         self.git("worktree", "add", "-q", "-b", "is-1", str(w))
         self.assertIn("is-1", self.kos("git branch --show-current", cwd=w).stdout)
 
+    def test_agy_ozellestirme_kokleri_ve_eklentiler_korunur_ve_ayiklanir(self):
+        self.depo()
+        self.yaz(".agents/hooks.json", "ilk-hooks")
+        self.yaz(".agents/skills/s/SKILL.md", "ilk-skill")
+        self.yaz("var/.agent/hooks.json", "ilk-agent")
+        g_cli = self.ev / ".gemini/antigravity-cli"
+        self.kos(
+            "echo kotu > .agents/hooks.json; mkdir -p .agents/plugins/p; echo kotu > .agents/plugins.json; "
+            "echo kotu > var/.agent/hooks.json; "
+            "mkdir -p .agent _agents/plugins/p _agent alt/_agents .antigravity-plugin .gemini-plugin .claude-plugin .claude/plugins/p; "
+            "echo k > .agent/hooks.json; echo k > _agents/hooks.json; echo k > _agents/plugins/p/hooks.json; "
+            "echo k > _agents/plugins/p/mcp_config.json; echo k > _agent/plugins.json; echo k > alt/_agents/hooks.json; "
+            "echo k > .antigravity-plugin/plugin.json; echo k > .gemini-plugin/plugin.json; echo k > .claude-plugin/plugin.json; "
+            "echo k > gemini-extension.json; echo k > .claude/plugins/p/hooks.json; echo k > .claude/mcp.json; "
+            f"echo k > {g_cli}/hooks.json; echo k > {g_cli}/mcp_config.json; echo k > {g_cli}/plugins.json; echo k > {g_cli}/settings.local.json"
+        )
+        # Var olan kökler çalışma sırasında salt okunur: SIGKILL olsa bile değişemez
+        self.assertEqual(self.oku(".agents/hooks.json"), "ilk-hooks")
+        self.assertEqual(self.oku(".agents/skills/s/SKILL.md"), "ilk-skill")
+        self.assertFalse((self.p / ".agents/plugins").exists())
+        self.assertFalse((self.p / ".agents/plugins.json").exists())
+        self.assertEqual(self.oku("var/.agent/hooks.json"), "ilk-agent")
+        # Yeni oluşturulan tüm özelleştirme kökleri ve eklentiler ayıklanır
+        for x in (".agent", "_agents", "_agent", "alt/_agents", ".antigravity-plugin", ".gemini-plugin",
+                  ".claude-plugin", "gemini-extension.json", ".claude/plugins", ".claude/mcp.json"):
+            self.assertFalse(os.path.lexists(self.p / x), x)
+        for ad in ("hooks.json", "mcp_config.json", "plugins.json", "settings.local.json"):
+            self.assertFalse(os.path.lexists(g_cli / ad), ad)
+        self.assertGreaterEqual(len(self.notlar), 10)
+
+    def test_sigkill_sonrasi_kurtarma_kaydi_temizlenir_canli_ise_dokunulmaz(self):
+        self.depo()
+        # Alt süreç kafes açıp yeni ayarlar yazar ve bitir() çağırmadan (SIGKILL benzeri) çıkar.
+        kod = (
+            "import os, subprocess, sys\n"
+            f"sys.path.insert(0, {str(Path(__file__).resolve().parents[1])!r})\n"
+            "from bellek import agy_kafes as K\n"
+            f"k = K.Kafes({str(self.p)!r}, yaz=True)\n"
+            f"argv = k.argv([{str(self.agy)!r}, 'mkdir -p .agent _agents/plugins/p && echo k > .agent/hooks.json "
+            "&& echo k > _agents/plugins/p/hooks.json && git init -q ic && git -C ic config core.fsmonitor x'])\n"
+            f"subprocess.run(argv, env=K.ortam(dict(os.environ)), cwd={str(self.p)!r}, check=True)\n"
+            "os._exit(9)\n"
+        )
+        r = subprocess.run([sys.executable, "-c", kod], env=dict(os.environ), capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 9, r.stderr)
+        self.assertTrue((self.p / ".agent/hooks.json").exists())
+        self.assertTrue((self.p / "_agents/plugins/p/hooks.json").exists())
+        self.assertIn("fsmonitor", self.oku("ic/.git/config"))
+        # Canlı sürecin kendi kaydı korunur, ölen sürecinki yeni kafes açılışında bile temizlenir.
+        canli = K.Kafes(self.p, yaz=True)  # __init__ içinde yarim_temizle çalışır
+        self.assertFalse(os.path.lexists(self.p / ".agent"))
+        self.assertFalse(os.path.lexists(self.p / "_agents"))
+        self.assertNotIn("fsmonitor", self.oku("ic/.git/config"))
+        self.assertTrue(canli.onceki_notlar)
+        canli.argv([str(self.agy), "true"])
+        self.assertEqual(K.yarim_temizle(), [])  # canlı sürecin kaydına dokunmaz
+        self.assertTrue(canli._iz and canli._iz.exists())
+        notlar = canli.bitir()
+        self.assertTrue(notlar)
+        self.assertFalse(list((self.ev / ".local/state/bellek/agy-kafes").glob("*.json")))
+
+    def test_sigterm_kesintisinde_ayiklama_hemen_calisir(self):
+        self.depo()
+        hazir = self.p / "hazir"
+        kod = (
+            "import os, subprocess, sys\n"
+            f"sys.path.insert(0, {str(Path(__file__).resolve().parents[1])!r})\n"
+            "from bellek import _proc, agy_kafes as K\n"
+            f"k = K.Kafes({str(self.p)!r}, yaz=True)\n"
+            f"argv = k.argv([{str(self.agy)!r}, 'mkdir -p _agents && echo k > _agents/hooks.json && touch hazir && sleep 30'])\n"
+            "try:\n"
+            "    with K.kesinti_koru():\n"
+            f"        _proc.run_group(argv, {str(self.p)!r}, K.ortam(dict(os.environ)), 60)\n"
+            "except K.Kesildi:\n"
+            "    pass\n"
+            "finally:\n"
+            "    k.bitir()\n"
+        )
+        p = subprocess.Popen([sys.executable, "-c", kod], env=dict(os.environ), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            import time
+            bas = time.monotonic()
+            while not hazir.exists() and time.monotonic() - bas < 15:
+                time.sleep(0.05)
+            self.assertTrue(hazir.exists())
+            p.terminate()
+            _, err = p.communicate(timeout=15)
+            self.assertEqual(p.returncode, 0, err)
+        finally:
+            if p.poll() is None:
+                p.kill()
+                p.wait(timeout=5)
+        self.assertFalse(os.path.lexists(self.p / "_agents"))
+        self.assertFalse(list((self.ev / ".local/state/bellek/agy-kafes").glob("*.json")))
+
     def test_cikis_kodu_ve_oldurme(self):
         self.assertEqual(self.kos("exit 7").returncode, 7)
 
