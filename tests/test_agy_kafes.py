@@ -441,6 +441,60 @@ class Onay432(Gercek):
         self.assertEqual((self.p / "kanca.sh").read_text(encoding="utf-8"), "eski")
         self.assertFalse((self.p / "kancalar" / "pre-commit").exists())
 
+    def _yaz(self, yol, metin="eski"):
+        yol.parent.mkdir(parents=True, exist_ok=True)
+        yol.write_text(metin, encoding="utf-8", newline="\n")
+
+    def _reddeder(self):
+        with self.assertRaisesRegex(K.KafesHatasi, "bağlantı|include"):
+            K.Kafes(self.p)
+        self.kos("true", cwd=self.ev / "baska")  # reddedilen kafes kilidi bırakır
+
+    def test_ara_baglantili_kanca_zinciri_reddedilir(self):
+        self.depo()
+        self._yaz(self.p / "gercek.sh")
+        (self.p / "ara").symlink_to(self.p / "gercek.sh")
+        (self.p / ".git" / "hooks").mkdir(exist_ok=True)
+        (self.p / ".git" / "hooks" / "pre-commit").symlink_to(self.p / "ara")
+        self._reddeder()
+
+    def test_ara_bileseni_baglanti_olan_kanca_yolu_reddedilir(self):
+        self.depo()
+        (self.p / "gercek" / "kanca").mkdir(parents=True)
+        (self.p / "ara").symlink_to(self.p / "gercek")
+        self.git("config", "core.hooksPath", "ara/kanca")
+        self._reddeder()
+
+    def test_proje_icinden_include_reddedilir(self):
+        self.depo()
+        self._yaz(self.p / "ek.cfg", "[core]\n\thooksPath = kancalar\n")
+        self.git("config", "include.path", "../ek.cfg")
+        self._reddeder()
+
+    def test_husky_ve_ic_depo_kancasi_yazilamaz(self):
+        self.depo()
+        self._yaz(self.p / ".husky" / "pre-commit")
+        self._yaz(self.p / ".husky" / "_" / "pre-commit", ". ../pre-commit")
+        self.git("config", "core.hooksPath", ".husky/_")
+        ic = self.p / "ic"
+        self._yaz(ic / "k" / "pre-commit")
+        self.git("init", "-q", cwd=ic)
+        self.git("config", "core.hooksPath", "k", cwd=ic)
+        self.kos("echo yeni > .husky/pre-commit; echo yeni > ic/k/pre-commit")
+        self.assertEqual((self.p / ".husky" / "pre-commit").read_text(encoding="utf-8"), "eski")
+        self.assertEqual((ic / "k" / "pre-commit").read_text(encoding="utf-8"), "eski")
+
+    def test_is_sirasinda_acilan_deponun_kancasi_silinmez_kenara_alinir(self):
+        self.kos("git init -q yeni && echo '#!/bin/sh' > yeni/.git/hooks/pre-commit")
+        g = self.p / "yeni" / ".git"
+        self.assertFalse((g / "hooks").exists())
+        self.assertTrue((g / ("hooks" + K.KARANTINA) / "pre-commit").exists())
+
+    def test_kasada_iste_acilan_komut_dosyasi_kenara_alinir(self):
+        self._yaz(self.p / ".bellek-vault")
+        self.kos("echo x > bellek")
+        self.assertFalse((self.p / "bellek").exists())
+
 
 for _ad in dir(Gercek):
     if _ad.startswith("test_"):

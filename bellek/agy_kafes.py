@@ -228,6 +228,21 @@ def _ro(p: Path) -> list[str]:
     return ["--ro-bind", str(p), str(p)]
 
 
+def _ara_bag_yok(kok: Path, yol: Path) -> None:
+    """`yol`un hiçbir ara adımı projede yazılabilir bir bağlantı olmasın: agy onu başka yere çevirip korunan hedefi
+    değiştirirdi. Proje dışındaki bağlantılar yazılamaz, izlenir."""
+    su = Path(yol.anchor)
+    for ad in yol.parts[1:]:
+        if ad == "..":
+            su = su.parent
+            continue
+        su = su / ad
+        if su.is_symlink():
+            if _icinde(su, kok):
+                raise KafesHatasi(f"{su} yolun ortasında bir bağlantı; agy bu projede çalıştırılmaz")
+            su = su.resolve()
+
+
 def _korunan_icini_denetle(kok: Path, p: Path) -> list[str]:
     """Korunan dizinin içindeki sabit bağlantıları reddeder; proje içine bakan sembolik bağlantı hedeflerini de salt
     okunur ve üst dizinleriyle sabitler (kırık bağlantıysa başlatmaz)."""
@@ -239,6 +254,7 @@ def _korunan_icini_denetle(kok: Path, p: Path) -> list[str]:
         for ad in (*alt, *dosyalar):
             q = u / ad
             if q.is_symlink():
+                _ara_bag_yok(kok, q.parent / os.readlink(q))
                 h = q.resolve()
                 if _icinde(kok, h):
                     raise KafesHatasi(f"{q} projeyi kapsayan bir klasöre bağlantı; agy bu projede çalıştırılmaz")
@@ -290,31 +306,55 @@ def _git_baglari(d: Path, yaz: bool, kendi: Path | None = None) -> list[str]:
     return a
 
 
-def _git_temizle(d: Path) -> None:
-    """İçeride açılmış depo kalır, ama ayarında yalnız zararsız anahtarlar durur; kanca ve yönlendirme silinir."""
+def _karantina_adi(p: Path) -> Path:
+    y, n = p.with_name(p.name + KARANTINA), 1
+    while os.path.lexists(y):
+        n += 1
+        y = p.with_name(f"{p.name}{KARANTINA}-{n}")
+    return y
+
+
+def _git_temizle(d: Path) -> list[str]:
+    """İş sırasında açılmış depo kalır, ama ayarında yalnız zararsız anahtarlar durur; kanca ve yönlendirme kenara alınır
+    (depoyu kullanıcı açmış olabilir: hiçbiri silinmez). Dönen: kenara alınanların notları."""
     _ac(d, 0o700)
     for ust, alt, _ in os.walk(d):
         for x in alt:
             _ac(Path(ust) / x, 0o700)
+    notlar: list[str] = []
     for x in ("commondir", "config.worktree", "hooks", "modules", "worktrees"):
         p = d / x
+        if not os.path.lexists(p):
+            continue
         if p.is_dir() and not p.is_symlink():
-            shutil.rmtree(p)
-        elif os.path.lexists(p):
-            p.unlink()
+            icerik = list(p.iterdir())
+            if x == "hooks" and all(q.name.endswith(".sample") for q in icerik) or not icerik:
+                shutil.rmtree(p)  # `git init` örnekleri
+                continue
+        y = _karantina_adi(p)
+        os.rename(p, y)
+        notlar.append(f"iş sırasında açılan depoda etkisizleştirildi: {p} → {y.name}")
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     kos = {"cwd": "/", "env": env, "capture_output": True, "timeout": 30, "stdin": subprocess.DEVNULL}
     cfg, yeni = d / "config", d / "config.agy-temiz"
     if os.path.lexists(yeni):
         yeni.unlink()
     yeni.touch()
+    atilan = False
     if cfg.is_file() and not cfg.is_symlink():
         r = subprocess.run(["git", "config", "--file", str(cfg), "--no-includes", "-z", "--list"], **kos)
         for x in r.stdout.decode("utf-8", "replace").split("\0") if r.returncode == 0 else ():
             k, _, v = x.partition("\n")
             if _GIT_AYARI.fullmatch(k) and (not k.lower().endswith("url") or _GIT_ADRES.match(v)):
                 subprocess.run(["git", "config", "--file", str(yeni), "--add", k, v], **kos)
+            elif k:
+                atilan = True
+    if atilan:
+        y = _karantina_adi(cfg)
+        os.rename(cfg, y)
+        notlar.append(f"iş sırasında açılan deponun ayarı sadeleştirildi, eskisi: {y}")
     os.replace(yeni, cfg)
+    return notlar
 
 
 _AGY_KOD = ("bin", "plugins", "plugin_cli_shims", "builtin", "mcp")  # agy'nin dışarıda da çalıştırabileceği yerler
@@ -395,7 +435,7 @@ def sinyal_ertele():
         return
     eskiler: dict = {}
     bekleyen: list = []
-    for s in (getattr(signal, "SIGTERM", None), getattr(signal, "SIGHUP", None)):
+    for s in (getattr(signal, "SIGTERM", None), getattr(signal, "SIGHUP", None), signal.SIGINT):
         if s is not None and callable(h := signal.getsignal(s)):
             eskiler[s] = h
             signal.signal(s, lambda n, f: bekleyen.append((n, f)))
@@ -464,11 +504,7 @@ def _ayikla_anlik(kokler: list[Path], gitler: list[Path], bilinen: dict[tuple[in
     def ayikla(p: Path) -> None:
         if not hedef_guvenli(p):
             raise OSError(f"güvensiz ayıklama yolu: {p}")
-        y = p.with_name(p.name + KARANTINA)
-        n = 1
-        while os.path.lexists(y):
-            n += 1
-            y = p.with_name(f"{p.name}{KARANTINA}-{n}")
+        y = _karantina_adi(p)
         _ac(p.parent, 0o700)
         os.rename(p, y)
         notlar.append(f"agy'nin açtığı ayar etkisizleştirildi: {p} → {y.name}")
@@ -493,7 +529,8 @@ def _ayikla_anlik(kokler: list[Path], gitler: list[Path], bilinen: dict[tuple[in
             raise OSError(f"güvensiz git yolu: {d}")
         if _no(d) not in git_var:
             try:
-                return _git_temizle(d)
+                notlar.extend(_git_temizle(d))
+                return None
             except (OSError, subprocess.SubprocessError):
                 return ayikla(d)  # temizlenemeyen depo bütün olarak kenara alınır
         git_yon_temizle(d)
@@ -512,6 +549,8 @@ def _ayikla_anlik(kokler: list[Path], gitler: list[Path], bilinen: dict[tuple[in
     for kok in gercek_kokler:
         gitler_k, ayarlar, kapali = _tara(kok, onar=True)
         bulunan += gitler_k
+        if (kok / ".bellek-vault").is_file() and os.path.lexists(kok / "bellek"):  # kasanın çalıştırılan komutu
+            ayarlar = [*ayarlar, kok / "bellek"]
         for p in ayarlar:
             if os.path.lexists(p) and not eski(p):
                 dene(ayikla, p)
@@ -719,7 +758,7 @@ class Kafes:
         if not yaz:
             return a
         if dizinler:
-            a += self._kanca_baglari(kok, dizinler[0])
+            a += self._kanca_baglari(kok, kok, dizinler[-1], dizinler[0])
         self.kokler.append(kok)
         gitler, ayarlar, kapali = _tara(kok)
         if kok in gitler:
@@ -734,6 +773,7 @@ class Kafes:
             if g.is_symlink():
                 if g.parent == kok or g.parent.parent == kok:
                     _ro(g)
+                _ara_bag_yok(kok, g.parent / os.readlink(g))
                 h = g.resolve()
                 if _icinde(kok, h):
                     raise KafesHatasi(f"{g} projeyi kapsayan bir klasöre bağlantı; agy bu projede çalıştırılmaz")
@@ -745,10 +785,16 @@ class Kafes:
                     a += ["--ro-bind", str(h), str(h)]
             elif g in gitler and g.is_dir():
                 if g != kok / ".git":
-                    a += _git_baglari(g, True)
+                    a += _git_baglari(g, True) + self._kanca_baglari(kok, g.parent if g.name == ".git" else g, g, g)
                     self._git_ani(g)
             else:
                 a += _ro(g)
+                if g.name == ".git" and g.is_file() and g.parent != kok:  # alt modül ya da worktree kancaları
+                    m = re.match(r"gitdir:\s*(.+)$", _ilk_satir(g))
+                    d = (g.parent / m.group(1)).resolve() if m else None
+                    if d and d.is_dir():
+                        ortak = (d / (_ilk_satir(d / "commondir") or ".")).resolve()
+                        a += self._kanca_baglari(kok, g.parent, d, ortak)
                 if g.is_dir() and not g.is_symlink():
                     a += _korunan_icini_denetle(kok, g)
                 if g in ayarlar and g.parent != kok:  # `.claude` taşınıp yerine sahtesi konamasın
@@ -756,31 +802,48 @@ class Kafes:
         return a
 
     @staticmethod
-    def _kanca_baglari(kok: Path, d: Path) -> list[str]:
-        """Git'in proje içinden çalıştıracağı kancalar: `hooks` içindeki bağlantıların hedefleri ve `core.hooksPath`."""
-        a = _korunan_icini_denetle(kok, d / "hooks")
-        try:
-            r = subprocess.run(["git", "config", "--file", str(d / "config"), "--no-includes", "--path", "--get",
-                                "core.hooksPath"], cwd="/", capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
-                               stdin=subprocess.DEVNULL)
-        except (OSError, subprocess.SubprocessError) as e:
-            raise KafesHatasi(f"{d} kanca ayarı okunamadı: {type(e).__name__}") from None
-        if r.returncode != 0 or not r.stdout.strip():
+    def _kanca_baglari(kok: Path, ust: Path, d: Path, ortak: Path) -> list[str]:
+        """Git'in proje içinden çalıştıracağı kancalar: `hooks` içindeki bağlantıların hedefleri ve etkin
+        `core.hooksPath` (`ust`: çalışma ağacı, `d`: Git dizini, `ortak`: ayarın durduğu dizin)."""
+        a = _korunan_icini_denetle(kok, ortak / "hooks")
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k.startswith("GIT_CONFIG")}
+
+        def ayar(*arg: str) -> str:
+            try:
+                r = subprocess.run(["git", *arg], cwd="/", env=env, capture_output=True, text=True, encoding="utf-8",
+                                   errors="surrogateescape", timeout=30, stdin=subprocess.DEVNULL)
+            except (OSError, subprocess.SubprocessError) as e:
+                raise KafesHatasi(f"{d} kanca ayarı okunamadı: {type(e).__name__}") from None
+            if r.returncode not in (0, 1):  # 1: anahtar yok
+                raise KafesHatasi(f"{d} Git ayarı okunamadı; agy başlatılmadı")
+            return r.stdout
+
+        for dosya in (ortak / "config", d / "config.worktree"):
+            if not dosya.is_file():
+                continue
+            cikti = ayar("config", "--file", str(dosya), "--no-includes", "-z", "--get-regexp", r"^include(if\..*)?\.path$")
+            for x in filter(None, cikti.split("\0")):
+                h = (dosya.parent / os.path.expanduser(x.partition("\n")[2])).resolve()
+                if _icinde(h, kok) and h not in (ortak / "config", d / "config.worktree"):
+                    raise KafesHatasi(f"{dosya} proje içinden ayar dosyası alıyor (include); agy bu projede çalıştırılmaz")
+        deger = ayar(f"--git-dir={d}", "config", "--path", "--get", "core.hooksPath").rstrip("\n")
+        if not deger:
             return a
-        h = kok / r.stdout.rstrip("\n")
+        h = ust / deger
+        _ara_bag_yok(kok, h)
         g = h.resolve()
         if _icinde(kok, g):
             raise KafesHatasi(f"core.hooksPath projeyi kapsıyor ({h}); agy bu projede çalıştırılmaz")
         if not _icinde(g, kok):
             return a
-        if h.is_symlink():
-            raise KafesHatasi(f"{h} bir bağlantı; agy bu projede çalıştırılmaz")
+        if g.name == "_" and g.parent.name == ".husky":  # husky: `_` içindeki sarmalayıcı bir üstteki betiği çalıştırır
+            g = g.parent
         g.mkdir(parents=True, exist_ok=True)
         a += _ro(g) + _korunan_icini_denetle(kok, g)
-        ust = g.parent
-        while ust != kok:
-            a += ["--bind", str(ust), str(ust)]
-            ust = ust.parent
+        ara = g.parent
+        while ara != kok and _icinde(ara, kok):
+            a += ["--bind", str(ara), str(ara)]
+            ara = ara.parent
         return a
 
     @staticmethod
@@ -866,6 +929,10 @@ class Kafes:
         self._kilit_birak()
 
     def bitir(self) -> list[str]:
+        with sinyal_ertele():  # ayıklama sürerken gelen ikinci sinyal yarıda kesmesin
+            return self._bitir()
+
+    def _bitir(self) -> list[str]:
         """İçeride açılmış, dışarıda kendiliğinden komut çalıştırabilecek ayarları etkisizleştirir. Dönen: kullanıcıya notlar."""
         notlar = list(self.onceki_notlar)
         self.onceki_notlar = []

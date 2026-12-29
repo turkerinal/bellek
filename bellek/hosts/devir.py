@@ -650,13 +650,18 @@ def _calistir(to: str, task: str, *, cwd: Path, model: str | None, mode: str, re
         except agy_kafes.KafesHatasi as e:
             bosu_sil()
             raise DevirError(str(e)) from None
-        env = agy_kafes.girisli_ortam(kafes, cmd[0], env)
-        cmd = kafes.argv(cmd)
+        try:
+            env = agy_kafes.girisli_ortam(kafes, cmd[0], env)
+            cmd = kafes.argv(cmd)
+        except BaseException:
+            kafes.bitir()
+            raise
         if env is None:
             # Başsız agy giriş yokken tarayıcıdan giriş için 60 sn bekleyip düşer.
-            kafes.iz_sil()
+            notlar = kafes.bitir()  # giriş ölçümünde açılmış olabilecek ayar da ayıklanır
             bosu_sil()
-            return Sonuc(to, source, False, agy_kafes.GIRIS_YOK, resume, 1, time.monotonic() - t0, {"mode": mode})
+            return Sonuc(to, source, False, "\n".join([agy_kafes.GIRIS_YOK, *notlar]), resume, 1, time.monotonic() - t0,
+                         {"mode": mode})
     try:
         # agy kendi --print-timeout'unda durup oturum kimliğini döndürsün diye süreç sınırı biraz geniş.
         with agy_kafes.kesinti_koru() if to == "agy" else contextlib.nullcontext():

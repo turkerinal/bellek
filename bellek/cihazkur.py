@@ -90,9 +90,11 @@ for ad, a in (("claude", ("claude", "auth", "status")), ("codex", ("codex", "log
         else:
             o = {x: y for x, y in os.environ.items() if not x.startswith("SSH_")}; o["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/nonexistent"
             h = ev + "/.gemini/antigravity-cli"  # her yer salt okunur, boş çalışma klasörü: proje eklentisi yüklenemez
-            k = ("bwrap", "--die-with-parent", "--unshare-pid", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
-                 "--bind-try", h, h, "--tmpfs", "/var/tmp", "--chdir", "/var/tmp", "--")
-            r = next((q for q in (c(*k, *a, env=o), c(*k, *a, env={**o, "SSH_TTY": "bellek"})) if q and q.returncode == 0), None)
+            sabit = [y for f in ("settings.json", "settings.local.json", "hooks.json", "mcp_config.json", "plugins.json")
+                     for y in ("--ro-bind-try", h + "/" + f, h + "/" + f)]
+            kafes = ("bwrap", "--die-with-parent", "--unshare-pid", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+                     "--bind-try", h, h, *sabit, "--tmpfs", "/var/tmp", "--chdir", "/var/tmp", "--")
+            r = next((q for q in (c(*kafes, *a, env=o), c(*kafes, *a, env={**o, "SSH_TTY": "bellek"})) if q and q.returncode == 0), None)
     else:
         r = c(*a) if shutil.which(ad) else None
     g[ad] = bool(r and r.returncode == 0 and (ad != "opencode" or "opencode" in r.stdout.lower()))
