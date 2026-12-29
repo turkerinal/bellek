@@ -735,7 +735,7 @@ class CLIBackend(VaultCase):
         self.assertIn("zaman aşımı", str(cm.exception).lower())
 
     def test_cli_call_cap_default_and_enforced_across_night(self):
-        # S-126: tavan sabitten gelir (5 kat: 100); doktor payı tavanın en çok yarısı olmalı.
+        # S-126: tavan sabitten gelir (10000); doktor payı tavanın en çok yarısı olmalı.
         self.assertGreaterEqual(C.get("llm_cli_max_calls"), 2 * C.get("doktor_cagri_payi"))
         for i in range(4):
             self.w(draft(f"Sunucu {i} yedeği her gece saat ikide restic ile alınır ve doğrulanır."))

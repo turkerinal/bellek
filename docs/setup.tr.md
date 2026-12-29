@@ -19,8 +19,8 @@ Ajanla kurulumun adımları [INSTALL.md](../INSTALL.md) dosyasındadır (İngili
 - **Varsayılan açık üç özellik (hepsi fail-open, ek bayrak gerekmez):**
   1. **Yerel CPU vektör araması** (diskte ~451 MB / 0,44 GB; atlamak: `--no-vektor`; ayrıntı:
      [docs/vector-search.tr.md](vector-search.tr.md)).
-  2. **Anahtarsız gece LLM denetimi** (giriş yapılmış OpenCode veya Claude Code oturumunuzla; koşu başına en çok 100
-     CLI çağrısı, bayat kayıt birikince 200; günde en çok iki koşu; atlamak: `--no-gece`; ayrıntı: [docs/automation.tr.md](automation.tr.md)).
+  2. **Anahtarsız gece LLM denetimi** (giriş yapılmış OpenCode veya Claude Code oturumunuzla; koşu başına en çok 10000
+     çağrı; günde en çok iki koşu; atlamak: `--no-gece`; ayrıntı: [docs/automation.tr.md](automation.tr.md)).
   3. **Önerilen OpenChamber/OpenCode ayarları** (ikisi de yoksa dokunmaz; çakışan yerleşik hafıza/bilgi araçları kapalı,
      sıcak tutma ve sıkıştırma [docs/cache.tr.md](cache.tr.md)'deki gibi; yedekli; güncelleme ve oturum başında
      yeniden bakılır; sizin sonraki değişikliğiniz korunur; görmek/geri almak: `./bellek openchamber`, hepsini uygulamak:

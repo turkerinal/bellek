@@ -20,10 +20,10 @@
   Bayat dosya-kaynak alıntılarını (birebir kontrol + ikinci çağrı onayı) ve bayat `Durum (tarih):` pinned paragraflarını güvenle onarır. `--private` kayıtlar hiç gönderilmez; işlemler geri
   alınabilir (`restore`), hatalar sonraki oturum kartında ve `gece durum`'da görünür (`--tazele` şimdi ölçer;
   `./bellek gece bakim --kapat` 12 saatlik bakım zamanlayıcısını kaldırır).
-- **Çağrı tavanı:** koşu başına en çok 100 CLI çağrısı. Bayat kayıt birikince o koşunun tavanı bir kereye mahsus 200 olur.
-  Bakım turu da aynı tavanla koşar; Linux'ta günde en çok iki koşu olur. Düşürmek için `~/.config/bellek/gece.env`
-  dosyasına `BELLEK_LLM_MAX_CALLS=20` gibi bir satır ekleyin; sonraki koşu bunu okur ve bayat kayıt birikse de sizin
-  sayınızı aşmaz. `gece kur` bu dosyayı baştan yazar; ardından satırı yeniden ekleyin.
+- **Çağrı tavanı:** koşu başına en çok 10000 çağrı; CLI girişinde de kendi uç noktanızda da aynıdır, hiçbir durumda
+  artmaz. Koşu pratikte daha erken biter: incelenecek kayıt kalmayınca, 10 saat dolunca ya da art arda 5 çağrı başarısız
+  olunca (kota bitti, giriş düştü). Linux'ta günde en çok iki koşu olur. Kotanızı korumak için `~/.config/bellek/gece.env`
+  dosyasına `BELLEK_LLM_MAX_CALLS=100` gibi bir satır ekleyin; sonraki koşu bunu okur, `gece kur` satırı korur.
 
 ## Zamanlanmış görevler (`bellek zamanla`)
 

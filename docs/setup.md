@@ -18,8 +18,8 @@ The agent-led install is described step by step in [INSTALL.md](../INSTALL.md).
 - **Three fail-open defaults (no extra flags needed):**
   1. **Local CPU vector search** (~451 MB / 0.44 GB on disk; opt-out `--no-vektor`; details in
      [docs/vector-search.md](vector-search.md)).
-  2. **Keyless nightly LLM review** using your existing OpenCode or Claude Code login (at most 100 CLI calls per run,
-     200 when stale records pile up; up to two runs a day; opt-out `--no-gece`; details in [docs/automation.md](automation.md)).
+  2. **Keyless nightly LLM review** using your existing OpenCode or Claude Code login (at most 10000 calls per run,
+     up to two runs a day; opt-out `--no-gece`; details in [docs/automation.md](automation.md)).
   3. **Recommended OpenChamber/OpenCode settings** when either is installed (conflicting built-in memory/knowledge tools
      off, keep-warm, compaction per [docs/cache.md](cache.md); backups taken; re-checked on update/session start;
      your later edits kept; inspect/undo with `./bellek openchamber`, apply all with `./bellek openchamber --uygula`,

@@ -1,5 +1,5 @@
-"""Gece LLM çağrı tavanı: `BELLEK_LLM_MAX_CALLS` ile konan sınır bayat kayıt baskısında da aşılmaz; belgeler
-tavanı kodla aynı yazar (S-126 tavanı 100 yaptı, belgeler 20'de kalmıştı). Sahte CLI; ağ yok.
+"""Gece LLM çağrı tavanı: varsayılan 10000, hiçbir durumda aşılmaz, iki arka uçta da geçerlidir, yeniden kurulumda
+silinmez; belgeler kodla aynı sayıyı yazar. Sahte CLI ve sahte uç nokta; ağ yok.
 """
 import contextlib
 import io
@@ -18,7 +18,6 @@ from .test_llm_night import _FAKE_CLI_SCRIPT
 
 KOK = Path(__file__).resolve().parent.parent
 T0 = "2026-11-10T10:00:00Z"
-EK = C.get("bakim_baski_ek_cagri")
 TAVAN = C.get("llm_cli_max_calls")
 
 
@@ -49,34 +48,72 @@ class Tavan(VaultCase):
             f.write_text("Bu belge baştan yazıldı.\n", encoding="utf-8", newline="")
         index.catch_up(self.root, T0)
 
-    def _bakim(self, tavan: str) -> dict:
-        with mock.patch.dict("os.environ", self._ortam(tavan), clear=False), \
+    def _bakim(self, tavan: str, ok: bool = True, **ortam) -> dict:
+        with mock.patch.dict("os.environ", {**self._ortam(tavan), **ortam}, clear=False), \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(cli.main(["night", "--llm", "--bakim", "--vault", str(self.root)]), 0)
+            self.assertEqual(cli.main(["night", "--llm", "--bakim", "--vault", str(self.root)]), 0 if ok else 1)
         return json.loads((self.root / gece.BAKIM_STATUS_REL).read_text(encoding="utf-8"))
 
-    def test_baskida_kullanici_tavani_asilmaz(self):
+    def test_baskida_tavan_asilmaz(self):
         self._bayat(6)
-        durum = self._bakim("2")
-        self.assertEqual(durum["doktor_baski"]["ek_cagri"], 0)
+        self.assertEqual(self._bakim("2")["doktor_baski"], {"oran": 1.0})
         self.assertEqual(self._cagri(), 2)
 
-    def test_baskida_varsayilan_tavan_bir_kez_artar(self):
-        self._bayat(4)
-        with mock.patch.dict(C.CONSTANTS, {"llm_cli_max_calls": {**C.CONSTANTS["llm_cli_max_calls"], "value": 2}}):
-            durum = self._bakim("")
-        self.assertEqual(durum["doktor_baski"]["ek_cagri"], EK)
-        self.assertEqual(self._cagri(), 4)
+    def test_varsayilan_tavan_isi_yarida_kesmez(self):
+        self._bayat(6)
+        self._bakim("")
+        self.assertEqual(self._cagri(), 6)
 
-    def test_tavanin_kaynagi_iki_yolda_da_izlenir(self):
-        for tavan, limit, ek in (("", TAVAN, EK), ("20", 20, 0), (str(TAVAN), TAVAN, 0), ("0", 0, 0)):
-            with self.subTest(tavan=tavan), mock.patch.dict("os.environ", self._ortam(tavan), clear=False):
-                b = llm.load_config().budget()  # koşu dışı: yapılandırma kendi bütçesini kurar
-                self.assertEqual((b.limit, b.extend(EK), b.limit), (limit, ek, limit + ek))
-                with llm.cli_call_budget() as ortak:  # gece koşusu: tavan ortak bütçeye sonradan yazılır
-                    self.assertIs(llm.load_config().budget(), ortak)
-                    llm.load_config()  # ikinci adım kaynağı değiştirmez
-                    self.assertEqual((ortak.limit, ortak.extend(EK), ortak.limit), (limit, ek, limit + ek))
+    def test_kota_bitince_bos_deneme_surmez(self):
+        n = C.get("llm_ard_hata_max")
+        self._bayat(n + 4)
+        durum = self._bakim("", ok=False, FAKE_CLI_REPLY="kota bitti")
+        self.assertEqual(self._cagri(), n)
+        self.assertIn("doktor bakımı hata", durum["error"])
+
+    def test_basarili_cagri_hata_sayacini_sifirlar(self):
+        b = llm._CallBudget(100)
+        for ok in [False] * (C.get("llm_ard_hata_max") - 1) + [True, False]:
+            b.consume()
+            b.sonuc(ok)
+        self.assertFalse(b.exhausted())
+
+    def test_tavan_iki_arka_ucta_da_ortam_ya_da_varsayilandir(self):
+        http = {"BELLEK_LLM_CLI": "", "BELLEK_LLM_KEY": "k", "BELLEK_LLM_BASE": "https://ornek.test/v1"}
+        for uc in ({}, http):
+            for tavan, limit in (("", TAVAN), ("20", 20), ("0", 0)):
+                with self.subTest(uc=bool(uc), tavan=tavan), \
+                        mock.patch.dict("os.environ", {**self._ortam(tavan), **uc}, clear=False):
+                    self.assertEqual(llm.load_config().budget().limit, limit)
+                    with llm.cli_call_budget() as ortak:  # gece koşusu: adımlar tek bütçeyi paylaşır
+                        self.assertIs(llm.load_config().budget(), ortak)
+                        self.assertEqual(ortak.limit, limit)
+            with mock.patch.dict("os.environ", {**self._ortam("çok"), **uc}, clear=False), \
+                    self.assertRaises(llm.LLMUnavailable):
+                llm.load_config()
+
+    def test_uc_nokta_istekleri_de_sayilir(self):
+        """Yedek hesaba geçiş de bir istektir; tavan dolunca istek gitmez."""
+        cfg = llm.Config(base="https://ornek.test/v1", key="a", alt_keys=("b",), max_calls=3)
+        gonderilen = []
+
+        def ac(req, timeout):
+            gonderilen.append(req)
+            raise TimeoutError
+        with mock.patch.object(llm._OPENER, "open", ac):
+            with self.assertRaises(RuntimeError):
+                llm.chat_json(cfg, "x")
+            with self.assertRaises(llm.CallLimitReached):
+                llm.chat_json(cfg, "x")
+        self.assertEqual(len(gonderilen), 3)
+
+    def test_yeniden_kurulum_tavani_silmez(self):
+        ep = self.tmp / "gece.env"
+        gece._env_yaz(ep, ["BELLEK_LLM_CLI=claude"])
+        self.assertNotIn("BELLEK_LLM_MAX_CALLS", gece.load_env_file(ep))
+        ep.write_text("BELLEK_LLM_CLI=claude\nBELLEK_LLM_MAX_CALLS=100\n", encoding="utf-8", newline="")
+        gece._env_yaz(ep, ["BELLEK_LLM_CLI=opencode"])
+        self.assertEqual(gece.load_env_file(ep), {"BELLEK_LLM_CLI": "opencode", "BELLEK_LLM_MAX_CALLS": "100"})
 
 
 class Belgeler(unittest.TestCase):
@@ -91,15 +128,15 @@ class Belgeler(unittest.TestCase):
             with self.subTest(belge=ad):
                 sayilar = {int(x) for x in self.CAGRI.findall((KOK / ad).read_text(encoding="utf-8"))}
                 self.assertIn(TAVAN, sayilar)
-                self.assertLessEqual(sayilar, {TAVAN, TAVAN + EK})
+                self.assertLessEqual(sayilar, {TAVAN, C.get("llm_ard_hata_max")})
 
-    def test_otomasyon_belgesi_baski_ve_ayari_anlatir(self):
+    def test_otomasyon_belgesi_ayari_ve_oteki_sinirlari_anlatir(self):
         for ad in ("docs/automation.md", "docs/automation.tr.md"):
-            with self.subTest(belge=ad):
-                metin = (KOK / ad).read_text(encoding="utf-8")
-                self.assertTrue(re.search(rf"\b{TAVAN + EK}\b", metin), "baskı tavanı yazmıyor")
-                for ad_ in ("BELLEK_LLM_MAX_CALLS", gece.env_path().name):
-                    self.assertTrue(ad_ in metin, f"{ad_} yazmıyor")
+            metin = (KOK / ad).read_text(encoding="utf-8")
+            for beklenen in ("BELLEK_LLM_MAX_CALLS", gece.env_path().name, f"{C.get('gece_azami_sure_saat')} ",
+                             f"{C.get('llm_ard_hata_max')} "):
+                with self.subTest(belge=ad, beklenen=beklenen):
+                    self.assertIn(beklenen, metin)
 
     def test_belgedeki_ayar_satiri_zamanlayiciya_ulasir(self):
         """`gece.env` satırı: systemd birimi dosyayı EnvironmentFile ile, öteki sistemler `--env-file` ile yükler."""

@@ -4,9 +4,9 @@
 1. CLI arka ucu (`BELLEK_LLM_CLI=opencode|claude`, S-108): kullanıcının zaten giriş yaptığı ajan CLI'si
    üzerinden sohbet istemleri (iki aşama da). `agy` kapsam dışıdır (tek istisna:
    kullanıcının `gece ozet-model` ile seçtiği kart özeti, S-156). Alt süreç `BELLEK_KANCA=0`, kapalı stdin, zaman aşımı ve kullanıcı önbelleği altındaki özel
-   boş çalışma diziniyle (`~/.cache/bellek/gece-cwd`, 0700) çalışır; koşu başına çağrı tavanı
-   (`llm_cli_max_calls`: en çok 100 çağrı; bayat kayıt birikince o koşuda bir kez +`bakim_baski_ek_cagri`) abonelik
-   kotasını korur. `BELLEK_LLM_MAX_CALLS` ile konan tavan hiçbir durumda artırılmaz.
+   boş çalışma diziniyle (`~/.cache/bellek/gece-cwd`, 0700) çalışır; koşu başına en çok
+   10000 çağrı yapılır (`llm_cli_max_calls`; `BELLEK_LLM_MAX_CALLS` ile değişir) ve bu tavan hiçbir durumda artmaz.
+   Aynı tavan HTTP uç noktasında da geçerlidir.
 2. OpenAI uyumlu HTTP uç nokta (`BELLEK_LLM_BASE` + anahtar, S-67): iki aşama da `/chat/completions`
    (aşama 1 `llm_decision_model`, aşama 2 `llm_confirm_model`; S-115: sağlayıcıya özgü uç nokta yok).
 
@@ -122,11 +122,10 @@ class CallLimitReached(LLMUnavailable):
 class _CallBudget:
     def __init__(self, limit: int | None, demote: tuple = (), deadline: float | None = None):
         self.limit = limit
-        self.kesin = False  # tavanı kullanıcı koydu (BELLEK_LLM_MAX_CALLS): baskıda da artırılmaz
+        self.ard_hata = 0  # art arda başarısız çağrı; başarı sıfırlar
         self.used = 0
         self.deadline = deadline  # S-126: duvar saati (time.time()); sonrasında yeni çağrı yapılmaz (zarif bitiş)
         self.reserved = 0  # sonraki adıma ayrılan pay: o adıma kadar harcanamaz (canlı: kart bakımı doktoru aç bırakıyordu)
-        self.extra = 0     # baskı altında bu koşuya eklenen çağrı (yalnız bir kez)
         self.demote = tuple(demote)  # art arda düşen halkalar: bu koşuda zincirin sonuna alınır (geçici, otomatik)
         self.chain = _ChainState()  # bir gece koşusunda (run_llm + run_card) ortak: çalışan halka ve düşenler
 
@@ -134,7 +133,7 @@ class _CallBudget:
         return self.deadline is not None and time.time() >= self.deadline
 
     def exhausted(self) -> bool:
-        return self.out_of_time() or (self.limit is not None and self.used >= self.limit - self.reserved)
+        return self.out_of_time() or self.ard_hata >= C.get("llm_ard_hata_max") or (self.limit is not None and self.used >= self.limit - self.reserved)
 
     def remaining(self) -> int | None:
         return None if self.limit is None else max(0, self.limit - self.reserved - self.used)
@@ -142,8 +141,10 @@ class _CallBudget:
     def consume(self) -> None:
         if self.out_of_time():
             raise CallLimitReached(f"gece turu süre sınırı doldu ({C.get('gece_azami_sure_saat')} saat)")
+        if self.ard_hata >= C.get("llm_ard_hata_max"):
+            raise CallLimitReached(f"art arda {self.ard_hata} model çağrısı başarısız; koşu durduruldu")
         if self.exhausted():
-            raise CallLimitReached(f"gece CLI çağrı sınırı doldu ({self.limit})")
+            raise CallLimitReached(f"gece çağrı sınırı doldu ({self.limit})")
         self.used += 1
 
     def reserve(self, n: int) -> None:
@@ -153,14 +154,8 @@ class _CallBudget:
     def release(self) -> None:
         self.reserved = 0
 
-    def extend(self, n: int) -> int:
-        """Bu koşunun tavanını bir kez `n` artırır (bayat oran eşiğe yaklaşınca); eklenen çağrı sayısını döndürür.
-        Kullanıcının koyduğu tavan (`kesin`) artmaz."""
-        if self.limit is None or self.kesin or self.extra or n <= 0:
-            return 0
-        self.extra = int(n)
-        self.limit += self.extra
-        return self.extra
+    def sonuc(self, ok: bool) -> None:
+        self.ard_hata = 0 if ok else self.ard_hata + 1
 
 
 @dataclass
@@ -199,7 +194,7 @@ class Config:
     alt_keys: tuple = ()  # S-86: ek hesap anahtarları; 5xx/zaman aşımında sırayla denenir
     cli: str = ""         # S-108: "" (HTTP uç nokta) | "opencode" | "claude"
     cli_model: str = ""   # CLI arka ucu için isteğe bağlı --model değeri (boş = CLI varsayılanı)
-    max_calls: int | None = None  # koşu başına toplam CLI çağrı sınırı
+    max_calls: int | None = None  # koşu başına toplam çağrı sınırı
     chain: tuple = ()     # yedek zinciri: ((cli, model), ...) sırayla denenir; boşsa (cli, cli_model) tek halka
     _budget: _CallBudget | None = field(default=None, repr=False, compare=False)
     _chain: _ChainState | None = field(default=None, repr=False, compare=False)
@@ -571,6 +566,18 @@ def detect_cli() -> str | None:
     return None
 
 
+def _budget_from_env() -> _CallBudget:
+    """Koşunun ortak bütçesi; tavanı ilk çağıran koyar. İki arka uçta da aynıdır."""
+    budget = _ACTIVE_BUDGETS[-1] if _ACTIVE_BUDGETS else _CallBudget(None)
+    if budget.limit is None:
+        raw = os.environ.get("BELLEK_LLM_MAX_CALLS", "").strip()
+        try:
+            budget.limit = max(0, int(raw)) if raw else C.get("llm_cli_max_calls")
+        except ValueError:
+            raise LLMUnavailable(f"geçersiz BELLEK_LLM_MAX_CALLS: {raw!r}") from None
+    return budget
+
+
 def load_config(fetch=None) -> Config:
     """Yapılandırma sırası:
     1. `BELLEK_LLM_CLI` ayarlıysa (`opencode` | `claude`, S-108): ajan CLI arka ucu (anahtar gerekmez).
@@ -578,6 +585,7 @@ def load_config(fetch=None) -> Config:
        zorunlu `BELLEK_LLM_BASE`. Eksikse LLMUnavailable (test enjekte `fetch` ile geçer)."""
     cli = os.environ.get("BELLEK_LLM_CLI", "").strip().lower()
     raw_chain = os.environ.get("BELLEK_LLM_ZINCIR", "").strip()
+    budget = _budget_from_env()
     if (cli or raw_chain) and fetch is None:
         if raw_chain:
             # Yedek zinciri (BELLEK_LLM_ZINCIR): sırayla denenir; PATH'te olmayan CLI'nin halkası atlanır.
@@ -592,13 +600,6 @@ def load_config(fetch=None) -> Config:
             if not shutil.which(cli):
                 raise LLMUnavailable(f"LLM CLI bulunamadı (PATH'te yok): {cli}")
             chain = [(cli, os.environ.get("BELLEK_LLM_MODEL", "").strip())]
-        max_calls = C.get("llm_cli_max_calls")
-        raw_cap = os.environ.get("BELLEK_LLM_MAX_CALLS", "").strip()
-        if raw_cap:
-            try:
-                max_calls = max(0, int(raw_cap))
-            except ValueError:
-                raise LLMUnavailable(f"geçersiz BELLEK_LLM_MAX_CALLS: {raw_cap!r}") from None
         timeout = float(C.get("llm_cli_timeout_seconds"))
         raw_to = os.environ.get("BELLEK_LLM_TIMEOUT", "").strip()
         if raw_to:
@@ -613,11 +614,8 @@ def load_config(fetch=None) -> Config:
                 max_timeout = max(1.0, float(raw_max))
             except ValueError:
                 pass
-        budget = _ACTIVE_BUDGETS[-1] if _ACTIVE_BUDGETS else _CallBudget(None)
-        if budget.limit is None:
-            budget.limit, budget.kesin = max_calls, bool(raw_cap)
         chain = demote_links(chain, budget.demote)
-        return Config(chain=tuple(chain), timeout=timeout, max_timeout=max_timeout, max_calls=max_calls,
+        return Config(chain=tuple(chain), timeout=timeout, max_timeout=max_timeout, max_calls=budget.limit,
                       _budget=budget)
     key = os.environ.get("BELLEK_LLM_KEY", "").strip()
     if not key:
@@ -645,7 +643,7 @@ def load_config(fetch=None) -> Config:
     confirm_model = os.environ.get("BELLEK_LLM_CONFIRM_MODEL", "").strip() or model
     card_model = os.environ.get("BELLEK_LLM_CARD_MODEL", "").strip() or model
     return Config(base=base, key=key, decision_model=decision_model, confirm_model=confirm_model,
-                  card_model=card_model, fetch=fetch, alt_keys=tuple(alt))
+                  card_model=card_model, fetch=fetch, alt_keys=tuple(alt), max_calls=budget.limit, _budget=budget)
 
 
 _NoRedirect = NoRedirect  # geriye dönük ad
@@ -654,22 +652,31 @@ _OPENER = urllib.request.build_opener(NoRedirect)
 
 def _post(cfg: Config, path: str, body: dict) -> dict:
     if cfg.fetch is not None:
+        if cfg._budget is not None:
+            cfg._budget.consume()
         return cfg.fetch(path, body)
     last = "RuntimeError"
     # Her anahtar için bir deneme; geçici hata (5xx, zaman aşımı, ağ) sonraki hesaba geçer. 4xx (yetki/istek) geçmez.
     for key in (cfg.key, *cfg.alt_keys):
+        if cfg._budget is not None:
+            cfg._budget.consume()
         req = urllib.request.Request(cfg.base + path, data=json.dumps(body).encode("utf-8"), method="POST",
                                      headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
         try:
             # Yönlendirme TAKİP EDİLMEZ: urllib 301/302/303'te Authorization başlığını yeni adrese de taşır (anahtar sızar).
             with _OPENER.open(req, timeout=cfg.timeout) as r:  # noqa: S310 — https uç nokta yapılandırmadan
-                return json.load(r)
+                out = json.load(r)
+            if cfg._budget is not None:
+                cfg._budget.sonuc(True)
+            return out
         except urllib.error.HTTPError as e:
             last = f"HTTP {e.code}"  # gövde/başlık iletiye girmez
             if e.code < 500 and e.code != 429:
                 break
         except Exception as e:  # noqa: BLE001
             last = type(e).__name__
+    if cfg._budget is not None:
+        cfg._budget.sonuc(False)
     raise RuntimeError(last) from None
 
 
@@ -898,7 +905,11 @@ def _cli_chat(cfg: Config, prompt: str, parse=None):
         if i != st.idx or not st.used:
             st.idx, st.used = i, _link_label(cli, model)
             cfg.cli, cfg.cli_model = cli, model
+        if cfg._budget is not None:
+            cfg._budget.sonuc(True)
         return out
+    if cfg._budget is not None:
+        cfg._budget.sonuc(False)
     raise LLMUnavailable("yedek zincirinin her halkası düştü: " + " · ".join(errs) if len(chain) > 1
                          else (errs[0].split(": ", 1)[-1] if errs else "zincir boş"))
 

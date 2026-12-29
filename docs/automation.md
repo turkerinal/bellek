@@ -19,10 +19,10 @@ Enabled by default by `bellek setup` (opt-out `--no-gece`, or manage with `./bel
   check + second-call confirmation) and stale `Durum (date):` pinned paragraphs.
   `--private` records are never sent; actions are reversible (`restore`), and failures surface on the next session card
   and in `gece durum` (`--tazele` measures now; `./bellek gece bakim --kapat` removes the 12 h maintenance timer).
-- **Call cap:** at most 100 CLI calls per run. When stale records pile up, that run's cap rises once, to 200. The
-  maintenance run has the same cap, so Linux makes up to two capped runs a day. To lower it, add a line such as
-  `BELLEK_LLM_MAX_CALLS=20` to `~/.config/bellek/gece.env`; the next run reads it and never goes above your number, even
-  when stale records pile up. `gece kur` rewrites that file, so add the line again afterwards.
+- **Call cap:** at most 10000 calls per run, for a CLI login and for a custom endpoint alike; nothing raises it. In
+  practice a run ends earlier: when the records to review run out, after 10 hours, or after 5 failed calls in a row
+  (quota used up, login expired). Linux makes up to two runs a day. To protect your quota, add a line such as
+  `BELLEK_LLM_MAX_CALLS=100` to `~/.config/bellek/gece.env`; the next run reads it, and `gece kur` keeps it.
 
 ## Scheduled tasks (`bellek zamanla`)
 
