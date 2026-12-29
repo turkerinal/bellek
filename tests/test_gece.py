@@ -18,6 +18,7 @@ from unittest import mock
 from bellek import cli, inject, llm, night
 from bellek.hosts import hook
 
+from .arac_bagla import temel_araclar
 from .helpers import CLEAN_ENV, NOW, VaultCase, assert_mode, draft, fake_cli
 
 
@@ -502,11 +503,7 @@ class GeceCliAutoDetectTest(VaultCase):
             d.mkdir(parents=True, exist_ok=True)
         # Hermetik PATH: makinedeki gerçek claude/opencode/agy sızmaz.
         if sys.platform != "win32":
-            import shutil as _shutil
-            for tool in ("python3", "sh", "env", "git", "dirname"):
-                target = _shutil.which(tool)
-                if target and not (self.bindir / tool).exists():
-                    (self.bindir / tool).symlink_to(target)
+            temel_araclar(self.bindir)
         self.ctl_log = self.tmp / "systemctl.log"
         self.cli_log = self.tmp / "cli.jsonl"
         lp = self.root / "bellek"

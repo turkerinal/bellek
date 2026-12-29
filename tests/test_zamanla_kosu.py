@@ -96,7 +96,7 @@ class Taban(unittest.TestCase):
     def _normal(is_):
         return {"mod": "oku", **is_}
 
-    def _kasaya(self, vault_, ad, is_, t, durum, metin, kim):
+    def _kasaya(self, vault_, ad, is_, t, durum, metin, kim, sayfalar=()):
         self.yazilan.append((durum, metin))
         return f"kayit-{len(self.yazilan)}", ""
 

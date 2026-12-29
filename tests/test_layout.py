@@ -13,6 +13,7 @@ from unittest import mock
 
 from bellek import vault
 
+from .arac_bagla import temel_araclar
 from .helpers import CLEAN_ENV, fake_cli
 
 REPO = Path(__file__).resolve().parents[1]
@@ -27,10 +28,7 @@ class Layout(unittest.TestCase):
         self.bindir.mkdir()
         # Hermetik PATH: makinedeki gerçek opencode/claude/systemctl sızmasın.
         if sys.platform != "win32":
-            for tool in ("python3", "sh", "env", "git", "dirname"):
-                src = shutil.which(tool)
-                if src:
-                    (self.bindir / tool).symlink_to(src)
+            temel_araclar(self.bindir)
         base = {**CLEAN_ENV, "PATH": f"{self.bindir}{os.pathsep}{CLEAN_ENV['PATH']}"} if sys.platform == "win32" else {"PATH": str(self.bindir)}
         self.env = {
             **base,
@@ -155,10 +153,7 @@ class SetupGlobalBridge(unittest.TestCase):
         self.bindir.mkdir()
         # Hermetik PATH: /usr/bin içinde gerçek claude/opencode olabileceği için yalnız gerekli araçlar bağlanır.
         if sys.platform != "win32":
-            for tool in ("python3", "sh", "env", "git", "dirname"):
-                src = shutil.which(tool)
-                if src:
-                    (self.bindir / tool).symlink_to(src)
+            temel_araclar(self.bindir)
         base = {**CLEAN_ENV, "PATH": f"{self.bindir}{os.pathsep}{CLEAN_ENV['PATH']}"} if sys.platform == "win32" else {"PATH": str(self.bindir)}
         self.env = {
             **base,

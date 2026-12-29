@@ -4,6 +4,7 @@ import os
 from unittest import mock
 
 from bellek import doctor
+from tests.arac_bagla import temel_araclar
 from tests.helpers import NOW, VaultCase
 
 
@@ -223,16 +224,12 @@ class SetupOpenChamberTest(VaultCase):
 
     def setUp(self):
         super().setUp()
-        import shutil
         self.home = self.tmp / "home"
         self.cfg = self.home / ".config"
         self.bindir = self.tmp / "bin"
         for d in (self.home, self.cfg, self.bindir):
             d.mkdir(parents=True, exist_ok=True)
-        for tool in ("python3", "sh", "env", "git", "dirname"):
-            src = shutil.which(tool)
-            if src and not (self.bindir / tool).exists():
-                (self.bindir / tool).symlink_to(src)
+        temel_araclar(self.bindir)
         self.vault = self.home / "bellek"
         self.settings = self.cfg / "openchamber" / "settings.json"
         self.env = {

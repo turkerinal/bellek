@@ -293,6 +293,24 @@ class OzetModeli(Taban):
         d = kartozet.yukle(self.root)
         self.assertEqual((d["model"], d["takilan"]), ("cli:agy/m", {}))
 
+    def test_ozet_modelinin_arizasi_gece_kararlarini_durdurmaz(self):
+        """Çağrı sınırı ortaktır, art arda hata freni ayrıdır (S-206)."""
+        (self.d / "bellek").mkdir()
+        (self.d / "bellek" / "ozet-model.json").write_text(
+            '{"cli": "agy", "model": "m", "yol": "/opt/agy"}', encoding="utf-8", newline="")
+        n = C.get("llm_ard_hata_max")
+        for i in range(n + 2):  # ikişerli bölümlerin her biri ayrı bir özet sorusudur
+            self.w(kural(f"{A} {i}"), kural(f"{B} {i}"))
+        conn = index.connect(self.root)
+        self.addCleanup(conn.close)
+        ana = llm.Config(cli="opencode")
+        ana.budget().sonuc(False)
+        with mock.patch.multiple(kartozet, EN_AZ_TOPLAM=50, MAX_SORU=2), self.proc("", durum="ERROR") as p:
+            r = kartozet.uret(self.root, NOW, ana, conn)
+        self.assertEqual((p.call_count, len(r["hata"]), r.get("sinir")), (n, n, True))
+        self.assertEqual((ana.budget().used, ana.budget().ard_hata), (n, 1))
+        self.assertFalse(ana.budget_exhausted())
+
 
 if __name__ == "__main__":
     unittest.main()

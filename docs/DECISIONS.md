@@ -1995,7 +1995,29 @@ Linux'ta çalışır ve hesap oturumlarına dokunur.
   düzeltmek; yol oraya sadeleşmiş geldiği için kapıda etkisizdi.
 - **Reddedilen:** `yetenek.fark`ın iş iznini yalnız ana cihazın kendi listesine göre karşılaştırması: ana cihaz iş almıyorsa uydudaki eksik izin gizlenirdi.
 
-**S-206: agy yalnız bubblewrap içinde çalışır (2026-12-29, 0.143.0).** Ölçülen: agy 1.6.5'in `--sandbox`ı yalnız kabuğu kapatıyor; dosya aracı ve
+**S-206 — Gece çağrı sınırı kesin, varsayılanı 10000 (2026-12-29)**
+
+- Sorun: belgeler gecede 20 çağrı diyordu; kod koşu başına 100, bayat kayıt birikince 200 yapıyordu. Kullanıcının koyduğu 20 sınırıyla 120 çağrı ölçüldü.
+- Karar (proje sahibi: "istek sınırı 10000 olsun default"): tek sınır vardır ve artmaz; S-125'in baskıda ek çağrı kuralı kalktı, eylem tavanının 2 katına
+  çıkması durur. Sınır HTTP uç noktasında da sayılır ve `gece kur` onu silmez. Koşuyu pratikte iş miktarı ya da 10 saat (S-126) bitirir.
+- Art arda 5 başarısız çağrıda koşu durur: eski 100 sınırı kota bitince boş denemeyi de kesiyordu, 10000 kesemez.
+  Ayrı kart özeti modelinin hataları kendi içinde sayılır (0.143.1): özet durur, kart ve doktor kararları sürer.
+- Ölçüm (sahte model, 300 bayat kayıt): varsayılan 200 → 300 çağrı (iş bitti), 20 sınırıyla 120 → 20. **Reddedilen:** sınırı tümüyle kaldırmak.
+- Testler: `test_cagri_tavani`, `test_bakim_s125.Baski`, `test_s126.Butce`.
+
+**S-207 — Zamanlanmış web sonucu yabancı metindir: kendiliğinden bağlama girmez, gösterilirken etiketlenir (2026-12-29)**
+
+- Sorun: `--web` işinin sonucu kancanın yazdığı güvenilir kayıt gibi oturum kartına ve mesaj önü aramaya giriyordu; sayfadaki yönerge ajana ulaşabilirdi.
+- Karar: kayıt durur ama kart, strict arama ve gece onarım istemi onu almaz. `recall`, `show`, `recap` açılan sitelerin alan adını ve bunun kullanıcının
+  sözü ya da kararı olmadığını yazar (proje sahibinin isteği). Alan adını motor, tarayıcının açtığı adreslerden kaynağa yazar; model ve sayfa yazamaz.
+- `show` sayfa metninin her satırını `│` ile işaretler. **Reddedilen:** başa ve sona sınır koymak (sayfa sahte sınır yazabilirdi); eski kayıtta siteyi
+  metindeki adreslerden tahmin etmek ("bilinmiyor" yazılır); web sonucunu hiç saklamamak.
+- **Bilinen:** etiket modeli uyarır, zorlamaz; kayıt dosyasını doğrudan açan ya da sonucu kendi kaydı olarak yazan ajanı kapsamaz.
+- Testler: `test_zamanla_web_baglam`.
+
+**S-209 — agy yalnız bubblewrap içinde çalışır (2026-12-29, 0.144.0)**
+
+Ölçülen: agy 1.6.5'in `--sandbox`ı yalnız kabuğu kapatıyor; dosya aracı ve
 "sandbox dışında çalıştır" isteği ev dizinindeki dosyaları sormadan okudu. Karar: `agy_kafes` beyaz listeyle yalnız projeyi, `~/.gemini`yi ve sistem
 programlarını bağlar; Git ayarı, kancalar, kasanın motoru salt okunur; `--no-server` ile dışarıdaki ortak agy sunucusuna bağlanılmaz. bwrap yoksa iş
 başlamaz. Kasada `oku` kipinde de kasa yazılabilir bağlanır (kancalar kayıt tutar); yazmayı agy'nin `plan` kipi keser.
@@ -2003,5 +2025,6 @@ başlamaz. Kasada `oku` kipinde de kasa yazılabilir bağlanır (kancalar kayıt
 - **Reddedilen:** agy ret kuralları (proje de ev dizininin içinde), ayrı sistem kullanıcısı (yeni giriş ve izin ister).
 - İş bitince `Kafes.bitir` yeni ajan ayarını `.agy-karantina` ekiyle kenara alır, yeni Git deposunun ayarını beyaz listeyle yeniden yazar:
   olmayan dosya önceden bağlanamaz. Projesiz `tam` iş bütün projeleri değil tek yeni klasörü alır.
+- Yazılabilir proje altındaki bağların sırası üstten alta zorlanır (`_sirala`): sonradan bağlanan üst klasör alttaki salt okunur bağı örterdi.
 - **Kalan:** ağ açık; agy girişi ve eski konuşmaları içeriden görünür; bellek iş ortasında öldürülürse ayıklama yapılmaz.
 - `bellek/agy_kafes.py` telegram-yonlendirici'de de aynen durur; biri değişince öteki de değişir.

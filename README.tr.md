@@ -53,7 +53,7 @@ yazılır. `setup` şunları da açar; her biri atlanabilir:
 | Varsayılan açık | Bilmeniz gereken | Atlamak için |
 |---|---|---|
 | Yerel vektör araması | model indirir; diskte ~451 MB, CPU'da çalışır | `--no-vektor` |
-| Gece LLM denetimi | kayıt metinlerini kendi OpenCode ya da Claude Code sağlayıcınıza gönderir; gecede en çok 20 çağrı; `--private` kayıtlar hiç gönderilmez | `--no-gece` |
+| Gece LLM denetimi | kayıt metinlerini kendi OpenCode ya da Claude Code sağlayıcınıza gönderir; koşu başına en çok 10000 çağrı, günde en çok iki koşu, [ayarlanabilir](docs/automation.tr.md); `--private` kayıtlar hiç gönderilmez | `--no-gece` |
 | Önerilen OpenChamber/OpenCode ayarları | yalnız biri kuruluysa; dosyalar önce yedeklenir | `--no-openchamber` |
 | Otonom mod | geri alınabilir ama geniş etkili işler sorulmadan yapılır; yıkıcı işler her zaman sorulur | `--otonom kapali` |
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.143.0 — 2026-12-29
+## 0.144.0 — 2026-12-29
 
 - Security: agy jobs (`devret --to agy` in every mode, and the card summary model) now run inside bubblewrap. agy's own `--sandbox` let its
   file tool, and commands it chose to run outside the sandbox, read the whole home folder without asking. Now only the project, agy's own
@@ -12,6 +12,25 @@
   file; if that is missing, run `SSH_TTY=1 agy login` once. agy cannot run in the home folder, system folders or hidden settings folders.
 - Still open: the network stays on, and agy's own sign-in, MCP settings and past conversations are visible to the job. Project scripts it
   changed are not checked, and the clean-up is skipped if bellek itself is killed mid-job.
+
+## 0.143.1 — 2026-12-29
+
+- Fixed: when a separate card summary model is set (`gece ozet-model`), five failed summary calls in a row no longer stop the rest of the
+  nightly run. The call limit is still shared; only the failure counter is separate.
+- First published release of the 0.143 changes below.
+
+## 0.143.0 — 2026-12-29
+
+- **Quota:** the nightly LLM review now allows up to 10000 model calls per run by default (was 100, or 200 when stale records piled up), and
+  nothing raises the limit any more; before, even your own `BELLEK_LLM_MAX_CALLS` was exceeded. In practice a run ends when the records to
+  review run out or after 10 hours. If you have a backlog, expect more calls than before (300 stale records: 200 calls before, 300 now);
+  Linux makes up to two runs a day. To protect your quota, put `BELLEK_LLM_MAX_CALLS=100` in `~/.config/bellek/gece.env`.
+- The limit also covers a custom endpoint, `gece kur` no longer deletes it, and a run stops after 5 failed calls in a row (quota used up,
+  login expired). The documentation said 20 calls; it now states the real number.
+- Security: the result of a scheduled `--web` job no longer enters the session card, the automatic search before each message or the nightly
+  repair prompts. `recall`, `show` and `recap` still find it and say which sites were opened and that it is not the user's words or decision;
+  `show` marks every line of page text, so a page cannot write its way out of the label. Older results show the site as unknown.
+- The test suite passes inside Claude Code, whose `git` wrapper caused 45 false failures.
 
 ## 0.142.2 — 2026-12-28
 

@@ -16,11 +16,14 @@
   sıfırlar).
 - **Zamanlama, kapsam ve sınırlar:** `03:30`'da çalışır (Linux `systemd --user` + 12 saat sonra `bellek-bakim.timer`,
   Windows Görev Zamanlayıcısı kullanıcı oturumu açıkken, macOS launchd — yalnız birim testleriyle sınandı; kurulamazsa
-  elle yönerge), ayarlar `~/.config/bellek/` altında `0600` izinle durur, kancalar susturulur (`BELLEK_KANCA=0`) ve gece
-  başına varsayılan 20 CLI çağrısıyla sınırlıdır. Bayat dosya-kaynak alıntılarını (birebir kontrol + ikinci çağrı onayı)
-  ve bayat `Durum (tarih):` pinned paragraflarını güvenle onarır. `--private` kayıtlar hiç gönderilmez; işlemler geri
+  elle yönerge), ayarlar `~/.config/bellek/` altında `0600` izinle durur, kancalar susturulur (`BELLEK_KANCA=0`).
+  Bayat dosya-kaynak alıntılarını (birebir kontrol + ikinci çağrı onayı) ve bayat `Durum (tarih):` pinned paragraflarını güvenle onarır. `--private` kayıtlar hiç gönderilmez; işlemler geri
   alınabilir (`restore`), hatalar sonraki oturum kartında ve `gece durum`'da görünür (`--tazele` şimdi ölçer;
   `./bellek gece bakim --kapat` 12 saatlik bakım zamanlayıcısını kaldırır).
+- **Çağrı tavanı:** koşu başına en çok 10000 çağrı; CLI girişinde de kendi uç noktanızda da aynıdır, hiçbir durumda
+  artmaz. Koşu pratikte daha erken biter: incelenecek kayıt kalmayınca, 10 saat dolunca ya da art arda 5 çağrı başarısız
+  olunca (kota bitti, giriş düştü). Linux'ta günde en çok iki koşu olur. Kotanızı korumak için `~/.config/bellek/gece.env`
+  dosyasına `BELLEK_LLM_MAX_CALLS=100` gibi bir satır ekleyin; sonraki koşu bunu okur, `gece kur` satırı korur.
 
 ## Zamanlanmış görevler (`bellek zamanla`)
 
@@ -51,8 +54,10 @@ Bir ajan istemini zamanında (Linux `systemd --user`, Windows Görev Zamanlayıc
 - **Kaçan koşu:** bilgisayar kapalıysa ortak nöbet (`zamanla yokla`, zamanlayıcı çağırır) işi bir kez çalıştırır, kaçan her
   saat için ayrı ayrı değil. 24 saatten eski tek seferlik iş çalıştırılmaz, bildirilir.
 - **Tek koşu:** aynı iş aynı anda iki kez çalışmaz. Yarıda kesilen koşu bildirilir, yinelenmez.
-- **Sonuç:** bulgu kasaya yazılır. Bildirecek bir şey yoksa ajan `BULGU YOK` yazar; kayıt da bildirim de olmaz. Arıza her
-  zaman bildirilir; `--bildirim sonuc` bulguyu da gönderir. `BELLEK_ZAMANLA_BILDIRIM=0` bildirimleri kapatır.
+- **Sonuç:** bulgu kasaya yazılır. Bildirecek bir şey yoksa ajan `BULGU YOK` yazar; kayıt da bildirim de olmaz.
+  `--web` bulgusu dış sayfa metnidir: oturum kartına ve her mesajdan önceki otomatik aramaya girmez, `bellek recall`
+  ile bulunur. Gösterilirken açılan siteler ve bunun kullanıcının sözü ya da kararı olmadığı yazılır.
+  Arıza her zaman bildirilir; `--bildirim sonuc` bulguyu da gönderir. `BELLEK_ZAMANLA_BILDIRIM=0` bildirimleri kapatır.
 - **Ön betik:** `--on-betik` önce bir komut çalıştırır (kabuksuz). Çıkış 0 çıktısını modele veri olarak verir, 75 "iş yok"
   demektir ve model açılmaz, diğerleri hatadır. Betik dosyası sonradan değişirse yeniden onay istenmez.
   `--web` işinde bu çıktı izin vermez: yalnız orada geçen e-posta ya da dış adres sayfaya yazılmaz.

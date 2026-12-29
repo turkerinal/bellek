@@ -290,6 +290,17 @@ def load_env_file(path: Path) -> dict[str, str]:
     return out
 
 
+def _env_yaz(ep: Path, lines: list[str]) -> None:
+    """`gece.env`'i baştan yazar; kullanıcının elle koyduğu çağrı tavanı yeniden kurulumda silinmez."""
+    try:
+        tavan = load_env_file(ep).get("BELLEK_LLM_MAX_CALLS", "")
+    except (OSError, ValueError, GeceError):
+        tavan = ""
+    if tavan.strip():
+        lines = [*lines, f"BELLEK_LLM_MAX_CALLS={_env_val(tavan)}"]
+    _write_private(ep, "\n".join(lines) + "\n")
+
+
 def manual_command(vault: Path, env_file: Path, saat: str) -> str:
     vault = Path(vault).resolve()
     if not _PLATFORM.startswith("linux"):
@@ -455,7 +466,7 @@ def _install_chain(root: Path, zincir: str, clean_saat: str, now: str, timeout: 
     env_lines = [f"BELLEK_LLM_ZINCIR={_env_val(raw)}", f"PATH={_env_val(_service_path(*clis))}"]
     if timeout is not None:
         env_lines.append(f"BELLEK_LLM_TIMEOUT={timeout}")
-    _write_private(ep, "\n".join(env_lines) + "\n")
+    _env_yaz(ep, env_lines)
     _cleanup_managed_key(cfg=prev_cfg)
     scheduler = _install_scheduler(root, ep, clean_saat, warnings)
     first_c, first_m = links[0]
@@ -534,7 +545,7 @@ def install(root: Path, *, base: str | None = None, cli: str | None = None, mode
             env_lines.append(f"BELLEK_LLM_MODEL={_env_val(model)}")
         if clean_timeout is not None:
             env_lines.append(f"BELLEK_LLM_TIMEOUT={clean_timeout}")
-        _write_private(ep, "\n".join(env_lines) + "\n")
+        _env_yaz(ep, env_lines)
         _cleanup_managed_key(cfg=prev_cfg)
         scheduler = _install_scheduler(root, ep, clean_saat, warnings)
         cfg = {
@@ -618,7 +629,7 @@ def install(root: Path, *, base: str | None = None, cli: str | None = None, mode
         auth_kind = "provider"
         stored_provider = prov
 
-    _write_private(ep, "\n".join(env_lines) + "\n")
+    _env_yaz(ep, env_lines)
     if not key_managed:
         _cleanup_managed_key(keep_path=Path(stored_key_file) if stored_key_file else None, cfg=prev_cfg)
     scheduler = _install_scheduler(root, ep, clean_saat, warnings)

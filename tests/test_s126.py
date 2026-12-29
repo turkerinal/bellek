@@ -22,11 +22,11 @@ PRIO = ("Kullanıcı ve tercihler", "Kurallar ve dersler")
 
 
 class Butce(VaultCase):
-    """Proje sahibinin kararı: "gece ve gündüz llm bütçelerini 5 kat arttır"."""
+    """Proje sahibinin kararları: "gece ve gündüz llm bütçelerini 5 kat arttır"; "istek sınırı 10000 olsun default"."""
 
-    def test_budgets_are_five_times_s125(self):
-        want = {"llm_cli_max_calls": 100, "llm_max_pairs": 100, "doktor_cagri_payi": 40,
-                "bakim_baski_ek_cagri": 100, "card_tidy_max": 25, "doktor_bakim_max": 50}
+    def test_budgets_are_owner_settings(self):
+        want = {"llm_cli_max_calls": 10000, "llm_max_pairs": 100, "doktor_cagri_payi": 40,
+                "card_tidy_max": 25, "doktor_bakim_max": 50}
         self.assertEqual({k: C.get(k) for k in want}, want)
 
     def test_timeout_is_owner_setting(self):

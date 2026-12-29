@@ -130,9 +130,8 @@ CONSTANTS: dict[str, dict] = {
     # S-125: canlı ölçüm (2026-12-06..10): ortak 20 çağrılık gece bütçesini önce çalışan kart bakımı tüketiyor, doktor
     # bakımı gecede 2-9 bayat kayıt sorabiliyordu; bayat oran günlerce %7-8.7 kaldı. Doktora ayrılan pay:
     "doktor_cagri_payi": {"value": 40, "class": "VARSAYILAN", "ref": "test:test_bakim_s125.Butce"},
-    # Bayat oran uyarı eşiğinin bu katına ulaşınca o koşuda doktor eylem tavanı 2 katına, çağrı tavanı +ek'e çıkar.
+    # Bayat oran uyarı eşiğinin bu katına ulaşınca o koşuda doktor eylem tavanı 2 katına çıkar.
     "bakim_baski_orani": {"value": 0.75, "class": "VARSAYILAN", "ref": "test:test_bakim_s125.Baski"},
-    "bakim_baski_ek_cagri": {"value": 100, "class": "VARSAYILAN", "ref": "test:test_bakim_s125.Baski"},
     # "tut" kararı sonsuza dek önbellekte kalmaz: bu kadar gün sonra koşulsuz, dosya/yeni kayıt kümesi değiştiyse
     # en az `_ara_gun` sonra yeniden sorulur (her gün değişen CHANGELOG her gece çağrı yemesin).
     "bakim_tut_tekrar_gun": {"value": 7, "class": "VARSAYILAN", "ref": "test:test_bakim_s125.Onbellek"},
@@ -148,10 +147,13 @@ CONSTANTS: dict[str, dict] = {
     "llm_min_prob": {"value": 0.85, "class": "BASLANGIC", "ref": "PROVISIONAL"},   # karar modeli 'ayni' olasılığı
     "llm_candidate_jaccard": {"value": 0.25, "class": "BASLANGIC", "ref": "PROVISIONAL"},
     "llm_max_pairs": {"value": 100, "class": "VARSAYILAN", "ref": "PROVISIONAL"},         # gece başına model çağrısı üst sınırı
-    # S-108: CLI arka ucu (opencode/claude) için gece başına toplam çağrı tavanı ve çağrı zaman aşımı (abonelik kotasını korur).
-    "llm_cli_max_calls": {"value": 100, "class": "VARSAYILAN", "ref": "test:test_llm_night.CLIBackend"},
+    # Koşu başına toplam model çağrısı tavanı (CLI ve HTTP). Proje sahibi: "istek sınırı 10000 olsun default" (2026-12-29).
+    # Bu sayıya pratikte ulaşılmaz; koşuyu iş miktarı ve `gece_azami_sure_saat` bitirir. Bozuk ya da kotası bitmiş model
+    # yüzlerce boş deneme yapmasın diye art arda `llm_ard_hata_max` başarısız çağrıdan sonra koşu durur.
+    "llm_cli_max_calls": {"value": 10000, "class": "VARSAYILAN", "ref": "test:test_cagri_tavani"},
+    "llm_ard_hata_max": {"value": 5, "class": "VARSAYILAN", "ref": "test:test_cagri_tavani"},
     # S-126: proje sahibi bütçeleri 5 katına çıkardı ("gece ve gündüz llm bütçelerini 5 kat arttır"). Ölçülen çağrı
-    # süresi 60-75 sn, zaman aşımı 240 sn: 200 çağrı (100 + baskı eki) en kötü durumda ~13 saat sürer ve 15:30 bakım
+    # süresi 60-75 sn, zaman aşımı 240 sn: 200 çağrı en kötü durumda ~13 saat sürer ve 15:30 bakım
     # turuyla çakışırdı. Tur bu kadar saatten sonra yeni çağrı yapmaz (zarif bitiş; systemd TimeoutStartSec +1 saat).
     "gece_azami_sure_saat": {"value": 10, "class": "VARSAYILAN", "ref": "test:test_s126.Sure"},
     # S-179: llm_cli_timeout_seconds opencode/claude için İLK YANIT süresidir; yanıt başladıysa çağrı bu tavana kadar

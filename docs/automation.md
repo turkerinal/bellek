@@ -15,10 +15,14 @@ Enabled by default by `bellek setup` (opt-out `--no-gece`, or manage with `./bel
   sets a separate faster model for merged card rules (`-` resets).
 - **Schedule, scope & limits:** runs at `03:30` (Linux `systemd --user` + 12 h `bellek-bakim.timer`, Windows Task
   Scheduler while logged on, macOS launchd — unit-tested only; manual instructions if unavailable) with `0600` config in
-  `~/.config/bellek/`, hooks silenced (`BELLEK_KANCA=0`), and a default cap of 20 CLI calls/night. Safely repairs
-  stale file-source quotes (verbatim check + second-call confirmation) and stale `Durum (date):` pinned paragraphs.
+  `~/.config/bellek/`, hooks silenced (`BELLEK_KANCA=0`). Safely repairs stale file-source quotes (verbatim
+  check + second-call confirmation) and stale `Durum (date):` pinned paragraphs.
   `--private` records are never sent; actions are reversible (`restore`), and failures surface on the next session card
   and in `gece durum` (`--tazele` measures now; `./bellek gece bakim --kapat` removes the 12 h maintenance timer).
+- **Call cap:** at most 10000 calls per run, for a CLI login and for a custom endpoint alike; nothing raises it. In
+  practice a run ends earlier: when the records to review run out, after 10 hours, or after 5 failed calls in a row
+  (quota used up, login expired). Linux makes up to two runs a day. To protect your quota, add a line such as
+  `BELLEK_LLM_MAX_CALLS=100` to `~/.config/bellek/gece.env`; the next run reads it, and `gece kur` keeps it.
 
 ## Scheduled tasks (`bellek zamanla`)
 
@@ -51,8 +55,10 @@ vault. OpenChamber does not need to be open. Read-only unless you widen it. The 
   not once per missed time. A one-time job older than 24 hours is reported, not run.
 - **One at a time:** the same job never runs twice at once. A run cut off halfway is reported and not repeated.
 - **Results:** findings are saved in the vault. If there is nothing to report, the agent answers `BULGU YOK` and nothing
-  is saved or sent. Faults are always notified; `--bildirim sonuc` also sends findings. `BELLEK_ZAMANLA_BILDIRIM=0` turns
-  notifications off.
+  is saved or sent. A `--web` finding is text from outside pages: it stays out of the session card and the automatic
+  search before each message, and `bellek recall` finds it.
+  When shown, it is labelled with the sites that were opened and as not being the user's words or decision.
+  Faults are always notified; `--bildirim sonuc` also sends findings. `BELLEK_ZAMANLA_BILDIRIM=0` turns notifications off.
 - **Pre-script:** `--on-betik` runs a command first, without a shell. Exit 0 passes its output to the model as data, 75
   means "nothing to do" and no model is called, anything else is a failure. Changing the script file later does not ask
   for approval again. In a `--web` job the output cannot give permission: an e-mail or outside address that appears only
