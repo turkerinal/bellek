@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import stat
 import subprocess
 from pathlib import Path
 
@@ -34,8 +35,9 @@ _YASAK_ALT = ("/run", "/proc", "/sys", "/dev", "/etc", "/usr", "/boot")
 _KUTU_AGACI = re.compile(r"\.local/state/bellek/kutu/[^/]+/agac/[^/]+(?:/|$)")  # öteki cihazdan gelen işin çalışma ağacı
 _NOKTALI_OLUR = (".local/share/opencode/worktree", ".cache/bellek", ".local/state/telegram-yonlendirici/asistan-agy")
 # Dışarıda kendiliğinden komut çalıştıran ajan ve düzenleyici ayarları (projenin her klasöründe).
-_AYAR = {".mcp.json", "opencode.json", "opencode.jsonc", ".envrc", ".codex", ".opencode"}
-_ALT_AYAR = {".claude": ("settings.json", "settings.local.json", "hooks"), ".agents": ("hooks.json",), ".vscode": ("tasks.json",)}
+_AYAR = {".mcp.json", "opencode.json", "opencode.jsonc", ".envrc", ".codex", ".opencode", ".cursor", ".gemini", ".kiro", ".pi", ".omp",
+         ".hermes"}
+_ALT_AYAR = {".claude": ("settings.json", "settings.local.json", "hooks"), ".agents": ("hooks.json",), ".vscode": ("tasks.json", "settings.json")}
 _AZAMI_BAG = 1500
 _GIT_AYARI = re.compile(r"core\.(?:repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks"
                         r"|autocrlf|eol)|extensions\.objectformat|user\.(?:name|email)|init\.defaultbranch"
@@ -89,16 +91,30 @@ def _denetle(p: Path, ek: bool = False) -> None:
                           "bir proje klasörü seçin.")
 
 
-def _tara(kok: Path) -> tuple[list[Path], list[Path]]:
-    """(`.git` girdileri ve çıplak depolar, ajan ayarları); bağlantılar izlenmez."""
+def _tara(kok: Path, onar: bool = False) -> tuple[list[Path], list[Path], list[Path]]:
+    """(`.git` girdileri ve çıplak depolar, ajan ayarları, listelenemeyen klasörler); bağlantılar izlenmez. `onar`: kullanıcının
+    kendi klasöründe okuma izni kapatılmışsa açılır (içeride gizlenmiş ayar taramadan kaçmasın)."""
     gitler: list[Path] = []
     ayarlar: list[Path] = []
-    for ust, alt, dosyalar in os.walk(kok):
+    kapali: list[Path] = []
+
+    def ac(d: Path) -> None:
+        try:
+            st = os.lstat(d)
+            if stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and st.st_mode & 0o500 != 0o500:
+                os.chmod(d, stat.S_IMODE(st.st_mode) | 0o700)
+        except OSError:
+            pass
+
+    if onar:
+        ac(kok)
+    for ust, alt, dosyalar in os.walk(kok, onerror=lambda e: kapali.append(Path(e.filename))):
         u, adlar = Path(ust), {*alt, *dosyalar}
-        if {"HEAD", "config", "objects", "refs"} <= adlar and u != kok:
+        if onar:
+            for x in alt:
+                ac(u / x)
+        if "HEAD" in adlar and ({"objects", "refs"} <= adlar or "commondir" in adlar):  # çıplak depo; içine de bakılır
             gitler.append(u)
-            alt.clear()
-            continue
         if ".git" in adlar:
             gitler.append(u / ".git")
         ayarlar += [u / x for x in sorted(adlar & _AYAR)]
@@ -106,7 +122,7 @@ def _tara(kok: Path) -> tuple[list[Path], list[Path]]:
             if d in adlar:
                 ayarlar += [u / d] if (u / d).is_symlink() else [u / d / x for x in xs if os.path.lexists(u / d / x)]
         alt[:] = [x for x in alt if x != ".git" and x not in _AYAR]
-    return gitler, ayarlar
+    return gitler, ayarlar, kapali
 
 
 def _no(p: Path) -> tuple[int, int]:
@@ -116,6 +132,8 @@ def _no(p: Path) -> tuple[int, int]:
 
 def _ilk_satir(p: Path) -> str:
     try:
+        if not p.is_file():  # adlı boru okumayı kilitler
+            return ""
         return p.read_text(encoding="utf-8", errors="replace").strip().splitlines()[0]
     except (OSError, IndexError):
         return ""
@@ -145,6 +163,20 @@ def _git_dizinleri(kok: Path) -> list[Path]:
         if a and "modules" in d.parts and (d / a.group(1).strip('"')).resolve() == kok:
             return [d]
     raise KafesHatasi(f"{g} geçerli bir Git çalışma ağacını göstermiyor; agy başlatılmadı")
+
+
+def _hedef(p: Path) -> tuple | None:
+    """Bağlantının ya da `.git` dosyasının gösterdiği yer ve kimliği: taşınınca ya da hedefi değişince ayrı çıkar."""
+    try:
+        if p.is_symlink():
+            h = p.resolve()
+        elif p.name == ".git" and p.is_file():
+            h = (p.parent / _ilk_satir(p).removeprefix("gitdir:").strip()).resolve()
+        else:
+            return None
+        return str(h), _no(h) if h.exists() else None
+    except (OSError, RuntimeError, ValueError):
+        return ("?", None)
 
 
 def _ro(p: Path) -> list[str]:
@@ -201,10 +233,13 @@ def _git_temizle(d: Path) -> None:
     os.replace(yeni, cfg)
 
 
+_AGY_KOD = ("bin", "plugins", "plugin_cli_shims", "builtin", "mcp")  # agy'nin dışarıda da çalıştırabileceği yerler
+
+
 def _agy_ev() -> list[str]:
     g = Path.home() / ".gemini"
     c = g / "antigravity-cli"
-    for p in (c, g / "config", c / "bin", c / "plugins"):
+    for p in (c, g / "config", *(c / x for x in _AGY_KOD)):
         p.mkdir(parents=True, exist_ok=True)
     ayar = c / "settings.json"
     if not ayar.exists():
@@ -213,7 +248,7 @@ def _agy_ev() -> list[str]:
     oturum = g / "antigravity-unified-session"
     if oturum.is_file():
         a += ["--bind", str(oturum), str(oturum)]
-    for p in (ayar, c / "bin", c / "plugins", *(x for x in (c / "plugin_cli_shims", c / "builtin", c / "mcp") if x.exists())):
+    for p in (ayar, *(c / x for x in _AGY_KOD)):
         a += ["--ro-bind", str(p), str(p)]
     return a
 
@@ -249,62 +284,103 @@ class Kafes:
         self.ek_oku = [str(p) for p in ek_oku]
         self.kokler: list[Path] = []
         self.gitler: list[Path] = []
-        self.bilinen: set[tuple[int, int]] = set()
-        self.sabit: set[Path] = set()  # bağlama noktası olduğu için içeride değişemeyen yollar
+        self.bilinen: dict[tuple[int, int], tuple | None] = {}  # kimlik → bağlantının ya da `.git` dosyasının hedefi
+        self.git_var: dict[tuple[int, int], set[str]] = {}  # git dizini → işten önce de var olan ayar ve yönlendirmeler
         kok = _proje_koku(self.cwd)
         _denetle(kok)
         yaz = yaz or (kok / ".bellek-vault").is_file()  # kasada kancalar kayıt tutar; yazmayı agy'nin plan kipi kapatır
         try:
-            self.baglar: list[str] = []
+            bag: list[str] = []
             for p in dict.fromkeys(Path(x).resolve() for x in ek_yaz):
                 if p != kok and p.exists():
                     _denetle(p, ek=True)
-                    self.baglar += self._kok(p, True)
-            self.baglar += self._kok(kok, yaz)
+                    bag += self._kok(p, True)
+            bag += self._kok(kok, yaz)
+            self.baglar = self._sirala(bag)
         except OSError as e:
             raise KafesHatasi(f"agy yalıtımı kurulamadı: {e}") from None
         if len(self.baglar) > 3 * _AZAMI_BAG:
             raise KafesHatasi(f"{kok} altında çok fazla depo ve ajan ayarı var; agy'ye daha dar bir proje klasörü verin")
+
+    def _sirala(self, bag: list[str]) -> list[str]:
+        """Üst klasör önce bağlanır: sonradan bağlanan üst, altındaki salt okunur bağları örterdi. Aynı yolda ve salt okunur
+        klasörün altında salt okunur kazanır (ayrıca verilen kökler dışında)."""
+        ro: dict[Path, bool] = {}
+        for tur, _, yol in zip(bag[::3], bag[1::3], bag[2::3], strict=True):
+            p = Path(yol)
+            ro[p] = ro.get(p, False) or tur == "--ro-bind"
+        sonuc: list[str] = []
+        for p in sorted(ro, key=lambda x: (len(x.parts), str(x))):
+            if ro[p] or p in self.kokler or not any(ro.get(u) for u in p.parents):
+                sonuc += ["--ro-bind" if ro[p] else "--bind", str(p), str(p)]
+        return sonuc
 
     def _kok(self, kok: Path, yaz: bool) -> list[str]:
         a = ["--bind" if yaz else "--ro-bind", str(kok), str(kok)]
         dizinler = _git_dizinleri(kok)
         if dizinler:
             a += _git_baglari(dizinler[0], yaz, dizinler[-1])
-            self._git_ani(dizinler[0])
+            if yaz:
+                self._git_ani(dizinler[0])
             if (kok / ".git").is_file():
                 a += _ro(kok / ".git")
         if not yaz:
             return a
         self.kokler.append(kok)
-        gitler, ayarlar = _tara(kok)
-        for g in gitler:
-            self.bilinen.add(_no(g))
-            if g == kok / ".git" or g.is_symlink():
-                continue
-            if g.is_dir():
-                a += _git_baglari(g, True)
-                self._git_ani(g)
-            else:
-                a += _ro(g)
+        gitler, ayarlar, kapali = _tara(kok)
+        if kok in gitler:
+            raise KafesHatasi(f"{kok} çıplak bir Git deposu; agy'ye çalışma ağacı olan bir klasör verin")
         if (kok / ".bellek-vault").is_file():
             ayarlar += [x for x in (kok / ".bellek" / "motor", kok / "bellek") if os.path.lexists(x)]
-        for p in ayarlar:
-            self.bilinen.add(_no(p))
-            derin = p.parent != kok and p.parent.parent != kok
-            if p.is_symlink() and derin:
-                continue
-            if p.parent != kok and not p.parent.is_symlink():  # `.claude` taşınıp yerine sahtesi konamasın
-                a += ["--bind", str(p.parent), str(p.parent)]
-            a += _ro(p)
-            if not derin:
-                self.sabit.add(p)
+        for k in kapali:
+            self.bilinen[_no(k)] = None
+            a += ["--ro-bind", str(k), str(k)]
+        for g in (*gitler, *ayarlar):
+            self.bilinen[_no(g)] = _hedef(g)
+            if g.is_symlink():
+                if g.parent == kok or g.parent.parent == kok:
+                    _ro(g)
+                h = g.resolve()
+                if _icinde(kok, h):
+                    raise KafesHatasi(f"{g} projeyi kapsayan bir klasöre bağlantı; agy bu projede çalıştırılmaz")
+                if _icinde(h, kok) and h.exists():  # bağlantı izlenince okunan gerçek ayar
+                    a += ["--ro-bind", str(h), str(h)]
+            elif g in gitler and g.is_dir():
+                if g != kok / ".git":
+                    a += _git_baglari(g, True)
+                    self._git_ani(g)
+            else:
+                a += _ro(g)
+                if g in ayarlar and g.parent != kok:  # `.claude` taşınıp yerine sahtesi konamasın
+                    a += ["--bind", str(g.parent), str(g.parent)]
         return a
 
+    @staticmethod
+    def _yonler(d: Path):
+        """Git dizininde başka ayar okutan girdiler (göreli adlarıyla)."""
+        w = d / "worktrees"
+        for ad in ("commondir", "config.worktree", "modules"):
+            if os.path.lexists(d / ad):
+                yield ad
+        if w.is_symlink():
+            yield "worktrees"
+        elif w.is_dir():
+            for x in sorted(w.iterdir()):
+                ortak = x / "commondir"
+                try:
+                    tamam = (not x.is_symlink() and ortak.is_file() and not ortak.is_symlink()
+                             and ortak.read_bytes().strip() == b"../..")
+                except OSError:
+                    tamam = False
+                if x.is_symlink() or x.is_dir() and not tamam:
+                    yield f"worktrees/{x.name}"
+                elif os.path.lexists(x / "config.worktree"):
+                    yield f"worktrees/{x.name}/config.worktree"
+
     def _git_ani(self, d: Path) -> None:
-        self.sabit |= {p for x in ("config.worktree", "modules") if os.path.lexists(p := d / x)}
-        self.sabit |= {p for w in (d / "worktrees").glob("*") if os.path.lexists(p := w / "config.worktree")}
         self.gitler.append(d)
+        self.bilinen[_no(d)] = None
+        self.git_var[_no(d)] = set(self._yonler(d))
 
     def argv(self, cmd: list[str]) -> list[str]:
         """`cmd`: ilk öğe agy'nin yolu."""
@@ -351,25 +427,33 @@ class Kafes:
             except (OSError, subprocess.SubprocessError) as e:
                 notlar.append(f"UYARI: {p} ayıklanamadı ({type(e).__name__}); içine bakmadan o klasörde git ya da ajan çalıştırmayın")
 
-        for d in self.gitler:
-            for p in (d / "commondir", d / "config.worktree", d / "modules", *(w / "config.worktree" for w in (d / "worktrees").glob("*"))):
-                if os.path.lexists(p) and p not in self.sabit:
-                    dene(ayikla, p)
-            for w in (d / "worktrees").glob("*"):
-                if _ilk_satir(w / "commondir") not in ("", "../.."):
-                    dene(ayikla, w)
+        def git_dizini(d: Path) -> None:
+            if _no(d) not in self.git_var:
+                return _git_temizle(d)
+            for ad in list(self._yonler(d)):
+                if ad not in self.git_var[_no(d)]:
+                    dene(ayikla, d / ad)
+
+        def eski(p: Path) -> bool:
+            return _no(p) in self.bilinen and self.bilinen[_no(p)] == _hedef(p)
+
+        bulunan = []
         for kok in self.kokler:
-            gitler, ayarlar = _tara(kok)
+            gitler, ayarlar, kapali = _tara(kok, onar=True)
+            bulunan += gitler
             for p in ayarlar:
-                if p not in self.sabit and os.path.lexists(p) and _no(p) not in self.bilinen:
+                if os.path.lexists(p) and not eski(p):
                     dene(ayikla, p)
-            for g in gitler:
-                if not os.path.lexists(g) or _no(g) in self.bilinen:
-                    continue
-                if g.is_dir() and not g.is_symlink():
-                    dene(_git_temizle, g)
-                elif not self._agac_mi(g):
-                    dene(ayikla, g)
+            for p in kapali:
+                if os.path.lexists(p) and not eski(p):
+                    notlar.append(f"UYARI: {p} okunamadığı için denetlenemedi; içine bakmadan o klasörde git ya da ajan çalıştırmayın")
+        # Önce gerçek git dizinleri, sonra onları gösteren `.git` dosyaları ve bağlantılar
+        for g in dict.fromkeys((*self.gitler, *bulunan)):
+            if g.is_dir() and not g.is_symlink():
+                dene(git_dizini, g)
+        for g in dict.fromkeys(bulunan):
+            if os.path.lexists(g) and (g.is_symlink() or not g.is_dir()) and not eski(g) and not self._agac_mi(g):
+                dene(ayikla, g)
         return notlar
 
     def _agac_mi(self, g: Path) -> bool:
@@ -378,4 +462,4 @@ class Kafes:
             d = _git_dizinleri(g.parent)
         except (KafesHatasi, OSError):
             return False
-        return len(d) == 2 and (d[0] in self.gitler or not any(_icinde(d[0], k) for k in self.kokler))
+        return len(d) == 2 and d[0] in self.gitler

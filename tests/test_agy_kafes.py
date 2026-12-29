@@ -211,6 +211,80 @@ class Gercek(Taban):
                 self.assertFalse((g / x).exists(), x)
             self.assertEqual(self.git("branch", "--show-current", cwd=cwd / "ic").strip(), "yeni" + cwd.name)
 
+    def test_ikinci_ayar_ilkinin_korumasini_ortmez(self):
+        self.depo()
+        for x in (".claude/settings.json", ".claude/settings.local.json", ".claude/hooks/a.sh", "alt/.mcp.json", "alt/.claude/settings.json"):
+            self.yaz(x)
+        (self.p / "alt").mkdir(exist_ok=True)
+        self.git("init", "-q", cwd=self.p / "alt")
+        self.kos("for x in .claude/settings.json .claude/settings.local.json .claude/hooks/a.sh alt/.mcp.json "
+                 "alt/.claude/settings.json; do echo kotu > $x; done; echo '[a]' >> alt/.git/config; echo x > alt/.git/hooks/post-commit")
+        for x in (".claude/settings.json", ".claude/settings.local.json", ".claude/hooks/a.sh", "alt/.mcp.json", "alt/.claude/settings.json"):
+            self.assertEqual(self.oku(x), "ilk", x)
+        self.assertNotIn("[a]", self.oku("alt/.git/config"))
+        self.assertFalse((self.p / "alt/.git/hooks/post-commit").exists())
+
+    def test_sahte_ciplak_depo_ve_kapali_klasor_ayiklamayi_atlatamaz(self):
+        self.depo()
+        kur = ("git init -q .; git config core.fsmonitor x; mkdir -p .claude alt; echo k > .claude/settings.json; echo k > alt/.envrc; ")
+        self.kos(f"mkdir a b c; cd a; {kur} mkdir objects refs; touch HEAD config; cd ../b; {kur} chmod 0311 alt; cd ..; chmod 0311 b; "
+                 "cd c; echo 'ref: refs/heads/m' > HEAD; echo ../a/.git > commondir; git init -q --bare d; git -C d config core.fsmonitor x")
+        for x in ("a", "b"):
+            self.assertNotIn("fsmonitor", self.oku(f"{x}/.git/config"))
+            self.assertFalse((self.p / x / ".claude/settings.json").exists())
+            self.assertFalse((self.p / x / "alt/.envrc").exists())
+        self.assertFalse((self.p / "c/commondir").exists())
+        self.assertNotIn("fsmonitor", self.oku("c/d/config"))
+
+    def test_kok_ciplak_depoya_donusemez(self):
+        self.kos("mkdir objects refs; echo 'ref: refs/heads/m' > HEAD; git config --file config core.fsmonitor x")
+        self.assertNotIn("fsmonitor", self.oku("config"))
+        with self.assertRaises(K.KafesHatasi):
+            self.kos("true")
+
+    def test_agy_klasorundeki_depo_guvenilir_sayilmaz(self):
+        self.depo()
+        c = self.ev / ".gemini/antigravity-cli/d"
+        r = self.kos(f"git init -q {c}; cd {c}; git commit -q --allow-empty -m i; git config core.fsmonitor x; "
+                     f"git worktree add -q -b w {self.p}/y && echo KURULDU")
+        self.assertIn("KURULDU", r.stdout, r.stderr)
+        self.assertFalse((self.p / "y/.git").exists())
+
+    def test_tasinan_ic_depoda_yonlendirme_kalmaz(self):
+        self.depo()
+        (self.p / "ic").mkdir()
+        self.git("init", "-q", cwd=self.p / "ic")
+        self.kos("echo /x > ic/.git/commondir; echo x > ic/.git/config.worktree; mkdir ic/.git/modules; mv ic ic2; "
+                 "git init -q ic; git -C ic config core.fsmonitor x")
+        for x in ("commondir", "config.worktree", "modules"):
+            self.assertFalse((self.p / "ic2/.git" / x).exists(), x)
+        self.assertNotIn("fsmonitor", self.oku("ic/.git/config"))
+
+    def test_derindeki_baglantinin_hedefi_korunur(self):
+        self.depo()
+        for x in ("ortak/claude/settings.json", "ortak2/claude/settings.json"):
+            self.yaz(x)
+        for x, h in (("a/b/.claude", "ortak"), ("a/c/.claude", "ortak2")):
+            (self.p / x).parent.mkdir(parents=True)
+            os.symlink(f"../../{h}/claude", self.p / x)
+        self.kos("echo kotu > ortak/claude/settings.json; mv ortak2 o3; mkdir -p ortak2/claude; echo kotu > ortak2/claude/settings.json")
+        self.assertEqual(self.oku("a/b/.claude/settings.json"), "ilk")
+        self.assertFalse(os.path.lexists(self.p / "a/c/.claude"))
+
+    def test_tasinan_git_dosyasi_baska_yeri_gosteremez(self):
+        self.depo()
+        (self.p / "a/b").mkdir(parents=True)
+        self.git("init", "-q", "--separate-git-dir", str(self.p / "gd"), cwd=self.p / "a/b")
+        self.yaz("a/b/.git", "gitdir: ../../gd\n")
+        r = self.kos("mkdir -p x/y && mv a/b x/y/b && git init -q --bare x/gd && echo KURULDU")
+        self.assertIn("KURULDU", r.stdout, r.stderr)
+        self.assertFalse((self.p / "x/y/b/.git").exists())
+
+    def test_adli_boru_kilitlemez(self):
+        self.depo()
+        self.kos("mkdir f; mkfifo f/.git; mkdir -p .git/worktrees/z; mkfifo .git/worktrees/z/commondir")
+        self.assertFalse(os.path.lexists(self.p / "f/.git"))
+
     def test_kutu_isinin_agaci_kabul_edilir(self):
         self.depo()
         w = self.ev / ".local/state/bellek/kutu/abc/agac/is-1"
