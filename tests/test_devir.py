@@ -627,6 +627,13 @@ class Agy(DevirCase):
         self.assertEqual(devir_is.engel_turu(res.text), "giris")
         self.assertEqual(self.calls(), [], "giriş yokken agy işi başlatıldı")
 
+    def test_zaman_asiminda_ayiklama_notu_gorunur(self):
+        with self._giris("dosya"), mock.patch.object(devir, "_run_group", side_effect=subprocess.TimeoutExpired("agy", 1)), \
+                mock.patch.object(devir.agy_kafes.Kafes, "bitir", return_value=["NOT-1"]):
+            res = devir.run("agy", "x", cwd=self.root)
+        self.assertIn("zaman aşımı", res.text)
+        self.assertIn("NOT-1", res.text)
+
     def test_giris_olculemezse_is_engellenmez(self):
         with self._giris("anahtarlik"), mock.patch.object(devir.agy_kafes.subprocess, "run", side_effect=OSError):
             self.assertTrue(devir.run("agy", "x", cwd=self.root).ok)

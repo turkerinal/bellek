@@ -2026,5 +2026,5 @@ başlamaz. Kasada `oku` kipinde de kasa yazılabilir bağlanır (kancalar kayıt
 - İş bitince `Kafes.bitir` yeni ajan ayarını `.agy-karantina` ekiyle kenara alır, yeni Git deposunun ayarını beyaz listeyle yeniden yazar:
   olmayan dosya önceden bağlanamaz. Projesiz `tam` iş bütün projeleri değil tek yeni klasörü alır.
 - Yazılabilir proje altındaki bağların sırası üstten alta zorlanır (`_sirala`): sonradan bağlanan üst klasör alttaki salt okunur bağı örterdi.
-- **Kalan:** ağ açık; agy girişi ve eski konuşmaları içeriden görünür; bellek iş ortasında öldürülürse ayıklama yapılmaz.
+- **Kalan:** ağ açık (X11'in soyut soketi dahil); agy girişi ve eski konuşmaları içeriden görünür; bellek iş ortasında öldürülürse ayıklama yapılmaz.
 - `bellek/agy_kafes.py` telegram-yonlendirici'de de aynen durur; biri değişince öteki de değişir.

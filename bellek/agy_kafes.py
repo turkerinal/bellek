@@ -91,6 +91,16 @@ def _denetle(p: Path, ek: bool = False) -> None:
                           "bir proje klasörü seçin.")
 
 
+def _ac(d: Path, izin: int = 0o500) -> None:
+    """Kullanıcının kendi klasöründe kapatılmış izni açar; bağlantıyı izlemez."""
+    try:
+        st = os.lstat(d)
+        if stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and st.st_mode & izin != izin:
+            os.chmod(d, stat.S_IMODE(st.st_mode) | 0o700)
+    except OSError:
+        pass
+
+
 def _tara(kok: Path, onar: bool = False) -> tuple[list[Path], list[Path], list[Path]]:
     """(`.git` girdileri ve çıplak depolar, ajan ayarları, listelenemeyen klasörler); bağlantılar izlenmez. `onar`: kullanıcının
     kendi klasöründe okuma izni kapatılmışsa açılır (içeride gizlenmiş ayar taramadan kaçmasın)."""
@@ -98,21 +108,13 @@ def _tara(kok: Path, onar: bool = False) -> tuple[list[Path], list[Path], list[P
     ayarlar: list[Path] = []
     kapali: list[Path] = []
 
-    def ac(d: Path) -> None:
-        try:
-            st = os.lstat(d)
-            if stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and st.st_mode & 0o500 != 0o500:
-                os.chmod(d, stat.S_IMODE(st.st_mode) | 0o700)
-        except OSError:
-            pass
-
     if onar:
-        ac(kok)
+        _ac(kok)
     for ust, alt, dosyalar in os.walk(kok, onerror=lambda e: kapali.append(Path(e.filename))):
         u, adlar = Path(ust), {*alt, *dosyalar}
         if onar:
             for x in alt:
-                ac(u / x)
+                _ac(u / x)
         if "HEAD" in adlar and ({"objects", "refs"} <= adlar or "commondir" in adlar):  # çıplak depo; içine de bakılır
             gitler.append(u)
         if ".git" in adlar:
@@ -212,6 +214,10 @@ def _git_baglari(d: Path, yaz: bool, kendi: Path | None = None) -> list[str]:
 
 def _git_temizle(d: Path) -> None:
     """İçeride açılmış depo kalır, ama ayarında yalnız zararsız anahtarlar durur; kanca ve yönlendirme silinir."""
+    _ac(d, 0o700)
+    for ust, alt, _ in os.walk(d):
+        for x in alt:
+            _ac(Path(ust) / x, 0o700)
     for x in ("commondir", "config.worktree", "hooks", "modules", "worktrees"):
         p = d / x
         if p.is_dir() and not p.is_symlink():
@@ -418,6 +424,7 @@ class Kafes:
             while os.path.lexists(y):
                 n += 1
                 y = p.with_name(f"{p.name}{KARANTINA}-{n}")
+            _ac(p.parent, 0o700)
             os.rename(p, y)
             notlar.append(f"agy'nin açtığı ayar etkisizleştirildi: {p} → {y.name}")
 
@@ -429,7 +436,12 @@ class Kafes:
 
         def git_dizini(d: Path) -> None:
             if _no(d) not in self.git_var:
-                return _git_temizle(d)
+                try:
+                    return _git_temizle(d)
+                except (OSError, subprocess.SubprocessError):
+                    return ayikla(d)  # temizlenemeyen depo bütün olarak kenara alınır
+            for x in (d, d / "worktrees", *((d / "worktrees").glob("*") if not (d / "worktrees").is_symlink() else ())):
+                _ac(x, 0o700)
             for ad in list(self._yonler(d)):
                 if ad not in self.git_var[_no(d)]:
                     dene(ayikla, d / ad)

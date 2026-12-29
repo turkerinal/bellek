@@ -236,6 +236,21 @@ class Gercek(Taban):
         self.assertFalse((self.p / "c/commondir").exists())
         self.assertNotIn("fsmonitor", self.oku("c/d/config"))
 
+    def test_yazma_izni_kapali_klasor_ayiklamayi_atlatamaz(self):
+        self.depo()
+        self.kos("mkdir .claude; echo k > .claude/settings.local.json; chmod 0555 .claude; echo k > .envrc; "
+                 "git init -q ic; git -C ic config core.fsmonitor x; mkdir -p ic/.git/hooks/z/y; touch ic/.git/hooks/z/y/a; "
+                 "chmod 0 ic/.git/hooks/z; chmod 0555 ic/.git; echo x > .git/config.worktree; mkdir -p .git/worktrees/w; "
+                 "chmod 0 .git/worktrees/w; chmod 0555 .git/worktrees .git; chmod 0555 .")
+        for x in (".claude/settings.local.json", ".envrc", ".git/config.worktree", ".git/worktrees/w"):
+            self.assertFalse(os.path.lexists(self.p / x), x)
+        self.assertNotIn("fsmonitor", self.oku("ic/.git/config"))
+        self.assertFalse([x for x in self.notlar if "UYARI" in x], self.notlar)
+
+    def test_temizlenemeyen_depo_kenara_alinir(self):
+        self.kos("git init -q ic; rm ic/.git/config; mkdir -p ic/.git/config/x")
+        self.assertFalse((self.p / "ic/.git").exists())
+
     def test_kok_ciplak_depoya_donusemez(self):
         self.kos("mkdir objects refs; echo 'ref: refs/heads/m' > HEAD; git config --file config core.fsmonitor x")
         self.assertNotIn("fsmonitor", self.oku("config"))

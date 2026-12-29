@@ -86,6 +86,7 @@ g = {}
 for ad, a in (("claude", ("claude", "auth", "status")), ("codex", ("codex", "login", "status")),
               ("opencode", ("opencode", "auth", "list")), ("agy", ("agy", "login", "--status"))):
     r = c(*a) if shutil.which(ad) else None
+    if ad == "agy" and not shutil.which("bwrap"): r = None  # yalıtım yoksa iş başlamaz
     if ad == "agy" and r:  # agy yalıtılmış çalışır, masaüstü anahtarlığını görmez
         o = {x: y for x, y in os.environ.items() if not x.startswith("SSH_")}; o["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/nonexistent"
         r = next((q for q in (c(*a, env=o), c(*a, env={**o, "SSH_TTY": "bellek"})) if q and q.returncode == 0), None)

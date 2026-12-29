@@ -609,6 +609,7 @@ def _run(to: str, task: str, *, cwd: Path, model: str | None = None, mode: str =
 def _calistir(to: str, task: str, *, cwd: Path, model: str | None, mode: str, resume: str | None, timeout: int | None,
               allow_self: bool, prompt: str | None, fresh: bool, efor: str | None, on_start=None,
               on_sid: str | None = None, ek_dizin: str | None = None) -> Sonuc:
+    import tempfile
     import time
     if allow_self and mode in ("yaz", "tam"):
         raise DevirError("kendi CLI'sine yalnız salt okunur (oku) inceleme verilebilir")
@@ -627,8 +628,8 @@ def _calistir(to: str, task: str, *, cwd: Path, model: str | None, mode: str, re
         on_sid = str(uuid.uuid4())
     if ek_dizin and to == "agy":
         # Ek klasör bütün projeleri kapsar; yalıtılmış agy onların ayarını yazabilir olmasın: yalnız yeni bir alt klasör açılır.
-        yeni = str(Path(ek_dizin) / time.strftime("agy-%Y%m%d-%H%M%S"))
-        os.makedirs(yeni, exist_ok=True)
+        os.makedirs(ek_dizin, exist_ok=True)
+        yeni = tempfile.mkdtemp(prefix=time.strftime("agy-%Y%m%d-%H%M%S-"), dir=ek_dizin)
         task, ek_dizin = task.replace(ek_dizin, yeni), yeni
     cmd = command(to, prompt if prompt else framed(task, source, to, mode), model=model, mode=mode, resume=resume,
                   timeout=timeout, efor=efor, session_id=on_sid, ek_dizin=ek_dizin)
@@ -636,15 +637,24 @@ def _calistir(to: str, task: str, *, cwd: Path, model: str | None, mode: str, re
     if fresh:
         env["BELLEK_SKIP"] = "1"
     t0 = time.monotonic()
+
+    def bosu_sil() -> None:
+        if ek_dizin and to == "agy":
+            with contextlib.suppress(OSError):
+                os.rmdir(ek_dizin)  # boş kaldıysa
+
+    asim: Sonuc | None = None
     if to == "agy":
         try:
             kafes = agy_kafes.Kafes(cwd, yaz=mode != "oku", ek_yaz=[ek_dizin] if ek_dizin else (), path=env.get("PATH"))
         except agy_kafes.KafesHatasi as e:
+            bosu_sil()
             raise DevirError(str(e)) from None
         env = agy_kafes.girisli_ortam(kafes, cmd[0], env)
         cmd = kafes.argv(cmd)
         if env is None:
             # Başsız agy giriş yokken tarayıcıdan giriş için 60 sn bekleyip düşer.
+            bosu_sil()
             return Sonuc(to, source, False, agy_kafes.GIRIS_YOK, resume, 1, time.monotonic() - t0, {"mode": mode})
     try:
         # agy kendi --print-timeout'unda durup oturum kimliğini döndürsün diye süreç sınırı biraz geniş.
@@ -661,15 +671,17 @@ def _calistir(to: str, task: str, *, cwd: Path, model: str | None, mode: str, re
         partial = e.stdout.decode("utf-8", "replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
         _, sid, _ = parse(to, partial) if partial.strip() and mode != "aracsiz" else ("", None, {})
         sid = sid or on_sid or resume
-        return Sonuc(to, source, False,
+        asim = Sonuc(to, source, False,
                      f"zaman aşımı ({timeout} sn): görev tamamlanmadı. Sürdürürken görevi yeniden yazın; yarım tur "
                      "yönergeyi oturuma kaydetmemiş olabilir.", sid, 124, time.monotonic() - t0,
                      {"mode": mode, "zaman_asimi": timeout})
     finally:
         notlar = kafes.bitir() if to == "agy" else []
-        if ek_dizin and to == "agy":
-            with contextlib.suppress(OSError):
-                os.rmdir(ek_dizin)  # boş kaldıysa
+        bosu_sil()
+    if asim is not None:
+        if notlar:
+            asim.text += "\n\n" + "\n".join(notlar)
+        return asim
     text, sid, extra = _parse_aracsiz(to, p.stdout) if mode == "aracsiz" else parse(to, p.stdout)
     if mode != "aracsiz" and prompt is None:
         metin, sorular = soru.ayikla(text)
@@ -723,6 +735,7 @@ def _calistir(to: str, task: str, *, cwd: Path, model: str | None, mode: str, re
         text = (p.stderr or "").strip()[-2000:] or f"{to} çıktı üretmedi (çıkış {p.returncode})"
     if notlar:
         text += "\n\n" + "\n".join(notlar)
+        extra["agy_notlar"] = notlar
     return Sonuc(to, source, ok, text, sid, p.returncode, time.monotonic() - t0, extra)
 
 
