@@ -424,6 +424,8 @@ def sec(kademe: str, metin: str, now: str) -> str:
     parca = [p for p in metin.split(",") if p.strip()]
     if not parca:
         raise SecimHatasi("model yazın, ör. `bellek model sec hafif haiku`")
+    if len(parca) > C.get("model_zincir"):
+        raise SecimHatasi(f"bir kademede en çok {C.get('model_zincir')} model olur")
     refler = list(dict.fromkeys(_cozumle(env, kademe, p) for p in parca))
     with _kilit():
         eski = ayar()["kademeler"].get(kademe) or []
@@ -528,7 +530,7 @@ def _kota_tazele(v: SimpleNamespace, cliler: list[str]) -> None:
                 istatistik.kota_yaz(v.root, v.now, cli, k["havuz"], k["pencere"], k["kullanim"], k["sifirlanma"])
 
 
-HEPSI_DOLU = "bütün kotalar dolu"
+HEPSI_DOLU = "kullanılabilen bütün kotalar dolu"
 
 
 def _saat(epoch: float) -> str:
@@ -599,7 +601,8 @@ def _coz(kademe: str, v: SimpleNamespace, haric=None, araclar=None, tazele=False
             if d in ("hazir", "bilinmiyor"):
                 hazir.append(halka)
                 continue
-            notlar.append(f"{halka['ad']} atlandı: {ne}")
+            if not hazir:  # seçilenden sonrakilerin kotası şimdi okunmadı; not yalnız seçimi açıklar
+                notlar.append(f"{halka['ad']} atlandı: {ne}")
             if d in ("kota", "engel"):
                 dolu = True
                 an = v.kota.acilis(m) if d == "kota" else None
@@ -802,11 +805,18 @@ def spawn_tara(root: Path, now: str, popen=None) -> bool:
     """Kancadan ayrık, sessiz `bellek model tara --oto` başlatır; beklemez. `BELLEK_MODEL_TARA=0` kapatır."""
     if os.environ.get(TARA_ENV, "").strip() == "0" or os.environ.get("BELLEK_DEVIR_DERINLIK"):
         return False
-    d, simdi = model_tara.oku("durum"), _epoch(now)
-    if simdi - (d.get("son_tetik") or 0) < C.get("model_tarama_saat") * 3600 or not any(map(shutil.which, CLILER)):
+    from ..locking import LockTimeout, WaitLock
+    simdi, ara = _epoch(now), C.get("model_tarama_saat") * 3600
+    if simdi - (model_tara.oku("durum").get("son_tetik") or 0) < ara or not any(map(shutil.which, CLILER)):
         return False
-    d["son_tetik"] = int(simdi)  # süreçten önce yazılır: aynı anda açılan oturumlar ikinci bir tarama başlatmasın
-    model_tara.yaz("durum", d)
+    try:
+        with WaitLock(model_tara.dizin() / "tetik.lock", timeout=0):  # aynı anda açılan oturumlardan yalnız biri başlatır
+            d = model_tara.oku("durum")
+            if simdi - (d.get("son_tetik") or 0) < ara:
+                return False
+            model_tara.yaz("durum", {**d, "son_tetik": int(simdi)})
+    except LockTimeout:
+        return False
     from ..senkron import _launcher
     (popen or subprocess.Popen)([*_launcher(), "model", "tara", "--oto", "--vault", str(root)], stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True,
@@ -817,8 +827,8 @@ def spawn_tara(root: Path, now: str, popen=None) -> bool:
 def bildirim(now: str) -> str:
     """Oturumun ilk turuna girecek öneri haberi ("" = yok). Bir kademe için en az üç gün arayla, aynı öneri en çok üç
     kez söylenir; eşikte gidip gelen kota her gün yeni haber üretmesin diye sayaç öneri kapanınca silinmez."""
-    if os.environ.get("BELLEK_DEVIR_DERINLIK"):
-        return ""  # devredilen oturumda kullanıcı yoktur
+    if os.environ.get("BELLEK_DEVIR_DERINLIK") or os.environ.get(TARA_ENV, "").strip() == "0":
+        return ""  # devredilen oturumda kullanıcı yoktur; taramayı kapatan öneri de istemez
     d, simdi = model_tara.oku("durum"), _epoch(now)
     soylenen = d.get("soylenen") if isinstance(d.get("soylenen"), dict) else {}
     yeni = []

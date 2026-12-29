@@ -2,7 +2,7 @@
 
 Devredilen ve zamanlanmış işler eskiden her aracın kendi varsayılan modelinde koşardı. `bellek model` bunun yerine küçük
 bir tablo tutar: **bu cihazda** hafif, orta ve güçlü işi hangi model yapar. Elinizdeki araçları okur, değişiklik önerir ve
-siz evet demeden hiçbir şeyi değiştirmez.
+siz evet demeden tablonuzu değiştirmez.
 
 ```bash
 ./bellek model                         # tablo, kotalar, öneriler
@@ -28,7 +28,7 @@ kullanabilirsiniz ([bellek-extra](https://github.com/turkerinal/bellek-extra)).
 | `orta` | kod, hata düzeltme, araştırma | 15 dolara kadar olan en iyi güncel model, orta efor |
 | `guclu` | mimari, inatçı hata, güvenlik | 15 doların üstündeki en ucuz güncel model, düşük efor |
 
-Her kademe sıralı bir listedir: kota havuzu başına bir model, en çok dört. Fiyat herkese açık API liste fiyatıdır ve yalnız
+Her kademe en çok dört modellik sıralı bir listedir; öneriler kota havuzu başına bir model koyar. Fiyat herkese açık API liste fiyatıdır ve yalnız
 ağırlık ölçüsü olarak kullanılır; abonelikte ödediğiniz para ya da kotanızın tam hesabı değildir.
 
 ## Tablo nerede kullanılır
@@ -36,7 +36,7 @@ ağırlık ölçüsü olarak kullanılır; abonelikte ödediğiniz para ya da ko
 - `bellek devret --kademe hafif "İŞ"` aracı, modeli ve eforu seçer. Çağıran araç, kotası %95 ve üstü dolu modeller ve
   girişi düşmüş araçlar atlanır.
 - `bellek devret --to codex --kademe orta "İŞ"` aracı sizin seçtiğiniz gibi bırakır, o kademedeki modelini alır. `--model`
-  ve `--effort` her zaman üstündür.
+  ve `--efor` her zaman üstündür.
 - `bellek zamanla ekle AD … --kademe hafif` ya da var olan iş için `bellek zamanla kademe AD --kademe hafif`. Model her
   koşuda tablodan okunur; tabloyu sonradan değiştirince iş de değişir. Onayınızı gerektiren iş (`--yaz`, `--web`,
   `--on-betik`) o onayda adı yazan araçların dışına çıkmaz. Zamanlanmış iş Codex ile koşmaz.
@@ -59,8 +59,8 @@ Geçiş kendiliğinden olur ve onay istemez, çünkü geçicidir: tablonuz deği
   Üst kademeler de doluysa `devret` başlamaz, ilk hangi modelin ne zaman açılacağını yazar; zamanlanmış iş ilki 30
   dakika sonra, sonra artan aralıklarla en çok 6 kez yeniden denenir.
 
-`bellek model` dolu modeli açılış saatiyle ve şu an hangi modelin kullanıldığını gösterir. Kota bildirmeyen araçta bir ret,
-modeli bir saat kapatır. Bunların hiçbiri için `bellek model tara` gerekmez.
+`bellek model` dolu modeli açılış saatiyle ve şu an hangi modelin kullanıldığını gösterir. Kota bildirmeyen araçta bir
+`devret` işinin aldığı ret, modeli bir saat kapatır. Bunların hiçbiri için `bellek model tara` gerekmez.
 
 ## Araçlarınızı nasıl öğrenir
 
@@ -94,7 +94,7 @@ en çok üç kez, en az üç gün arayla söylenir; reddettiğiniz öneri aynı 
 `bellek model` kendi kayıtlarınızdan bir ölçüm de gösterir: son 30 günde devredilen kaç iş hangi kademede koştu, kısa olanlar
 hafif modelde yaklaşık ne tutardı.
 
-`BELLEK_MODEL_TARA=0` günlük taramayı ve iş öncesi kota okumasını kapatır; `bellek model tara` elle yine çalışır.
+`BELLEK_MODEL_TARA=0` günlük taramayı, sohbetteki öneriyi ve iş öncesi kota okumasını kapatır; `bellek model tara` elle yine çalışır.
 
 ## Sınırlar
 

@@ -1,15 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.144.0 — 2026-12-29
 
 - **New: `bellek model`.** Delegated and scheduled jobs can now run on a model that fits their difficulty (light, medium, strong) instead of each
   agent CLI's default. bellek reads the CLIs, models and quotas on your device once a day (no model call, no token file read), suggests a table and
   later changes, and applies nothing without your yes; `bellek model geri` undoes. See [docs/models.md](docs/models.md).
 - `bellek devret --kademe hafif|orta|guclu` picks CLI, model and effort, skipping full quotas; `--to` becomes optional with it. `bellek zamanla
   ekle … --kademe` and `bellek zamanla kademe NAME --kademe …` do the same for scheduled jobs. Nothing changes for jobs without a level;
-  `bellek zamanla liste` now also shows each job's model.
+  `bellek zamanla liste` now also shows a job's own model or level.
 - When a quota runs out during the day, a level moves on by itself and comes back when the quota opens; the table does not change. The quota is
   read before each job, a job that hits the limit continues on the next model, and a full level borrows the next higher one, never a weaker one.
+- After the update: `./bellek model` shows the suggestions, `./bellek model onayla hepsi` accepts them. Agents now give a level to the jobs they
+  hand over when you name no model; until you decide, those jobs use the suggested order. If you dismiss it (`./bellek model reddet hepsi`), they keep the CLI default.
+  Jobs without a level keep their model. `BELLEK_MODEL_TARA=0` turns the daily scan, the suggestions and the quota reading off.
+- After a rollback to 0.143, a job bound to a level runs on its CLI's default model, and one that needed your approval must be set up again.
 
 ## 0.143.1 — 2026-12-29
 

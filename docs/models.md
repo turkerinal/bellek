@@ -2,7 +2,7 @@
 
 Delegated and scheduled jobs used to run on whatever model each agent CLI had as its default. `bellek model` keeps one
 small table instead: which model does light, medium and strong work **on this device**. It reads what you have, suggests
-changes, and changes nothing until you say yes.
+changes, and your table changes only when you say yes.
 
 ```bash
 ./bellek model                         # table, quotas, suggestions
@@ -28,7 +28,7 @@ You can also just tell your agent ("use Haiku for light work"), or use the Teleg
 | `orta` (medium) | code, bug fixes, research | best current model up to $15, medium effort |
 | `guclu` (strong) | architecture, stubborn bugs, security | cheapest current model above $15, low effort |
 
-Each level is an ordered list, one model per quota pool, up to four. The price is the public API list price and is used
+Each level is an ordered list of up to four models; suggestions put one model per quota pool in it. The price is the public API list price and is used
 only as a measure of weight; with a subscription it is not what you pay and not exactly how your quota is counted.
 
 ## Where the table is used
@@ -36,7 +36,7 @@ only as a measure of weight; with a subscription it is not what you pay and not 
 - `bellek devret --kademe hafif "TASK"` picks the CLI, model and effort. The calling CLI is skipped, and so are models
   whose quota is at 95% or more, or whose CLI is signed out.
 - `bellek devret --to codex --kademe orta "TASK"` keeps your CLI and takes that level's model for it. `--model` and
-  `--effort` always win.
+  `--efor` always win.
 - `bellek zamanla ekle NAME … --kademe hafif` or, for an existing job, `bellek zamanla kademe NAME --kademe hafif`. The
   model is looked up at each run, so a later change to the table reaches the job without editing it. A job that needed your
   approval (`--yaz`, `--web`, `--on-betik`) stays within the CLIs named in that approval. Scheduled jobs do not run on Codex.
@@ -61,7 +61,7 @@ This is automatic and needs no approval, because it is temporary: your table doe
   scheduled job is retried up to 6 times, 30 minutes later at first, then at growing intervals.
 
 `bellek model` shows full models with their opening time and which model is in use right now. For CLIs that report no
-quota, a refusal closes the model for an hour. `bellek model tara` is not needed for any of this.
+quota, a refusal in a `devret` job closes the model for an hour. `bellek model tara` is not needed for any of this.
 
 ## How it learns your tools
 
@@ -98,7 +98,7 @@ for the same models.
 `bellek model` also shows a measurement from your own records: how many delegated jobs ran at which level in the last 30
 days, and roughly what the short ones would have cost on the light model.
 
-`BELLEK_MODEL_TARA=0` turns off the daily scan and the quota reading before a job; `bellek model tara` still works by hand.
+`BELLEK_MODEL_TARA=0` turns off the daily scan, the suggestions in the chat and the quota reading before a job; `bellek model tara` still works by hand.
 
 ## Limits
 

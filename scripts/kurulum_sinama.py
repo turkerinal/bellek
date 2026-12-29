@@ -77,6 +77,7 @@ def _clean_env(home: Path, tmpdir: Path, bindir: Path) -> dict[str, str]:
         "TMPDIR": str(tmpdir),
         "BELLEK_VEKTOR": "0",
         "BELLEK_GUNCELLEME": "0",
+        "BELLEK_MODEL_TARA": "0",  # kancanın başlattığı arka plan taraması, setup'ın yazdığı dosya listesine karışmasın
         "PIP_NO_INDEX": "1",
         "PIP_INDEX_URL": "http://127.0.0.1:9/simple",
         "PIP_RETRIES": "0",

@@ -283,6 +283,11 @@ class Degisiklik(Taban):
         S.sec("orta", "gpt-6.2-sol#high,haiku", NOW)
         self.assertEqual(S.ayar()["kademeler"]["orta"], ["codex:gpt-6.2-sol#high", "claude:haiku#medium"])
 
+    def test_dortten_uzun_liste_sessizce_kesilmez(self):
+        with self.assertRaisesRegex(S.SecimHatasi, "en çok 4"):
+            S.sec("hafif", "haiku,sonnet,opus,gpt-6-luna,gpt-6.2-sol", NOW)
+        self.assertEqual(S.ayar()["kademeler"], {})
+
     def test_bozuk_tablo_ezilmez(self):
         S.ayar_yolu().parent.mkdir(parents=True, exist_ok=True)
         for bozuk in ("{", '{"kademeler": {"hafif": ["--tehlikeli"]}}', "[]", '{"red": 5}', '{"gecmis": 7}'):
@@ -454,6 +459,20 @@ class AnlikKota(Taban):
         self.assertEqual(r["durum"], "kota")  # sonra kendiliğinden yeniden denenir
         self.assertIn("ilk açılacak", r["metin"])
 
+    def test_zamanlanmis_is_takilinca_kademenin_kalanini_ve_ust_kademeyi_dener(self):
+        self.tablo(hafif=["claude:haiku", "claude:sonnet", "agy:gemini-4-carbon-low", "opencode:opencode-go/deepseek-v4.1-flash"],
+                   orta=["agy:gemini-4-carbon-high"])
+        is_ = {"kademe": "hafif", "ajan": "claude", "vault": str(self.root), "mod": "yaz"}
+        kota = devir.Sonuc("x", "terminal", False, "You've hit your usage limit", None, 1, 1.0, {})
+        yarim = devir.Sonuc("x", "terminal", False, "You've hit your usage limit", None, 1, 300.0, {})
+        tamam = devir.Sonuc("x", "terminal", True, "oldu", None, 0, 1.0, {})
+        for sonuclar, n, durum in (([kota] * 4 + [tamam], 5, "tamam"), ([kota] * 5, 5, "kota"), ([kota, yarim], 2, "basarisiz")):
+            with mock.patch.object(zamanla_kosu, "_dagit", side_effect=sonuclar) as d:
+                r = zamanla_kosu._zincir(self.root, is_, "x", time.monotonic() + 3600, None)
+            denenen = [c.args[2][:2] for c in d.call_args_list]
+            self.assertEqual((len(denenen), len(set(denenen)), r["durum"]), (n, n, durum), denenen)
+        self.assertEqual(denenen[0], ("claude", "haiku"))
+
     def test_kapatilabilir_ve_yalniz_yuksek_okuma_gunluge_yazilir(self):
         self.dolu["claude"] = (0.5, None)
         self.coz()
@@ -508,20 +527,20 @@ class Devret(Taban):
         return mock.patch.object(devir, "run", side_effect=run)
 
     def test_kotada_siradaki_model_ve_tek_cikti(self):
-        for mod in ("oku", "yaz"):
-            with self.takilan(1.0) as r:
-                out, err = self.devret("--mode", mod, "--kademe", "hafif", "özetle")
-            self.assertEqual(json.loads(out)["to"], "codex")  # düşen deneme çıktıya ikinci bir JSON eklemez
-            self.assertEqual([(c.args[0], c.args[1]) for c in r.call_args_list], [("claude", "özetle"), ("codex", "özetle")])
-            self.assertIn("kotaya takıldı", err)
+        with self.takilan(1.0) as r:
+            out, err = self.devret("--kademe", "hafif", "özetle")
+        self.assertEqual(json.loads(out)["to"], "codex")  # düşen deneme çıktıya ikinci bir JSON eklemez
+        self.assertEqual([(c.args[0], c.args[1]) for c in r.call_args_list], [("claude", "özetle"), ("codex", "özetle")])
+        self.assertIn("kotaya takıldı", err)
 
     def test_yarim_kalan_yazma_isi_kalan_yerden_surer(self):
-        with self.takilan(300.0, num_turns=12) as r:
-            self.devret("--mode", "yaz", "--kademe", "hafif", "düzelt")
-        gorev = r.call_args_list[1].args[1]
-        self.assertIn("claude-haiku-5-5 başladı", gorev)
-        self.assertIn("baştan yapma", gorev)
-        self.assertTrue(gorev.startswith("düzelt\n"))  # iş listesi ve kayıt önce asıl görevi gösterir
+        for sn in (300.0, 1.0):  # hızlı düşen model de bir dosyayı değiştirmiş olabilir
+            with self.takilan(sn) as r, mock.patch.object(devir_is, "engeller", return_value={}):
+                self.devret("--mode", "yaz", "--kademe", "hafif", "düzelt")
+            gorev = r.call_args_list[1].args[1]
+            self.assertIn("claude-haiku-5-5 başladı", gorev)
+            self.assertIn("baştan yapma", gorev)
+            self.assertTrue(gorev.startswith("düzelt\n"))  # iş listesi ve kayıt önce asıl görevi gösterir
 
     def test_hepsi_takilirsa_son_sonuc_bir_kez_yazilir(self):
         kotu = lambda to, *a, **k: devir.Sonuc(to, "terminal", False, "You've hit your usage limit", None, 1, 1.0, {})
@@ -653,6 +672,21 @@ class Tetik(Taban):
         self.assertEqual(p.call_args.args[0][-5:], ["model", "tara", "--oto", "--vault", str(self.root)])
         self.assertFalse(S.spawn_tara(self.root, "2027-02-01T10:00:00Z", popen=p))  # BELLEK_MODEL_TARA=0
 
+    def test_ayni_anda_acilan_oturumlar_tek_tarama_baslatir(self):
+        import threading
+        p, kapi = mock.Mock(), threading.Barrier(6)
+
+        def ac():
+            kapi.wait()
+            S.spawn_tara(self.root, NOW, popen=p)
+        with mock.patch.dict(os.environ, {"BELLEK_MODEL_TARA": ""}):
+            isler = [threading.Thread(target=ac) for _ in range(6)]
+            for t in isler:
+                t.start()
+            for t in isler:
+                t.join()
+        self.assertEqual(p.call_count, 1)
+
     def test_tara_kotayi_gunluge_ve_onerileri_ozete_yazar(self):
         d = dokum()
         d["araclar"]["agy"]["kota"] = [{"havuz": "agy-gemini", "pencere": "7g", "kullanim": 0.9, "sifirlanma": RESET}]
@@ -664,6 +698,18 @@ class Tetik(Taban):
 
 
 class Bildirim(Taban):
+    def setUp(self):
+        super().setUp()
+        e = mock.patch.dict(os.environ, {"BELLEK_MODEL_TARA": ""})
+        e.start()
+        self.addCleanup(e.stop)
+
+    def test_taramayi_kapatana_oneri_soylenmez(self):
+        S.haber_yaz(self.root, NOW)
+        with mock.patch.dict(os.environ, {"BELLEK_MODEL_TARA": "0"}):
+            self.assertEqual(S.bildirim(NOW), "")
+        self.assertTrue(S.bildirim(NOW))  # hak harcanmadı
+
     def test_uc_kez_uc_gun_arayla(self):
         S.haber_yaz(self.root, NOW)
         ilk = S.bildirim(NOW)

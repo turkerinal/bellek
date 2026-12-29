@@ -266,7 +266,7 @@ def _takildi(h: dict, engel: str, denenen: list) -> None:
 def _devret_kademe(args, root: Path, task: str) -> int:
     """`--to` verilmeden `--kademe`: işi kademenin o an kotası olan ilk modeline verir (S-208). Model çalışırken kotaya ya da
     girişe takılırsa iş sıradakine geçer: salt okunur iş baştan koşar, `yaz` işini yeni model kalan yerden sürdürür."""
-    from ..hosts import devir, devir_is, zamanla_kosu
+    from ..hosts import devir, devir_is
     if args.model or args.tur != 1 or args.hakem:
         print("bellek devret: --kademe modeli kendisi seçer; --model, --tur ve --hakem için --to da verin", file=sys.stderr)
         return 2
@@ -281,7 +281,7 @@ def _devret_kademe(args, root: Path, task: str) -> int:
         if kod == 0 or not args._engel:
             return kod
         _takildi(h, args._engel, denenen)
-        if args.mode != "oku" and zamanla_kosu._iz_var(args._sonuc):
+        if args.mode != "oku":  # hızlı düşen model de bir şey değiştirmiş olabilir: not her zaman eklenir
             args.gorev = [devir_is.devralma_istemi(task, h["ad"])]
     if denenen:
         args._cikti()

@@ -631,7 +631,7 @@ def _istem(ad: str, is_: dict, veri: str | None) -> str:
                   ham[:yer].decode("utf-8", "ignore") + "\n[…data truncated; it is INCOMPLETE]") + son
 
 
-def _halkalar(is_: dict) -> list[tuple[str, str | None, str | None]] | str:
+def _halkalar(is_: dict, denenen=()) -> list[tuple[str, str | None, str | None]] | str:
     """Asıl ajan/model, sonra zincir. Efor yalnız asıl halkaya gider: başka modelde o düzey bulunmayabilir. Kademeli işte
     (S-208) sıra her koşuda model tablosundan gelir; tablo okunamazsa iş kayıttaki aracın varsayılan modeliyle yine koşar.
     Bütün kotalar doluysa liste yerine bunu söyleyen metin döner: model açılmaz, iş kota için sonra yeniden denenir."""
@@ -641,7 +641,7 @@ def _halkalar(is_: dict) -> list[tuple[str, str | None, str | None]] | str:
         try:
             zincir, notlar = model_secim.coz(is_["kademe"], Path(is_["vault"]), _iso(time.time()),
                                         araclar=is_.get("araclar") or (zamanla.WEB_AJANLARI if is_.get("mod") == "web"
-                                                                       else zamanla.AJANLAR))
+                                                                       else zamanla.AJANLAR), denenen=denenen)
             if zincir:
                 return [(h["cli"], h["model"], h["efor"]) for h in zincir][:zamanla.KADEME_HALKA]
             if notlar and notlar[-1].startswith(model_secim.HEPSI_DOLU):
@@ -848,6 +848,10 @@ def _zincir(vault: Path, is_: dict, istem: str, bitis: float, kapi: _OnayKapisi 
                 if ad not in engellenen and len(engellenen) < web_gorev.ENGELLENEN_AZAMI:
                     engellenen.append(ad)
         denemeler.append({"ajan": kim, "sinif": sinif, "ozet": _temiz(" ".join(neden.split()), 200)})
+        if is_.get("kademe") and i == len(halkalar) - 1 and sinif in ("kota", "giris") and not basladi:
+            denenen = [x[:2] for x in halkalar]
+            yeni = _halkalar(is_, denenen)  # kademenin kalanı, o da takıldıysa üst kademe
+            halkalar += [x for x in yeni if x[:2] not in denenen] if isinstance(yeni, list) else []
         if sinif == "tamam":
             gercek = res.extra.get("model")
             return {"durum": "tamam", "metin": res.text or "", "kullanilan": f"{h[0]}:{gercek}" if gercek else kim,
