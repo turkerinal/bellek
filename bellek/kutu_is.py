@@ -134,7 +134,7 @@ def ajan(j: dict, cwd: Path, mod: str, istem: str, iptal_mi, ek_dizin: str | Non
     finally:
         bitti.set()
     if kesildi.is_set():
-        return kutu.IPTAL, "iş sürerken iptal edildi", []
+        return kutu.IPTAL, "\n".join(["iş sürerken iptal edildi", *r.extra.get("agy_notlar", ())]), []
     if r.extra.get("zaman_asimi"):
         return kutu.ZAMAN_ASIMI, r.text, []
     return (kutu.BITTI if r.ok else kutu.HATA), r.text, r.extra.get("sorular") or []

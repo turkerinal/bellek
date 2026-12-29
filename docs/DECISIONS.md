@@ -2036,3 +2036,17 @@ Linux'ta çalışır ve hesap oturumlarına dokunur.
 - **Bilinen:** Claude Code, OpenCode 2 ve agy'nin kota çıktısı belgelenmiş arayüz değildir; biçim değişirse kota "bilinmiyor" olur, iş durmaz. agy
   biçimi canlı araçla değil, belgeden ve `agy-kota` paketinden doğrulandı.
 - Testler: `test_model_tara`, `test_model_secim`.
+
+**S-209 — agy yalnız bubblewrap içinde çalışır (2026-12-29, 0.144.0)**
+
+Ölçülen: agy 1.6.5'in `--sandbox`ı yalnız kabuğu kapatıyor; dosya aracı ve
+"sandbox dışında çalıştır" isteği ev dizinindeki dosyaları sormadan okudu. Karar: `agy_kafes` beyaz listeyle yalnız projeyi, `~/.gemini`yi ve sistem
+programlarını bağlar; Git ayarı, kancalar, kasanın motoru salt okunur; `--no-server` ile dışarıdaki ortak agy sunucusuna bağlanılmaz. bwrap yoksa iş
+başlamaz. Kasada `oku` kipinde de kasa yazılabilir bağlanır (kancalar kayıt tutar); yazmayı agy'nin `plan` kipi keser.
+- Giriş: oturum veri yolu bağlanmaz (`systemd-run --user` ile dışarı çıkılırdı); adresi ulaşılamaz verilince agy kendi giriş dosyasına düşüyor.
+- **Reddedilen:** agy ret kuralları (proje de ev dizininin içinde), ayrı sistem kullanıcısı (yeni giriş ve izin ister).
+- İş bitince `Kafes.bitir` yeni ajan ayarlarını (`.agents`, `.agent`, `_agents`, `_agent`, eklenti bildirimleri dahil) `.agy-karantina` ekiyle kenara alır, yeni Git deposunun ayarını beyaz listeyle yeniden yazar:
+  olmayan dosya önceden bağlanamaz. Var olan `.agents`/`.agent`/`_agents`/`_agent` kökleri salt okunur bağlanır. SIGTERM/SIGHUP `kesinti_koru` ile ayıklamayı hemen çalıştırır; SIGKILL sonrası kurtarma kaydı (`~/.local/state/bellek/agy-kafes/`) bir sonraki kafes açılışında ya da bot yoklamasında `yarim_temizle` ile temizlenir. Projesiz `tam` iş bütün projeleri değil tek yeni klasörü alır.
+- Yazılabilir proje altındaki bağların sırası üstten alta zorlanır (`_sirala`): sonradan bağlanan üst klasör alttaki salt okunur bağı örterdi.
+- **Kalan:** ağ açık (X11'in soyut soketi dahil); agy girişi ve eski konuşmaları içeriden görünür; SIGKILL sonrası kurtarma çalışmadan önce o klasörde elle kafessiz agy açılırsa dar bir pencere kalır.
+- `bellek/agy_kafes.py` telegram-yonlendirici'de de aynen durur; biri değişince öteki de değişir.

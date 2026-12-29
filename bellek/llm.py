@@ -36,7 +36,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import _proc
+from . import _proc, agy_kafes
 from . import bakim
 from . import constants as C
 
@@ -860,22 +860,41 @@ def _cli_once(cfg: Config, cli: str, model: str, prompt: str) -> str:
     if cli not in (OZET_BACKENDS if cfg.ozet_yolu else CLI_BACKENDS):
         raise LLMUnavailable(f"desteklenmeyen LLM CLI: {cli}")
     cmd = _cli_command(cli, prompt, model, cfg.ozet_yolu) if cfg.ozet_yolu else _cli_command(cli, prompt, model)
-    if cfg._budget is not None:
-        cfg._budget.consume()
-    sinyal = _YANIT_SINYALI.get(cli)
-    tavan = max(cfg.timeout, cfg.max_timeout or 0.0)
+    env = _cli_env()
+    kafes = None
+    if cli == "agy":
+        try:
+            kafes = agy_kafes.Kafes(_cli_cwd(), yaz=False, path=env.get("PATH"))
+        except agy_kafes.KafesHatasi as e:
+            raise LLMUnavailable(str(e)) from None
+        env = agy_kafes.girisli_ortam(kafes, cmd[0], env)
+        if env is None:
+            kafes.bitir()
+            raise LLMUnavailable(agy_kafes.GIRIS_YOK)
+        cmd = kafes.argv(cmd)
     try:
-        if sinyal is not None:
-            proc = _run_cli_stream(cmd, _cli_cwd(), _cli_env(), cfg.timeout, tavan, sinyal)
-        else:
-            proc = _run_cli_proc(cmd, _cli_cwd(), _cli_env(), cfg.timeout)
-    except _proc.FirstOutputTimeout:
-        raise LLMUnavailable(f"{cli} zaman aşımı (ilk yanıt {cfg.timeout:g} sn içinde başlamadı)") from None
-    except subprocess.TimeoutExpired:
-        lim = tavan if sinyal is not None else cfg.timeout
-        raise LLMUnavailable(f"{cli} zaman aşımı ({lim:g} sn)") from None
-    except OSError as e:
-        raise LLMUnavailable(f"{cli} başlatılamadı: {type(e).__name__}") from None
+        if cfg._budget is not None:
+            cfg._budget.consume()
+        sinyal = _YANIT_SINYALI.get(cli)
+        tavan = max(cfg.timeout, cfg.max_timeout or 0.0)
+        try:
+            with agy_kafes.kesinti_koru() if cli == "agy" else contextlib.nullcontext():
+                if sinyal is not None:
+                    proc = _run_cli_stream(cmd, _cli_cwd(), env, cfg.timeout, tavan, sinyal)
+                else:
+                    proc = _run_cli_proc(cmd, _cli_cwd(), env, cfg.timeout)
+        except agy_kafes.Kesildi as e:
+            raise LLMUnavailable(f"{cli} kesildi (sinyal {e.sig})") from None
+        except _proc.FirstOutputTimeout:
+            raise LLMUnavailable(f"{cli} zaman aşımı (ilk yanıt {cfg.timeout:g} sn içinde başlamadı)") from None
+        except subprocess.TimeoutExpired:
+            lim = tavan if sinyal is not None else cfg.timeout
+            raise LLMUnavailable(f"{cli} zaman aşımı ({lim:g} sn)") from None
+        except OSError as e:
+            raise LLMUnavailable(f"{cli} başlatılamadı: {type(e).__name__}") from None
+    finally:
+        if kafes is not None:
+            kafes.bitir()
     if cli == "claude":
         return _parse_claude_output(proc.returncode, proc.stdout)
     if cli == "agy":

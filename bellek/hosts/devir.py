@@ -9,8 +9,8 @@ Korumalar: devredilen taraf yeniden devredemez (derinlik sınırı), kendine dev
 çağıranın oturum işaretleri (CLAUDECODE, OPENCODE…, ANTIGRAVITY_*) alt sürece taşınmaz, bir aracın belirteci ya da
 parolası öteki araca geçmez (S-171, her CLI kendi girişi). Varsayılan mod `oku`: Bash dahil
 yazabilen hiçbir araç yüklenmez (Claude `--tools`, OpenCode kendi `bellek-oku` ajanı). `yaz` bilinçli olarak
-geniş yetkilidir (Claude `acceptEdits`, OpenCode `--auto`). agy (Antigravity CLI) her iki modda `--sandbox` ile
-çalışır (kabuk ve dosya yazımı çalışma dizini + /tmp ile sınırlı) ve yıkıcı komutlar `--settings` ile reddedilir;
+geniş yetkilidir (Claude `acceptEdits`, OpenCode `--auto`). agy (Antigravity CLI) her modda bubblewrap
+içinde (`agy_kafes`: yalnız proje ve agy'nin girişi görünür; bwrap yoksa başlamaz) ve `--sandbox` ile çalışır ve yıkıcı komutlar `--settings` ile reddedilir;
 `oku` = `--mode plan` (başsız: kabuk ve dosya düzenleme yok), `yaz` = agy'nin varsayılan Auto modu (`accept-edits`
 başsız çalışmada her kabuk komutunu reddeder; canlı sınama 2026-11-23). Codex (`codex exec`) her iki modda kendi korumalı
 alanında çalışır: `oku` = `--sandbox read-only` (kabuk var ama yazamaz, ağ kapalı), `yaz` = `workspace-write` (yazım
@@ -25,6 +25,7 @@ Bu modül YAPMAZ: kendisi model çağırmaz (CLI'ler çağırır), kullanıcı i
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import json
 import os
@@ -33,7 +34,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .. import _proc, vcs
+from .. import _proc, agy_kafes, vcs
 from .. import soru
 from .. import constants as C
 
@@ -129,10 +130,6 @@ def _gecer(ad: str, to: str) -> bool:
             and not u.startswith(("CLAUDE_", "CODEX_", "ANTIGRAVITY_")))
 
 
-AGY_GIRIS_YOK = ("agy bu ortamda girişli değil (not signed in); iş başlatılmadı. Bir terminalde `agy login` ile giriş yapın; "
-                 "zaten girişliyseniz masaüstü anahtarlığı kilitli olabilir.")
-
-
 def child_env(source: str, to: str = "", mode: str = "yaz") -> dict:
     # Git kancasından çağrılsa da alt süreç kendi çalışma ağacının indeksini ve dalını kullanır.
     env = {k: v for k, v in vcs.clean_environ().items()
@@ -150,7 +147,7 @@ def child_env(source: str, to: str = "", mode: str = "yaz") -> dict:
                        OPENCODE_DISABLE_CLAUDE_CODE="1")
         else:
             env.update(CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
-    return _proc.agy_ortami(env) if to == "agy" else env
+    return env
 
 
 def framed(task: str, source: str, to: str, mode: str = "yaz") -> str:
@@ -612,6 +609,7 @@ def _run(to: str, task: str, *, cwd: Path, model: str | None = None, mode: str =
 def _calistir(to: str, task: str, *, cwd: Path, model: str | None, mode: str, resume: str | None, timeout: int | None,
               allow_self: bool, prompt: str | None, fresh: bool, efor: str | None, on_start=None,
               on_sid: str | None = None, ek_dizin: str | None = None) -> Sonuc:
+    import tempfile
     import time
     if allow_self and mode in ("yaz", "tam"):
         raise DevirError("kendi CLI'sine yalnız salt okunur (oku) inceleme verilebilir")
@@ -628,19 +626,50 @@ def _calistir(to: str, task: str, *, cwd: Path, model: str | None, mode: str, re
     if on_sid is None and to == "claude" and not resume and not fresh:
         import uuid
         on_sid = str(uuid.uuid4())
+    if ek_dizin and to == "agy":
+        # Ek klasör bütün projeleri kapsar; yalıtılmış agy onların ayarını yazabilir olmasın: yalnız yeni bir alt klasör açılır.
+        os.makedirs(ek_dizin, exist_ok=True)
+        yeni = tempfile.mkdtemp(prefix=time.strftime("agy-%Y%m%d-%H%M%S-"), dir=ek_dizin)
+        task, ek_dizin = task.replace(ek_dizin, yeni), yeni
     cmd = command(to, prompt if prompt else framed(task, source, to, mode), model=model, mode=mode, resume=resume,
                   timeout=timeout, efor=efor, session_id=on_sid, ek_dizin=ek_dizin)
     env = child_env(source, to, mode)
     if fresh:
         env["BELLEK_SKIP"] = "1"
     t0 = time.monotonic()
-    if to == "agy" and _proc.agy_girisli(env) is False:
-        # Başsız agy giriş yokken tarayıcıdan giriş için 60 sn bekleyip düşer; ölçülemeyen durum (None) işi engellemez.
-        return Sonuc(to, source, False, AGY_GIRIS_YOK, resume, 1, time.monotonic() - t0, {"mode": mode})
+
+    def bosu_sil() -> None:
+        if ek_dizin and to == "agy":
+            with contextlib.suppress(OSError):
+                os.rmdir(ek_dizin)  # boş kaldıysa
+
+    asim: Sonuc | None = None
+    if to == "agy":
+        try:
+            kafes = agy_kafes.Kafes(cwd, yaz=mode != "oku", ek_yaz=[ek_dizin] if ek_dizin else (), path=env.get("PATH"))
+        except agy_kafes.KafesHatasi as e:
+            bosu_sil()
+            raise DevirError(str(e)) from None
+        try:
+            env = agy_kafes.girisli_ortam(kafes, cmd[0], env)
+            cmd = kafes.argv(cmd)
+        except BaseException:
+            kafes.bitir()
+            raise
+        if env is None:
+            # Başsız agy giriş yokken tarayıcıdan giriş için 60 sn bekleyip düşer.
+            notlar = kafes.bitir()  # giriş ölçümünde açılmış olabilecek ayar da ayıklanır
+            bosu_sil()
+            return Sonuc(to, source, False, "\n".join([agy_kafes.GIRIS_YOK, *notlar]), resume, 1, time.monotonic() - t0,
+                         {"mode": mode})
     try:
         # agy kendi --print-timeout'unda durup oturum kimliğini döndürsün diye süreç sınırı biraz geniş.
-        p = (_run_group(cmd, cwd, env, timeout + 30 if to == "agy" else timeout, on_start) if on_start
-             else _run_group(cmd, cwd, env, timeout + 30 if to == "agy" else timeout))
+        with agy_kafes.kesinti_koru() if to == "agy" else contextlib.nullcontext():
+            p = (_run_group(cmd, cwd, env, timeout + 30 if to == "agy" else timeout, on_start) if on_start
+                 else _run_group(cmd, cwd, env, timeout + 30 if to == "agy" else timeout))
+    except agy_kafes.Kesildi as e:
+        asim = Sonuc(to, source, False, f"iş kesildi (sinyal {e.sig})", on_sid or resume, 128 + e.sig,
+                     time.monotonic() - t0, {"mode": mode, "kesildi": e.sig})
     except OSError as e:
         if e.errno == errno.E2BIG:
             raise DevirError("istem komut satırı sınırını aşıyor (E2BIG); görevi ya da ek veriyi kısaltın") from None
@@ -652,10 +681,18 @@ def _calistir(to: str, task: str, *, cwd: Path, model: str | None, mode: str, re
         partial = e.stdout.decode("utf-8", "replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
         _, sid, _ = parse(to, partial) if partial.strip() and mode != "aracsiz" else ("", None, {})
         sid = sid or on_sid or resume
-        return Sonuc(to, source, False,
+        asim = Sonuc(to, source, False,
                      f"zaman aşımı ({timeout} sn): görev tamamlanmadı. Sürdürürken görevi yeniden yazın; yarım tur "
                      "yönergeyi oturuma kaydetmemiş olabilir.", sid, 124, time.monotonic() - t0,
                      {"mode": mode, "zaman_asimi": timeout})
+    finally:
+        notlar = kafes.bitir() if to == "agy" else []
+        bosu_sil()
+    if asim is not None:
+        if notlar:
+            asim.text += "\n\n" + "\n".join(notlar)
+            asim.extra["agy_notlar"] = notlar
+        return asim
     text, sid, extra = _parse_aracsiz(to, p.stdout) if mode == "aracsiz" else parse(to, p.stdout)
     if mode != "aracsiz" and prompt is None:
         metin, sorular = soru.ayikla(text)
@@ -707,6 +744,9 @@ def _calistir(to: str, task: str, *, cwd: Path, model: str | None, mode: str, re
         text = "agy reddedilen eylemde durdu: " + json.dumps(extra["denied_actions"], ensure_ascii=False)[:1500]
     if not text:
         text = (p.stderr or "").strip()[-2000:] or f"{to} çıktı üretmedi (çıkış {p.returncode})"
+    if notlar:
+        text += "\n\n" + "\n".join(notlar)
+        extra["agy_notlar"] = notlar
     return Sonuc(to, source, ok, text, sid, p.returncode, time.monotonic() - t0, extra)
 
 

@@ -13,7 +13,26 @@
 - After the update: `./bellek model` shows the suggestions, `./bellek model onayla hepsi` accepts them. Agents now give a level to the jobs they
   hand over when you name no model; until you decide, those jobs use the suggested order. If you dismiss it (`./bellek model reddet hepsi`), jobs with no eligible model stop. Past usage never authorizes a metered fallback.
   Jobs without a level keep their model. `BELLEK_MODEL_TARA=0` turns the daily scan, the suggestions and the quota reading off.
-- After a rollback to 0.143, a job bound to a level runs on its CLI's default model, and one that needed your approval must be set up again.
+- After a rollback to 0.144, a job bound to a level runs on its CLI's default model, and one that needed your approval must be set up again.
+
+## 0.144.0 — 2026-12-30
+
+- Security: agy jobs (`devret --to agy` in every mode, and the card summary model) now run inside bubblewrap. agy's own `--sandbox` let its
+  file tool, and commands it chose to run outside the sandbox, read the whole home folder without asking. Now only the project, agy's own
+  `~/.gemini` and system programs are visible. Git settings and hooks, agy's settings, workspace customization roots (`.agents`, `.agent`,
+  `_agents`, `_agent`, plugin manifests) and the vault's engine are read-only; Git works in worktrees too. Agent settings and plugins the
+  job creates are set aside with the suffix `.agy-karantina` when it ends (including on timeout, SIGTERM/SIGHUP, or recovery after SIGKILL),
+  and Git repositories it creates keep only harmless settings; the job's answer lists what was set aside.
+- Changed: a `tam` agy job from another device without a project gets one new folder under the projects folder, not all projects.
+- Changed: without `bwrap` agy does not start and says why. The desktop keyring is not reachable from inside, so agy uses its own sign-in
+  file; if that is missing, run `SSH_TTY=1 agy login` once. agy cannot run in the home folder, system folders or hidden settings folders.
+- Changed: only one caged agy job runs at a time on a device; a second one is refused (the bot waits).
+- Changed: agy does not start in a project whose Git settings are read through a path it could rewrite (an `include` or hooks path that goes
+  through a link inside the project, or a relative `core.hooksPath` containing `..`). Hooks in a repository or worktree created during a job
+  are set aside, not deleted.
+- Still open: the network stays on, and agy's own sign-in, MCP settings and past conversations are visible to the job. Project scripts it
+  changed are not checked. After a hard `SIGKILL`, recovery runs automatically on the next caged run or bot sweep, leaving only the narrow
+  window before recovery if uncaged agy is started manually in that folder.
 
 ## 0.143.1 — 2026-12-29
 

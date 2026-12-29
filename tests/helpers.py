@@ -126,6 +126,12 @@ def _win_fake_node(bindir: Path) -> None:
         shutil.copy2(v / "pyvenv.cfg", cfg)
 
 
+def sahte_bwrap(bindir: Path) -> Path:
+    """Yalıtmadan çalıştıran bwrap: sahte agy testleri bwrap'sız sistemde de koşar (gerçeği: test_agy_kafes)."""
+    return fake_cli(bindir, "bwrap", "", "import os, subprocess, sys\na = sys.argv[sys.argv.index('--') + 1:]\n"
+                    "if os.name == 'nt': sys.exit(subprocess.call(a))\nos.execv(a[0], a)\n")
+
+
 def fake_cli(bindir: Path, name: str, sh_body: str = "", py_body: str | None = None) -> Path:
     """PATH üzerine konup adıyla bulunan sahte CLI oluşturur.
 

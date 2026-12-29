@@ -916,7 +916,7 @@ class RmtreeReadOnlyOnWindows(unittest.TestCase):
     def test_product_uses_io_rmtree(self):
         bad = []
         for p in sorted((REPO / "bellek").rglob("*.py")):
-            if p.name == "_io.py":
+            if p.name in ("_io.py", "agy_kafes.py"):  # agy_kafes yalnız Linux'ta (bwrap) çalışır ve bağımsız kopyalanır
                 continue
             for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
                 if "shutil.rmtree(" in line:
