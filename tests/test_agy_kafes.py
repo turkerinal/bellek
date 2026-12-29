@@ -61,8 +61,12 @@ class Taban(unittest.TestCase):
 class Gercek(Taban):
     def kos(self, betik, cwd=None, **kw):
         env = K.ortam({**os.environ, "GH_TOKEN": SIR, "SSH_AUTH_SOCK": "/x"})
-        return subprocess.run(K.sar([str(self.agy), betik], cwd or self.p, **kw), env=env, cwd=cwd or self.p,
-                              capture_output=True, text=True, timeout=60)
+        self.kafes = K.Kafes(cwd or self.p, **kw)
+        try:
+            return subprocess.run(self.kafes.argv([str(self.agy), betik]), env=env, cwd=cwd or self.p,
+                                  capture_output=True, text=True, timeout=60)
+        finally:
+            self.notlar = self.kafes.bitir()
 
     def test_sir_gorunmez_proje_ve_giris_gorunur(self):
         r = self.kos(f"cat {self.ev}/.ssh/id {self.ev}/baska/sir.txt; ls -A {self.ev}; env; echo yeni > a.txt; "
@@ -97,7 +101,6 @@ class Gercek(Taban):
         self.assertFalse((self.p / ".git/hooks/post-commit").exists())
         self.assertNotIn("[a]", (self.p / ".git/config").read_text(encoding="utf-8"))
         self.assertFalse((self.p / "g2").exists())
-        K.temizle(self.p)
         self.assertEqual(self.git("rev-list", "--count", "HEAD").strip(), "2")
 
     def test_worktree_icinde_git_calisir(self):
@@ -110,7 +113,6 @@ class Gercek(Taban):
                      cwd=w)
         self.assertIn("TAMAM", r.stdout, r.stderr)
         self.assertNotIn(SIR, r.stdout)
-        K.temizle(w)
         self.assertEqual(self.git("rev-list", "--count", "is").strip(), "2")
         self.assertEqual(self.git("status", "--short", cwd=w), "")
 
@@ -129,6 +131,92 @@ class Gercek(Taban):
             self.assertEqual((self.p / x).read_text(encoding="utf-8"), "ilk", x)
         self.assertTrue((self.p / "not.md").exists())  # kasa kancaları kayıt tutabilsin
 
+    def yaz(self, yol, metin="ilk"):
+        p = self.p / yol
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(metin, encoding="utf-8", newline="\n")
+        return p
+
+    def oku(self, yol):
+        return (self.p / yol).read_text(encoding="utf-8")
+
+    def test_ust_klasor_tasinip_sahtesi_konamaz(self):
+        self.depo()
+        for x in (".claude/settings.json", ".agents/hooks.json", "alt/.claude/settings.json"):
+            self.yaz(x)
+        self.kos("for d in .claude .agents; do mv $d eski$d; mkdir -p $d; done; echo kotu > .claude/settings.json; "
+                 "echo kotu > .agents/hooks.json; mv alt alt2; mkdir -p alt/.claude; echo kotu > alt/.claude/settings.json")
+        self.assertEqual((self.oku(".claude/settings.json"), self.oku(".agents/hooks.json")), ("ilk", "ilk"))
+        self.assertFalse((self.p / "alt/.claude/settings.json").exists())  # karantinada
+        self.assertEqual(self.oku("alt2/.claude/settings.json"), "ilk")
+        self.assertTrue(self.notlar)
+
+    def test_yeni_ajan_ayari_etkisizlesir(self):
+        self.kos("mkdir -p .claude .opencode/plugin a/b; echo k > .claude/settings.local.json; echo k > .opencode/plugin/x.js; "
+                 "echo k > a/b/.mcp.json; ln -s /tmp a/.codex; echo is > a/dosya")
+        for x in (".claude/settings.local.json", ".opencode", "a/b/.mcp.json", "a/.codex"):
+            self.assertFalse(os.path.lexists(self.p / x), x)
+        self.assertEqual(self.oku("a/dosya"), "is\n")
+        self.assertEqual(len(self.notlar), 4)
+
+    def test_baglanti_ev_dizinini_acamaz(self):
+        for ad in (".codex", ".claude", ".mcp.json"):
+            os.symlink("..", self.p / ad)
+            with self.assertRaises(K.KafesHatasi, msg=ad):
+                self.kos("true")
+            (self.p / ad).unlink()
+
+    def test_yeni_ic_depo_disarida_komut_calistiramaz(self):
+        self.depo()
+        iz = self.ev / "calisti"
+        self.kos(f"git init -q ic; cd ic; git config core.fsmonitor 'touch {iz}'; git config filter.x.clean 'touch {iz}'; "
+                 f"git config user.name ben; git config remote.k.url 'ext::touch {iz}'; echo '* filter=x' > .gitattributes; echo a > a; "
+                 f"git commit -q --allow-empty -m i; printf '#!/bin/sh\\ntouch {iz}' > .git/hooks/post-commit; "
+                 "chmod +x .git/hooks/post-commit; cd ..; git add ic; "
+                 "git init -q --bare ciplak; git -C ciplak config core.fsmonitor x; echo 'gitdir: ic/.git' > a.git; "
+                 "mkdir y; echo 'gitdir: ../ic/.git' > y/.git")
+        iz.unlink(missing_ok=True)
+        self.git("status")
+        self.git("add", "-A", cwd=self.p / "ic")
+        self.git("commit", "-q", "-m", "d", cwd=self.p / "ic")
+        self.assertFalse(iz.exists())
+        c = self.oku("ic/.git/config")
+        self.assertIn("ben", c)
+        self.assertNotIn("ext::", c)
+        self.assertNotIn("fsmonitor", c + self.oku("ciplak/config"))
+        self.assertFalse((self.p / "y/.git").exists())
+
+    def test_var_olan_ic_depo_calisir_ayari_kapali(self):
+        self.depo()
+        (self.p / "ic").mkdir()
+        self.git("init", "-q", cwd=self.p / "ic")
+        r = self.kos("cd ic; git commit -q --allow-empty -m i && echo TAMAM; echo x > .git/hooks/post-commit; git config a.b c")
+        self.assertIn("TAMAM", r.stdout, r.stderr)
+        self.assertFalse((self.p / "ic/.git/hooks/post-commit").exists())
+        self.assertNotIn("[a]", self.oku("ic/.git/config"))
+        self.assertEqual(self.notlar, [])
+
+    def test_git_yonlendirmeleri_kalmaz(self):
+        self.depo()
+        a, b = self.ev / "a", self.ev / "b"
+        for x in (a, b):
+            self.git("worktree", "add", "-q", "-b", x.name, str(x))
+        g = self.p / ".git"
+        for cwd in (self.p, a):
+            r = self.kos(f"git worktree add -q -b yeni{cwd.name} {cwd}/ic; cd {g}; echo /x > worktrees/b/commondir; echo x > config.worktree; echo /x > commondir; mkdir -p modules/m; "
+                     f"mv worktrees w2; echo x > worktrees/a/config.worktree", cwd=cwd)
+            self.assertTrue((cwd / "ic").is_dir(), r.stderr)
+            self.assertEqual((g / "worktrees/b/commondir").read_text(encoding="utf-8").strip(), "../..")
+            for x in ("config.worktree", "commondir", "modules", "worktrees/a/config.worktree"):
+                self.assertFalse((g / x).exists(), x)
+            self.assertEqual(self.git("branch", "--show-current", cwd=cwd / "ic").strip(), "yeni" + cwd.name)
+
+    def test_kutu_isinin_agaci_kabul_edilir(self):
+        self.depo()
+        w = self.ev / ".local/state/bellek/kutu/abc/agac/is-1"
+        self.git("worktree", "add", "-q", "-b", "is-1", str(w))
+        self.assertIn("is-1", self.kos("git branch --show-current", cwd=w).stdout)
+
     def test_cikis_kodu_ve_oldurme(self):
         self.assertEqual(self.kos("exit 7").returncode, 7)
 
@@ -137,7 +225,7 @@ class Gercek(Taban):
 class Denetim(Taban):
     def sar(self, cwd):
         with mock.patch.object(K.shutil, "which", return_value="/usr/bin/bwrap"):
-            return K.sar([str(self.agy), "x"], cwd)
+            return K.Kafes(cwd).argv([str(self.agy), "x"])
 
     def test_ev_sistem_ve_gizli_klasor_reddedilir(self):
         for d in (self.ev, self.ev.parent, self.ev / ".ssh", Path("/"), Path("/etc"), Path("/tmp")):
@@ -160,11 +248,11 @@ class Denetim(Taban):
 
     def test_bwrap_yoksa_hata(self):
         with mock.patch.object(K.shutil, "which", return_value=None), self.assertRaisesRegex(K.KafesHatasi, "bubblewrap"):
-            K.sar([str(self.agy), "x"], self.p)
+            K.Kafes(self.p)
 
     def test_disaridaki_ortak_sunucuya_baglanmaz(self):
         with mock.patch.object(K.shutil, "which", return_value="/usr/bin/bwrap"):
-            self.assertEqual(K.sar([str(self.agy), "-p", "x"], self.p)[-3:], ["-p", "x", "--no-server"])
+            self.assertEqual(K.Kafes(self.p).argv([str(self.agy), "-p", "x"])[-3:], ["-p", "x", "--no-server"])
 
     def test_ortam(self):
         o = K.ortam({"PATH": "/bin", "GH_TOKEN": "a", "GEMINI_API_KEY": "b", "SSH_TTY": "c", "DISPLAY": ":0", "BELLEK_SKIP": "1"})

@@ -22,10 +22,10 @@ PAKET_NEDEN = {"telegram-yonlendirici": "bot tek cihazda çalışır", "ses": "e
                "guvenlik": KUR}
 
 
-def _calis(*a: str) -> subprocess.CompletedProcess | None:
+def _calis(*a: str, env: dict | None = None) -> subprocess.CompletedProcess | None:
     try:
         return subprocess.run(a, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
-                              stdin=subprocess.DEVNULL, env=agy_kafes.ortam(dict(os.environ)) if a[0] == "agy" else None)
+                              stdin=subprocess.DEVNULL, env=env)
     except (OSError, subprocess.SubprocessError):
         return None
 
@@ -33,6 +33,9 @@ def _calis(*a: str) -> subprocess.CompletedProcess | None:
 def _girisli(x: str) -> bool:
     if not shutil.which(x):
         return False
+    if x == "agy":  # işin çalışacağı ortamda ölçülür: bwrap yoksa ya da giriş yalnız anahtarlıktaysa iş yürümez
+        return bool(shutil.which("bwrap")) and any(
+            (r := _calis(x, *GIRIS[x], env=agy_kafes.ortam(dict(os.environ), ssh=s))) and r.returncode == 0 for s in (False, True))
     r = _calis(x, *GIRIS[x])
     return bool(r and r.returncode == 0 and (x != "opencode" or "opencode" in r.stdout.lower()))
 

@@ -855,11 +855,14 @@ def _cli_once(cfg: Config, cli: str, model: str, prompt: str) -> str:
     cmd = _cli_command(cli, prompt, model, cfg.ozet_yolu) if cfg.ozet_yolu else _cli_command(cli, prompt, model)
     env = _cli_env()
     if cli == "agy":
-        env = agy_kafes.ortam(env)
         try:
-            cmd = agy_kafes.sar(cmd, _cli_cwd(), yaz=False, path=env.get("PATH"))
+            kafes = agy_kafes.Kafes(_cli_cwd(), yaz=False, path=env.get("PATH"))
         except agy_kafes.KafesHatasi as e:
             raise LLMUnavailable(str(e)) from None
+        env = agy_kafes.girisli_ortam(kafes, cmd[0], env)
+        if env is None:
+            raise LLMUnavailable(agy_kafes.GIRIS_YOK)
+        cmd = kafes.argv(cmd)
     if cfg._budget is not None:
         cfg._budget.consume()
     sinyal = _YANIT_SINYALI.get(cli)

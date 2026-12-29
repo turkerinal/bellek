@@ -628,7 +628,7 @@ class Agy(DevirCase):
         self.assertEqual(self.calls(), [], "giriş yokken agy işi başlatıldı")
 
     def test_giris_olculemezse_is_engellenmez(self):
-        with self._giris("anahtarlik"), mock.patch.object(devir._proc, "agy_girisli", return_value=None):
+        with self._giris("anahtarlik"), mock.patch.object(devir.agy_kafes.subprocess, "run", side_effect=OSError):
             self.assertTrue(devir.run("agy", "x", cwd=self.root).ok)
 
     def test_denied_and_error_reported(self):

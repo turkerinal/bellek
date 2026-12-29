@@ -2001,5 +2001,7 @@ programlarını bağlar; Git ayarı, kancalar, kasanın motoru salt okunur; `--n
 başlamaz. Kasada `oku` kipinde de kasa yazılabilir bağlanır (kancalar kayıt tutar); yazmayı agy'nin `plan` kipi keser.
 - Giriş: oturum veri yolu bağlanmaz (`systemd-run --user` ile dışarı çıkılırdı); adresi ulaşılamaz verilince agy kendi giriş dosyasına düşüyor.
 - **Reddedilen:** agy ret kuralları (proje de ev dizininin içinde), ayrı sistem kullanıcısı (yeni giriş ve izin ister).
-- **Kalan:** ağ açık; agy girişi ve eski konuşmaları içeriden görünür.
+- İş bitince `Kafes.bitir` yeni ajan ayarını `.agy-karantina` ekiyle kenara alır, yeni Git deposunun ayarını beyaz listeyle yeniden yazar:
+  olmayan dosya önceden bağlanamaz. Projesiz `tam` iş bütün projeleri değil tek yeni klasörü alır.
+- **Kalan:** ağ açık; agy girişi ve eski konuşmaları içeriden görünür; bellek iş ortasında öldürülürse ayıklama yapılmaz.
 - `bellek/agy_kafes.py` telegram-yonlendirici'de de aynen durur; biri değişince öteki de değişir.

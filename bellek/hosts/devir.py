@@ -25,6 +25,7 @@ Bu modül YAPMAZ: kendisi model çağırmaz (CLI'ler çağırır), kullanıcı i
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import json
 import os
@@ -624,6 +625,11 @@ def _calistir(to: str, task: str, *, cwd: Path, model: str | None, mode: str, re
     if on_sid is None and to == "claude" and not resume and not fresh:
         import uuid
         on_sid = str(uuid.uuid4())
+    if ek_dizin and to == "agy":
+        # Ek klasör bütün projeleri kapsar; yalıtılmış agy onların ayarını yazabilir olmasın: yalnız yeni bir alt klasör açılır.
+        yeni = str(Path(ek_dizin) / time.strftime("agy-%Y%m%d-%H%M%S"))
+        os.makedirs(yeni, exist_ok=True)
+        task, ek_dizin = task.replace(ek_dizin, yeni), yeni
     cmd = command(to, prompt if prompt else framed(task, source, to, mode), model=model, mode=mode, resume=resume,
                   timeout=timeout, efor=efor, session_id=on_sid, ek_dizin=ek_dizin)
     env = child_env(source, to, mode)
@@ -631,14 +637,14 @@ def _calistir(to: str, task: str, *, cwd: Path, model: str | None, mode: str, re
         env["BELLEK_SKIP"] = "1"
     t0 = time.monotonic()
     if to == "agy":
-        env = agy_kafes.ortam(env)
         try:
-            cmd, giris = (agy_kafes.sar(c, cwd, yaz=mode != "oku", ek_yaz=[ek_dizin] if ek_dizin else (), path=env.get("PATH"))
-                          for c in (cmd, [cmd[0], "login", "--status"]))
+            kafes = agy_kafes.Kafes(cwd, yaz=mode != "oku", ek_yaz=[ek_dizin] if ek_dizin else (), path=env.get("PATH"))
         except agy_kafes.KafesHatasi as e:
             raise DevirError(str(e)) from None
-        if _proc.agy_girisli(env, giris) is False:
-            # Başsız agy giriş yokken tarayıcıdan giriş için 60 sn bekleyip düşer; ölçülemeyen durum (None) işi engellemez.
+        env = agy_kafes.girisli_ortam(kafes, cmd[0], env)
+        cmd = kafes.argv(cmd)
+        if env is None:
+            # Başsız agy giriş yokken tarayıcıdan giriş için 60 sn bekleyip düşer.
             return Sonuc(to, source, False, agy_kafes.GIRIS_YOK, resume, 1, time.monotonic() - t0, {"mode": mode})
     try:
         # agy kendi --print-timeout'unda durup oturum kimliğini döndürsün diye süreç sınırı biraz geniş.
@@ -660,8 +666,10 @@ def _calistir(to: str, task: str, *, cwd: Path, model: str | None, mode: str, re
                      "yönergeyi oturuma kaydetmemiş olabilir.", sid, 124, time.monotonic() - t0,
                      {"mode": mode, "zaman_asimi": timeout})
     finally:
-        if to == "agy":
-            agy_kafes.temizle(cwd)
+        notlar = kafes.bitir() if to == "agy" else []
+        if ek_dizin and to == "agy":
+            with contextlib.suppress(OSError):
+                os.rmdir(ek_dizin)  # boş kaldıysa
     text, sid, extra = _parse_aracsiz(to, p.stdout) if mode == "aracsiz" else parse(to, p.stdout)
     if mode != "aracsiz" and prompt is None:
         metin, sorular = soru.ayikla(text)
@@ -713,6 +721,8 @@ def _calistir(to: str, task: str, *, cwd: Path, model: str | None, mode: str, re
         text = "agy reddedilen eylemde durdu: " + json.dumps(extra["denied_actions"], ensure_ascii=False)[:1500]
     if not text:
         text = (p.stderr or "").strip()[-2000:] or f"{to} çıktı üretmedi (çıkış {p.returncode})"
+    if notlar:
+        text += "\n\n" + "\n".join(notlar)
     return Sonuc(to, source, ok, text, sid, p.returncode, time.monotonic() - t0, extra)
 
 

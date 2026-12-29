@@ -9,7 +9,8 @@ from pathlib import Path
 from unittest import mock
 
 from bellek import cihaz, cihazkur, doctor, kutu, yetenek
-from bellek.hosts import devir
+
+from .helpers import sahte_bwrap
 
 
 @unittest.skipIf(os.name == "nt", "uydu Linux'tur")
@@ -30,8 +31,11 @@ class AgyOturumu(unittest.TestCase):
             p.write_text('#!/bin/sh\n[ -z "$SSH_TTY" ] && [ "$DBUS_SESSION_BUS_ADDRESS" = "unix:path=/nonexistent" ]\n',
                          encoding="utf-8", newline="\n")
             p.chmod(0o755)
-            with mock.patch.dict(os.environ, {"PATH": f"{self.ev}:{os.environ['PATH']}"}):
+            sahte_bwrap(self.ev)
+            with mock.patch.dict(os.environ, {"PATH": f"{self.ev}:/usr/bin:/bin"}):
                 self.assertTrue(yetenek._girisli("agy"))
+            with mock.patch.object(yetenek.shutil, "which", lambda x, **k: None if x == "bwrap" else str(p)):
+                self.assertFalse(yetenek._girisli("agy"))
 
 
 @unittest.skipIf(os.name == "nt", "uydu Linux'tur")

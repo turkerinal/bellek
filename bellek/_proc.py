@@ -27,22 +27,6 @@ _SAFE_TOKEN = re.compile(r"^[A-Za-z0-9_.:/\\=@+,-]*\Z")
 _TARGET = re.compile(r'"%~?dp0%?\\?([^"%]+?\.(?:js|mjs|cjs|exe))"(?=[^\r\n]*%\*)', re.I)
 
 
-def agy_girisli(env: dict, argv: list[str] | None = None) -> bool | None:
-    """`agy login --status` bu ortamda ne diyor? Kota harcamaz, tarayıcı açmaz (~0,3 sn). None: ölçülemedi.
-    `argv`: hazır komut (yalıtılmış agy için)."""
-    exe = shutil.which("agy", path=env.get("PATH"))
-    if not exe and not argv:
-        return None
-    try:
-        p = subprocess.run(argv or safe_argv(exe, ["login", "--status"]), env=env, stdin=subprocess.DEVNULL, capture_output=True,
-                           text=True, encoding="utf-8", errors="replace", timeout=20)
-    except (OSError, UnsafeCmdArgs, subprocess.SubprocessError):
-        return None
-    if p.returncode == 0:
-        return True
-    return False if "not signed in" in (p.stdout + p.stderr).lower() else None
-
-
 def _shim_target(shim: str) -> list[str] | None:
     """npm cmd-shim'ini [node, betik] ya da [exe] olarak çözer; çözülemezse None."""
     try:
