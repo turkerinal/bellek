@@ -106,7 +106,7 @@ Delegate only on request. The other CLI shares the vault. Give it the task, path
     ./bellek devret --mode yaz --worktree --cwd <project> --to claude,agy --pay "claude=edit src/" --pay "agy=write tests/" "<shared task>"
     ./bellek devret --review --to claude -d <project> --spec <file> --test "<test command>"   # fresh-context code review
 
-Unless the user named a model, pass the difficulty: `./bellek devret --mode oku --kademe <level> "<task>"` picks CLI, model and effort from this device's table and skips full quotas (with `--to`: that CLI's model). `hafif`: summary, scan, listing · `orta`: code, bug fix, research; when unsure · `guclu`: architecture, stubborn bug, security. Weak result: retry one level up. Your own subagents follow the same table: `./bellek model` (change only when the user asks: `model sec <level> <model>`; undo: `model geri`).
+Unless the user named a model, pass the difficulty: `./bellek devret --mode oku --kademe <level> "<task>"` picks CLI, model and effort from this device's table, reads the quotas first and moves on by itself when one runs out (with `--to`: that CLI's model, no fallback). `hafif`: summary, scan, listing · `orta`: code, bug fix, research; when unsure · `guclu`: architecture, stubborn bug, security. Weak result: retry one level up. For your own subagents, `./bellek model coz <level>` shows what is usable now (change only when the user asks: `model sec <level> <model>`; undo: `model geri`).
 
 Read-only swarm: `--to claude,codex` or `--to hepsi` (installed peers except those with recent quota/login errors).
 `--tur 2` adds peer review (roughly twice the calls); `--hakem <cli>` merges answers. Models: `--model claude=haiku,codex=gpt-6.3-astra`.

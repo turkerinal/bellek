@@ -8,6 +8,8 @@
 - `bellek devret --kademe hafif|orta|guclu` picks CLI, model and effort, skipping full quotas; `--to` becomes optional with it. `bellek zamanla
   ekle … --kademe` and `bellek zamanla kademe NAME --kademe …` do the same for scheduled jobs. Nothing changes for jobs without a level;
   `bellek zamanla liste` now also shows each job's model.
+- When a quota runs out during the day, a level moves on by itself and comes back when the quota opens; the table does not change. The quota is
+  read before each job, a job that hits the limit continues on the next model, and a full level borrows the next higher one, never a weaker one.
 
 ## 0.143.1 — 2026-12-29
 

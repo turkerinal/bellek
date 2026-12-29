@@ -23,6 +23,7 @@ import subprocess
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 from .. import constants as C
 from . import model_tara
@@ -110,7 +111,12 @@ def _degistir(yeni: dict, neden: str, now: str) -> None:
 def envanter() -> dict:
     d = model_tara.oku("envanter")
     a = d.get("araclar")
-    return d if isinstance(a, dict) and all(isinstance(x, dict) for x in a.values()) else {}  # bozuksa yeniden taranır
+    if not isinstance(a, dict) or not all(isinstance(x, dict) for x in a.values()):
+        return {}  # bozuksa yeniden taranır
+    for cli, k in model_tara.kota_oku().items():  # son okunan kota (tarama ya da iş öncesi)
+        if cli in a:
+            a[cli].update({"bakis": k["bakis"], **({"kota": k["kota"], "kota_an": k["an"]} if "kota" in k else {})})
+    return d
 
 
 def _modeller(env: dict) -> list[dict]:
@@ -172,14 +178,19 @@ class Kota:
         for r in satirlar:
             if r.get("t") == "kota" and r["ts"] >= sinir:
                 self._ekle(r.get("p"), r.get("pen"), r.get("y"), r.get("s"), r["ts"])
+            elif r.get("t") == "red" and r["ts"] >= sinir and (s := model_tara._an(r.get("s"))):
+                self._ekle(r.get("p"), r.get("pen"), 1.0, s, r["ts"])  # sohbette yenen "sınıra ulaşıldı" reddi
         for a in (env.get("araclar") or {}).values():
-            for k in a.get("kota") or []:
-                self._ekle(k["havuz"], k["pencere"], k["kullanim"], k["sifirlanma"], str(env.get("zaman") or ""))
+            self.isle(a.get("kota") or [], _iso(a["kota_an"]) if a.get("kota_an") else str(env.get("zaman") or ""))
+
+    def isle(self, kotalar: list[dict], ts: str) -> None:
+        for k in kotalar:
+            self._ekle(k["havuz"], k["pencere"], k["kullanim"], k["sifirlanma"], ts)
 
     def _ekle(self, havuz, pen, y, s, ts: str) -> None:
         if not isinstance(y, (int, float)) or not isinstance(pen, str):
             return
-        k = (havuz, pen)
+        k, ts = (havuz, pen), min(ts, _iso(self.simdi))  # saat geri alındıysa ileri tarihli kayıt yeni okumayı örtmesin
         if k not in self._son or ts >= self._son[k][2]:
             self._son[k] = (y, s, ts)
         if y >= C.get("model_kota_basinc"):
@@ -192,14 +203,21 @@ class Kota:
             if k[0] == m["havuz"] and (not ozel or ozel in m["id"].lower()):
                 yield k
 
-    def doluluk(self, m: dict) -> float | None:
-        """Sıfırlanmamış pencerelerin en dolusu (0-1). Sıfırlanma anı bilinmiyorsa kayıt 5 saat geçerli sayılır."""
-        out = []
+    def _acik(self, m: dict):
+        """Sıfırlanmamış pencereler (doluluk, sıfırlanma). Sıfırlanma anı bilinmiyorsa kayıt 5 saat geçerli sayılır."""
         for k in self._ilgili(m):
             y, s, ts = self._son.get(k, (None, None, ""))
             if y is not None and (s > self.simdi if isinstance(s, (int, float)) else ts >= _iso(self.simdi - 5 * 3600)):
-                out.append(y)
-        return max(out, default=None)
+                yield y, s
+
+    def doluluk(self, m: dict) -> float | None:
+        """Açık pencerelerin en dolusu (0-1)."""
+        return max((y for y, _ in self._acik(m)), default=None)
+
+    def acilis(self, m: dict) -> float | None:
+        """Dolu pencerelerin hepsinin sıfırlandığı an; biri bile bilinmiyorsa None."""
+        s = [s for y, s in self._acik(m) if y >= C.get("model_kota_dolu")]
+        return max(s) if s and None not in s else None
 
     def dolu(self, m: dict) -> bool:
         return (self.doluluk(m) or 0) >= C.get("model_kota_dolu")
@@ -471,54 +489,134 @@ def geri(now: str) -> str:
 # ---------------------------------------------------------------- çözüm (iş anında)
 
 
-def durum_bak(ref: str, env: dict, kota: Kota, engeller: dict) -> tuple[str, str]:
+def _veri(root: Path | None, now: str) -> SimpleNamespace:
+    from . import devir_is
+    env, simdi, satirlar = envanter(), _epoch(now), _satirlar(root)
+    return SimpleNamespace(root=root, now=now, simdi=simdi, a=ayar(), env=env, satirlar=satirlar, kota=Kota(env, satirlar, simdi),
+                           kullanilan=_kullanilan(satirlar, simdi), engeller=devir_is.engeller())
+
+
+def _arac(v: SimpleNamespace, cli: str) -> dict:
+    return (v.env.get("araclar") or {}).get(cli) or {}
+
+
+def _taze_sn() -> int:
+    return C.get("model_kota_taze_dk") * 60
+
+
+def _taze(v: SimpleNamespace, an) -> bool:
+    return 0 <= v.simdi - (an or 0) < _taze_sn()
+
+
+def _kota_tazele(v: SimpleNamespace, cliler: list[str]) -> None:
+    """Bu araçların kotasını, son bakış eskidiyse aracın kendisinden okur. Günlük taramayı beklemeden değişen kotayı görür."""
+    from .. import istatistik
+    if os.environ.get(TARA_ENV, "").strip() == "0":
+        return
+    cliler = [c for c in dict.fromkeys(cliler) if (a := _arac(v, c)).get("durum") == HAZIR and shutil.which(c)
+              and not _taze(v, a.get("bakis")) and not (c == "opencode" and str(a.get("surum")).startswith("1."))]
+    if not cliler:
+        return
+    for cli, kotalar in model_tara.kota_bak(cliler, int(v.simdi)).items():
+        a = _arac(v, cli)
+        a["bakis"] = int(v.simdi)
+        if kotalar:
+            a.update(kota=kotalar, kota_an=int(v.simdi))
+            v.kota.isle(kotalar, v.now)
+        for k in kotalar if v.root and not istatistik.kapali() else []:
+            if k["kullanim"] >= C.get("model_kota_basinc"):  # günlüğe yalnız "sık doluyor" ölçüsünü ilgilendiren okuma
+                istatistik.kota_yaz(v.root, v.now, cli, k["havuz"], k["pencere"], k["kullanim"], k["sifirlanma"])
+
+
+HEPSI_DOLU = "bütün kotalar dolu"
+
+
+def _saat(epoch: float) -> str:
+    return f"{datetime.fromtimestamp(epoch).astimezone():%d.%m %H:%M}"
+
+
+def durum_bak(ref: str, v: SimpleNamespace) -> tuple[str, str]:
     """Bir halkanın şu anki durumu: (hazir | yok | giris | kota | engel | bilinmiyor, not)."""
+    from . import devir_is
     cli, model, _ = ref_coz(ref)
     if not shutil.which(cli):
         return "yok", f"{cli} kurulu değil"
-    m, arac = _bul(env, cli, model), (env.get("araclar") or {}).get(cli) or {}
-    if cli in engeller:
-        tur = engeller[cli].get("engel")
-        return ("giris", f"{cli} girişi düşmüş") if tur == "giris" else ("engel", f"{cli} son işte kotaya takıldı")
+    m, arac, engel = _bul(v.env, cli, model), _arac(v, cli), v.engeller.get(cli)
+    if engel and engel.get("engel") == "giris":
+        return "giris", f"{cli} girişi düşmüş"
     if arac.get("durum") == GIRIS:
         return "giris", f"{cli} girişi yok"
-    if m and kota.dolu(m):
-        return "kota", f"{m['havuz']} kotası %{100 * (kota.doluluk(m) or 0):.0f} dolu"
+    if m and v.kota.dolu(m):
+        acilis = v.kota.acilis(m)
+        return "kota", f"{m['havuz']} kotası %{100 * (v.kota.doluluk(m) or 0):.0f} dolu" + (f", açılış {_saat(acilis)}" if acilis else "")
+    if engel:
+        takilan = next((x for x in _modeller(v.env) if x["cli"] == cli and engel.get("model") in (x["model"], x["id"])), None)
+        # Takılmadan sonra okunan kota boşsa pencere açılmıştır; aynı aracın başka havuzu da engelli sayılmaz.
+        acildi = (arac.get("kota_an") or 0) >= (devir_is._ts(engel.get("bitis")) or v.simdi) + _taze_sn()
+        if not acildi and not (m and takilan and takilan["havuz"] != m["havuz"]):
+            return "engel", f"{cli} son işte kotaya takıldı"
     if arac.get("durum") == HAZIR and not m:
         return "yok", f"{model} artık {cli} listesinde yok"
     return ("hazir", "") if m else ("bilinmiyor", "henüz taranmadı")
 
 
-def coz(kademe: str, root: Path | None, now: str, *, haric: str | None = None, araclar=None) -> tuple[list[dict], list[str]]:
+def coz(kademe: str, root: Path | None, now: str, *, haric: str | None = None, araclar=None,
+        denenen=()) -> tuple[list[dict], list[str]]:
     """Kademenin şu an kullanılabilir modelleri, sırayla: ([{ref, cli, model, efor, ad}], atlananların notu).
 
-    `haric`: çağıran CLI (kendine devir yok). `araclar`: yalnız bu CLI'ler. Bütün modeller kota ya da giriş yüzünden
-    atlanırsa kota kaydı bayat olabilir diye kotalılar yine denenir; kurulu olmayan hiç denenmez."""
-    from . import devir_is
+    `haric`: çağıran CLI (kendine devir yok). `araclar`: yalnız bu CLI'ler. `denenen`: bu işte kotaya ya da girişe takılmış
+    (cli, model) çiftleri; dolu sayılır, yinelenmez. Kota iş başlamadan okunur; dolu model yalnız o
+    an atlanır, tablo değişmez, kota açılınca sıra kendiliğinden eski hâline döner. Kademenin bütün kotaları doluysa bir
+    üst kademe geçici olarak kullanılır; alt kademeye hiç düşülmez (iş sessizce zayıf modele kalmasın). Hiçbirinde yer
+    yoksa liste boştur ve son not `HEPSI_DOLU` ile başlar (ilk açılış saatiyle)."""
     if kademe not in KADEMELER:
         raise SecimHatasi(f"kademe: {', '.join(KADEMELER)}")
-    env, simdi, satirlar = envanter(), _epoch(now), _satirlar(root)
-    kota = Kota(env, satirlar, simdi)
-    engeller = devir_is.engeller()
-    hazir, kotali, notlar = [], [], []
-    a = ayar()
-    zincir = a["kademeler"].get(kademe) or []
-    if not zincir and env.get("araclar"):  # henüz seçilmedi: kademe yine çalışır, hiçbir şey kaydedilmez
-        zincir = _ilk_zincir(kademe, env, kota, _kullanilan(satirlar, simdi), simdi, a)
-        notlar += ["model tablosu onaylanmadı, önerilen sıra kullanılıyor (`bellek model`)"] if zincir else []
-    for ref in zincir:
-        cli, model, efor = ref_coz(ref)
-        if cli == haric or (araclar and cli not in araclar):
-            continue
-        d, ne = durum_bak(ref, env, kota, engeller)
-        halka = {"ref": ref, "cli": cli, "model": model, "efor": efor, "ad": (_bul(env, cli, model) or {}).get("ad") or model}
-        if d in ("hazir", "bilinmiyor"):
-            hazir.append(halka)
-            continue
-        notlar.append(f"{halka['ad']} atlandı: {ne}")
-        if d in ("kota", "engel"):
-            kotali.append(halka)
-    return hazir or kotali, notlar
+    return _coz(kademe, _veri(root, now), haric, araclar, True, denenen)
+
+
+def _coz(kademe: str, v: SimpleNamespace, haric=None, araclar=None, tazele=False, denenen=()) -> tuple[list[dict], list[str]]:
+    notlar, belirsiz, acilis = [], [], []
+    sira = list(KADEMELER)
+    for k in sira[sira.index(kademe):]:
+        hazir, dolu = [], False
+        zincir = v.a["kademeler"].get(k) or []
+        if not zincir and v.env.get("araclar"):  # henüz seçilmedi: kademe yine çalışır, hiçbir şey kaydedilmez
+            zincir = _ilk_zincir(k, v.env, v.kota, v.kullanilan, v.simdi, v.a)
+            if zincir and k == kademe:
+                notlar.append("model tablosu onaylanmadı, önerilen sıra kullanılıyor (`bellek model`)")
+        for ref in zincir:
+            cli, model, efor = ref_coz(ref)
+            if cli == haric or (araclar and cli not in araclar):
+                continue
+            if (cli, model) in denenen:
+                dolu = True
+                continue
+            m = _bul(v.env, cli, model)
+            if tazele and not hazir and m and (cli != "opencode" or m["havuz"] == "opencode-go"):
+                _kota_tazele(v, [cli])  # yalnız sıradakine bakılır: ilk uygun modelden sonrası beklenmez
+            d, ne = durum_bak(ref, v)
+            halka = {"ref": ref, "cli": cli, "model": model, "efor": efor, "ad": m["ad"] if m else model}
+            if d in ("hazir", "bilinmiyor"):
+                hazir.append(halka)
+                continue
+            notlar.append(f"{halka['ad']} atlandı: {ne}")
+            if d in ("kota", "engel"):
+                dolu = True
+                an = v.kota.acilis(m) if d == "kota" else None
+                if an and _taze(v, _arac(v, cli).get("kota_an")):
+                    acilis.append((an, halka["ad"]))
+                else:
+                    belirsiz.append(halka)  # bilgi eski ya da eksik: başka yol kalmazsa yine denenir
+        if hazir:
+            if k != kademe:
+                notlar.append(f"{KADEMELER[kademe][0]} kademesinin kotaları dolu, geçici olarak {KADEMELER[k][0].lower()} kademe kullanılıyor")
+            return hazir, notlar
+        if k == kademe and not dolu:
+            break  # neden kota değil (kurulu değil, giriş yok): üst kademeye geçmek çözüm sayılmaz
+    if acilis and not belirsiz:
+        an, ad = min(acilis)
+        notlar.append(f"{HEPSI_DOLU}; ilk açılacak {ad}, {_saat(an)}")
+    return belirsiz, notlar
 
 
 def cli_icin(kademe: str, cli: str, root: Path | None, now: str) -> tuple[str | None, str | None]:
@@ -529,14 +627,13 @@ def cli_icin(kademe: str, cli: str, root: Path | None, now: str) -> tuple[str | 
         c, model, efor = ref_coz(ref)
         if c == cli:
             return model, efor
-    env, simdi = envanter(), _epoch(now)
-    if not env.get("araclar"):
+    v = _veri(root, now)
+    if not v.env.get("araclar"):
         return None, None
-    satirlar = _satirlar(root)
-    veri = Kota(env, satirlar, simdi), _kullanilan(satirlar, simdi), simdi
-    if not a["kademeler"].get(kademe) and not _ilk_zincir(kademe, env, *veri, a):
+    veri = v.kota, v.kullanilan, v.simdi
+    if not a["kademeler"].get(kademe) and not _ilk_zincir(kademe, v.env, *veri, a):
         return None, None
-    m = next((m for m in adaylar(env, kademe, *veri) if m["cli"] == cli), None)
+    m = next((m for m in adaylar(v.env, kademe, *veri) if m["cli"] == cli), None)
     return ref_coz(_ref(m, KADEMELER[kademe][2]))[1:] if m else (None, None)
 
 
@@ -627,19 +724,19 @@ def _sohbet_notu(satirlar: list[dict], env: dict, kota: Kota, simdi: float) -> s
 
 def durum(root: Path | None, now: str) -> dict:
     """`bellek model` ve Telegram için tek görünüm."""
-    from . import devir_is
-    a, env, simdi, satirlar = ayar(), envanter(), _epoch(now), _satirlar(root)
-    kota = Kota(env, satirlar, simdi)
-    engeller = devir_is.engeller()
+    v = _veri(root, now)
+    _kota_tazele(v, list(v.env.get("araclar") or {}))
+    a, env, simdi, satirlar, kota = v.a, v.env, v.simdi, v.satirlar, v.kota
     kademeler = []
     for ad, (baslik, ne, _) in KADEMELER.items():
         zincir = []
         for ref in a["kademeler"].get(ad) or []:
             cli, model, efor = ref_coz(ref)
-            d, not_ = durum_bak(ref, env, kota, engeller)
+            d, not_ = durum_bak(ref, v)
             zincir.append({"ref": ref, "cli": cli, "model": model, "efor": efor, "durum": d, "not": not_,
                            "ad": (_bul(env, cli, model) or {}).get("ad") or model})
-        kademeler.append({"ad": ad, "baslik": baslik, "aciklama": ne, "zincir": zincir})
+        kademeler.append({"ad": ad, "baslik": baslik, "aciklama": ne, "zincir": zincir,
+                          "simdi": next(iter(_coz(ad, v)[0]), None)})  # kota yüzünden geçici olarak başka model olabilir
     araclar = [{"ad": c, "durum": x.get("durum"), "surum": x.get("surum"), "model_sayisi": len(x.get("modeller") or []),
                 "kota": x.get("kota") or [], **({"hata": x["hata"]} if x.get("hata") else {})}
                for c, x in (env.get("araclar") or {}).items()]

@@ -2022,6 +2022,10 @@ Linux'ta çalışır ve hesap oturumlarına dokunur.
   `zamanla --kademe` modeli iş anında çözer: çağıran, kotası dolu ve girişi düşmüş araç atlanır. Tablo yalnız kullanıcı onaylayınca ya da seçince
   değişir, her değişiklik `geri` ile alınır. PIN istemez: en kötü sonuç başka bir modeldir. Onaylı zamanlanmış iş onay anındaki araçların
   dışına çıkmaz; yoksa tabloyu değiştiren ajan işi daha geniş izinli araca taşıyabilirdi.
+- Gün içi kota (kullanıcının isteği): model ve abonelik günde bir taranır, kota ise iş başlamadan (son bakış 10 dakikadan eskiyse) aracın kendisinden
+  okunur. Dolu model yalnız o an atlanır; onay istemez, çünkü tablo değişmez ve kota açılınca sıra döner. Çalışırken takılan `yaz` devri kalan
+  yerden sürdürülür (yeni modele önce var olan değişikliğe bakması söylenir); başında kimse olmayan zamanlanmış `yaz` işinde eski kural durur: başlamış iş
+  devredilmez. Kademe dolunca yalnız üst kademeye çıkılır; alta düşmek kaliteyi sessizce düşürürdü.
 - Döküm (`model_tara`) günde bir, ayrık süreçte, araçların kendi komutlarından alınır; model çağrılmaz, belirteç okunmaz. Cihazda kalır, kasaya
   girmez (cihazların araçları farklıdır). Kademe sınırı liste fiyatıdır; kota ağırlığı araçlarca açıklanmadığı için eldeki en yakın ölçü odur.
 - Var olan tabloya en az dokunuşla öneri çıkar (yeni sürüm, kalkan model, sık dolan kota, eksik yedek); "daha iyi" bir model var diye

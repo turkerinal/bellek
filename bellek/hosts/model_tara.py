@@ -31,6 +31,7 @@ CLILER = ("claude", "codex", "opencode", "agy")
 EFORLAR = ("low", "medium", "high", "xhigh", "max")
 HAZIR, GIRIS, HATA, YOK = "hazir", "giris", "hata", "yok"
 URETICILER = ("anthropic", "openai", "google")  # fiyatı kimlikten bulunan genel katalog
+KOTA_SURE = 20  # sn: iş başlamadan önceki anlık kota okuması
 OC_BEKLE = (0, 3, 6, 10)  # sn: OpenCode 2 servisi yeni açıldıysa katalog önce boş gelir (ölçüm: yaklaşık 6 sn)
 _SURUM_RE = re.compile(r"\d+\.\d+[\w.-]*")
 _AGY_EFOR_RE = re.compile(r"-(low|medium|high|xhigh|max)$")
@@ -124,9 +125,9 @@ def _konus(cli: str, args: list[str], istekler: list[dict], kimlikler: set, sure
     except OSError:
         pass  # süreç hemen kapandıysa aşağıda boş yanıt olarak görünür
     okuyan.join(sure)
-    try:  # girdi kapanınca kendisi çıkar ve oturum dosyasını siler; öldürülürse geride bırakır (canlı, Claude Code 2.1.358)
+    try:  # Claude Code girdi kapanınca çıkıp oturum dosyasını siler, öldürülürse geride bırakır (canlı, 2.1.358)
         p.stdin.close()
-        p.wait(timeout=5)
+        p.wait(timeout=5 if cli == "claude" else 0.5)
     except (OSError, subprocess.TimeoutExpired):
         pass
     _proc.kill_tree(p)
@@ -292,28 +293,36 @@ def claude_kotasi(r: dict) -> list[tuple]:
     return out
 
 
-def _claude(liste: dict) -> dict:
+def _claude_sor(kimlikler: set, sure: float) -> dict:
     istek = [{"type": "control_request", "request_id": k, "request": {"subtype": s}}
              for k, s in (("m", "initialize"), ("k", "get_usage"))]
     ortak = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
              "--no-session-persistence"]
-    r: dict = {}
     for ek in (["--safe-mode"], []):  # eski sürüm `--safe-mode` tanımaz; kancalar ortamdan da kapalıdır
-        r = _konus("claude", ortak + ek, istek, {"m", "k"}, 40)
-        if "m" in r:
-            break
-    ac = (r.get("m", {}).get("response") or {}).get("response") or {}
+        r = _konus("claude", ortak + ek, istek, kimlikler, sure)
+        if r:
+            return {k: (v.get("response") or {}).get("response") or {} for k, v in r.items()}
+    return {}
+
+
+def _claude_kota(r: dict | None = None) -> list[tuple]:
+    r = _claude_sor({"k"}, KOTA_SURE) if r is None else r
+    return [("claude", *k) for k in claude_kotasi(r.get("k") or {})]
+
+
+def _claude(liste: dict) -> dict:
+    r = _claude_sor({"m", "k"}, 40)
+    ac = r.get("m") or {}
     modeller = claude_modelleri(ac, liste)
     if not modeller:
         raise TaramaHatasi("model listesi alınamadı")
-    kota = _kota(lambda: claude_kotasi((r.get("k", {}).get("response") or {}).get("response") or {}))
     g = _calistir("claude", ["auth", "status"], 20)
     try:
         girisli = json.loads(g.stdout).get("loggedIn") is not False
     except (ValueError, AttributeError):
         girisli = True  # eski sürümde komut yok: bilinmeyen giriş engel sayılmaz
     return {"durum": HAZIR if girisli else GIRIS, "surum": ac.get("claude_code_version"), "modeller": modeller,
-            "kota": [("claude", *k) for k in kota]}
+            "kota": _kota(lambda: _claude_kota(r))}
 
 
 # ---------------------------------------------------------------- Codex
@@ -338,14 +347,21 @@ def codex_kotasi(sonuc: dict) -> list[tuple]:
     return out
 
 
+_CODEX_ISTEK = [{"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "bellek", "title": "bellek",
+                                                                            "version": "1"}}},
+                {"method": "initialized"},
+                {"id": 4, "method": "account/rateLimits/read"},
+                {"id": 2, "method": "model/list", "params": {"limit": 100}},
+                {"id": 3, "method": "account/read", "params": {}}]
+
+
+def _codex_kota(r: dict | None = None) -> list[tuple]:
+    r = _konus("codex", ["app-server"], _CODEX_ISTEK[:3], {4}, KOTA_SURE) if r is None else r
+    return [("openai", *k) for k in codex_kotasi((r.get(4) or {}).get("result") or {})]
+
+
 def _codex(liste: dict) -> dict:
-    istek = [{"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "bellek", "title": "bellek",
-                                                                      "version": "1"}}},
-             {"method": "initialized"},
-             {"id": 2, "method": "model/list", "params": {"limit": 100}},
-             {"id": 3, "method": "account/read", "params": {}},
-             {"id": 4, "method": "account/rateLimits/read"}]
-    r = _konus("codex", ["app-server"], istek, {1, 2, 3, 4}, 40)
+    r = _konus("codex", ["app-server"], _CODEX_ISTEK, {1, 2, 3, 4}, 40)
     modeller = codex_modelleri(((r.get(2) or {}).get("result") or {}).get("data") or [], liste)
     if not modeller:
         raise TaramaHatasi("model listesi alınamadı")
@@ -353,7 +369,7 @@ def _codex(liste: dict) -> dict:
     girisli = not (isinstance(hesap, dict) and hesap.get("account") is None and hesap.get("requiresOpenaiAuth", True))
     surum = _SURUM_RE.search(str(((r.get(1) or {}).get("result") or {}).get("userAgent") or ""))
     return {"durum": HAZIR if girisli else GIRIS, "surum": surum.group() if surum else None, "modeller": modeller,
-            "kota": [("openai", *k) for k in _kota(lambda: codex_kotasi((r.get(4) or {}).get("result") or {}))]}
+            "kota": _kota(lambda: _codex_kota(r))}
 
 
 # ---------------------------------------------------------------- agy
@@ -391,6 +407,10 @@ def agy_kotasi(metin: str) -> list[tuple]:
     return out
 
 
+def _agy_kota(sure: float = KOTA_SURE) -> list[tuple]:
+    return agy_kotasi(_calistir("agy", ["--sandbox", "-p", "/usage"], sure).stdout)
+
+
 def _agy(liste: dict) -> dict:
     env = _ortam("agy")
     if _proc.agy_girisli(env) is False:
@@ -400,7 +420,7 @@ def _agy(liste: dict) -> dict:
         raise TaramaHatasi("model listesi alınamadı")
     v = _SURUM_RE.search(_calistir("agy", ["--version"], 20).stdout or "")
     return {"durum": HAZIR, "surum": v.group() if v else None, "modeller": modeller,
-            "kota": _kota(lambda: agy_kotasi(_calistir("agy", ["--sandbox", "-p", "/usage"], 60).stdout))}
+            "kota": _kota(lambda: _agy_kota(60))}
 
 
 # ---------------------------------------------------------------- OpenCode
@@ -462,13 +482,19 @@ def opencode_kotasi(veri: dict) -> list[tuple]:
     return out
 
 
+def _opencode_kota() -> list[tuple]:
+    """Deneysel uç (yalnız 2.x): yoksa kota istatistikten bilinir."""
+    y = _calistir("opencode", ["api", "GET", "/api/experimental/usage/limits"], KOTA_SURE, _servis_ortami()).stdout
+    return [("opencode-go", *k) for k in opencode_kotasi(json.loads(y))]
+
+
 def _opencode(liste: dict, havuz=None) -> dict:
     v = _SURUM_RE.search(_calistir("opencode", ["--version"], 30).stdout or "")
     surum = v.group() if v else ""
     if surum.startswith("1."):
         satirlar, kota = _oc_v1_satirlari("\n" + _calistir("opencode", ["models", "--verbose"], 60).stdout), []
     else:
-        satirlar, kota, env = [], [], _servis_ortami()
+        satirlar, env = [], _servis_ortami()
         # `--standalone` hep boş döndüğünden OpenCode'un kendi arka plan servisi kullanılır.
         for bekle in OC_BEKLE:
             time.sleep(bekle)
@@ -479,19 +505,52 @@ def _opencode(liste: dict, havuz=None) -> dict:
             satirlar = (d.get("data") if isinstance(d, dict) else d) or []
             if satirlar:
                 break
-        if satirlar:  # deneysel uç: yoksa kota istatistikten bilinir
-            kota = _kota(lambda: opencode_kotasi(json.loads(
-                _calistir("opencode", ["api", "GET", "/api/experimental/usage/limits"], 30, env).stdout)))
+        kota = _kota(_opencode_kota) if satirlar else []
     modeller = opencode_modelleri(satirlar, liste, havuz)
     if not modeller:
         raise TaramaHatasi("model listesi boş (giriş yapılmış sağlayıcı yok ya da servis yanıt vermedi)")
-    return {"durum": HAZIR, "surum": surum or None, "modeller": modeller, "kota": [("opencode-go", *k) for k in kota]}
+    return {"durum": HAZIR, "surum": surum or None, "modeller": modeller, "kota": kota}
 
 
 # ---------------------------------------------------------------- tarama
 
 
 _OKUYUCU = {"claude": _claude, "codex": _codex, "opencode": _opencode, "agy": _agy}
+_KOTA_OKUYUCU = {"claude": _claude_kota, "codex": _codex_kota, "opencode": _opencode_kota, "agy": _agy_kota}
+
+
+def _kota_satirlari(kotalar) -> list[dict]:
+    return [{"havuz": h, "pencere": p, "kullanim": round(max(0.0, y), 3), "sifirlanma": s} for h, p, y, s in kotalar]
+
+
+def kota_oku() -> dict[str, dict]:
+    """`kota.json`, araç başına {bakis, an, kota}; bozuk alan düşer (sonraki iş kotayı yeniden okur)."""
+    out = {}
+    for cli, k in oku("kota").items():
+        if cli in CLILER and isinstance(k, dict):
+            kota = k.get("kota") if isinstance(k.get("kota"), list) and _sayi(k.get("an")) is not None else []
+            kota = [x for x in kota if isinstance(x, dict) and isinstance(x.get("havuz"), str) and isinstance(x.get("pencere"), str)
+                    and _sayi(x.get("kullanim")) is not None and (x.get("sifirlanma") is None or _sayi(x["sifirlanma"]) is not None)]
+            kota = [{**x, "sifirlanma": x.get("sifirlanma")} for x in kota]
+            out[cli] = {"bakis": k["bakis"] if _sayi(k.get("bakis")) is not None else 0, **({"an": k["an"], "kota": kota} if kota else {})}
+    return out
+
+
+def _kota_sakla(okunan: dict[str, list[dict]], simdi: int) -> None:
+    """`kota.json`: araç → {bakis, an, kota}. `an` en son okunabilen kotanındır; okunamayan bakış eskisini silmez."""
+    d = kota_oku()
+    for cli, k in okunan.items():
+        d[cli] = {**d.get(cli, {}), "bakis": simdi, **({"an": simdi, "kota": k} if k else {})}
+    yaz("kota", d)
+
+
+def kota_bak(cliler: list[str], simdi: int) -> dict[str, list[dict]]:
+    """Araçların anlık kotası, aynı anda; model çağırmaz. Okunamayan araç boş listedir."""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=len(CLILER)) as ex:
+        okunan = dict(zip(cliler, ex.map(lambda c: _kota_satirlari(_kota(_KOTA_OKUYUCU[c])), cliler)))
+    _kota_sakla(okunan, simdi)
+    return okunan
 
 
 def tara(now: str, *, havuz=None, okuyucular: dict | None = None, indir=None) -> dict:
@@ -519,8 +578,8 @@ def tara(now: str, *, havuz=None, okuyucular: dict | None = None, indir=None) ->
             var = {m["model"] for m in a["modeller"]}
             a["modeller"] += [{**m, "kayip": True} for m in (onceki.get(cli) or {}).get("modeller") or []
                               if m["model"] not in var and not m.get("kayip")]
-        a["kota"] = [{"havuz": h, "pencere": p, "kullanim": round(max(0.0, y), 3), "sifirlanma": s}
-                     for h, p, y, s in a["kota"]]
+        a["kota"] = _kota_satirlari(a["kota"])
     d = {"surum": 1, "zaman": now, "araclar": araclar, "fiyat_hatasi": fiyat_hatasi}
     yaz("envanter", d)
+    _kota_sakla({c: a["kota"] for c, a in araclar.items() if a["durum"] == HAZIR}, _an(now) or int(time.time()))
     return d

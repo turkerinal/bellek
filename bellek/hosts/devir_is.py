@@ -292,6 +292,13 @@ def surdurme_istemi(rec: dict, yeni: str) -> str:
             f"Yeni yönerge:\n{yeni or 'Asıl göreve kaldığın yerden devam et.'}")
 
 
+def devralma_istemi(gorev: str, onceki: str) -> str:
+    """Kotası biten modelin yarım bıraktığı `yaz` işini başka model sürdürür (S-208): baştan yapması istenmez."""
+    return (f"{gorev}\n\nDevralma notu: bu işe {onceki} başladı, kotası ya da girişi bittiği için yarıda kaldı. Yaptığı değişiklikler bu "
+            "klasörde duruyor. Önce ne yapıldığına bak (git status, git diff, dosyalar), baştan yapma, kalan yerden sürdür. "
+            "Dışarıya etkisi olan adımı (push, yayın, ileti) yapılmadığını doğrulamadan yineleme.")
+
+
 def satir(rec: dict) -> str:
     gorev = " ".join((rec.get("gorev") or "").split())[:70]
     return (f"{rec['id']} · {rec.get('from')} → {rec.get('to')} · {rec.get('mode')} · {rec.get('durum')} · "

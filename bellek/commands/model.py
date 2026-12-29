@@ -94,6 +94,10 @@ def _metin(d: dict) -> str:
         y.append(f"{k['baslik']} ({k['aciklama']})")
         for i, h in enumerate(k["zincir"]):
             y.append(f"  {i + 1}. {h['ad']} · {h['ref']}" + (f" · {h['not']}" if h["not"] else ""))
+        if k["zincir"] and k["simdi"] is None:
+            y.append("  şu an kullanılabilir model yok")
+        elif k["zincir"] and k["simdi"]["ref"] != k["zincir"][0]["ref"]:
+            y.append(f"  şu an: {k['simdi']['ad']} ({k['simdi']['cli']}), geçici")
         if not k["zincir"]:
             y.append("  seçilmedi: " + ("onaylayana dek `--kademe` aşağıdaki öneriyi kullanır" if any(
                 o["kademe"] == k["ad"] for o in d["oneriler"]) else f"`bellek model sec {k['ad']} <model>` ile seçin"))

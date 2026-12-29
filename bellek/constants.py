@@ -295,6 +295,7 @@ CONSTANTS: dict[str, dict] = {
     "model_oneri_ara_saat": {"value": 72, "class": "VARSAYILAN", "ref": "test:test_model_secim.Bildirim"},
     # Kota: dolu havuzun modeli atlanır; son 14 günün en az üçünde %80'i aşan havuz "sık doluyor" sayılır.
     "model_kota_dolu": {"value": 0.95, "class": "VARSAYILAN", "ref": "test:test_model_secim.Cozum"},
+    "model_kota_taze_dk": {"value": 10, "class": "VARSAYILAN", "ref": "test:test_model_secim.AnlikKota"},
     "model_kota_basinc": {"value": 0.80, "class": "VARSAYILAN", "ref": "test:test_model_secim.Oneri"},
     "model_kota_gun": {"value": 14, "class": "VARSAYILAN", "ref": "test:test_model_secim.Oneri"},
     "model_kota_sik": {"value": 3, "class": "VARSAYILAN", "ref": "test:test_model_secim.Oneri"},

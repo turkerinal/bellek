@@ -34,8 +34,7 @@ only as a measure of weight; with a subscription it is not what you pay and not 
 ## Where the table is used
 
 - `bellek devret --kademe hafif "TASK"` picks the CLI, model and effort. The calling CLI is skipped, and so are models
-  whose quota is at 95% or more, or whose CLI is signed out. A read-only job that still hits a quota or login error moves
-  on to the next model; a job that may write is never repeated.
+  whose quota is at 95% or more, or whose CLI is signed out.
 - `bellek devret --to codex --kademe orta "TASK"` keeps your CLI and takes that level's model for it. `--model` and
   `--effort` always win.
 - `bellek zamanla ekle NAME … --kademe hafif` or, for an existing job, `bellek zamanla kademe NAME --kademe hafif`. The
@@ -45,6 +44,24 @@ only as a measure of weight; with a subscription it is not what you pay and not 
 
 It does not change the model of the chat you are in, the nightly review's own chain (`BELLEK_LLM_ZINCIR`) or one-off
 `bellek web` jobs.
+
+## When a quota runs out during the day
+
+This is automatic and needs no approval, because it is temporary: your table does not change.
+
+- **Before a job:** the quota of the next model in line is read from its own CLI if the last reading is older than 10
+  minutes (no model call). If it is full, the next model with free quota gets the job. When the quota opens again, the
+  original order is back.
+- **During a job:** if the model hits its limit, the job moves to the next one. A read-only job starts over. A
+  `--mode yaz` job is continued: the new model is told what happened and to check the existing changes first.
+- **Scheduled jobs** do the same, with one exception: a writing job that had already started is not handed over while
+  nobody is watching; you are notified instead.
+- **All models of a level are full:** the next higher level is used for that job. A job never drops to a weaker level by
+  itself. If the higher levels are full too, `devret` does not start and says which model opens first and when; a
+  scheduled job is retried up to 6 times, 30 minutes later at first, then at growing intervals.
+
+`bellek model` shows full models with their opening time and which model is in use right now. For CLIs that report no
+quota, a refusal closes the model for an hour. `bellek model tara` is not needed for any of this.
 
 ## How it learns your tools
 
@@ -81,7 +98,7 @@ for the same models.
 `bellek model` also shows a measurement from your own records: how many delegated jobs ran at which level in the last 30
 days, and roughly what the short ones would have cost on the light model.
 
-`BELLEK_MODEL_TARA=0` turns the daily scan off; `bellek model tara` still works by hand.
+`BELLEK_MODEL_TARA=0` turns off the daily scan and the quota reading before a job; `bellek model tara` still works by hand.
 
 ## Limits
 

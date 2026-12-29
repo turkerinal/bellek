@@ -313,12 +313,32 @@ class Cozum(Taban):
         sonra = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(RESET + 60))
         self.assertEqual(S.coz("hafif", self.root, sonra)[0][0]["cli"], "claude")
 
-    def test_hepsi_doluysa_yine_denenir_kurulu_olmayan_denenmez(self):
+    def test_hepsi_doluysa_ust_kademe_o_da_doluysa_yine_denenir(self):
         for h in ("claude", "openai", "opencode-go"):
             self.kota(h, 1.0, 0)
+        z, notlar = S.coz("hafif", self.root, NOW)
+        self.assertEqual([h["ref"] for h in z], ["agy:gemini-4-carbon-low"])
+        self.assertIn("geçici olarak güçlü kademe", notlar[-1])
+        self.kota("agy-gemini", 1.0, 0)  # eski kayıtlar: araçlar bugün okunamadı, bilgi kesin değil
         (self.bin / "codex").unlink(missing_ok=True)
         (self.bin / "codex.cmd").unlink(missing_ok=True)
-        self.assertEqual(self.refler(), ["claude", "opencode"])
+        self.assertEqual(self.refler()[:2], ["claude", "opencode"])
+
+    def test_guclu_is_alt_kademeye_dusmez(self):
+        self.tablo(guclu=["claude:opus#low"])
+        self.kota("claude", 1.0, 0)
+        self.assertEqual([h["ref"] for h in S.coz("guclu", self.root, NOW)[0]], ["claude:opus#low"])
+
+    def test_sohbetteki_ret_o_pencereyi_kapatir(self):
+        self.gunluk({"ts": gun(0), "t": "red", "h": "claude", "p": "claude", "pen": "7g-opus", "tip": "rate_limit", "s": RESET})
+        self.assertEqual(self.refler()[0], "claude")
+        self.assertNotIn("claude", [h["cli"] for h in S.coz("guclu", self.root, NOW)[0]])
+
+    def test_engel_yalniz_takilan_havuzu_baglar(self):
+        self.tablo(hafif=["opencode:opencode-go/deepseek-v4.1-flash", "opencode:openrouter/x-pro"])
+        r = devir_is.basla("opencode", "terminal", "oku", "x", model="opencode-go/deepseek-v4.1-flash")
+        devir_is.bitir(r["id"], devir.Sonuc("opencode", "terminal", False, "GoUsageLimitError", None, 1, 1.0, {}))
+        self.assertEqual([h["ref"] for h in S.coz("hafif", self.root, NOW)[0]], ["opencode:openrouter/x-pro"])
 
     def test_engelli_cli_atlanir(self):
         r = devir_is.basla("claude", "terminal", "oku", "x")
@@ -338,6 +358,113 @@ class Cozum(Taban):
         self.assertEqual(S.cli_icin("hafif", "codex", self.root, NOW), ("gpt-6-luna", "medium"))
         self.assertEqual(S.cli_icin("guclu", "agy", self.root, NOW), ("gemini-4-carbon-low", None))
         self.assertEqual(S.cli_icin("hafif", "agy", self.root, NOW), (None, None))
+
+
+class AnlikKota(Taban):
+    """Gün içinde biten kota, günlük taramayı beklemeden iş başlarken görülür; geçiş geçicidir."""
+
+    def setUp(self):
+        super().setUp()
+        self.tablo(hafif=["claude:haiku#medium", "codex:gpt-6-luna#medium"], orta=["claude:sonnet#medium"],
+                   guclu=["agy:gemini-4-carbon-low"])
+        self.dolu, self.okunan = {}, []
+        havuz = {"claude": "claude", "codex": "openai", "agy": "agy-gemini"}
+
+        def oku(cli):
+            self.okunan.append(cli)
+            return [(havuz[cli], "5s", *self.dolu[cli])] if cli in self.dolu else []
+        for hedef in (mock.patch.dict(os.environ, {"BELLEK_MODEL_TARA": ""}),
+                      mock.patch.dict(T._KOTA_OKUYUCU, {c: (lambda c=c: oku(c)) for c in havuz})):
+            hedef.start()
+            self.addCleanup(hedef.stop)
+
+    def an(self, dk):
+        return S._iso(S._epoch(NOW) + dk * 60)
+
+    def coz(self, dk=0):
+        z, notlar = S.coz("hafif", self.root, self.an(dk))
+        return [h["ref"].partition("#")[0] for h in z], notlar
+
+    def test_kota_biter_gecer_acilinca_doner(self):
+        self.dolu["claude"] = (0.4, None)
+        self.assertEqual(self.coz()[0][0], "claude:haiku")
+        self.assertEqual(self.okunan, ["claude"])  # ilk uygun modelden sonrası okunmaz
+        self.dolu["claude"] = (1.0, int(S._epoch(self.an(60))))
+        self.assertEqual(self.coz(5)[0][0], "claude:haiku")  # son bakış taze: yeniden okunmaz
+        self.assertEqual(self.okunan, ["claude"])
+        z, notlar = self.coz(12)
+        self.assertEqual(z, ["codex:gpt-6-luna"])
+        self.assertIn("claude kotası %100 dolu, açılış", notlar[0])
+        self.assertEqual(S.ayar()["kademeler"]["hafif"][0], "claude:haiku#medium")  # tablo değişmedi
+        self.dolu["claude"] = (0.0, None)
+        self.assertEqual(self.coz(61)[0][0], "claude:haiku")
+
+    def test_kademe_doluysa_ust_kademe_hepsi_doluysa_ilk_acilis(self):
+        for c, dk in (("claude", 90), ("codex", 30)):
+            self.dolu[c] = (0.99, int(S._epoch(self.an(dk))))
+        z, notlar = self.coz()
+        self.assertEqual(z, ["agy:gemini-4-carbon-low"])
+        self.assertIn("geçici olarak güçlü kademe", notlar[-1])
+        self.dolu["agy"] = (1.0, int(S._epoch(self.an(300))))
+        z, notlar = self.coz(11)
+        self.assertEqual(z, [])
+        self.assertIn(f"ilk açılacak gpt-6-luna, {S._saat(S._epoch(self.an(30)))}", notlar[-1])
+        d = S.durum(self.root, self.an(11))
+        self.assertIsNone(d["kademeler"][0]["simdi"])
+        self.assertEqual(self.coz(31)[0], ["codex:gpt-6-luna"])
+
+    def test_okunamayan_kota_eskisini_silmez_ve_isi_durdurmaz(self):
+        self.dolu["claude"] = (1.0, int(S._epoch(self.an(120))))
+        self.assertEqual(self.coz()[0], ["codex:gpt-6-luna"])
+        del self.dolu["claude"]
+        self.assertEqual(self.coz(15)[0], ["codex:gpt-6-luna"])
+        with mock.patch.dict(T._KOTA_OKUYUCU, {"claude": mock.Mock(side_effect=ValueError)}):
+            self.assertEqual(self.coz(30)[0], ["codex:gpt-6-luna"])
+            self.assertEqual(self.coz(121)[0][0], "claude:haiku")
+
+    def test_engel_sonradan_okunan_bos_kotayla_kalkar(self):
+        r = devir_is.basla("claude", "terminal", "oku", "x")
+        with mock.patch.object(devir_is, "_simdi", return_value=NOW), mock.patch.object(devir_is.time, "time", return_value=S._epoch(NOW)):
+            devir_is.bitir(r["id"], devir.Sonuc("claude", "terminal", False, "You've hit your usage limit", None, 1, 1.0, {}))
+            self.dolu["claude"] = (0.1, None)
+            self.assertEqual(self.coz(1)[0], ["codex:gpt-6-luna"])  # takılmadan hemen sonraki okumaya güvenilmez
+            self.assertEqual(self.coz(12)[0][0], "claude:haiku")
+
+    def test_bozuk_kota_dosyasi_isi_durdurmaz(self):
+        self.dolu["claude"] = (0.2, None)
+        for bozuk in ({"an": "x", "kota": [{}]}, {"bakis": "x"}, {"an": 1, "kota": [{"havuz": "claude"}]}, {"an": 1, "kota": 5}, 7, None,
+                      {"an": 1, "kota": [{"havuz": "claude", "pencere": "5s", "kullanim": True}]}):
+            T.yaz("kota", {"claude": bozuk, "yok": 3})
+            self.assertEqual(self.coz()[0][0], "claude:haiku", bozuk)
+        self.assertEqual(set(T.oku("kota")), {"claude"})
+
+    def test_saat_geri_alininca_ileri_tarihli_okuma_kalmaz(self):
+        self.dolu["claude"] = (1.0, int(S._epoch(self.an(5000))))
+        self.assertEqual(self.coz(2880)[0], ["codex:gpt-6-luna"])
+        self.dolu["claude"] = (0.0, None)
+        self.assertEqual(self.coz()[0][0], "claude:haiku")
+
+    def test_zamanlanmis_is_hepsi_doluyken_model_acmaz(self):
+        for c in ("claude", "agy"):
+            self.dolu[c] = (1.0, int(time.time()) + 7200)
+        is_ = {"kademe": "hafif", "ajan": "claude", "vault": str(self.root), "mod": "oku"}
+        with mock.patch.object(zamanla_kosu, "_dagit") as d:
+            r = zamanla_kosu._zincir(self.root, is_, "x", time.monotonic() + 600, None)
+        d.assert_not_called()
+        self.assertEqual(r["durum"], "kota")  # sonra kendiliğinden yeniden denenir
+        self.assertIn("ilk açılacak", r["metin"])
+
+    def test_kapatilabilir_ve_yalniz_yuksek_okuma_gunluge_yazilir(self):
+        self.dolu["claude"] = (0.5, None)
+        self.coz()
+        p = Path(self.root) / "log" / "istatistik.jsonl"
+        self.assertFalse(p.exists())
+        self.dolu["claude"] = (0.85, None)
+        self.coz(11)
+        self.assertEqual(len(p.read_text(encoding="utf-8").splitlines()), 1)
+        with mock.patch.dict(os.environ, {"BELLEK_MODEL_TARA": "0"}):
+            self.coz(30)
+        self.assertEqual(self.okunan, ["claude", "claude"])
 
 
 class Devret(Taban):
@@ -370,21 +497,72 @@ class Devret(Taban):
             self.assertEqual(json.loads(self.devret("--kademe", "hafif", "x")[0])["to"], "codex")
         self.assertIn('model_reasoning_effort="high"', self.argv())
 
-    def test_kotada_siradaki_yalniz_okumada(self):
+    def takilan(self, sn, **extra):
+        """claude kotaya takılır (`sn` saniye çalıştıktan sonra), ötekiler gerçekten koşar."""
         gercek = devir.run
 
         def run(to, *a, **k):
             if to == "claude":
-                return devir.Sonuc("claude", "terminal", False, "You've hit your usage limit", None, 1, 1.0, {"mode": k["mode"]})
+                return devir.Sonuc("claude", "terminal", False, "You've hit your usage limit", None, 1, sn, {"mode": k["mode"], **extra})
             return gercek(to, *a, **k)
-        with mock.patch.object(devir, "run", side_effect=run) as r:
-            out, err = self.devret("--kademe", "hafif", "x")
+        return mock.patch.object(devir, "run", side_effect=run)
+
+    def test_kotada_siradaki_model_ve_tek_cikti(self):
+        for mod in ("oku", "yaz"):
+            with self.takilan(1.0) as r:
+                out, err = self.devret("--mode", mod, "--kademe", "hafif", "özetle")
             self.assertEqual(json.loads(out)["to"], "codex")  # düşen deneme çıktıya ikinci bir JSON eklemez
-            self.assertEqual([c.args[0] for c in r.call_args_list], ["claude", "codex"])
+            self.assertEqual([(c.args[0], c.args[1]) for c in r.call_args_list], [("claude", "özetle"), ("codex", "özetle")])
             self.assertIn("kotaya takıldı", err)
-            r.reset_mock()
-            self.devret("--mode", "yaz", "--kademe", "hafif", "x", code=1)
-            self.assertEqual([c.args[0] for c in r.call_args_list], ["claude"])
+
+    def test_yarim_kalan_yazma_isi_kalan_yerden_surer(self):
+        with self.takilan(300.0, num_turns=12) as r:
+            self.devret("--mode", "yaz", "--kademe", "hafif", "düzelt")
+        gorev = r.call_args_list[1].args[1]
+        self.assertIn("claude-haiku-5-5 başladı", gorev)
+        self.assertIn("baştan yapma", gorev)
+        self.assertTrue(gorev.startswith("düzelt\n"))  # iş listesi ve kayıt önce asıl görevi gösterir
+
+    def test_hepsi_takilirsa_son_sonuc_bir_kez_yazilir(self):
+        kotu = lambda to, *a, **k: devir.Sonuc(to, "terminal", False, "You've hit your usage limit", None, 1, 1.0, {})
+        with mock.patch.object(devir, "run", side_effect=kotu) as r:
+            out, _ = self.devret("--kademe", "hafif", "x", code=1)
+        self.assertFalse(json.loads(out)["ok"])
+        self.assertEqual(len({c.kwargs["model"] for c in r.call_args_list}), r.call_count)  # hiçbir model iki kez denenmez
+        self.tablo(hafif=["claude:haiku"], orta=["claude:opus#medium"], guclu=["claude:opus#low"])
+        with mock.patch.object(devir, "run", side_effect=kotu) as r, mock.patch.object(devir_is, "engeller", return_value={}):
+            self.devret("--kademe", "hafif", "x", code=1)
+        self.assertEqual([c.kwargs["model"] for c in r.call_args_list], ["haiku", "opus"])  # efor farkı ayrı deneme sayılmaz
+
+    def test_siradaki_hic_baslamazsa_ilk_sonuc_yine_yazilir(self):
+        def run(to, *a, **k):
+            if to == "claude":
+                return devir.Sonuc("claude", "terminal", False, "You've hit your usage limit", None, 1, 300.0, {"mode": "yaz"})
+            raise devir.DevirError("istem çok uzun")
+        with mock.patch.object(devir, "run", side_effect=run):
+            out, err = self.devret("--mode", "yaz", "--kademe", "hafif", "x", code=1)
+        self.assertEqual(json.loads(out)["to"], "claude")
+        self.assertIn("istem çok uzun", err)
+
+    def test_inceleme_de_siradakine_gecer(self):
+        import subprocess
+        p = self.tmp / "proje"
+        p.mkdir()
+        for a in (["init", "-q"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "ilk"]):
+            subprocess.run(["git", "-C", str(p), *a], check=True)
+        (p / "a.py").write_text("x = 1\n", encoding="utf-8", newline="\n")
+        subprocess.run(["git", "-C", str(p), "add", "a.py"], check=True)
+        with self.takilan(1.0) as r:
+            out, _ = self.devret("--review", "--kademe", "hafif", "-d", str(p), "x ekle", code=1)
+        self.assertEqual([c.args[0] for c in r.call_args_list], ["claude", "codex"])
+        self.assertEqual((r.call_args.kwargs["model"], r.call_args.kwargs["efor"]), ("gpt-6-luna", "high"))
+        self.assertEqual(json.loads(out)["to"], "codex")
+        # Kademede tek model varsa üst kademeye çıkar; engel yalnız hata listesinde yazsa da görülür.
+        self.tablo(hafif=["claude:haiku#low"], orta=["claude:haiku#high", "codex:gpt-6.2-sol#medium"])
+        kotu = devir.Sonuc("claude", "terminal", False, "başarısız", None, 1, 1.0, {"errors": ["You've hit your usage limit"]})
+        with mock.patch.object(devir, "run", side_effect=[kotu, devir.Sonuc("codex", "terminal", True, "x", None, 0, 1.0, {})]) as r:
+            self.devret("--review", "--kademe", "hafif", "-d", str(p), "x ekle", code=1)
+        self.assertEqual([(c.args[0], c.kwargs["model"]) for c in r.call_args_list], [("claude", "haiku"), ("codex", "gpt-6.2-sol")])
 
     def test_siradan_hata_sonrakine_gecirmez(self):
         kotu = devir.Sonuc("claude", "terminal", False, "dosya yok", None, 1, 1.0, {})
