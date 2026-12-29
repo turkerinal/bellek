@@ -220,10 +220,13 @@ def uret(root: Path, now: str, cfg, conn) -> dict:
     ozetli = {u["id"] for g in d["gruplar"] for u in g["uyeler"]}
     d["sorulan"] = {k: v for k, v in d["sorulan"].items() if _days(str(v), now) < C.get("bakim_tut_tekrar_gun")}
     isler: list[tuple[tuple[str, str, str], list]] = []
+    ayri, onceki = None, 0
     if cfg.fetch is None:
         try:
             if m := llm.ozet_modeli():
                 cfg = llm.ozet_config(cfg, m)
+                if ayri := cfg.budget():  # hata freni ayrı sayılır: özet modelinin arızası gece kararlarını durdurmasın
+                    onceki, ayri.ard_hata = ayri.ard_hata, 0
         except llm.LLMUnavailable as e:
             rapor["hata"].append(str(e)[:200])
             return rapor
@@ -295,6 +298,9 @@ def uret(root: Path, now: str, cfg, conn) -> dict:
                 d["sorulan"][imza(kalan)] = now  # kalanlar hemen yeniden sorulmaz; yeni kural gelince küme değişir
     except llm.CallLimitReached:
         rapor["sinir"] = True
+    finally:
+        if ayri:
+            ayri.ard_hata = onceki
     _kaydet(root, d)
     return rapor
 

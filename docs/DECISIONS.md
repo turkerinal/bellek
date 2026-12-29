@@ -2001,6 +2001,7 @@ Linux'ta çalışır ve hesap oturumlarına dokunur.
 - Karar (proje sahibi: "istek sınırı 10000 olsun default"): tek sınır vardır ve artmaz; S-125'in baskıda ek çağrı kuralı kalktı, eylem tavanının 2 katına
   çıkması durur. Sınır HTTP uç noktasında da sayılır ve `gece kur` onu silmez. Koşuyu pratikte iş miktarı ya da 10 saat (S-126) bitirir.
 - Art arda 5 başarısız çağrıda koşu durur: eski 100 sınırı kota bitince boş denemeyi de kesiyordu, 10000 kesemez.
+  Ayrı kart özeti modelinin hataları kendi içinde sayılır (0.143.1): özet durur, kart ve doktor kararları sürer.
 - Ölçüm (sahte model, 300 bayat kayıt): varsayılan 200 → 300 çağrı (iş bitti), 20 sınırıyla 120 → 20. **Reddedilen:** sınırı tümüyle kaldırmak.
 - Testler: `test_cagri_tavani`, `test_bakim_s125.Baski`, `test_s126.Butce`.
 
