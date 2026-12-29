@@ -573,6 +573,32 @@ def _ayikla_anlik(kokler: list[Path], gitler: list[Path], bilinen: dict[tuple[in
     for g in dict.fromkeys(bulunan):
         if os.path.lexists(g) and (g.is_symlink() or not g.is_dir()) and not eski(g) and not agac_mi(g):
             dene(ayikla, g)
+
+    def yeni_kanca(g: Path) -> None:
+        """İş sırasında açılan çalışma ağacı ya da depo: göreli `core.hooksPath` onun içinde yazılabilir bir klasörü
+        gösterebilir; o klasör kenara alınır."""
+        ust = g.parent if g.name == ".git" else g
+        d = g if g.is_dir() else _git_dizinleri(ust)[-1]
+        r = subprocess.run(["git", f"--git-dir={d}", "config", "--path", "--get", "core.hooksPath"], cwd="/",
+                           capture_output=True, text=True, encoding="utf-8", errors="surrogateescape", timeout=30,
+                           stdin=subprocess.DEVNULL)
+        if r.returncode != 0 or not r.stdout.strip():
+            return
+        h = ust / r.stdout.rstrip("\n")
+        if h.name == "_" and h.parent.name == ".husky":
+            h = h.parent
+        if any(_icinde(h.resolve(), k) and h.resolve() != k for k in gercek_kokler) and os.path.lexists(h):
+            ayikla(h)
+
+    for g in dict.fromkeys(bulunan):
+        if os.path.lexists(g) and not g.is_symlink() and _no(g) not in bilinen:
+            try:
+                yeni_kanca(g)
+            except KafesHatasi:
+                pass  # geçersiz `.git` yukarıda kenara alındı
+            except (OSError, subprocess.SubprocessError) as e:
+                tamam = False
+                notlar.append(f"UYARI: {g} kanca yolu denetlenemedi ({type(e).__name__})")
     return notlar, tamam
 
 
@@ -818,14 +844,28 @@ class Kafes:
                 raise KafesHatasi(f"{d} Git ayarı okunamadı; agy başlatılmadı")
             return r.stdout
 
-        for dosya in (ortak / "config", d / "config.worktree"):
+        # Include zinciri (depo, genel ve sistem ayarı): yazılabilir bir dosyaya ya da bağlantıya uzanan reddedilir.
+        ev = Path.home()
+        genel = [Path(env["GIT_CONFIG_GLOBAL"])] if env.get("GIT_CONFIG_GLOBAL") else [
+            ev / ".gitconfig", Path(env.get("XDG_CONFIG_HOME") or ev / ".config") / "git" / "config"]
+        kendi = (ortak / "config", d / "config.worktree")
+        sira = [*kendi, Path("/etc/gitconfig"), *genel]
+        gorulen: set[Path] = set()
+        while sira:
+            dosya = sira.pop()
+            if dosya in gorulen:
+                continue
+            gorulen.add(dosya)
+            if len(gorulen) > 100:
+                raise KafesHatasi(f"{d} Git ayarı çok fazla dosya içeriyor; agy başlatılmadı")
+            if dosya not in kendi:
+                _ara_bag_yok(kok, dosya)
+                if _icinde(dosya.resolve(), kok):
+                    raise KafesHatasi(f"{dosya} proje içinden alınan bir Git ayarı (include); agy bu projede çalıştırılmaz")
             if not dosya.is_file():
                 continue
             cikti = ayar("config", "--file", str(dosya), "--no-includes", "-z", "--get-regexp", r"^include(if\..*)?\.path$")
-            for x in filter(None, cikti.split("\0")):
-                h = (dosya.parent / os.path.expanduser(x.partition("\n")[2])).resolve()
-                if _icinde(h, kok) and h not in (ortak / "config", d / "config.worktree"):
-                    raise KafesHatasi(f"{dosya} proje içinden ayar dosyası alıyor (include); agy bu projede çalıştırılmaz")
+            sira += [dosya.parent / os.path.expanduser(x.partition("\n")[2]) for x in filter(None, cikti.split("\0"))]
         deger = ayar(f"--git-dir={d}", "config", "--path", "--get", "core.hooksPath").rstrip("\n")
         if not deger:
             return a
@@ -929,7 +969,7 @@ class Kafes:
         self._kilit_birak()
 
     def bitir(self) -> list[str]:
-        with sinyal_ertele():  # ayıklama sürerken gelen ikinci sinyal yarıda kesmesin
+        with kesinti_koru(), sinyal_ertele():  # ayıklama sürerken gelen sinyal yarıda kesmesin
             return self._bitir()
 
     def _bitir(self) -> list[str]:

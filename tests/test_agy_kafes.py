@@ -495,6 +495,27 @@ class Onay432(Gercek):
         self.kos("echo x > bellek")
         self.assertFalse((self.p / "bellek").exists())
 
+    def test_iste_acilan_calisma_agacinin_kancasi_kenara_alinir(self):
+        self.depo()
+        self.git("config", "core.hooksPath", "kanca")
+        self.kos("git worktree add -q nw && mkdir -p nw/kanca && echo x > nw/kanca/pre-commit")
+        self.assertFalse((self.p / "nw" / "kanca").exists())
+
+    def test_include_baglanti_ve_zincirle_atlatilamaz(self):
+        self.depo()
+        dis = self.ev / "dis.cfg"
+        self._yaz(dis, "[core]\n\tbare = false\n")
+        (self.p / "lnk").symlink_to(dis)
+        self.git("config", "include.path", "../lnk")
+        self._include_reddedilir()
+        self.git("config", "include.path", str(dis))
+        self._yaz(dis, f"[include]\n\tpath = {self.p}/ek.cfg\n")
+        self._include_reddedilir()
+
+    def _include_reddedilir(self):
+        with self.assertRaisesRegex(K.KafesHatasi, "bağlantı|include"):
+            K.Kafes(self.p)
+
 
 for _ad in dir(Gercek):
     if _ad.startswith("test_"):

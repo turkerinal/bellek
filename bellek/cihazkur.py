@@ -90,11 +90,15 @@ for ad, a in (("claude", ("claude", "auth", "status")), ("codex", ("codex", "log
         else:
             o = {x: y for x, y in os.environ.items() if not x.startswith("SSH_")}; o["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/nonexistent"
             h = ev + "/.gemini/antigravity-cli"  # her yer salt okunur, boş çalışma klasörü: proje eklentisi yüklenemez
-            sabit = [y for f in ("settings.json", "settings.local.json", "hooks.json", "mcp_config.json", "plugins.json")
+            ek = ("settings.json", "settings.local.json", "hooks.json", "mcp_config.json", "plugins.json")
+            yoktu = [h + "/" + f for f in ek if not os.path.lexists(h + "/" + f)]
+            sabit = [y for f in ek
                      for y in ("--ro-bind-try", h + "/" + f, h + "/" + f)]
             kafes = ("bwrap", "--die-with-parent", "--unshare-pid", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
                      "--bind-try", h, h, *sabit, "--tmpfs", "/var/tmp", "--chdir", "/var/tmp", "--")
             r = next((q for q in (c(*kafes, *a, env=o), c(*kafes, *a, env={**o, "SSH_TTY": "bellek"})) if q and q.returncode == 0), None)
+            for y in yoktu:  # ölçüm sırasında açılan ayar etkisiz kalsın
+                if os.path.lexists(y): os.rename(y, y + ".agy-karantina")
     else:
         r = c(*a) if shutil.which(ad) else None
     g[ad] = bool(r and r.returncode == 0 and (ad != "opencode" or "opencode" in r.stdout.lower()))
