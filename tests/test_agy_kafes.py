@@ -516,6 +516,29 @@ class Onay432(Gercek):
         with self.assertRaisesRegex(K.KafesHatasi, "bağlantı|include"):
             K.Kafes(self.p)
 
+    def test_yeni_agacta_ara_baglantili_kanca_kenara_alinir_kilit_kalmaz(self):
+        self.depo()
+        self.git("config", "core.hooksPath", "kanca/b")
+        self.kos("git worktree add -q nw && rm -rf nw/kanca && mkdir -p nw/c/b && ln -s c nw/kanca "
+                 "&& echo x > nw/c/b/pre-commit")
+        self.assertFalse((self.p / "nw" / "kanca").is_symlink())
+        self.kos("true")
+
+    def test_yeni_agac_kullanicinin_mutlak_kanca_klasorunu_tasimaz(self):
+        self.depo()
+        self._yaz(self.p / "kanca" / "pre-commit")
+        self.git("config", "core.hooksPath", str(self.p / "kanca"))
+        self.kos("git worktree add -q nw")
+        self.assertTrue((self.p / "kanca" / "pre-commit").exists())
+
+    def test_depo_olmayan_projede_genel_ayar_baglantisi_reddedilir(self):
+        self.p.mkdir(parents=True, exist_ok=True)
+        self._yaz(self.p / "gitconfig", "[core]\n\tbare = false\n")
+        (self.ev / ".gitconfig").unlink(missing_ok=True)
+        (self.ev / ".gitconfig").symlink_to(self.p / "gitconfig")
+        with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(self.ev / ".gitconfig")}):
+            self._include_reddedilir()
+
 
 for _ad in dir(Gercek):
     if _ad.startswith("test_"):

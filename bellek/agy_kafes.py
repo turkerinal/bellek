@@ -576,7 +576,8 @@ def _ayikla_anlik(kokler: list[Path], gitler: list[Path], bilinen: dict[tuple[in
 
     def yeni_kanca(g: Path) -> None:
         """İş sırasında açılan çalışma ağacı ya da depo: göreli `core.hooksPath` onun içinde yazılabilir bir klasörü
-        gösterebilir; o klasör kenara alınır."""
+        gösterebilir; o klasör kenara alınır. Yalnız yeni ağacın içine dokunulur; yol üstündeki ilk bağlantı
+        hedefine gidilmeden kendisi alınır."""
         ust = g.parent if g.name == ".git" else g
         d = g if g.is_dir() else _git_dizinleri(ust)[-1]
         r = subprocess.run(["git", f"--git-dir={d}", "config", "--path", "--get", "core.hooksPath"], cwd="/",
@@ -584,10 +585,24 @@ def _ayikla_anlik(kokler: list[Path], gitler: list[Path], bilinen: dict[tuple[in
                            stdin=subprocess.DEVNULL)
         if r.returncode != 0 or not r.stdout.strip():
             return
-        h = ust / r.stdout.rstrip("\n")
-        if h.name == "_" and h.parent.name == ".husky":
-            h = h.parent
-        if any(_icinde(h.resolve(), k) and h.resolve() != k for k in gercek_kokler) and os.path.lexists(h):
+        yol = Path(r.stdout.rstrip("\n"))
+        if yol.is_absolute():
+            if not _icinde(yol, ust):  # ağacın dışı işten önce salt okunur bağlandı
+                return
+            yol = yol.relative_to(ust)
+        parcalar = list(yol.parts)
+        if parcalar[-2:] == [".husky", "_"]:
+            del parcalar[-1]
+        h = ust
+        for ad in parcalar:
+            if ad == "..":
+                return
+            h = h / ad
+            if h.is_symlink():
+                break
+            if not os.path.lexists(h):
+                return
+        if h != ust:
             ayikla(h)
 
     for g in dict.fromkeys(bulunan):
@@ -783,8 +798,7 @@ class Kafes:
                 a += _ro(kok / ".git")
         if not yaz:
             return a
-        if dizinler:
-            a += self._kanca_baglari(kok, kok, dizinler[-1], dizinler[0])
+        a += self._kanca_baglari(kok, kok, *((dizinler[-1], dizinler[0]) if dizinler else (None, None)))
         self.kokler.append(kok)
         gitler, ayarlar, kapali = _tara(kok)
         if kok in gitler:
@@ -828,10 +842,12 @@ class Kafes:
         return a
 
     @staticmethod
-    def _kanca_baglari(kok: Path, ust: Path, d: Path, ortak: Path) -> list[str]:
+    def _kanca_baglari(kok: Path, ust: Path, d: Path | None, ortak: Path | None) -> list[str]:
         """Git'in proje içinden çalıştıracağı kancalar: `hooks` içindeki bağlantıların hedefleri ve etkin
-        `core.hooksPath` (`ust`: çalışma ağacı, `d`: Git dizini, `ortak`: ayarın durduğu dizin)."""
-        a = _korunan_icini_denetle(kok, ortak / "hooks")
+        `core.hooksPath` (`ust`: çalışma ağacı, `d`: Git dizini, `ortak`: ayarın durduğu dizin; depo yoksa yalnız
+        genel ve sistem ayarı denetlenir)."""
+        a = _korunan_icini_denetle(kok, ortak / "hooks") if ortak else []
+        nere = d or kok
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k.startswith("GIT_CONFIG")}
 
         def ayar(*arg: str) -> str:
@@ -839,16 +855,18 @@ class Kafes:
                 r = subprocess.run(["git", *arg], cwd="/", env=env, capture_output=True, text=True, encoding="utf-8",
                                    errors="surrogateescape", timeout=30, stdin=subprocess.DEVNULL)
             except (OSError, subprocess.SubprocessError) as e:
-                raise KafesHatasi(f"{d} kanca ayarı okunamadı: {type(e).__name__}") from None
+                if not d and isinstance(e, FileNotFoundError):  # git kurulu değil, depo da yok: çalıştıracak kanca yok
+                    return ""
+                raise KafesHatasi(f"{nere} kanca ayarı okunamadı: {type(e).__name__}") from None
             if r.returncode not in (0, 1):  # 1: anahtar yok
-                raise KafesHatasi(f"{d} Git ayarı okunamadı; agy başlatılmadı")
+                raise KafesHatasi(f"{nere} Git ayarı okunamadı; agy başlatılmadı")
             return r.stdout
 
         # Include zinciri (depo, genel ve sistem ayarı): yazılabilir bir dosyaya ya da bağlantıya uzanan reddedilir.
         ev = Path.home()
         genel = [Path(env["GIT_CONFIG_GLOBAL"])] if env.get("GIT_CONFIG_GLOBAL") else [
             ev / ".gitconfig", Path(env.get("XDG_CONFIG_HOME") or ev / ".config") / "git" / "config"]
-        kendi = (ortak / "config", d / "config.worktree")
+        kendi = (ortak / "config", d / "config.worktree") if d else ()
         sira = [*kendi, Path("/etc/gitconfig"), *genel]
         gorulen: set[Path] = set()
         while sira:
@@ -857,7 +875,7 @@ class Kafes:
                 continue
             gorulen.add(dosya)
             if len(gorulen) > 100:
-                raise KafesHatasi(f"{d} Git ayarı çok fazla dosya içeriyor; agy başlatılmadı")
+                raise KafesHatasi(f"{nere} Git ayarı çok fazla dosya içeriyor; agy başlatılmadı")
             if dosya not in kendi:
                 _ara_bag_yok(kok, dosya)
                 if _icinde(dosya.resolve(), kok):
@@ -866,9 +884,12 @@ class Kafes:
                 continue
             cikti = ayar("config", "--file", str(dosya), "--no-includes", "-z", "--get-regexp", r"^include(if\..*)?\.path$")
             sira += [dosya.parent / os.path.expanduser(x.partition("\n")[2]) for x in filter(None, cikti.split("\0"))]
-        deger = ayar(f"--git-dir={d}", "config", "--path", "--get", "core.hooksPath").rstrip("\n")
-        if not deger:
+        depo = [f"--git-dir={d}"] if d else []
+        deger = ayar(*depo, "config", "--path", "--get", "core.hooksPath").rstrip("\n")
+        if not deger or (not d and not os.path.isabs(deger)):  # depo yokken göreli yol iş sırasında açılanda ele alınır
             return a
+        if not os.path.isabs(deger) and ".." in Path(deger).parts:
+            raise KafesHatasi(f"core.hooksPath göreli ve '..' içeriyor ({deger}); agy bu projede çalıştırılmaz")
         h = ust / deger
         _ara_bag_yok(kok, h)
         g = h.resolve()

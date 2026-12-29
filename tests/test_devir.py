@@ -644,7 +644,14 @@ class Agy(DevirCase):
         self.assertEqual(res.extra.get("agy_notlar"), ["NOT-KESILDI"])
 
     def test_giris_olculemezse_is_engellenmez(self):
-        with self._giris("anahtarlik"), mock.patch.object(devir.agy_kafes.subprocess, "run", side_effect=OSError):
+        gercek = subprocess.run
+
+        def kos(cmd, *a, **k):  # yalnız giriş ölçümü düşer; kafesin Git ayarı denetimi çalışır
+            if cmd[0] == "git":
+                return gercek(cmd, *a, **k)
+            raise OSError
+
+        with self._giris("anahtarlik"), mock.patch.object(devir.agy_kafes.subprocess, "run", side_effect=kos):
             self.assertTrue(devir.run("agy", "x", cwd=self.root).ok)
 
     def test_denied_and_error_reported(self):
