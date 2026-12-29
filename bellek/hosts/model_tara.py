@@ -418,9 +418,17 @@ def _agy_kota(sure: float = KOTA_SURE) -> list[tuple]:
     return agy_kotasi(_calistir("agy", ["--sandbox", "-p", "/usage"], sure).stdout)
 
 
+def _agy_girissiz() -> bool:
+    """`agy login --status` kota harcamaz, tarayıcı açmaz. Ölçülemezse False: tarama engellenmez."""
+    try:
+        p = _calistir("agy", ["login", "--status"], 20)
+    except (OSError, _proc.UnsafeCmdArgs, subprocess.SubprocessError):
+        return False
+    return p.returncode != 0 and "not signed in" in (p.stdout + p.stderr).lower()
+
+
 def _agy(liste: dict) -> dict:
-    env = _ortam("agy")
-    if _proc.agy_girisli(env) is False:
+    if _agy_girissiz():
         return {"durum": GIRIS, "surum": None, "modeller": [], "kota": []}
     modeller = agy_modelleri(_calistir("agy", ["models"], 40).stdout, liste)
     if not modeller:
