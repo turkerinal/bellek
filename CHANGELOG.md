@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.144.0 — 2026-12-29
+## 0.144.0 — 2026-12-30
 
 - Security: agy jobs (`devret --to agy` in every mode, and the card summary model) now run inside bubblewrap. agy's own `--sandbox` let its
   file tool, and commands it chose to run outside the sandbox, read the whole home folder without asking. Now only the project, agy's own
@@ -11,6 +11,10 @@
 - Changed: a `tam` agy job from another device without a project gets one new folder under the projects folder, not all projects.
 - Changed: without `bwrap` agy does not start and says why. The desktop keyring is not reachable from inside, so agy uses its own sign-in
   file; if that is missing, run `SSH_TTY=1 agy login` once. agy cannot run in the home folder, system folders or hidden settings folders.
+- Changed: only one caged agy job runs at a time on a device; a second one is refused (the bot waits).
+- Changed: agy does not start in a project whose Git settings are read through a path it could rewrite (an `include` or hooks path that goes
+  through a link inside the project, or a relative `core.hooksPath` containing `..`). Hooks in a repository or worktree created during a job
+  are set aside, not deleted.
 - Still open: the network stays on, and agy's own sign-in, MCP settings and past conversations are visible to the job. Project scripts it
   changed are not checked. After a hard `SIGKILL`, recovery runs automatically on the next caged run or bot sweep, leaving only the narrow
   window before recovery if uncaged agy is started manually in that folder.
