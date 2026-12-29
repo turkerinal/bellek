@@ -178,7 +178,7 @@ def _ortak_onek(a: str, b: str) -> int:
 
 
 def cekim_alternatifleri(conn, terms: list[str]) -> dict[str, list[tuple[str, ...]]]:
-    """Aynı sözcüğün kayıtlardaki başka çekimleri, dil tablosu olmadan: uzun ortak baş (S-206).
+    """Aynı sözcüğün kayıtlardaki başka çekimleri, dil tablosu olmadan: uzun ortak baş (S-208).
 
     Ek budayıcı Türkçedir; "replication"/"replicated", "Rechnung"/"Rechnungen", "договор"/"договоры" ayrı terim
     kalıyordu. Ortak baş en az `cekim_onek_min` harf ve uzun sözcüğün en az `cekim_onek_orani` kadarı olmalı. Rakam
