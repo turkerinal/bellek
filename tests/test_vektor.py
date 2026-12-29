@@ -12,6 +12,7 @@ from unittest import mock
 
 from bellek import constants as C
 from bellek import recall, vektor
+from tests.arac_bagla import temel_araclar
 from tests.helpers import NOW, VaultCase, draft
 
 try:
@@ -537,10 +538,7 @@ class SetupVektorTest(unittest.TestCase):
         self.bindir = self.tmp / "bin"
         self.bindir.mkdir()
         # Hermetik PATH: makinedeki gerçek opencode/claude/systemctl sızmaz.
-        for tool in ("python3", "sh", "env", "git", "dirname"):
-            src = shutil.which(tool)
-            if src and not (self.bindir / tool).exists():
-                (self.bindir / tool).symlink_to(src)
+        temel_araclar(self.bindir)
         self.env = mock.patch.dict(os.environ, {
             "HOME": str(self.home), "USERPROFILE": str(self.home),
             "PATH": str(self.bindir),

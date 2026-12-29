@@ -13,6 +13,7 @@ from pathlib import Path
 from bellek import sihirbaz
 from bellek.companion import COMPANION, companion_for
 
+from .arac_bagla import temel_araclar
 from .helpers import CLEAN_ENV
 
 REPO = Path(__file__).resolve().parents[1]
@@ -164,10 +165,7 @@ class SetupUctanUca(unittest.TestCase):
         for d in (self.home, self.cwd, self.bindir):
             d.mkdir()
         if sys.platform != "win32":
-            for tool in ("python3", "sh", "env", "git", "dirname"):
-                src = shutil.which(tool)
-                if src:
-                    (self.bindir / tool).symlink_to(src)
+            temel_araclar(self.bindir)
         base = {**CLEAN_ENV, "PATH": f"{self.bindir}{os.pathsep}{CLEAN_ENV['PATH']}"} if sys.platform == "win32" \
             else {"PATH": str(self.bindir)}
         self.env = {**base, "HOME": str(self.home), "USERPROFILE": str(self.home),
