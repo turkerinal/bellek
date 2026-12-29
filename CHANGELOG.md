@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.144.0 — 2026-12-29
+## 0.145.0 — 2026-12-30
 
 - **New: `bellek model`.** Delegated and scheduled jobs can now run on a model that fits their difficulty (light, medium, strong) instead of each
   agent CLI's default. bellek reads the CLIs, models and quotas on your device once a day (no model call, no token file read), suggests a table and
