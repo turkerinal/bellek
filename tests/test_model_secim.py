@@ -823,7 +823,7 @@ class GuvenliKademe(Taban):
 
     def test_zamanli_is_bozuk_tabloda_baslamaz(self):
         self.tablo(hafif=["claude:haiku"])
-        S.ayar_yolu().write_text("{", encoding="utf-8")
+        S.ayar_yolu().write_text("{", encoding="utf-8", newline="\n")
         is_ = {"kademe": "hafif", "ajan": "claude", "vault": str(self.root)}
         with mock.patch.object(zamanla_kosu, "_dagit") as dagit:
             r = zamanla_kosu._zincir(self.root, is_, "x", time.monotonic() + 600, None)
