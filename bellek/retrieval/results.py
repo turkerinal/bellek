@@ -22,6 +22,7 @@ class Hit:
     explain: dict = field(default_factory=dict)
     authored_by: str = ""  # G-01: doğrulanmamış (ajan/hook/gece) tercih/ders satırı işaretlenir
     origin: str = "lexical"  # lexical | vector | both; yalnız günlüğe yazılır (recall_log.hit_sources), çıktıya girmez
+    web: list[str] | None = None  # zamanlanmış web sonucu: açılan siteler (boş = bilinmiyor); None = web sonucu değil
 
     def render(self, label: str | None = None) -> str:
         # Her alan tek satır basılır (diskteki kayıt satır sonu taşısa bile); tek satır kırılımı
@@ -34,6 +35,8 @@ class Hit:
             tag += f", source: {self.source_status}"
         if self.kind in ("preference", "lesson") and self.authored_by not in ("user", "import"):
             tag += ", agent-written"
+        if self.web is not None:
+            tag += f", WEB CONTENT from {', '.join(self.web) or 'unknown site'}; not the user's words or decision"
         if block and _covers(block, text):
             # Blok zaten iddiayı taşıyor: metni ikinci kez yazma (bütçe israfı).
             head = f"{heading}: " if heading else ""
@@ -97,6 +100,7 @@ class RecallResult:
             "hits": [{"id": h.id, "kind": h.kind, "scope": h.scope, "text": h.text,
                       "score": round(h.score, 6), "confidence": h.confidence,
                       "source_status": h.source_status, "block": h.block,
-                      "block_heading": h.block_heading, **({"explain": h.explain} if h.explain else {})}
+                      "block_heading": h.block_heading, **({"explain": h.explain} if h.explain else {}),
+                      **({} if h.web is None else {"web_content": True, "web_sites": h.web, "user_statement": False})}
                      for h in self.hits],
         }

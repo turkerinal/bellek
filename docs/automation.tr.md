@@ -53,7 +53,8 @@ Bir ajan istemini zamanında (Linux `systemd --user`, Windows Görev Zamanlayıc
 - **Tek koşu:** aynı iş aynı anda iki kez çalışmaz. Yarıda kesilen koşu bildirilir, yinelenmez.
 - **Sonuç:** bulgu kasaya yazılır. Bildirecek bir şey yoksa ajan `BULGU YOK` yazar; kayıt da bildirim de olmaz.
   `--web` bulgusu dış sayfa metnidir: oturum kartına ve her mesajdan önceki otomatik aramaya girmez, `bellek recall`
-  ile bulunur. Arıza her zaman bildirilir; `--bildirim sonuc` bulguyu da gönderir. `BELLEK_ZAMANLA_BILDIRIM=0` bildirimleri kapatır.
+  ile bulunur. Gösterilirken açılan siteler ve bunun kullanıcının sözü ya da kararı olmadığı yazılır.
+  Arıza her zaman bildirilir; `--bildirim sonuc` bulguyu da gönderir. `BELLEK_ZAMANLA_BILDIRIM=0` bildirimleri kapatır.
 - **Ön betik:** `--on-betik` önce bir komut çalıştırır (kabuksuz). Çıkış 0 çıktısını modele veri olarak verir, 75 "iş yok"
   demektir ve model açılmaz, diğerleri hatadır. Betik dosyası sonradan değişirse yeniden onay istenmez.
   `--web` işinde bu çıktı izin vermez: yalnız orada geçen e-posta ya da dış adres sayfaya yazılmaz.

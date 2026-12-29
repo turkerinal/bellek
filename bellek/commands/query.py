@@ -95,7 +95,7 @@ def cmd_recall(args) -> int:
 def _show_payload(root: Path, nid: str, *, detail: bool = False) -> tuple[dict, str]:
     """Tek kaydın `show` çıktısı (json nesnesi, metin). Unutulan kaydın metni/gövdesi/alıntısı GÖSTERİLMEZ.
     Kayıt yoksa KeyError (vault.read_note). Tek ve çoklu `show` bunu kullanır (S-89)."""
-    from .. import zincir
+    from .. import views, zincir
     with closing(index.connect(root)) as conn:
         states = index.validity(conn)
         st = states.get(nid)
@@ -119,12 +119,16 @@ def _show_payload(root: Path, nid: str, *, detail: bool = False) -> tuple[dict, 
                "superseded_by": by, "decisions": decisions, "path": rel}
     if latest is not None:
         derived["latest"] = latest
+    web = recall.web_siteleri(meta.get("authored_by"), (meta.get("source") or {}).get("ref"), body)
+    if web is not None:
+        derived["web_siteleri"], derived["uyari"] = web, views.web_uyarisi(web)
     obj = {"meta": meta, "body": body, "derived": derived}
     if detail:
+        if web is not None:
+            rel, body = f"{rel}\n{derived['uyari']}", views.web_govde(body)
         return obj, (f"{rel}\n{json.dumps(meta, ensure_ascii=False, indent=2)}\n\n{body}\n\n"
                      f"— türetilmiş —\n{json.dumps(derived, ensure_ascii=False, indent=2)}")
-    from ..views import show_text
-    return obj, show_text(meta, body, derived)
+    return obj, views.show_text(meta, body, derived)
 
 
 def _resolve_one(root: Path, q: str) -> str:
