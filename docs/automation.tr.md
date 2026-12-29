@@ -54,8 +54,10 @@ Bir ajan istemini zamanında (Linux `systemd --user`, Windows Görev Zamanlayıc
 - **Kaçan koşu:** bilgisayar kapalıysa ortak nöbet (`zamanla yokla`, zamanlayıcı çağırır) işi bir kez çalıştırır, kaçan her
   saat için ayrı ayrı değil. 24 saatten eski tek seferlik iş çalıştırılmaz, bildirilir.
 - **Tek koşu:** aynı iş aynı anda iki kez çalışmaz. Yarıda kesilen koşu bildirilir, yinelenmez.
-- **Sonuç:** bulgu kasaya yazılır. Bildirecek bir şey yoksa ajan `BULGU YOK` yazar; kayıt da bildirim de olmaz. Arıza her
-  zaman bildirilir; `--bildirim sonuc` bulguyu da gönderir. `BELLEK_ZAMANLA_BILDIRIM=0` bildirimleri kapatır.
+- **Sonuç:** bulgu kasaya yazılır. Bildirecek bir şey yoksa ajan `BULGU YOK` yazar; kayıt da bildirim de olmaz.
+  `--web` bulgusu dış sayfa metnidir: oturum kartına ve her mesajdan önceki otomatik aramaya girmez, `bellek recall`
+  ile bulunur. Gösterilirken açılan siteler ve bunun kullanıcının sözü ya da kararı olmadığı yazılır.
+  Arıza her zaman bildirilir; `--bildirim sonuc` bulguyu da gönderir. `BELLEK_ZAMANLA_BILDIRIM=0` bildirimleri kapatır.
 - **Ön betik:** `--on-betik` önce bir komut çalıştırır (kabuksuz). Çıkış 0 çıktısını modele veri olarak verir, 75 "iş yok"
   demektir ve model açılmaz, diğerleri hatadır. Betik dosyası sonradan değişirse yeniden onay istenmez.
   `--web` işinde bu çıktı izin vermez: yalnız orada geçen e-posta ya da dış adres sayfaya yazılmaz.

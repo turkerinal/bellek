@@ -35,7 +35,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
-from . import audit, gate, index, inject, kartbakim, kisisel, llm, textnorm, vault, views
+from . import audit, gate, index, inject, kartbakim, kisisel, llm, recall, textnorm, vault, views
 from . import constants as C
 
 MAX_TEXT = 500
@@ -223,9 +223,10 @@ def _excerpt(text: str, rec_text: str, limit: int = EXCERPT_CHARS) -> str:
 
 def _newer(conn, rec, state: dict, n: int = 12) -> list[dict]:
     want = textnorm.term_set(rec["text"])
+    wsql, wargs = recall.web_disi_sql()  # yabancı sayfa metni onarım istemine de girmez
     rows = conn.execute("SELECT id, kind, created, text, entity, visibility, tags FROM notes_meta WHERE kind != 'doc' "
-                        "AND action IS NULL AND scope=? AND created > ? AND id != ?",
-                        (rec["scope"], rec["created"], rec["id"])).fetchall()
+                        f"AND action IS NULL AND scope=? AND created > ? AND id != ? {wsql}",
+                        (rec["scope"], rec["created"], rec["id"], *wargs)).fetchall()
     # 0.77.0: LLM istemine giren kıyas kayıtları kişisel ve `private` kayıtları taşımaz.
     scored = [(len(want & textnorm.term_set(r["text"])), r) for r in rows
               if state.get(r["id"]) == "active" and not kisisel.gece_disi(r)]
@@ -549,9 +550,10 @@ def _recent(conn, title: str, old: str, since: str, n: int = 12) -> list[dict]:
     head = textnorm.term_set(main) or textnorm.term_set(title)
     need = 1 if len(head) <= 1 else 2
     state = index.validity(conn)
+    wsql, wargs = recall.web_disi_sql()
     rows = conn.execute("SELECT id, kind, created, text, entity, visibility, tags FROM notes_meta "
-                        "WHERE kind IN ('episode','decision','fact') AND action IS NULL AND created >= ?",
-                        (since,)).fetchall()
+                        f"WHERE kind IN ('episode','decision','fact') AND action IS NULL AND created >= ? {wsql}",
+                        (since, *wargs)).fetchall()
     scored = []
     for r in rows:
         if state.get(r["id"]) != "active" or kisisel.gece_disi(r):

@@ -55,8 +55,10 @@ vault. OpenChamber does not need to be open. Read-only unless you widen it. The 
   not once per missed time. A one-time job older than 24 hours is reported, not run.
 - **One at a time:** the same job never runs twice at once. A run cut off halfway is reported and not repeated.
 - **Results:** findings are saved in the vault. If there is nothing to report, the agent answers `BULGU YOK` and nothing
-  is saved or sent. Faults are always notified; `--bildirim sonuc` also sends findings. `BELLEK_ZAMANLA_BILDIRIM=0` turns
-  notifications off.
+  is saved or sent. A `--web` finding is text from outside pages: it stays out of the session card and the automatic
+  search before each message, and `bellek recall` finds it.
+  When shown, it is labelled with the sites that were opened and as not being the user's words or decision.
+  Faults are always notified; `--bildirim sonuc` also sends findings. `BELLEK_ZAMANLA_BILDIRIM=0` turns notifications off.
 - **Pre-script:** `--on-betik` runs a command first, without a shell. Exit 0 passes its output to the model as data, 75
   means "nothing to do" and no model is called, anything else is a failure. Changing the script file later does not ask
   for approval again. In a `--web` job the output cannot give permission: an e-mail or outside address that appears only

@@ -332,6 +332,19 @@ def _sayfa_temiz(s) -> str:
     return re.sub(r"<{3,}|>{3,}", "‹", s)
 
 
+def alan_adlari(adresler) -> list[str]:
+    """Açılan sayfaların alan adları (ASCII, yinelenmeden, sırayla). Çözülemeyen adres atlanır."""
+    out: list[str] = []
+    for url in adresler or ():
+        try:
+            ad = (urlsplit(str(url)).hostname or "").rstrip(".").encode("idna").decode("ascii").lower()
+        except ValueError:  # UnicodeError dahil
+            continue
+        if ad and ad not in out:
+            out.append(ad)
+    return out
+
+
 def _engellenen_temiz(adlar) -> list[str]:
     """Engellenen yan alan adları güvenilmez veridir: denetim karakterleri temizlenir, sayı sınırlıdır."""
     if not isinstance(adlar, (list, tuple, set)):
