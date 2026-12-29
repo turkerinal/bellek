@@ -22,7 +22,7 @@ S-125 (canlı ölçüm 2026-12-06..10: bayat oran günlerce %7-8.7, gece "0 kayn
   kayıtlar önce, en eski kararlar sonra sorulur.
 - Alıntı penceresi büyük blokları satır gruplarına böler (CHANGELOG'da yalnız başlıklar gidiyordu) ve varsa
   çeviri kardeşinin bölümünü de verir; model alıntıyı hangi dosyadan verirse kayıt oraya çapalanır.
-- Bayat oran eşiğin `bakim_baski_orani` katına ulaşınca eylem tavanı 2 katına, çağrı tavanı bir kez artar.
+- Bayat oran eşiğin `bakim_baski_orani` katına ulaşınca eylem tavanı 2 katına çıkar.
 """
 
 from __future__ import annotations
@@ -709,10 +709,9 @@ def run(root: Path, now: str, *, cfg=None, dry_run: bool = False, max_actions: i
         cfg.timeout = max(cfg.timeout, 150.0)
     cap = C.get("doktor_bakim_max") if max_actions is None else max_actions
     if pressure:
-        # S-125: oran eşiğe yaklaştı — uyarıdan önce bu koşuda daha çok iş: eylem tavanı 2 kat, çağrı tavanı bir kez +ek.
+        # S-125: oran eşiğe yaklaştı — uyarıdan önce bu koşuda daha çok iş: eylem tavanı 2 kat (çağrı tavanı artmaz).
         cap *= 2
-        b = cfg.budget()
-        summary["baski"] = {"oran": summary["oran"], "ek_cagri": b.extend(C.get("bakim_baski_ek_cagri")) if b else 0}
+        summary["baski"] = {"oran": summary["oran"]}
     # Kilit: kayıt yazımları vault.write'ın kendi kilidinde; pinned yazımı karşılaştır-yaz (elle değişmişse yazılmaz).
     if pressure:  # baskıda önce bayat kaynak (uyarıya yaklaşan o), sonra pinned
         n = fix_sources(root, now, cfg, summary, cap)

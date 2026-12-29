@@ -68,13 +68,6 @@ class Butce(VaultCase):
         b.used = 2
         self.assertTrue(b.exhausted())
 
-    def test_extend_only_once(self):
-        b = llm._CallBudget(20)
-        self.assertEqual(b.extend(20), 20)
-        self.assertEqual(b.extend(20), 0)
-        self.assertEqual(b.limit, 40)
-        self.assertEqual(llm._CallBudget(None).extend(5), 0)
-
 
 class _StaleCase(VaultCase):
     def setUp(self):
@@ -100,13 +93,13 @@ class Baski(_StaleCase):
         finally:
             conn.close()
 
-    def test_pressure_doubles_cap_and_extends_budget_once(self):
+    def test_pressure_doubles_cap_but_never_the_call_limit(self):
         b = llm._CallBudget(20)
         m = FakeModel()
         cfg = llm.Config(base="http://x", key="k", fetch=m, _budget=b)
         res = doktorbakim.run(self.root, NOW, cfg=cfg)
-        self.assertEqual(res["baski"]["ek_cagri"], C.get("bakim_baski_ek_cagri"))
-        self.assertEqual(b.limit, 20 + C.get("bakim_baski_ek_cagri"))
+        self.assertEqual(res["baski"], {"oran": 1.0})
+        self.assertEqual(b.limit, 20)
 
     def test_no_pressure_below_threshold(self):
         # 1 bayat / 40 dosya kaynaklı = %2.5 < 0.75 × %6

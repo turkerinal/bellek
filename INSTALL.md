@@ -42,9 +42,11 @@ Tell the user plainly what will happen by default before running anything:
   GPU remains an optional manual choice later (`./bellek vektor kur --gpu`).
 - **Nightly LLM review (default ON; opt-out `--no-gece`):** uses the user's own existing **OpenCode** or **Claude Code**
   login (no API key needed; `agy` is not used) to review duplicate records and card overflow once per night (`03:30`,
-  `systemd --user` timer on Linux, Task Scheduler on Windows, launchd on macOS; otherwise manual instructions), protected by a per-night call cap (default 20 CLI
-  calls/night). Record texts are sent to that same model provider during the nightly run; actions are reversible
-  (`restore`) and can be turned off anytime with `./bellek gece kaldir`. If neither OpenCode nor Claude Code is logged
+  `systemd --user` timer on Linux, Task Scheduler on Windows, launchd on macOS; otherwise manual instructions),
+  protected by a per-run call cap (at most 10000 calls; a run also ends after 10 hours). Linux adds a second,
+  maintenance-only run 12 hours later with the same cap. `BELLEK_LLM_MAX_CALLS` lowers the cap
+  ([docs/automation.md](docs/automation.md)). Record texts are sent to that same model provider during the nightly run;
+  actions are reversible (`restore`) and can be turned off anytime with `./bellek gece kaldir`. If neither OpenCode nor Claude Code is logged
   in, setup succeeds and prints one line on how to enable later.
 - **OpenChamber/OpenCode recommended settings (default ON when either is installed; opt-out `--no-openchamber` or
   `BELLEK_OPENCHAMBER=0`):** if OpenChamber's (`~/.config/openchamber/settings.json`) or OpenCode's
@@ -177,9 +179,10 @@ the new-version notice:
 
 1. **Nightly LLM review (ON by default with OpenCode/Claude Code; custom endpoint optional):**
    - If nightly review was already enabled in step 2 with OpenCode or Claude Code, tell the user which CLI is active
-     (`./bellek gece durum`), remind them it runs once per night with a call cap (default 20 calls/night), sends record
-     texts to that same provider, and can be switched (`./bellek gece kur --cli opencode|claude [--model <model>]`) or
-     turned off anytime (`./bellek gece kaldir`).
+     (`./bellek gece durum`), remind them it runs nightly (on Linux also a maintenance run 12 hours later) with a cap of
+     10000 calls per run (lower it with `BELLEK_LLM_MAX_CALLS`), sends
+     record texts to that same provider, and can be switched
+     (`./bellek gece kur --cli opencode|claude [--model <model>]`) or turned off anytime (`./bellek gece kaldir`).
    - If no OpenCode/Claude Code login was found (or the user wants a separate OpenAI-compatible endpoint instead), ask:
      *"Do you want to configure an OpenAI-compatible endpoint (and API key) for nightly duplicate and card review? Record
      texts will be sent to that model."*
