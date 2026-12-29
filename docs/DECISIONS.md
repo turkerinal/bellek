@@ -1994,3 +1994,22 @@ Linux'ta çalışır ve hesap oturumlarına dokunur.
 - Silme hedefinde `..`, sembolik bağdan sonra geliyorsa gerçek yola çevrilir (`shellgate._bagli_ust`). **Reddedilen:** yalnız `silme_duzeyi`nde
   düzeltmek; yol oraya sadeleşmiş geldiği için kapıda etkisizdi.
 - **Reddedilen:** `yetenek.fark`ın iş iznini yalnız ana cihazın kendi listesine göre karşılaştırması: ana cihaz iş almıyorsa uydudaki eksik izin gizlenirdi.
+
+**S-206 — Gece çağrı sınırı kesin, varsayılanı 10000 (2026-12-29)**
+
+- Sorun: belgeler gecede 20 çağrı diyordu; kod koşu başına 100, bayat kayıt birikince 200 yapıyordu. Kullanıcının koyduğu 20 sınırıyla 120 çağrı ölçüldü.
+- Karar (proje sahibi: "istek sınırı 10000 olsun default"): tek sınır vardır ve artmaz; S-125'in baskıda ek çağrı kuralı kalktı, eylem tavanının 2 katına
+  çıkması durur. Sınır HTTP uç noktasında da sayılır ve `gece kur` onu silmez. Koşuyu pratikte iş miktarı ya da 10 saat (S-126) bitirir.
+- Art arda 5 başarısız çağrıda koşu durur: eski 100 sınırı kota bitince boş denemeyi de kesiyordu, 10000 kesemez.
+- Ölçüm (sahte model, 300 bayat kayıt): varsayılan 200 → 300 çağrı (iş bitti), 20 sınırıyla 120 → 20. **Reddedilen:** sınırı tümüyle kaldırmak.
+- Testler: `test_cagri_tavani`, `test_bakim_s125.Baski`, `test_s126.Butce`.
+
+**S-207 — Zamanlanmış web sonucu yabancı metindir: kendiliğinden bağlama girmez, gösterilirken etiketlenir (2026-12-29)**
+
+- Sorun: `--web` işinin sonucu kancanın yazdığı güvenilir kayıt gibi oturum kartına ve mesaj önü aramaya giriyordu; sayfadaki yönerge ajana ulaşabilirdi.
+- Karar: kayıt durur ama kart, strict arama ve gece onarım istemi onu almaz. `recall`, `show`, `recap` açılan sitelerin alan adını ve bunun kullanıcının
+  sözü ya da kararı olmadığını yazar (proje sahibinin isteği). Alan adını motor, tarayıcının açtığı adreslerden kaynağa yazar; model ve sayfa yazamaz.
+- `show` sayfa metninin her satırını `│` ile işaretler. **Reddedilen:** başa ve sona sınır koymak (sayfa sahte sınır yazabilirdi); eski kayıtta siteyi
+  metindeki adreslerden tahmin etmek ("bilinmiyor" yazılır); web sonucunu hiç saklamamak.
+- **Bilinen:** etiket modeli uyarır, zorlamaz; kayıt dosyasını doğrudan açan ya da sonucu kendi kaydı olarak yazan ajanı kapsamaz.
+- Testler: `test_zamanla_web_baglam`.
