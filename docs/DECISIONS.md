@@ -2020,7 +2020,7 @@ Linux'ta çalışır ve hesap oturumlarına dokunur.
 - Sorun: devredilen ve zamanlanmış işler aracın varsayılan (çoğu kez en pahalı) modelinde koşuyordu; model adı elle yazılınca da bir ay sonra eskiyordu.
 - Karar: `hafif`, `orta`, `guclu` kademelerinin her biri `araç:model#efor` zinciridir (`~/.config/bellek/model.json`). `devret --kademe` ve
   `zamanla --kademe` modeli iş anında çözer: çağıran, kotası dolu ve girişi düşmüş araç atlanır. Tablo yalnız kullanıcı onaylayınca ya da seçince
-  değişir, her değişiklik `geri` ile alınır. PIN istemez: en kötü sonuç başka bir modeldir. Onaylı zamanlanmış iş onay anındaki araçların
+  değişir, her değişiklik `geri` ile alınır. Kullanım geçmişi ödeme izni vermez. Uygun model bulunmazsa kademeli iş başlamaz. Onaylı zamanlanmış iş onay anındaki araçların
   dışına çıkmaz; yoksa tabloyu değiştiren ajan işi daha geniş izinli araca taşıyabilirdi.
 - Gün içi kota (kullanıcının isteği): model ve abonelik günde bir taranır, kota ise iş başlamadan (son bakış 10 dakikadan eskiyse) aracın kendisinden
   okunur. Dolu model yalnız o an atlanır; onay istemez, çünkü tablo değişmez ve kota açılınca sıra döner. Çalışırken takılan `yaz` devri kalan

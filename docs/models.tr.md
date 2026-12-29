@@ -87,7 +87,9 @@ ikisi de kasada değildir. Kota yüzdeleri anonim [kullanım istatistiğine](usa
 - ilk modelin kotası son 14 günün en az 3 gününde %80'i aşmış ve başka bir havuz rahatsa: sıra değişir;
 - kademede başka kota havuzundan yedek yoksa.
 
-OpenCode'da token başına ücret alan sağlayıcılar, yalnız o modeli son 30 günde zaten kullandıysanız önerilir. Siz bir kademe
+Kademe için Claude.ai ve ChatGPT oturumları, kota havuzu görülen agy modelleri ve OpenCode Go kullanılır.
+Kullanım geçmişi ödeme izni vermez. Token başına ücretli modeller otomatik seçilmez. Bunları yalnız ilgili işte
+açıkça `--model` ile seçin. Hesap değişince taramayı yenileyin. Uygun model yoksa kademeli iş başlamaz. Siz bir kademe
 için karar verene dek `--kademe` önerilen sırayı kaydetmeden kullanır; öneriyi reddederseniz kullanmaz. Bir öneri sohbette
 en çok üç kez, en az üç gün arayla söylenir; reddettiğiniz öneri aynı modellerle geri gelmez.
 

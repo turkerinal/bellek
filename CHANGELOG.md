@@ -11,7 +11,7 @@
 - When a quota runs out during the day, a level moves on by itself and comes back when the quota opens; the table does not change. The quota is
   read before each job, a job that hits the limit continues on the next model, and a full level borrows the next higher one, never a weaker one.
 - After the update: `./bellek model` shows the suggestions, `./bellek model onayla hepsi` accepts them. Agents now give a level to the jobs they
-  hand over when you name no model; until you decide, those jobs use the suggested order. If you dismiss it (`./bellek model reddet hepsi`), they keep the CLI default.
+  hand over when you name no model; until you decide, those jobs use the suggested order. If you dismiss it (`./bellek model reddet hepsi`), jobs with no eligible model stop. Past usage never authorizes a metered fallback.
   Jobs without a level keep their model. `BELLEK_MODEL_TARA=0` turns the daily scan, the suggestions and the quota reading off.
 - After a rollback to 0.143, a job bound to a level runs on its CLI's default model, and one that needed your approval must be set up again.
 

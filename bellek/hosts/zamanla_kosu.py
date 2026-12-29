@@ -633,23 +633,24 @@ def _istem(ad: str, is_: dict, veri: str | None) -> str:
 
 def _halkalar(is_: dict, denenen=()) -> list[tuple[str, str | None, str | None]] | str:
     """Asıl ajan/model, sonra zincir. Efor yalnız asıl halkaya gider: başka modelde o düzey bulunmayabilir. Kademeli işte
-    (S-208) sıra her koşuda model tablosundan gelir; tablo okunamazsa iş kayıttaki aracın varsayılan modeliyle yine koşar.
+    (S-208) sıra her koşuda model tablosundan gelir; tablo okunamazsa iş başlamaz.
     Bütün kotalar doluysa liste yerine bunu söyleyen metin döner: model açılmaz, iş kota için sonra yeniden denenir."""
     if is_.get("kademe"):
         from . import model_secim
         from . import zamanla
         try:
+            kapsam = zamanla.WEB_AJANLARI if is_.get("mod") == "web" else zamanla.AJANLAR
+            izinli = [c for c in kapsam if is_.get("araclar") is None or c in is_["araclar"]]
             zincir, notlar = model_secim.coz(is_["kademe"], Path(is_["vault"]), _iso(time.time()),
-                                        araclar=is_.get("araclar") or (zamanla.WEB_AJANLARI if is_.get("mod") == "web"
-                                                                       else zamanla.AJANLAR), denenen=denenen)
+                                        araclar=izinli, denenen=denenen)
             if zincir:
                 return [(h["cli"], h["model"], h["efor"]) for h in zincir][:zamanla.KADEME_HALKA]
             if notlar and notlar[-1].startswith(model_secim.HEPSI_DOLU):
                 return notlar[-1]
-            # Tablodaki araçların hiçbiri bu işte kullanılamıyor (ör. yalnız codex): kayıttaki aracın o kademedeki modeli.
-            return [(is_["ajan"], *model_secim.cli_icin(is_["kademe"], is_["ajan"], Path(is_["vault"]), _iso(time.time())))]
-        except Exception as e:  # noqa: BLE001 — tablo ya da döküm bozuk: iş durmasın
-            print(f"bellek zamanla: model tablosu okunamadı ({type(e).__name__}); varsayılan model", file=sys.stderr)
+            return []
+        except Exception as e:  # noqa: BLE001 — bozuk tablo: iş ve kullanıcı verisi hiçbir araca gitmez
+            print(f"bellek zamanla: model tablosu okunamadı ({type(e).__name__})", file=sys.stderr)
+            return []
     out = [(is_.get("ajan") or "", is_.get("model") or None, is_.get("efor") or None)]
     for h in is_.get("zincir") or []:
         ajan, _, model = str(h).partition(":")
@@ -822,6 +823,9 @@ def _sonuc_sinifi(res, is_: dict) -> tuple[str, bool, str]:
 def _zincir(vault: Path, is_: dict, istem: str, bitis: float, kapi: _OnayKapisi | None, veri: str | None = None,
             *, is_adi: str | None = None) -> dict:
     halkalar, denemeler, bekleyen, sayfalar, engellenen = _halkalar(is_), [], [], [], []
+    if not halkalar:
+        return {"durum": "basarisiz", "sinif": "model:kademe", "engellenen": [],
+                "metin": "Kullanılabilir kademe modeli yok, iş başlatılmadı. Model tablosunu ve kotayı kontrol edin."}
     if isinstance(halkalar, str):
         return {"durum": "kota", "sinif": "kota:kademe", "metin": halkalar, "engellenen": []}
     ek, bakis, eksik, res, sinif = 0.0, False, "", None, ""

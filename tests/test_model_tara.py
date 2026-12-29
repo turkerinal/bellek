@@ -163,6 +163,14 @@ class Araclar(Taban):
         self.assertEqual(self.tara("claude", CLAUDE, ESKI="1")["durum"], "hazir")
         self.assertEqual(self.tara("claude", CLAUDE, GIRISSIZ="1")["durum"], "giris")
 
+    def test_api_hesabi_otomatik_secime_girmez(self):
+        for cli, program in (("claude", CLAUDE.replace("claude.ai", "api_key")),
+                             ("codex", CODEX.replace("chatgpt", "apiKey"))):
+            with self.subTest(cli=cli):
+                a = self.tara(cli, program)
+                self.assertTrue(a["modeller"])
+                self.assertFalse(any(m.get("abonelik") for m in a["modeller"]))
+
     def test_codex(self):
         a = self.tara("codex", CODEX)
         self.assertEqual((a["durum"], a["surum"], [m["model"] for m in a["modeller"]]), ("hazir", "0.180.0", ["gpt-6-luna"]))
@@ -187,7 +195,7 @@ class Araclar(Taban):
         glm, luna = a["modeller"]  # resim modeli ve kapalı sağlayıcı yok
         self.assertEqual((glm["model"], glm["tarih"], glm["abonelik"], glm["eforlar"]),
                          ("opencode-go/glm-5.4", "2026-12-03", True, ["low", "high"]))
-        self.assertEqual((luna["model"], luna["cikti"], luna["abonelik"], luna["havuz"]), ("openai/gpt-6-luna", 0.5, True, "openai"))
+        self.assertEqual((luna["model"], luna["cikti"], luna["abonelik"], luna["havuz"]), ("openai/gpt-6-luna", 0.5, False, "openai"))
         self.assertEqual([(k["havuz"], k["pencere"], k["kullanim"], k["sifirlanma"]) for k in a["kota"]],
                          [("opencode-go", "5s", 0.3, 1798570000), ("opencode-go", "7g", 0.05, None)])
 

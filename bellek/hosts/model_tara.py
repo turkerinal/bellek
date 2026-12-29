@@ -318,7 +318,11 @@ def _claude(liste: dict) -> dict:
         raise TaramaHatasi("model listesi alınamadı")
     g = _calistir("claude", ["auth", "status"], 20)
     try:
-        girisli = json.loads(g.stdout).get("loggedIn") is not False
+        oturum = json.loads(g.stdout)
+        girisli = oturum.get("loggedIn") is not False
+        for m in modeller:
+            m["abonelik"] = (g.returncode == 0 and oturum.get("loggedIn") is True
+                             and oturum.get("authMethod") == "claude.ai" and not oturum.get("apiKeySource"))
     except (ValueError, AttributeError):
         girisli = True  # eski sürümde komut yok: bilinmeyen giriş engel sayılmaz
     return {"durum": HAZIR if girisli else GIRIS, "surum": ac.get("claude_code_version"), "modeller": modeller,
@@ -367,6 +371,9 @@ def _codex(liste: dict) -> dict:
         raise TaramaHatasi("model listesi alınamadı")
     hesap = (r.get(3) or {}).get("result")
     girisli = not (isinstance(hesap, dict) and hesap.get("account") is None and hesap.get("requiresOpenaiAuth", True))
+    hesap_turu = ((hesap or {}).get("account") or {}).get("type")
+    for m in modeller:
+        m["abonelik"] = hesap_turu == "chatgpt"
     surum = _SURUM_RE.search(str(((r.get(1) or {}).get("result") or {}).get("userAgent") or ""))
     return {"durum": HAZIR if girisli else GIRIS, "surum": surum.group() if surum else None, "modeller": modeller,
             "kota": _kota(lambda: _codex_kota(r))}
@@ -419,8 +426,11 @@ def _agy(liste: dict) -> dict:
     if not modeller:
         raise TaramaHatasi("model listesi alınamadı")
     v = _SURUM_RE.search(_calistir("agy", ["--version"], 20).stdout or "")
+    kota = _kota(lambda: _agy_kota(60))
+    for m in modeller:
+        m["abonelik"] = any(k[0] == m["havuz"] for k in kota)
     return {"durum": HAZIR, "surum": v.group() if v else None, "modeller": modeller,
-            "kota": _kota(lambda: _agy_kota(60))}
+            "kota": kota}
 
 
 # ---------------------------------------------------------------- OpenCode
@@ -466,7 +476,7 @@ def opencode_modelleri(satirlar: list, liste: dict, havuz=None) -> list[dict]:
             alan = {"tarih": tarih, **_fiyatli(liste, kimlik)}
         out.append(_model("opencode", f"{saglayici}/{kimlik}", kimlik, str(m.get("name") or ""), havuz(saglayici),
                           eforlar=[x.get("id") for x in v if isinstance(x, dict)] if isinstance(v, list) else v or {},
-                          abonelik=saglayici == "opencode-go" or (not ck and bool(alan.get("fiyat"))),
+                          abonelik=saglayici == "opencode-go",
                           eski=str(m.get("status") or "active") != "active", **alan))
     return out
 

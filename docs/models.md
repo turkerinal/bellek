@@ -90,7 +90,9 @@ in the vault, because devices differ. Quota percentages are added to the anonymo
 - the first model's quota passed 80% on at least 3 of the last 14 days and another pool is free: the order changes;
 - a level has no fallback from another quota pool.
 
-OpenCode providers that charge per token are suggested only if you already used that model in the last 30 days. Until you decide
+Levels use Claude.ai and ChatGPT sessions, agy models with a reported quota pool and OpenCode Go.
+Past use never grants billing permission. Select metered models explicitly with `--model` for the specific job.
+Scan again after switching accounts. A job with a level stops if no eligible model is available. Until you decide
 on a level, `--kademe` uses the suggested order without saving it; dismiss the suggestion and it stops doing so. A
 suggestion is mentioned in the chat at most three times, at least three days apart, and a dismissed one does not return
 for the same models.

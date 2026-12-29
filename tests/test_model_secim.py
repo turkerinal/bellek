@@ -21,6 +21,7 @@ def gun(n: int, saat: str = "10:00:00") -> str:
 
 
 def m(cli, model, cikti, tarih, *, kimlik=None, havuz=None, eforlar=E5, **ek):
+    ek.setdefault("abonelik", cli != "opencode")
     kimlik = kimlik or model.rpartition("/")[2]
     return T._model(cli, model, kimlik, ek.pop("ad", kimlik), havuz or {"claude": "claude", "codex": "openai"}.get(cli, "opencode-go"),
                     eforlar=eforlar, fiyat=(cikti / 5, cikti) if cikti else None, tarih=tarih, **ek)
@@ -58,7 +59,8 @@ class Taban(VaultCase):
         self.bin.mkdir()
         for ad in ("claude", "opencode", "agy", "codex"):
             fake_cli(self.bin, ad, "", FAKE)
-        temiz = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "OPENCODE", "BELLEK_DEVIR", "CODEX"))}
+        temiz = {k: v for k, v in os.environ.items() if k not in {a for grup in S._API_AYARLARI.values() for a in grup}
+                 and not k.startswith(("CLAUDE", "OPENCODE", "BELLEK_DEVIR", "CODEX"))}
         e = mock.patch.dict(os.environ, {**temiz, "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
                                          "XDG_STATE_HOME": str(self.tmp / "st"), "XDG_CONFIG_HOME": str(self.tmp / "cf"),
                                          "FAKE_LOG": str(self.tmp / "fake.jsonl"), "BELLEK_DEVRET_DURUM": str(self.tmp / "dv"),
@@ -118,11 +120,11 @@ class Kurulum(Taban):
         self.assertEqual(o["guclu"], ["claude:opus#low", "agy:gemini-4-carbon-low", "codex:gpt-6.3-astra#low"])
         self.assertEqual(S.ayar()["kademeler"], {})  # öneri tabloyu değiştirmez
 
-    def test_kullanilan_ucretli_model_onerilir(self):
+    def test_kullanilan_ucretli_model_onerilmez(self):
         self.gunluk({"ts": gun(3), "t": "adim", "p": "claude", "m": "x-pro", "n": 1})
         self.assertNotIn("opencode:openrouter/x-pro#medium", self.oneri("orta")["yeni"])  # aynı ad, başka hesap
         self.gunluk({"ts": gun(3), "t": "adim", "p": "openrouter", "m": "x-pro", "n": 1})
-        self.assertIn("opencode:openrouter/x-pro#medium", self.oneri("orta")["yeni"])
+        self.assertNotIn("opencode:openrouter/x-pro#medium", self.oneri("orta")["yeni"])
 
     def test_sik_dolan_havuz_sona(self):
         self.kota("claude", 0.9, 1, 3, 5)
@@ -318,7 +320,7 @@ class Cozum(Taban):
         sonra = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(RESET + 60))
         self.assertEqual(S.coz("hafif", self.root, sonra)[0][0]["cli"], "claude")
 
-    def test_hepsi_doluysa_ust_kademe_o_da_doluysa_yine_denenir(self):
+    def test_hepsi_doluysa_ust_kademe_o_da_doluysa_durur(self):
         for h in ("claude", "openai", "opencode-go"):
             self.kota(h, 1.0, 0)
         z, notlar = S.coz("hafif", self.root, NOW)
@@ -327,23 +329,23 @@ class Cozum(Taban):
         self.kota("agy-gemini", 1.0, 0)  # eski kayıtlar: araçlar bugün okunamadı, bilgi kesin değil
         (self.bin / "codex").unlink(missing_ok=True)
         (self.bin / "codex.cmd").unlink(missing_ok=True)
-        self.assertEqual(self.refler()[:2], ["claude", "opencode"])
+        self.assertEqual(self.refler(), [])
 
     def test_guclu_is_alt_kademeye_dusmez(self):
         self.tablo(guclu=["claude:opus#low"])
         self.kota("claude", 1.0, 0)
-        self.assertEqual([h["ref"] for h in S.coz("guclu", self.root, NOW)[0]], ["claude:opus#low"])
+        self.assertEqual(S.coz("guclu", self.root, NOW)[0], [])
 
     def test_sohbetteki_ret_o_pencereyi_kapatir(self):
         self.gunluk({"ts": gun(0), "t": "red", "h": "claude", "p": "claude", "pen": "7g-opus", "tip": "rate_limit", "s": RESET})
         self.assertEqual(self.refler()[0], "claude")
         self.assertNotIn("claude", [h["cli"] for h in S.coz("guclu", self.root, NOW)[0]])
 
-    def test_engel_yalniz_takilan_havuzu_baglar(self):
+    def test_engelde_ucretli_havuza_gecilmez(self):
         self.tablo(hafif=["opencode:opencode-go/deepseek-v4.1-flash", "opencode:openrouter/x-pro"])
         r = devir_is.basla("opencode", "terminal", "oku", "x", model="opencode-go/deepseek-v4.1-flash")
         devir_is.bitir(r["id"], devir.Sonuc("opencode", "terminal", False, "GoUsageLimitError", None, 1, 1.0, {}))
-        self.assertEqual([h["ref"] for h in S.coz("hafif", self.root, NOW)[0]], ["opencode:openrouter/x-pro"])
+        self.assertNotIn("opencode:openrouter/x-pro", [h["ref"] for h in S.coz("hafif", self.root, NOW)[0]])
 
     def test_engelli_cli_atlanir(self):
         r = devir_is.basla("claude", "terminal", "oku", "x")
@@ -357,12 +359,12 @@ class Cozum(Taban):
         self.assertNotIn("orta", S.ayar()["kademeler"])
         S.reddet(self.root, [self.oneri("orta")["id"]], NOW)  # reddedilen sıra geçici olarak da kullanılmaz
         self.assertEqual(S.coz("orta", self.root, NOW), ([], []))
-        self.assertEqual(S.cli_icin("orta", "claude", self.root, NOW), (None, None))
+        self.assertRaises(S.SecimHatasi, S.cli_icin, "orta", "claude", self.root, NOW)
 
     def test_cli_icin(self):
         self.assertEqual(S.cli_icin("hafif", "codex", self.root, NOW), ("gpt-6-luna", "medium"))
         self.assertEqual(S.cli_icin("guclu", "agy", self.root, NOW), ("gemini-4-carbon-low", None))
-        self.assertEqual(S.cli_icin("hafif", "agy", self.root, NOW), (None, None))
+        self.assertRaises(S.SecimHatasi, S.cli_icin, "hafif", "agy", self.root, NOW)
 
 
 class AnlikKota(Taban):
@@ -393,10 +395,10 @@ class AnlikKota(Taban):
     def test_kota_biter_gecer_acilinca_doner(self):
         self.dolu["claude"] = (0.4, None)
         self.assertEqual(self.coz()[0][0], "claude:haiku")
-        self.assertEqual(self.okunan, ["claude"])  # ilk uygun modelden sonrası okunmaz
+        self.assertEqual(self.okunan, ["claude", "codex"])  # yedek de denetlenir
         self.dolu["claude"] = (1.0, int(S._epoch(self.an(60))))
         self.assertEqual(self.coz(5)[0][0], "claude:haiku")  # son bakış taze: yeniden okunmaz
-        self.assertEqual(self.okunan, ["claude"])
+        self.assertEqual(self.okunan, ["claude", "codex"])
         z, notlar = self.coz(12)
         self.assertEqual(z, ["codex:gpt-6-luna"])
         self.assertIn("claude kotası %100 dolu, açılış", notlar[0])
@@ -441,7 +443,7 @@ class AnlikKota(Taban):
                       {"an": 1, "kota": [{"havuz": "claude", "pencere": "5s", "kullanim": True}]}):
             T.yaz("kota", {"claude": bozuk, "yok": 3})
             self.assertEqual(self.coz()[0][0], "claude:haiku", bozuk)
-        self.assertEqual(set(T.oku("kota")), {"claude"})
+        self.assertEqual(set(T.oku("kota")), {"claude", "codex"})
 
     def test_saat_geri_alininca_ileri_tarihli_okuma_kalmaz(self):
         self.dolu["claude"] = (1.0, int(S._epoch(self.an(5000))))
@@ -483,7 +485,7 @@ class AnlikKota(Taban):
         self.assertEqual(len(p.read_text(encoding="utf-8").splitlines()), 1)
         with mock.patch.dict(os.environ, {"BELLEK_MODEL_TARA": "0"}):
             self.coz(30)
-        self.assertEqual(self.okunan, ["claude", "claude"])
+        self.assertEqual(self.okunan, ["claude", "codex", "claude", "codex"])
 
 
 class Devret(Taban):
@@ -619,14 +621,14 @@ class Zamanli(Taban):
         self.assertEqual(zamanla_kosu._halkalar(i), [("opencode", "opencode-go/glm-5.4", "high"), ("claude", "haiku", "medium")])
         self.tablo(hafif=["claude:haiku#low"])
         self.assertEqual(zamanla_kosu._halkalar(i), [("claude", "haiku", "low")])  # tablo değişince iş de değişir
-        self.tablo(hafif=["codex:gpt-6-luna"])  # zamanlı iş codex ile koşmaz: işin aracının hafif modeli
-        self.assertEqual(zamanla_kosu._halkalar(i), [("claude", "haiku", "medium")])
+        self.tablo(hafif=["codex:gpt-6-luna"])  # zamanlı iş codex ile koşmaz
+        self.assertEqual(zamanla_kosu._halkalar(i), [])
         self.kur({})
         with S._kilit():
             S._kaydet({"kademeler": {}, "gecmis": [], "red": {}})
-        self.assertEqual(zamanla_kosu._halkalar(i), [("claude", None, None)])
+        self.assertEqual(zamanla_kosu._halkalar(i), [])
         S.ayar_yolu().write_text("{", encoding="utf-8", newline="\n")
-        self.assertEqual(zamanla_kosu._halkalar(i), [("claude", None, None)])
+        self.assertEqual(zamanla_kosu._halkalar(i), [])
 
     def test_tek_basina_verilir_ve_izin_ozeti(self):
         with self.assertRaises(zamanla.ZamanlaError):
@@ -649,10 +651,10 @@ class Zamanli(Taban):
         self.assertNotEqual(zamanla._izin_ozeti(i), zamanla._izin_ozeti({**i, "araclar": ["agy", "claude"]}))
         self.assertIsNone(self.is_(kademe="orta")["araclar"])  # salt okunur iş tablodaki her aracı kullanır
 
-    def test_bozuk_dokum_isi_dusurmez(self):
+    def test_bozuk_dokum_isi_baslatmaz(self):
         i = self.is_(kademe="hafif")
         self.kur({"araclar": [1]})
-        self.assertEqual(zamanla_kosu._halkalar(i), [("claude", None, None)])
+        self.assertEqual(zamanla_kosu._halkalar(i), [])
 
     def test_var_olan_is_baglanir(self):
         i = zamanla.kademe_ver(self.is_(ajan="opencode", model="a/b", zincir="claude"), "orta")
@@ -800,3 +802,50 @@ class Gorunum(Taban):
         self.assertEqual((kod, json.loads(out)["ok"]), (2, False))
         self.assertIn("geri alındı", k("geri")[1])
         self.assertIn("Önerilenler", k("liste", "hafif")[1])
+
+
+class GuvenliKademe(Taban):
+    def test_gecmis_ucret_onayi_degil(self):
+        self.gunluk({"ts": gun(1), "t": "adim", "p": "openrouter", "m": "x-pro"})
+        ucretli = "opencode:openrouter/x-pro"
+        self.assertNotIn(ucretli, [h["ref"].split("#")[0] for h in S.coz("orta", self.root, NOW)[0]])
+
+    def test_kayitli_ucretli_yedege_gecilmez(self):
+        self.tablo(orta=["claude:sonnet", "opencode:openrouter/x-pro"])
+        self.assertEqual(S.coz("orta", self.root, NOW, araclar=["opencode"])[0], [])
+        self.assertEqual(S.coz("orta", self.root, NOW, araclar=[])[0], [])
+
+    def test_kota_ve_erisim_sorununda_sabit_arac(self):
+        self.tablo(hafif=["claude:haiku"])
+        self.kota("claude", 1.0, 0)
+        with self.assertRaises(S.SecimHatasi):
+            S.cli_icin("hafif", "claude", self.root, NOW)
+
+    def test_zamanli_is_bozuk_tabloda_baslamaz(self):
+        self.tablo(hafif=["claude:haiku"])
+        S.ayar_yolu().write_text("{")
+        is_ = {"kademe": "hafif", "ajan": "claude", "vault": str(self.root)}
+        with mock.patch.object(zamanla_kosu, "_dagit") as dagit:
+            r = zamanla_kosu._zincir(self.root, is_, "x", time.monotonic() + 600, None)
+        dagit.assert_not_called()
+        self.assertEqual(r["durum"], "basarisiz")
+        self.assertNotIn(str(self.root), r["metin"])
+
+    def test_api_ayari_ve_kayip_model_yedek_olmaz(self):
+        self.tablo(hafif=["claude:haiku", "codex:gpt-6-luna"])
+        d = dokum()
+        for m_ in d["araclar"]["codex"]["modeller"]:
+            m_["kayip"] = True
+        self.kur(d)
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "ozel-deneme"}):
+            zincir, notlar = S.coz("hafif", self.root, NOW)
+        self.assertEqual(zincir, [])
+        self.assertNotIn("ozel-deneme", str(notlar))
+
+    def test_eski_abonelik_isareti_ve_gecmis_yetmez(self):
+        d = dokum()
+        d["araclar"]["opencode"]["modeller"][-1]["abonelik"] = True
+        self.kur(d)
+        with self.assertRaises(S.SecimHatasi):
+            S.sec("orta", "opencode:openrouter/x-pro", NOW)
+        self.assertNotIn("openrouter/x-pro", str(S.liste(self.root, NOW)))
