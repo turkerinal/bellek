@@ -19,7 +19,7 @@ from unittest import mock
 from bellek import locking, vault, vcs
 from bellek.hosts import devir, zamanla_kosu as K
 
-from .helpers import assert_mode, fake_cli
+from .helpers import assert_mode, fake_cli, sahte_bwrap
 
 DEPO = Path(__file__).resolve().parents[1]
 
@@ -921,6 +921,7 @@ class GercekDevir(Taban):
                  f"'total_cost_usd': 0, 'result': {KOTA!r}}}))\n")
         fake_cli(bin_, "agy", py_body=f"import json,sys\nopen({str(iz)!r},'w',encoding='utf-8').write(sys.argv[2])\n"
                  "print(json.dumps({'status': 'SUCCESS', 'response': 'iki ilan var'}))\n")
+        sahte_bwrap(bin_)
         yol = os.pathsep.join([str(bin_), os.environ.get("PATH", "")])
         with mock.patch.dict(os.environ, {"PATH": yol, "CLAUDECODE": "1"}):
             for mod in ("oku", "yaz"):

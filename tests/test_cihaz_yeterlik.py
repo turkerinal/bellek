@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from bellek import _proc, cihaz, cihazkur, doctor, kutu, yetenek
+from bellek import cihaz, cihazkur, doctor, kutu, yetenek
 from bellek.hosts import devir
 
 
@@ -23,26 +23,14 @@ class AgyOturumu(unittest.TestCase):
         self.dosya = self.ev / ".gemini" / "antigravity-cli" / "antigravity-oauth-token-unified"
         self.dosya.parent.mkdir(parents=True)
 
-    def test_yalniz_dosya_oturumu_varken_ve_masaustu_yokken(self):
-        e = {"HOME": str(self.ev), "USERPROFILE": str(self.ev), "PATH": "/bin"}
-        self.assertEqual(_proc.agy_ortami(e), e)
-        self.dosya.write_text("x", encoding="utf-8", newline="\n")
-        self.assertTrue(_proc.agy_ortami(e).get("SSH_TTY"))
-        self.assertNotIn("SSH_TTY", e)
-        for ek in ({"DISPLAY": ":0"}, {"WAYLAND_DISPLAY": "wayland-0"}, {"SSH_CLIENT": "a"}):
-            self.assertNotIn("SSH_TTY", _proc.agy_ortami({**e, **ek}))
-
-    def test_is_ve_olcum_ayni_ortami_kullanir(self):
-        self.dosya.write_text("x", encoding="utf-8", newline="\n")
-        with mock.patch.dict(os.environ, {"HOME": str(self.ev), "USERPROFILE": str(self.ev)}):
-            for k in ("DISPLAY", "WAYLAND_DISPLAY", "SSH_TTY", "SSH_CLIENT", "SSH_CONNECTION"):
-                os.environ.pop(k, None)
+    def test_olcum_isin_ortamini_kullanir(self):
+        """agy yalıtılmış çalışır, anahtarlığı görmez: ölçüm de öyle bakar; yoksa "girişli" denen cihazda iş düşer."""
+        with mock.patch.dict(os.environ, {"HOME": str(self.ev), "USERPROFILE": str(self.ev), "SSH_TTY": "x"}):
             p = self.ev / "agy"
-            p.write_text('#!/bin/sh\n[ -n "$SSH_TTY" ]\n', encoding="utf-8", newline="\n")
+            p.write_text('#!/bin/sh\n[ -z "$SSH_TTY" ] && [ "$DBUS_SESSION_BUS_ADDRESS" = "unix:path=/nonexistent" ]\n',
+                         encoding="utf-8", newline="\n")
             p.chmod(0o755)
             with mock.patch.dict(os.environ, {"PATH": f"{self.ev}:{os.environ['PATH']}"}):
-                self.assertTrue(devir.child_env("terminal", "agy").get("SSH_TTY"))
-                self.assertNotIn("SSH_TTY", devir.child_env("terminal", "claude"))
                 self.assertTrue(yetenek._girisli("agy"))
 
 

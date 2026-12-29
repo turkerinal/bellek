@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.143.0 — 2026-12-29
+
+- Security: agy jobs (`devret --to agy` in every mode, and the card summary model) now run inside bubblewrap. agy's own `--sandbox` let its
+  file tool, and commands it chose to run outside the sandbox, read the whole home folder without asking. Now only the project, agy's own
+  `~/.gemini` and system programs are visible. Git settings and hooks, agy's settings and the vault's engine are read-only; Git works in
+  worktrees too.
+- Changed: without `bwrap` agy does not start and says why. The desktop keyring is not reachable from inside, so agy uses its own sign-in
+  file; if that is missing, run `SSH_TTY=1 agy login` once. agy cannot run in the home folder, system folders or hidden settings folders.
+- Still open: the network stays on, and agy's own sign-in, MCP settings and past conversations are visible to the job.
+
 ## 0.142.2 — 2026-12-28
 
 - Fixed: `bellek devret --to agy` failed after a 60-second browser sign-in wait when the calling agent had no desktop variables (for example

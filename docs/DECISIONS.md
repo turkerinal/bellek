@@ -1994,3 +1994,12 @@ Linux'ta çalışır ve hesap oturumlarına dokunur.
 - Silme hedefinde `..`, sembolik bağdan sonra geliyorsa gerçek yola çevrilir (`shellgate._bagli_ust`). **Reddedilen:** yalnız `silme_duzeyi`nde
   düzeltmek; yol oraya sadeleşmiş geldiği için kapıda etkisizdi.
 - **Reddedilen:** `yetenek.fark`ın iş iznini yalnız ana cihazın kendi listesine göre karşılaştırması: ana cihaz iş almıyorsa uydudaki eksik izin gizlenirdi.
+
+**S-206: agy yalnız bubblewrap içinde çalışır (2026-12-29, 0.143.0).** Ölçülen: agy 1.6.5'in `--sandbox`ı yalnız kabuğu kapatıyor; dosya aracı ve
+"sandbox dışında çalıştır" isteği ev dizinindeki dosyaları sormadan okudu. Karar: `agy_kafes` beyaz listeyle yalnız projeyi, `~/.gemini`yi ve sistem
+programlarını bağlar; Git ayarı, kancalar, kasanın motoru salt okunur; `--no-server` ile dışarıdaki ortak agy sunucusuna bağlanılmaz. bwrap yoksa iş
+başlamaz. Kasada `oku` kipinde de kasa yazılabilir bağlanır (kancalar kayıt tutar); yazmayı agy'nin `plan` kipi keser.
+- Giriş: oturum veri yolu bağlanmaz (`systemd-run --user` ile dışarı çıkılırdı); adresi ulaşılamaz verilince agy kendi giriş dosyasına düşüyor.
+- **Reddedilen:** agy ret kuralları (proje de ev dizininin içinde), ayrı sistem kullanıcısı (yeni giriş ve izin ister).
+- **Kalan:** ağ açık; agy girişi ve eski konuşmaları içeriden görünür.
+- `bellek/agy_kafes.py` telegram-yonlendirici'de de aynen durur; biri değişince öteki de değişir.

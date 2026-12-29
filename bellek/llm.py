@@ -35,7 +35,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import _proc
+from . import _proc, agy_kafes
 from . import bakim
 from . import constants as C
 
@@ -853,15 +853,22 @@ def _cli_once(cfg: Config, cli: str, model: str, prompt: str) -> str:
     if cli not in (OZET_BACKENDS if cfg.ozet_yolu else CLI_BACKENDS):
         raise LLMUnavailable(f"desteklenmeyen LLM CLI: {cli}")
     cmd = _cli_command(cli, prompt, model, cfg.ozet_yolu) if cfg.ozet_yolu else _cli_command(cli, prompt, model)
+    env = _cli_env()
+    if cli == "agy":
+        env = agy_kafes.ortam(env)
+        try:
+            cmd = agy_kafes.sar(cmd, _cli_cwd(), yaz=False, path=env.get("PATH"))
+        except agy_kafes.KafesHatasi as e:
+            raise LLMUnavailable(str(e)) from None
     if cfg._budget is not None:
         cfg._budget.consume()
     sinyal = _YANIT_SINYALI.get(cli)
     tavan = max(cfg.timeout, cfg.max_timeout or 0.0)
     try:
         if sinyal is not None:
-            proc = _run_cli_stream(cmd, _cli_cwd(), _cli_env(), cfg.timeout, tavan, sinyal)
+            proc = _run_cli_stream(cmd, _cli_cwd(), env, cfg.timeout, tavan, sinyal)
         else:
-            proc = _run_cli_proc(cmd, _cli_cwd(), _cli_env(), cfg.timeout)
+            proc = _run_cli_proc(cmd, _cli_cwd(), env, cfg.timeout)
     except _proc.FirstOutputTimeout:
         raise LLMUnavailable(f"{cli} zaman aşımı (ilk yanıt {cfg.timeout:g} sn içinde başlamadı)") from None
     except subprocess.TimeoutExpired:

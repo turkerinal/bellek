@@ -8,7 +8,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import __version__, _proc, isler, kutu
+from . import __version__, agy_kafes, isler, kutu
 
 ARACLAR = ("git", "gh", "rg", "jq", "node", "npm", "ffmpeg", "docker", "cargo", "firefox")
 GIRIS = {"claude": ("auth", "status"), "codex": ("login", "status"), "opencode": ("auth", "list"), "agy": ("login", "--status")}
@@ -25,7 +25,7 @@ PAKET_NEDEN = {"telegram-yonlendirici": "bot tek cihazda çalışır", "ses": "e
 def _calis(*a: str) -> subprocess.CompletedProcess | None:
     try:
         return subprocess.run(a, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
-                              stdin=subprocess.DEVNULL, env=_proc.agy_ortami(dict(os.environ)) if a[0] == "agy" else None)
+                              stdin=subprocess.DEVNULL, env=agy_kafes.ortam(dict(os.environ)) if a[0] == "agy" else None)
     except (OSError, subprocess.SubprocessError):
         return None
 

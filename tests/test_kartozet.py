@@ -253,7 +253,7 @@ class OzetModeli(Taban):
         self.assertEqual(rc, 0, err)
         self.assertIn("riske", err)
         cmd = p.call_args[0][0]
-        self.assertEqual(cmd[0], "/opt/agy")
+        self.assertIn("/opt/agy", cmd[cmd.index("--") + 1:])
         for x in ("--sandbox", "plan", "gemini-4-hydrogen-high"):
             self.assertIn(x, cmd)
         self.assertEqual(llm.ozet_modeli()["yol"], "/opt/agy")
@@ -288,7 +288,7 @@ class OzetModeli(Taban):
         with mock.patch.object(kartozet, "EN_AZ_TOPLAM", 50), self.proc('{"gruplar": []}') as p:
             r = kartozet.uret(self.root, NOW, ana, conn)
         self.assertEqual((r["hata"], r["sorulan"]), ([], 1))
-        self.assertEqual(p.call_args[0][0][0], "/opt/agy")
+        self.assertIn("/opt/agy", p.call_args[0][0])
         self.assertEqual(ana._budget.used, p.call_count)
         d = kartozet.yukle(self.root)
         self.assertEqual((d["model"], d["takilan"]), ("cli:agy/m", {}))

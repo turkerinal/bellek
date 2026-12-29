@@ -12,7 +12,7 @@ from unittest import mock
 from bellek import audit, index, recall, vcs
 from bellek.hosts import devir, hook, skills_builtin
 
-from .helpers import NOW, VaultCase, draft, fake_cli, tamper_warned
+from .helpers import NOW, VaultCase, draft, fake_cli, sahte_bwrap, tamper_warned
 from .test_tamper import tamper
 from .test_vcs import VcsCase, git
 
@@ -21,8 +21,8 @@ BIN = Path(__file__).resolve().parents[1] / "bin" / "bellek"
 FAKE = r'''import json, os, sys, time
 name = os.path.basename(sys.argv[0])
 if name == "agy" and sys.argv[1:] == ["login", "--status"]:
-    kaynak = "dosya" if os.environ.get("SSH_TTY") else "anahtarlik"
-    if os.environ.get("FAKE_AGY_GIRIS", "anahtarlik") != kaynak:
+    kaynak = "dosya" if "nonexistent" in os.environ.get("DBUS_SESSION_BUS_ADDRESS", "") else "anahtarlik"
+    if os.environ.get("FAKE_AGY_GIRIS", kaynak) != kaynak:
         sys.stderr.write("Error: not signed in; run 'agy login' to sign in\n"); sys.exit(1)
     print("Signed in as x (Google OAuth)."); sys.exit(0)
 rec = os.environ.get("FAKE_LOG")
@@ -117,6 +117,7 @@ class DevirCase(VaultCase):
         self.bin.mkdir()
         for name in ("claude", "opencode", "agy", "codex"):
             fake_cli(self.bin, name, "", FAKE)
+        sahte_bwrap(self.bin)
         self.log = self.tmp / "fake.jsonl"
         # Testler Codex'in içinden de koşabilir: CODEX_* işaretleri temizlenir, Codex ev dizini geçicidir.
         clean = {k: v for k, v in os.environ.items()
@@ -593,7 +594,7 @@ class Agy(DevirCase):
 
     def _giris(self, kaynak):
         """HOME'da giriş dosyası var, masaüstü değişkeni yok: servis altında çalışan ajanın ortamı."""
-        ev = self.root / "ev"
+        ev = self.tmp / "ev"
         f = ev / ".gemini" / "antigravity-cli" / "antigravity-oauth-token-unified"
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text("x", encoding="utf-8", newline="\n")
@@ -601,15 +602,21 @@ class Agy(DevirCase):
         env.update(HOME=str(ev), USERPROFILE=str(ev), OPENCODE="1", FAKE_AGY_GIRIS=kaynak)
         return mock.patch.dict(os.environ, env, clear=True)
 
-    @unittest.skipIf(os.name == "nt", "SSH/anahtarlık ayrımı Linux'ta")
-    def test_masaustu_degiskeni_yokken_anahtarlik_girisi_gizlenmez(self):
-        # 2026-12-28: giriş dosyası var diye SSH_TTY eklendi; agy anahtarlığa bakmadı, tarayıcıdan giriş bekledi.
-        with self._giris("anahtarlik"):
-            self.assertNotIn("SSH_TTY", devir.child_env("opencode", "agy"))
-            self.assertTrue(devir.run("agy", "x", cwd=self.root, mode="yaz").ok)
+    def test_giris_kafes_icinde_olculur(self):
+        # Anahtarlık yalıtımın dışında kalır: agy kendi giriş dosyasına düşer; o dosya yoksa iş başlamadan söylenir.
         with self._giris("dosya"):
-            self.assertTrue(devir.child_env("opencode", "agy").get("SSH_TTY"))
             self.assertTrue(devir.run("agy", "x", cwd=self.root, mode="yaz").ok)
+        with self._giris("anahtarlik"):
+            self.assertIn("agy login", devir.run("agy", "x", cwd=self.root, mode="yaz").text)
+
+    def test_bwrap_yoksa_agy_baslamaz(self):
+        for p in self.bin.glob("bwrap*"):
+            p.unlink()
+        for mode in ("oku", "yaz", "tam"):
+            with mock.patch.dict(os.environ, {"OPENCODE": "1", "PATH": str(self.bin)}), \
+                    self.assertRaisesRegex(devir.DevirError, "bubblewrap"):
+                devir.run("agy", "x", cwd=self.root, mode=mode)
+        self.assertEqual(self.calls(), [])
 
     def test_giris_yoksa_is_baslamadan_soyler(self):
         from bellek.hosts import devir_is

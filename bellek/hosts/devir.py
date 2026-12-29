@@ -9,8 +9,8 @@ Korumalar: devredilen taraf yeniden devredemez (derinlik sınırı), kendine dev
 çağıranın oturum işaretleri (CLAUDECODE, OPENCODE…, ANTIGRAVITY_*) alt sürece taşınmaz, bir aracın belirteci ya da
 parolası öteki araca geçmez (S-171, her CLI kendi girişi). Varsayılan mod `oku`: Bash dahil
 yazabilen hiçbir araç yüklenmez (Claude `--tools`, OpenCode kendi `bellek-oku` ajanı). `yaz` bilinçli olarak
-geniş yetkilidir (Claude `acceptEdits`, OpenCode `--auto`). agy (Antigravity CLI) her iki modda `--sandbox` ile
-çalışır (kabuk ve dosya yazımı çalışma dizini + /tmp ile sınırlı) ve yıkıcı komutlar `--settings` ile reddedilir;
+geniş yetkilidir (Claude `acceptEdits`, OpenCode `--auto`). agy (Antigravity CLI) her modda bubblewrap
+içinde (`agy_kafes`: yalnız proje ve agy'nin girişi görünür; bwrap yoksa başlamaz) ve `--sandbox` ile çalışır ve yıkıcı komutlar `--settings` ile reddedilir;
 `oku` = `--mode plan` (başsız: kabuk ve dosya düzenleme yok), `yaz` = agy'nin varsayılan Auto modu (`accept-edits`
 başsız çalışmada her kabuk komutunu reddeder; canlı sınama 2026-11-23). Codex (`codex exec`) her iki modda kendi korumalı
 alanında çalışır: `oku` = `--sandbox read-only` (kabuk var ama yazamaz, ağ kapalı), `yaz` = `workspace-write` (yazım
@@ -33,7 +33,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .. import _proc, vcs
+from .. import _proc, agy_kafes, vcs
 from .. import soru
 from .. import constants as C
 
@@ -129,10 +129,6 @@ def _gecer(ad: str, to: str) -> bool:
             and not u.startswith(("CLAUDE_", "CODEX_", "ANTIGRAVITY_")))
 
 
-AGY_GIRIS_YOK = ("agy bu ortamda girişli değil (not signed in); iş başlatılmadı. Bir terminalde `agy login` ile giriş yapın; "
-                 "zaten girişliyseniz masaüstü anahtarlığı kilitli olabilir.")
-
-
 def child_env(source: str, to: str = "", mode: str = "yaz") -> dict:
     # Git kancasından çağrılsa da alt süreç kendi çalışma ağacının indeksini ve dalını kullanır.
     env = {k: v for k, v in vcs.clean_environ().items()
@@ -150,7 +146,7 @@ def child_env(source: str, to: str = "", mode: str = "yaz") -> dict:
                        OPENCODE_DISABLE_CLAUDE_CODE="1")
         else:
             env.update(CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
-    return _proc.agy_ortami(env) if to == "agy" else env
+    return env
 
 
 def framed(task: str, source: str, to: str, mode: str = "yaz") -> str:
@@ -634,9 +630,16 @@ def _calistir(to: str, task: str, *, cwd: Path, model: str | None, mode: str, re
     if fresh:
         env["BELLEK_SKIP"] = "1"
     t0 = time.monotonic()
-    if to == "agy" and _proc.agy_girisli(env) is False:
-        # Başsız agy giriş yokken tarayıcıdan giriş için 60 sn bekleyip düşer; ölçülemeyen durum (None) işi engellemez.
-        return Sonuc(to, source, False, AGY_GIRIS_YOK, resume, 1, time.monotonic() - t0, {"mode": mode})
+    if to == "agy":
+        env = agy_kafes.ortam(env)
+        try:
+            cmd, giris = (agy_kafes.sar(c, cwd, yaz=mode != "oku", ek_yaz=[ek_dizin] if ek_dizin else (), path=env.get("PATH"))
+                          for c in (cmd, [cmd[0], "login", "--status"]))
+        except agy_kafes.KafesHatasi as e:
+            raise DevirError(str(e)) from None
+        if _proc.agy_girisli(env, giris) is False:
+            # Başsız agy giriş yokken tarayıcıdan giriş için 60 sn bekleyip düşer; ölçülemeyen durum (None) işi engellemez.
+            return Sonuc(to, source, False, agy_kafes.GIRIS_YOK, resume, 1, time.monotonic() - t0, {"mode": mode})
     try:
         # agy kendi --print-timeout'unda durup oturum kimliğini döndürsün diye süreç sınırı biraz geniş.
         p = (_run_group(cmd, cwd, env, timeout + 30 if to == "agy" else timeout, on_start) if on_start
@@ -656,6 +659,9 @@ def _calistir(to: str, task: str, *, cwd: Path, model: str | None, mode: str, re
                      f"zaman aşımı ({timeout} sn): görev tamamlanmadı. Sürdürürken görevi yeniden yazın; yarım tur "
                      "yönergeyi oturuma kaydetmemiş olabilir.", sid, 124, time.monotonic() - t0,
                      {"mode": mode, "zaman_asimi": timeout})
+    finally:
+        if to == "agy":
+            agy_kafes.temizle(cwd)
     text, sid, extra = _parse_aracsiz(to, p.stdout) if mode == "aracsiz" else parse(to, p.stdout)
     if mode != "aracsiz" and prompt is None:
         metin, sorular = soru.ayikla(text)
