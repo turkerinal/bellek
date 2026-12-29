@@ -405,6 +405,64 @@ class Gercek(Taban):
         self.assertEqual(self.kos("exit 7").returncode, 7)
 
 
+@unittest.skipUnless(sys.platform.startswith("linux") and _calisir(), "çalışan bwrap yok")
+class Onay432(Gercek):
+    def test_basarisiz_ayiklama_kaydi_surec_canliyken_de_yinelenir(self):
+        k = K.Kafes(self.p)
+        k.argv([str(self.agy), "true"])
+        kayit = k._iz
+        with mock.patch.object(K, "_ayikla_anlik", return_value=([], False)):
+            k.bitir()
+            self.assertTrue(kayit.exists())
+            with self.assertRaisesRegex(K.KafesHatasi, "ayıklanamayan"):
+                K.Kafes(self.p).argv([str(self.agy), "true"])
+        k2 = K.Kafes(self.p)
+        k2.argv([str(self.agy), "true"])
+        k2.bitir()
+        self.assertFalse(kayit.exists())
+
+    def test_ikinci_kafes_mesgul_der(self):
+        k = K.Kafes(self.p)
+        try:
+            k.argv([str(self.agy), "true"])
+            with self.assertRaises(K.KafesMesgul):
+                K.Kafes(self.p).argv([str(self.agy), "true"])
+        finally:
+            k.bitir()
+
+    def test_baglantili_kanca_ve_kanca_yolu_yazilamaz(self):
+        self.depo()
+        (self.p / "kanca.sh").write_text("eski", encoding="utf-8", newline="\n")
+        (self.p / ".git" / "hooks").mkdir(exist_ok=True)
+        (self.p / ".git" / "hooks" / "pre-commit").symlink_to(self.p / "kanca.sh")
+        (self.p / "kancalar").mkdir()
+        self.git("config", "core.hooksPath", "kancalar")
+        self.kos("echo yeni > kanca.sh; echo x > kancalar/pre-commit")
+        self.assertEqual((self.p / "kanca.sh").read_text(encoding="utf-8"), "eski")
+        self.assertFalse((self.p / "kancalar" / "pre-commit").exists())
+
+
+for _ad in dir(Gercek):
+    if _ad.startswith("test_"):
+        setattr(Onay432, _ad, None)
+
+
+class SinyalErtele(unittest.TestCase):
+    @unittest.skipUnless(sys.platform.startswith("linux"), "sinyal")
+    def test_sinyal_blok_sonunda_iletilir_maske_miras_kalmaz(self):
+        import signal
+
+        gelen = []
+        eski = signal.signal(signal.SIGTERM, lambda n, f: gelen.append(n))
+        self.addCleanup(signal.signal, signal.SIGTERM, eski)
+        with K.sinyal_ertele():
+            os.kill(os.getpid(), signal.SIGTERM)
+            r = subprocess.run(["grep", "SigBlk", "/proc/self/status"], capture_output=True, text=True, timeout=20)
+            self.assertEqual(gelen, [])
+        self.assertEqual(gelen, [signal.SIGTERM])
+        self.assertEqual(int(r.stdout.split()[1], 16) & (1 << (signal.SIGTERM - 1)), 0)
+
+
 @unittest.skipUnless(sys.platform.startswith("linux"), "bwrap Linux'tadır")
 class Denetim(Taban):
     def sar(self, cwd):

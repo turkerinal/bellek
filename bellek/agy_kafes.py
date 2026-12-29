@@ -21,6 +21,7 @@ import shutil
 import signal
 import stat
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -29,9 +30,15 @@ try:
 except ImportError:  # Windows: agy_kafes yalnız Linux'ta (bwrap) çalışır ama modül her platformda içe aktarılır
     fcntl = None
 
+O_BINARY = getattr(os, "O_BINARY", 0)  # Windows metin kipi LF→CRLF çevirmesin
+
 
 class KafesHatasi(RuntimeError):
     """agy yalıtılamıyor; iş başlatılmadı."""
+
+
+class KafesMesgul(KafesHatasi):
+    """Başka bir agy kafesi çalışıyor: çağıran bekleyip yeniden deneyebilir."""
 
 
 class Kesildi(BaseException):
@@ -58,8 +65,9 @@ _NOKTALI_OLUR = (".local/share/opencode/worktree", ".cache/bellek", ".local/stat
 # bağlanır (SIGKILL'de de değişmez), içeride açılanlar ayıklanır.
 _AYAR = {".mcp.json", "opencode.json", "opencode.jsonc", ".envrc", ".codex", ".opencode", ".cursor", ".gemini", ".kiro", ".pi", ".omp",
          ".hermes", ".agents", ".agent", "_agents", "_agent", ".antigravity-plugin", ".gemini-plugin", ".claude-plugin",
-         "gemini-extension.json"}
+         "gemini-extension.json", ".bellek-vault"}
 _ALT_AYAR = {".claude": ("settings.json", "settings.local.json", "hooks", "plugins", "plugins.json", "mcp.json"),
+             ".bellek": ("motor",),
              ".vscode": ("tasks.json", "settings.json")}
 _AZAMI_BAG = 1500
 _GIT_AYARI = re.compile(r"core\.(?:repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks"
@@ -204,10 +212,51 @@ def _hedef(p: Path) -> tuple | None:
         return ("?", None)
 
 
+def _sabit_bag_yok(p: Path) -> None:
+    """Korunan düzenli dosyanın başka sabit bağlantısı (hardlink) varsa reddeder: öteki addan yazılabilir olurdu."""
+    st = os.lstat(p)
+    if stat.S_ISREG(st.st_mode) and st.st_nlink > 1:
+        raise KafesHatasi(f"{p} birden çok sabit bağlantıya (hardlink) sahip; agy bu projede çalıştırılmaz")
+
+
 def _ro(p: Path) -> list[str]:
     if p.is_symlink():
         raise KafesHatasi(f"{p} bir bağlantı; agy bu projede çalıştırılmaz")
-    return ["--ro-bind", str(p), str(p)] if p.exists() else []
+    if not p.exists():
+        return []
+    _sabit_bag_yok(p)
+    return ["--ro-bind", str(p), str(p)]
+
+
+def _korunan_icini_denetle(kok: Path, p: Path) -> list[str]:
+    """Korunan dizinin içindeki sabit bağlantıları reddeder; proje içine bakan sembolik bağlantı hedeflerini de salt
+    okunur ve üst dizinleriyle sabitler (kırık bağlantıysa başlatmaz)."""
+    if p.is_symlink() or not p.is_dir():
+        return []
+    ek: list[str] = []
+    for ust, alt, dosyalar in os.walk(p, followlinks=False):
+        u = Path(ust)
+        for ad in (*alt, *dosyalar):
+            q = u / ad
+            if q.is_symlink():
+                h = q.resolve()
+                if _icinde(kok, h):
+                    raise KafesHatasi(f"{q} projeyi kapsayan bir klasöre bağlantı; agy bu projede çalıştırılmaz")
+                if _icinde(h, kok):
+                    if not h.exists():
+                        raise KafesHatasi(f"{q} proje içine bakan kırık bağlantı; agy bu projede çalıştırılmaz")
+                    if h.is_dir():
+                        ek += _korunan_icini_denetle(kok, h)
+                    else:
+                        _sabit_bag_yok(h)
+                    ek += ["--ro-bind", str(h), str(h)]
+                    anc = h.parent
+                    while anc != kok and _icinde(anc, kok):
+                        ek += ["--bind", str(anc), str(anc)]
+                        anc = anc.parent
+            else:
+                _sabit_bag_yok(q)
+    return ek
 
 
 def _git_baglari(d: Path, yaz: bool, kendi: Path | None = None) -> list[str]:
@@ -221,6 +270,12 @@ def _git_baglari(d: Path, yaz: bool, kendi: Path | None = None) -> list[str]:
     a = ["--bind", str(d), str(d)]
     for x in ("config", "hooks", "config.worktree", "modules"):
         a += _ro(d / x)
+        if (d / x).is_dir() and not (d / x).is_symlink():
+            for ust, _, dosyalar in os.walk(d / x, followlinks=False):
+                for ad in dosyalar:
+                    q = Path(ust) / ad
+                    if not q.is_symlink():
+                        _sabit_bag_yok(q)
     w = d / "worktrees"
     if w.is_dir():
         _ro(w)
@@ -308,18 +363,50 @@ def _surec_basla(pid: int) -> str | None:
 
 
 def _surec_canli(pid, basla) -> bool:
+    if os.name == "nt":
+        return True  # Windows'ta agy_kafes çalışmaz; os.kill(pid, 0) güvenli canlılık ölçümü değildir
     if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
         return False
-    if isinstance(basla, str) and basla:
-        guncel = _surec_basla(pid)
-        return guncel is not None and guncel == basla
     try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
+        s = Path(f"/proc/{pid}/stat").read_text(encoding="ascii", errors="replace")
+    except (FileNotFoundError, ProcessLookupError):
         return False
-    except PermissionError:
+    except OSError:
+        return True  # okuma/izin hatasında canlı süreç erken temizlenmesin
+    i = s.rfind(")")
+    if i < 0:
         return True
+    alan = s[i + 2:].split()
+    if len(alan) <= 19:
+        return True
+    if alan[0] == "Z":
+        return False
+    if isinstance(basla, str) and basla:
+        return alan[19] == basla
+    return True
+
+
+@contextlib.contextmanager
+def sinyal_ertele():
+    """Alt süreç başlatılırken gelen SIGTERM/SIGHUP, süreç kimliği alınana dek ertelenir: yarıda kalan `Popen` öksüz
+    süreç bırakmasın. Sinyal maskesi kullanılmaz (maske alt sürece miras kalır)."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    eskiler: dict = {}
+    bekleyen: list = []
+    for s in (getattr(signal, "SIGTERM", None), getattr(signal, "SIGHUP", None)):
+        if s is not None and callable(h := signal.getsignal(s)):
+            eskiler[s] = h
+            signal.signal(s, lambda n, f: bekleyen.append((n, f)))
+    try:
+        yield
+    finally:
+        for s, h in eskiler.items():
+            signal.signal(s, h)
+        if bekleyen:
+            n, f = bekleyen[0]
+            eskiler[n](n, f)
 
 
 @contextlib.contextmanager
@@ -346,11 +433,37 @@ def kesinti_koru():
 
 
 def _ayikla_anlik(kokler: list[Path], gitler: list[Path], bilinen: dict[tuple[int, int], tuple | None],
-                  git_var: dict[tuple[int, int], set[str]], agy_ek_var: set[str], agy_cli: Path | None) -> list[str]:
-    """İçeride açılmış, dışarıda kendiliğinden komut çalıştırabilecek ayarları etkisizleştirir."""
+                  git_var: dict[tuple[int, int], set[str]], agy_ek_var: set[str],
+                  agy_cli: Path | None) -> tuple[list[str], bool]:
+    """İçeride açılmış, dışarıda kendiliğinden komut çalıştırabilecek ayarları etkisizleştirir.
+    Dönen: (kullanıcıya notlar, tüm ayıklamalar hatasız tamamlandı mı)."""
     notlar: list[str] = []
+    tamam = True
+    gercek_kokler = [k.resolve() for k in kokler if k.is_dir()]
+    dogrulanmis_gitler: list[Path] = []
+    for g in gitler:
+        try:
+            if g.is_dir() and not g.is_symlink() and g.resolve() == g and _no(g) in git_var:
+                dogrulanmis_gitler.append(g)
+        except OSError:
+            continue
+
+    def hedef_guvenli(p: Path) -> bool:
+        try:
+            ust = p.parent.resolve()
+        except OSError:
+            return False
+        if ust != p.parent:
+            return False  # üst dizinlerden biri bağlantı: kafes dışına sapmasın
+        if any(_icinde(ust, k) for k in gercek_kokler):
+            return True
+        if agy_cli is not None and ust == agy_cli.resolve():
+            return True
+        return any(_icinde(ust, g) for g in dogrulanmis_gitler)
 
     def ayikla(p: Path) -> None:
+        if not hedef_guvenli(p):
+            raise OSError(f"güvensiz ayıklama yolu: {p}")
         y = p.with_name(p.name + KARANTINA)
         n = 1
         while os.path.lexists(y):
@@ -361,22 +474,29 @@ def _ayikla_anlik(kokler: list[Path], gitler: list[Path], bilinen: dict[tuple[in
         notlar.append(f"agy'nin açtığı ayar etkisizleştirildi: {p} → {y.name}")
 
     def dene(is_, p: Path) -> None:
+        nonlocal tamam
         try:
             is_(p)
         except (OSError, subprocess.SubprocessError) as e:
+            tamam = False
             notlar.append(f"UYARI: {p} ayıklanamadı ({type(e).__name__}); içine bakmadan o klasörde git ya da ajan çalıştırmayın")
 
-    def git_dizini(d: Path) -> None:
-        if _no(d) not in git_var:
-            try:
-                return _git_temizle(d)
-            except (OSError, subprocess.SubprocessError):
-                return ayikla(d)  # temizlenemeyen depo bütün olarak kenara alınır
+    def git_yon_temizle(d: Path) -> None:
         for x in (d, d / "worktrees", *((d / "worktrees").glob("*") if not (d / "worktrees").is_symlink() else ())):
             _ac(x, 0o700)
         for ad in list(Kafes._yonler(d)):
             if ad not in git_var[_no(d)]:
                 dene(ayikla, d / ad)
+
+    def git_dizini(d: Path) -> None:
+        if d.is_symlink() or d.resolve() != d or not any(_icinde(d, k) for k in gercek_kokler):
+            raise OSError(f"güvensiz git yolu: {d}")
+        if _no(d) not in git_var:
+            try:
+                return _git_temizle(d)
+            except (OSError, subprocess.SubprocessError):
+                return ayikla(d)  # temizlenemeyen depo bütün olarak kenara alınır
+        git_yon_temizle(d)
 
     def eski(p: Path) -> bool:
         return _no(p) in bilinen and bilinen[_no(p)] == _hedef(p)
@@ -386,12 +506,10 @@ def _ayikla_anlik(kokler: list[Path], gitler: list[Path], bilinen: dict[tuple[in
             d = _git_dizinleri(g.parent)
         except (KafesHatasi, OSError):
             return False
-        return len(d) == 2 and d[0] in gitler
+        return len(d) == 2 and d[0] in dogrulanmis_gitler
 
     bulunan = []
-    for kok in kokler:
-        if not kok.is_dir():
-            continue
+    for kok in gercek_kokler:
         gitler_k, ayarlar, kapali = _tara(kok, onar=True)
         bulunan += gitler_k
         for p in ayarlar:
@@ -399,28 +517,33 @@ def _ayikla_anlik(kokler: list[Path], gitler: list[Path], bilinen: dict[tuple[in
                 dene(ayikla, p)
         for p in kapali:
             if os.path.lexists(p) and not eski(p):
+                tamam = False
                 notlar.append(f"UYARI: {p} okunamadığı için denetlenemedi; içine bakmadan o klasörde git ya da ajan çalıştırmayın")
     if agy_cli and agy_cli.is_dir():
         for ad in _AGY_EK_AYAR:
             p = agy_cli / ad
             if ad not in agy_ek_var and os.path.lexists(p):
                 dene(ayikla, p)
-    # Önce gerçek git dizinleri, sonra onları gösteren `.git` dosyaları ve bağlantılar
-    for g in dict.fromkeys((*gitler, *bulunan)):
-        if g.is_dir() and not g.is_symlink():
+    # Önce başlangıçta doğrulanmış ortak Git dizinleri (yalnız yönlendirme temizliği; başka depoyu asla silmez),
+    # sonra proje kökleri içinde bulunmuş Git dizinleri, en son `.git` dosyaları ve bağlantılar.
+    for g in dict.fromkeys(dogrulanmis_gitler):
+        dene(git_yon_temizle, g)
+    for g in dict.fromkeys(bulunan):
+        if g.is_dir() and not g.is_symlink() and g not in dogrulanmis_gitler:
             dene(git_dizini, g)
     for g in dict.fromkeys(bulunan):
         if os.path.lexists(g) and (g.is_symlink() or not g.is_dir()) and not eski(g) and not agac_mi(g):
             dene(ayikla, g)
-    return notlar
+    return notlar, tamam
 
 
-def yarim_temizle(iz_dizini: Path | None = None) -> list[str]:
-    """Zorla sonlanan (SIGKILL vb.) önceki agy kafeslerinden kalan yeni ayar ve Git yönlendirmelerini ayıklar."""
+def _yarim_temizle(iz_dizini: Path | None = None) -> tuple[list[str], bool]:
+    """Zorla sonlanan önceki agy kafeslerinden kalan kayıtları temizler. Dönen: (notlar, tüm ölü kayıtlar temiz mi)."""
     d = Path(iz_dizini) if iz_dizini else _iz_dizini()
     if not d.is_dir():
-        return []
+        return [], True
     notlar: list[str] = []
+    hepsi_tamam = True
     for p in sorted(d.glob("*.json")):
         if p.name.startswith("."):
             continue
@@ -436,7 +559,7 @@ def yarim_temizle(iz_dizini: Path | None = None) -> list[str]:
                 if not isinstance(veri, dict):
                     p.unlink(missing_ok=True)
                     continue
-                if _surec_canli(veri.get("pid"), veri.get("basla")):
+                if not veri.get("basarisiz") and _surec_canli(veri.get("pid"), veri.get("basla")):
                     continue
                 kokler = [Path(x) for x in veri.get("kokler") or () if isinstance(x, str)]
                 gitler = [Path(x) for x in veri.get("gitler") or () if isinstance(x, str)]
@@ -453,11 +576,24 @@ def yarim_temizle(iz_dizini: Path | None = None) -> list[str]:
                            and isinstance(r[2], list)}
                 agy_ek_var = {str(x) for x in veri.get("agy_ek_var") or () if isinstance(x, str)}
                 agy_cli = Path(veri["agy_cli"]) if isinstance(veri.get("agy_cli"), str) else None
-                notlar += _ayikla_anlik(kokler, gitler, bilinen, git_var, agy_ek_var, agy_cli)
-                p.unlink(missing_ok=True)
-        except OSError:
-            continue
-    return notlar
+                parca, tamam = _ayikla_anlik(kokler, gitler, bilinen, git_var, agy_ek_var, agy_cli)
+                notlar += parca
+                if tamam:
+                    p.unlink(missing_ok=True)
+                else:
+                    hepsi_tamam = False  # başarısız ayıklama kaydı silinmez; sonraki açılış güvenilir saymasın
+                    notlar.append(f"UYARI: ayıklanamayan işin kurtarma kaydı: {p}")
+        except BlockingIOError:
+            continue  # kaydı başka bir temizleyici tutuyor
+        except OSError as e:
+            hepsi_tamam = False
+            notlar.append(f"UYARI: kurtarma kaydı işlenemedi: {p} ({type(e).__name__})")
+    return notlar, hepsi_tamam
+
+
+def yarim_temizle(iz_dizini: Path | None = None) -> list[str]:
+    """Zorla sonlanan (SIGKILL vb.) önceki agy kafeslerinden kalan yeni ayar ve Git yönlendirmelerini ayıklar."""
+    return _yarim_temizle(iz_dizini)[0]
 
 
 def girisli_ortam(kafes: Kafes, agy: str, env: dict) -> dict | None:
@@ -482,36 +618,77 @@ class Kafes:
     `yaz=False`: proje salt okunur."""
 
     def __init__(self, cwd, *, yaz: bool = True, ek_yaz=(), ek_oku=(), path: str | None = None):
+        self._kilit_fd = None
+        self._iz: Path | None = None
         self.bwrap = shutil.which("bwrap", path=path)
         if not self.bwrap:
             raise KafesHatasi(BWRAP_YOK)
         self.cwd = Path(cwd).resolve()
         if not self.cwd.is_dir():
             raise KafesHatasi(f"klasör yok: {self.cwd}")
-        self.ek_oku = [str(p) for p in ek_oku]
+        self.ek_oku: list[str] = []
         self.kokler: list[Path] = []
         self.gitler: list[Path] = []
         self.bilinen: dict[tuple[int, int], tuple | None] = {}  # kimlik → bağlantının ya da `.git` dosyasının hedefi
         self.git_var: dict[tuple[int, int], set[str]] = {}  # git dizini → işten önce de var olan ayar ve yönlendirmeler
-        self._iz: Path | None = None
         self._agy_cli = Path.home() / ".gemini" / "antigravity-cli"
-        self.onceki_notlar = yarim_temizle()  # önceki kesilmiş işten kalan ayarlar yeni taramaya sızmasın
-        self.agy_ek_var = {ad for ad in _AGY_EK_AYAR if os.path.lexists(self._agy_cli / ad)}
-        kok = _proje_koku(self.cwd)
-        _denetle(kok)
-        yaz = yaz or (kok / ".bellek-vault").is_file()  # kasada kancalar kayıt tutar; yazmayı agy'nin plan kipi kapatır
+        self._kilit_al()
         try:
+            self.onceki_notlar, temiz = _yarim_temizle()  # önceki kesilmiş işten kalan ayarlar yeni taramaya sızmasın
+            if not temiz:
+                raise KafesHatasi("\n".join(["önceki kesilmiş agy işinden ayıklanamayan ayar kaldı; elle kontrol etmeden yeni iş "
+                                             "başlatılmaz", *self.onceki_notlar]))
+            self.agy_ek_var = {ad for ad in _AGY_EK_AYAR if os.path.lexists(self._agy_cli / ad)}
+            kok = _proje_koku(self.cwd)
+            _denetle(kok)
+            yaz = yaz or (kok / ".bellek-vault").is_file()  # kasada kancalar kayıt tutar; yazmayı agy'nin plan kipi kapatır
             bag: list[str] = []
-            for p in dict.fromkeys(Path(x).resolve() for x in ek_yaz):
+            for p in dict.fromkeys(Path(x).resolve() for x in ek_oku if x):
+                if p.exists():
+                    bag += ["--ro-bind", str(p), str(p)]
+                else:
+                    self.ek_oku.append(str(p))
+            for p in dict.fromkeys(Path(x).resolve() for x in ek_yaz if x):
                 if p != kok and p.exists():
                     _denetle(p, ek=True)
                     bag += self._kok(p, True)
             bag += self._kok(kok, yaz)
             self.baglar = self._sirala(bag)
-        except OSError as e:
-            raise KafesHatasi(f"agy yalıtımı kurulamadı: {e}") from None
-        if len(self.baglar) > 3 * _AZAMI_BAG:
-            raise KafesHatasi(f"{kok} altında çok fazla depo ve ajan ayarı var; agy'ye daha dar bir proje klasörü verin")
+            if len(self.baglar) > 3 * _AZAMI_BAG:
+                raise KafesHatasi(f"{kok} altında çok fazla depo ve ajan ayarı var; agy'ye daha dar bir proje klasörü verin")
+        except BaseException:
+            self._kilit_birak()
+            if isinstance(sys.exc_info()[1], OSError):
+                raise KafesHatasi(f"agy yalıtımı kurulamadı: {sys.exc_info()[1]}") from None
+            raise
+
+    def _kilit_al(self) -> None:
+        """Eşzamanlı kafesler birbirinin geçici ayarını başlangıç görüntüsüne almasın (tek etkin kafes kilidi)."""
+        if fcntl is None:
+            return
+        d = _iz_dizini()
+        d.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd = os.open(d / "calisma.kilit", os.O_RDWR | os.O_CREAT | O_BINARY, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(fd)
+            raise KafesMesgul("başka bir agy kafesi şu an çalışıyor; bitmesini bekleyin") from None
+        except OSError:
+            os.close(fd)
+            raise
+        self._kilit_fd = fd
+
+    def _kilit_birak(self) -> None:
+        fd, self._kilit_fd = self._kilit_fd, None
+        if fd is not None:
+            with contextlib.suppress(OSError):
+                if fcntl is not None:
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+                os.close(fd)
+
+    def __del__(self):
+        self._kilit_birak()
 
     def _sirala(self, bag: list[str]) -> list[str]:
         """Üst klasör önce bağlanır: sonradan bağlanan üst, altındaki salt okunur bağları örterdi. Aynı yolda ve salt okunur
@@ -527,6 +704,10 @@ class Kafes:
         return sonuc
 
     def _kok(self, kok: Path, yaz: bool) -> list[str]:
+        if kok.is_file() and not kok.is_symlink():
+            if yaz:
+                self.kokler.append(kok)
+            return ["--bind" if yaz else "--ro-bind", str(kok), str(kok)]
         a = ["--bind" if yaz else "--ro-bind", str(kok), str(kok)]
         dizinler = _git_dizinleri(kok)
         if dizinler:
@@ -537,6 +718,8 @@ class Kafes:
                 a += _ro(kok / ".git")
         if not yaz:
             return a
+        if dizinler:
+            a += self._kanca_baglari(kok, dizinler[0])
         self.kokler.append(kok)
         gitler, ayarlar, kapali = _tara(kok)
         if kok in gitler:
@@ -555,6 +738,10 @@ class Kafes:
                 if _icinde(kok, h):
                     raise KafesHatasi(f"{g} projeyi kapsayan bir klasöre bağlantı; agy bu projede çalıştırılmaz")
                 if _icinde(h, kok) and h.exists():  # bağlantı izlenince okunan gerçek ayar
+                    if h.is_dir():
+                        a += _korunan_icini_denetle(kok, h)
+                    else:
+                        _sabit_bag_yok(h)
                     a += ["--ro-bind", str(h), str(h)]
             elif g in gitler and g.is_dir():
                 if g != kok / ".git":
@@ -562,8 +749,38 @@ class Kafes:
                     self._git_ani(g)
             else:
                 a += _ro(g)
+                if g.is_dir() and not g.is_symlink():
+                    a += _korunan_icini_denetle(kok, g)
                 if g in ayarlar and g.parent != kok:  # `.claude` taşınıp yerine sahtesi konamasın
                     a += ["--bind", str(g.parent), str(g.parent)]
+        return a
+
+    @staticmethod
+    def _kanca_baglari(kok: Path, d: Path) -> list[str]:
+        """Git'in proje içinden çalıştıracağı kancalar: `hooks` içindeki bağlantıların hedefleri ve `core.hooksPath`."""
+        a = _korunan_icini_denetle(kok, d / "hooks")
+        try:
+            r = subprocess.run(["git", "config", "--file", str(d / "config"), "--no-includes", "--path", "--get",
+                                "core.hooksPath"], cwd="/", capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+                               stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError) as e:
+            raise KafesHatasi(f"{d} kanca ayarı okunamadı: {type(e).__name__}") from None
+        if r.returncode != 0 or not r.stdout.strip():
+            return a
+        h = kok / r.stdout.rstrip("\n")
+        g = h.resolve()
+        if _icinde(kok, g):
+            raise KafesHatasi(f"core.hooksPath projeyi kapsıyor ({h}); agy bu projede çalıştırılmaz")
+        if not _icinde(g, kok):
+            return a
+        if h.is_symlink():
+            raise KafesHatasi(f"{h} bir bağlantı; agy bu projede çalıştırılmaz")
+        g.mkdir(parents=True, exist_ok=True)
+        a += _ro(g) + _korunan_icini_denetle(kok, g)
+        ust = g.parent
+        while ust != kok:
+            a += ["--bind", str(ust), str(ust)]
+            ust = ust.parent
         return a
 
     @staticmethod
@@ -620,16 +837,14 @@ class Kafes:
         self._iz_yaz()
         return [*a, *self.baglar, "--chdir", str(self.cwd), "--", exe, *cmd[1:], *ek]
 
-    def _iz_yaz(self) -> None:
-        """Çalışma öncesi kurtarma kaydı: süreç SIGKILL ile kesilse de `yarim_temizle` bu anlık görüntüyle ayıklar."""
-        if not self.kokler:
-            return
+    def _iz_yaz(self, basarisiz: bool = False) -> None:
+        """Çalışma öncesi kurtarma kaydı: yaz=False kiplerinde bile ortak agy ayarları SIGKILL sonrası temizlenir."""
         d = _iz_dizini()
         d.mkdir(parents=True, exist_ok=True, mode=0o700)
         if self._iz is None:
             self._iz = d / f"{os.getpid()}-{secrets.token_hex(6)}.json"
         veri = {
-            "v": 1, "pid": os.getpid(), "basla": _surec_basla(os.getpid()),
+            "v": 1, "basarisiz": basarisiz, "pid": os.getpid(), "basla": _surec_basla(os.getpid()),
             "kokler": [str(p) for p in self.kokler],
             "gitler": [str(p) for p in self.gitler],
             "bilinen": [[k[0], k[1], None if v is None else [v[0], list(v[1]) if v[1] else None]]
@@ -644,15 +859,27 @@ class Kafes:
         os.replace(gecici, self._iz)
 
     def iz_sil(self) -> None:
-        """İş hiç başlatılmadıysa kurtarma kaydını kaldırır."""
+        """İş hiç başlatılmadıysa kurtarma kaydını ve kilidi bırakır."""
         if self._iz is not None:
             self._iz.unlink(missing_ok=True)
             self._iz = None
+        self._kilit_birak()
 
     def bitir(self) -> list[str]:
         """İçeride açılmış, dışarıda kendiliğinden komut çalıştırabilecek ayarları etkisizleştirir. Dönen: kullanıcıya notlar."""
         notlar = list(self.onceki_notlar)
         self.onceki_notlar = []
-        notlar += _ayikla_anlik(self.kokler, self.gitler, self.bilinen, self.git_var, self.agy_ek_var, self._agy_cli)
-        self.iz_sil()
+        tamam = False
+        try:
+            parca, tamam = _ayikla_anlik(self.kokler, self.gitler, self.bilinen, self.git_var, self.agy_ek_var, self._agy_cli)
+            notlar += parca
+            if tamam and self._iz is not None:
+                self._iz.unlink(missing_ok=True)
+                self._iz = None
+        finally:
+            try:
+                if not tamam and self._iz is not None:
+                    self._iz_yaz(basarisiz=True)  # süreç yaşasa da sonraki kafes yeniden ayıklar ya da başlamaz
+            finally:
+                self._kilit_birak()
         return notlar

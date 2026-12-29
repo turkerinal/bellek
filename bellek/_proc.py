@@ -17,6 +17,8 @@ import signal
 import subprocess
 from pathlib import Path, PureWindowsPath
 
+from . import agy_kafes
+
 
 class UnsafeCmdArgs(ValueError):
     """Argüman `.cmd`/`.bat` sarmalayıcısına güvenle geçirilemez."""
@@ -92,28 +94,34 @@ def run_group(cmd, cwd, env, timeout, on_start=None):
     öldürülür. Öldürmeden sonraki okuma da sınırlıdır: ağaçtan kaçan bir torun boruyu tutsa da süresiz beklenmez.
     `on_start(pid)`: süreç başlayınca çağrılır (devir iş kaydı durdurulabilsin diye; POSIX'te pid = süreç grubu)."""
     kw = {} if _NT else {"start_new_session": True}
-    proc = subprocess.Popen(cmd, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", **kw)
-    if on_start is not None:
-        try:
-            on_start(proc.pid)
-        except Exception:  # noqa: BLE001 — durum kaydı devri bozmaz; kayıt yazılamazsa devir yine çalışır
-            pass
+    proc = None
     try:
+        with agy_kafes.sinyal_ertele():
+            proc = subprocess.Popen(cmd, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", **kw)
+        if on_start is not None:
+            try:
+                on_start(proc.pid)
+            except Exception:  # noqa: BLE001 — durum kaydı devri bozmaz; kayıt yazılamazsa devir yine çalışır
+                pass
         out, err = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired as e:
-        kill_tree(proc)
-        try:
-            out, err = proc.communicate(timeout=10)
-        except subprocess.TimeoutExpired:
+        if proc is not None:
+            kill_tree(proc)
+            try:
+                out, err = proc.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                out, err = "", ""
+        else:
             out, err = "", ""
         raise subprocess.TimeoutExpired(cmd, timeout, output=out, stderr=err) from e
     except BaseException:
-        kill_tree(proc)
-        try:
-            proc.wait(timeout=5)
-        except subprocess.SubprocessError:
-            pass
+        if proc is not None:
+            kill_tree(proc)
+            try:
+                proc.wait(timeout=5)
+            except subprocess.SubprocessError:
+                pass
         raise
     return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
 
@@ -128,12 +136,29 @@ def run_group_until_response(cmd, cwd, env, first_timeout, total_timeout, starte
     yükselir. Yanıt başladıysa süreç bitene kadar beklenir; yalnız `total_timeout` (çağrının başından itibaren güvenlik
     tavanı) aşılırsa öldürülür ve `subprocess.TimeoutExpired` yükselir. Süreç yanıt sinyali vermeden kendiliğinden
     biterse sonuç olduğu gibi döner (ayrıştırıcı karar verir)."""
+    kw = {} if _NT else {"start_new_session": True}
+    proc = None
+    try:
+        with agy_kafes.sinyal_ertele():
+            proc = subprocess.Popen(cmd, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", **kw)
+        return _yanit_bekle(proc, cmd, first_timeout, total_timeout, started)
+    except (FirstOutputTimeout, subprocess.TimeoutExpired):
+        raise
+    except BaseException:
+        if proc is not None:
+            kill_tree(proc)
+            try:
+                proc.wait(timeout=5)
+            except subprocess.SubprocessError:
+                pass
+        raise
+
+
+def _yanit_bekle(proc, cmd, first_timeout, total_timeout, started):
     import threading
     import time
 
-    kw = {} if _NT else {"start_new_session": True}
-    proc = subprocess.Popen(cmd, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", **kw)
     t0 = time.monotonic()
     out_lines: list[str] = []
     err_parts: list[str] = []

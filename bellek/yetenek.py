@@ -31,11 +31,23 @@ def _calis(*a: str, env: dict | None = None) -> subprocess.CompletedProcess | No
 
 
 def _girisli(x: str) -> bool:
-    if not shutil.which(x):
+    exe = shutil.which(x)
+    if not exe:
         return False
-    if x == "agy":  # işin çalışacağı ortamda ölçülür: bwrap yoksa ya da giriş yalnız anahtarlıktaysa iş yürümez
-        return bool(shutil.which("bwrap")) and any(
-            (r := _calis(x, *GIRIS[x], env=agy_kafes.ortam(dict(os.environ), ssh=s))) and r.returncode == 0 for s in (False, True))
+    if x == "agy":  # işin çalışacağı yalıtılmış ortamda ölçülür: bwrap yoksa ya da giriş yalnız anahtarlıktaysa yürümez
+        bos = Path.home() / ".cache" / "bellek" / "yetenek-cwd"
+        bos.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            kafes = agy_kafes.Kafes(bos, yaz=False)
+        except agy_kafes.KafesMesgul:
+            return True  # süren bir agy işi var: giriş yeniden ölçülemiyor, kurulu girişi yok sayma
+        except agy_kafes.KafesHatasi:
+            return False
+        try:
+            return any((r := _calis(*kafes.argv([exe, *GIRIS[x]]), env=agy_kafes.ortam(dict(os.environ), ssh=s)))
+                       and r.returncode == 0 for s in (False, True))
+        finally:
+            kafes.bitir()
     r = _calis(x, *GIRIS[x])
     return bool(r and r.returncode == 0 and (x != "opencode" or "opencode" in r.stdout.lower()))
 
