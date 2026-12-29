@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.143.1 — 2026-12-29
+
+- Fixed: when a separate card summary model is set (`gece ozet-model`), five failed summary calls in a row no longer stop the rest of the
+  nightly run. The call limit is still shared; only the failure counter is separate.
+- First published release of the 0.143 changes below.
+
 ## 0.143.0 — 2026-12-29
 
 - **Quota:** the nightly LLM review now allows up to 10000 model calls per run by default (was 100, or 200 when stale records piled up), and
