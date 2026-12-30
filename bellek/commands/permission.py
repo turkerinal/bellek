@@ -272,7 +272,7 @@ def _uydu(args) -> int:
 
 
 def cmd_yetki(args) -> int:
-    """Dar sudo yetkisi (S-48). Şifre hiçbir yerde saklanmaz; sınır sudoers'tır, kurulumu kullanıcı yapar."""
+    """Dar sudo yetkisi (S-48). Bu cihazın şifresi saklanmaz; sınır sudoers'tır, kurulumu kullanıcı yapar."""
     import getpass
     from .. import yetki
     try:
@@ -290,11 +290,16 @@ def cmd_yetki(args) -> int:
             ctx._out(args, rows, "\n".join(lines))
             return 0
         if args.op == "kur":
+            from .. import uyduonay
+            uydu = ("\nBu cihazın onayları şu an eşleştirmeyle ana cihazın Telegram'ına gidiyor; root yetkisi kurulunca o yol KAPANIR. "
+                    "Açık kalması için ana cihazda `./bellek uzak-onay uydu-anahtar` çalıştırın, yazdığı `uydu-kur` komutunu burada "
+                    "bir kez verin" if uyduonay.eslesmeye_bagli() else "")
             out = Path(args.cikti) if args.cikti else yetki.config_file().with_name("yetki-kur.sh")
             r = yetki.plan_install(args.eylem, getpass.getuser(), out, ctx.utcnow(), onay=not args.onaysiz)
             ctx._out(args, r, f"etkin: {', '.join(r['eylemler'])} · onay: {'her seferinde' if r['onay'] else 'YOK'}\nkurulum betiği: {r['betik']}\nsha256: {r['sha256']}\n"
                           f"Önce okuyun, sonra KENDİNİZ çalıştırın: sudo sh {r['betik']}\n"
-                          "Doğrulama: bellek yetki durum")
+                          f"sudo yetkiniz yoksa: su - -c 'sh {r['betik']}'\n"
+                          f"Doğrulama: bellek yetki durum{uydu}")
             return 0
         if args.op == "kaldir":
             out = Path(args.cikti) if args.cikti else yetki.config_file().with_name("yetki-kaldir.sh")
@@ -316,6 +321,9 @@ def cmd_yetki(args) -> int:
                 root = ctx.find_vault(args.vault)
             except SystemExit:
                 root = None
+            if args.cihaz:
+                from .device_password import calistir
+                return calistir(args, root)
             return yetki.run(args.eylem[0], root, ctx.utcnow(), neden=args.neden, extra=args.eylem[1:])
     except yetki.YetkiError as e:
         print(f"bellek yetki: {e}", file=sys.stderr)

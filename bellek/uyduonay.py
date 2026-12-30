@@ -134,6 +134,11 @@ def _eslenen_ayar() -> dict | None:
             "omur_sn": uzakonay.OMUR_VARSAYILAN}
 
 
+def eslesmeye_bagli() -> bool:
+    """Onaylar yalnız eşleştirme kaydıyla mı ana cihaza gidiyor? Root yetkisi kurulursa bu yol kapanır (`yetki kur` söyler)."""
+    return uzakonay.destekleniyor() and not os.path.lexists(uzakonay.AYAR_YOLU) and _eslenen_ayar() is not None
+
+
 def ayar() -> dict | None:
     """Uydunun güvenilir ayarı (root'a ait dosya ya da eşleştirme kaydı); yoksa ya da bozuksa None. Sır içermez."""
     if not uzakonay.destekleniyor():

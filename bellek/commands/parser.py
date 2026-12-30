@@ -323,11 +323,12 @@ def _permissions(p) -> None:
         s.add_argument("komut", nargs=argparse.REMAINDER,
                        help="`--` sonrası komut; bileşik kabuk komutu tek (tırnaklı) argüman olarak verilir")
     s = p("yetki", permission.cmd_yetki, "dar sudo yetkisi: durum | kur | calistir | kaldir | denetle; onaylı bakım "
-                              "komutları şifresiz (şifre saklanmaz)")
+                              "komutları şifresiz (bu cihazın şifresi saklanmaz)")
     s.add_argument("op", choices=("durum", "kur", "calistir", "kaldir", "denetle"))
     s.add_argument("eylem", nargs="*")
     s.add_argument("--cikti", help="kurulum/kaldırma betiğinin yazılacağı dosya")
     s.add_argument("--neden", help="calistir: root işleminin somut gerekçesi (onay sorusunda gösterilir)")
+    s.add_argument("--cihaz", help="calistir: işlemi bu cihazda saklı parolasıyla yap (işlemler: `bellek cihaz parola-durum`)")
     s.add_argument("--onaysiz", action="store_true", help="kur: her çalıştırmada kullanıcı onayı İSTEME (önerilmez)")
     p("skill", extensions.cmd_skill, "skill kayıtlarından SKILL.md üret")
 
@@ -618,13 +619,18 @@ def _devices(p) -> None:
     s.add_argument("--birlestir", action="store_true", help="proje: test geçince hedef dala alınabilir (--test ister)")
     s.add_argument("--cikar", action="store_true", help="proje: izni kaldır")
     s = p("cihaz", devices.cmd_cihaz, "çok cihazlı bellek: durum | tanit | liste | ad | cikar | yonetici-ol | mod | ozel | kur (yeni cihazı "
-                                      "SSH ile, tek onayla kur) | fark (bu cihazda olup ötekinde olmayanlar ve nedenleri)")
+                                      "SSH ile, tek onayla kur) | fark (bu cihazda olup ötekinde olmayanlar ve nedenleri) | parola (numaralı menü) | parola-ekle | "
+                                      "parola-sil | parola-iptal | parola-durum | parola-yedek | parola-geri (öteki cihazların "
+                                      "parolası anahtar kasasında; ajan göremez) | parola-hedef ve parola-uzak (Telegram botu için)")
     s.add_argument("op", nargs="?", default="durum",
-                   choices=("durum", "tanit", "liste", "ad", "cikar", "yonetici-ol", "mod", "ozel", "kur", "fark"))
-    s.add_argument("deger", nargs="?", help="ad: yeni ad · cikar: ad ya da kimlik · mod: tek-dal|dalli · ozel: ac|kapat · kur: kullanıcı@adres")
+                   choices=("durum", "tanit", "liste", "ad", "cikar", "yonetici-ol", "mod", "ozel", "kur", "fark", *devices.PAROLA_ISLERI))
+    s.add_argument("deger", nargs="?", help="ad: yeni ad · cikar: ad ya da kimlik · mod: tek-dal|dalli · ozel: ac|kapat · kur: kullanıcı@adres · "
+                                             "parola-ekle/-sil/-iptal/-geri: cihaz adı · parola-yedek: ac|kapat")
+    s.add_argument("--hedef", metavar="KULLANICI@ADRES", help="parola-ekle: cihazdaki sudo yetkili hesap")
+    s.add_argument("--islem", action="append", metavar="AD", help="parola-ekle: yalnız bu işlemlere izin ver (yinelenebilir; varsayılan: yeni kayıtta hepsi, yenilemede kayıttaki; `hepsi` genişletir)")
     s.add_argument("--ad", help="tanit/ad: cihaz adı (harf/rakam ile başlar; harf, rakam, . _ - ; en çok 32)")
     s.add_argument("--kimlik", help="kur: SSH özel anahtarı (varsayılan ~/.ssh/id_ed25519_bellek ya da id_ed25519)")
-    s.add_argument("--port", type=int, default=22, help="kur: SSH kapısı")
+    s.add_argument("--port", type=int, default=22, help="kur, parola-ekle: SSH kapısı")
     s.add_argument("--ajanlar", help="kur: bu cihazdan iş kabul edecek ajanlar (virgülle; varsayılan hepsi)")
     s.add_argument("--dar", action="store_true", help="kur: ana cihazla aynı yetki verilmez; yalnız claude, projesiz iş salt okunur, proje yok")
     s.add_argument("--is-izin", choices=("kapali", "onayli", "bellek", "serbest"), help="kur: doğrudan komut izni (varsayılan: bu cihazdaki)")

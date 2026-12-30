@@ -1,6 +1,7 @@
 """Dar sudo yetkisi (S-48): ajan, kullanıcının onayladığı SABİT bakım komutlarını şifresiz çalıştırır.
 
-Şifre hiçbir yerde saklanmaz: ne vault'ta, ne yapılandırmada, ne modelin bağlamında. Asıl sınır işletim
+BU cihazın şifresi hiçbir yerde saklanmaz: ne vault'ta, ne yapılandırmada, ne modelin bağlamında. (Öteki cihazların parolası
+isteğe bağlı saklanır; yalnız buradan kurulan root aracısı açabilir: S-210, `cihazparola`.) Asıl sınır işletim
 sistemidir: `/etc/sudoers.d/bellek-yetki` yalnız katalogdaki eylemlerin TAM argüman listesini NOPASSWD
 yapar (joker yok; argümansız betik `""` ile argüman almaz). Bu dosyayı kullanıcı kendi şifresiyle bir kez
 kurar (`sudo sh <betik>`); ajan sudoers'ı genişletemez, çünkü genişletmek yine şifre ister.
@@ -334,7 +335,31 @@ CATALOG: dict[str, dict] = {
         "aciklama": "rkhunter rootkit taraması (yalnız uyarıları gösterir; sistemi değiştirmez)",
         "geri": "gerekmez: salt okuma taraması (günlüğü /var/log/rkhunter.log'a yazar)",
     },
+    # S-210: tek başına bir bakım işi değil, öteki cihazlara giden parola aracısıdır. `istege_bagli`: yalnız adı yazılırsa
+    # kurulur. `ic`: `calistir <ad>` ve kabuktan doğrudan sudo ile çağrılmaz; yolu `calistir <işlem> --cihaz <ad>`dır.
+    "cihaz-araci": {
+        "argv": [f"{WRAP_DIR}/cihaz-araci"],
+        "script": lambda: _cihazaraci().metin(),
+        "kur_ek": ['[ -x /usr/bin/python3 ] || { echo "/usr/bin/python3 gerekir (Debian: apt install python3)" >&2; exit 1; }',
+                   f"{WRAP_DIR}/cihaz-araci --kur"],
+        "needs": "/usr/bin/ssh",
+        "needs_ipucu": "OpenSSH istemcisi gerekir. Debian/Ubuntu: `apt install openssh-client`, Arch: openssh, Fedora: openssh-clients",
+        "istege_bagli": True,
+        "ic": True,
+        "aciklama": "öteki cihazlarda sabit yönetim işlerini saklı parolayla yapar; parolayı yalnız root'a ait bu aracı açar",
+        "geri": "işleme göre değişir: `bellek cihaz parola-durum`",
+    },
 }
+
+
+def _cihazaraci():
+    from . import cihazaraci  # tembel: kanca her kabuk komutunda bu modülü yükler
+    return cihazaraci
+
+
+def _betik(ad: str) -> str:
+    s = CATALOG[ad]["script"]
+    return s() if callable(s) else s
 
 _USER = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 # sudoers Cmnd argümanında `,` `:` `=` `\` özeldir; boşluk ve joker anlamı değiştirir. Hiçbiri kabul edilmez.
@@ -434,7 +459,10 @@ def available(name: str) -> bool:
 # --- sudoers ve kurulum betiği -------------------------------------------------------------------------------
 
 def _validate(names: list[str], user: str) -> None:
-    if not _USER.fullmatch(user or "") or user == "root":
+    if user == "root":
+        raise YetkiError("bellek root olarak çalışıyor: root'a karşı bu sınır işlemez. Normal bir hesap açın (`adduser <ad>`) ve "
+                         "bellek'i onunla çalıştırın")
+    if not _USER.fullmatch(user or ""):
         raise YetkiError(f"geçersiz kullanıcı adı: {user!r}")
     if not names:
         raise YetkiError("en az bir eylem gerekir")
@@ -476,15 +504,18 @@ def install_script(names: list[str], user: str, stamp: str = "", onay: bool = Tr
              f"# {SUDOERS_PATH} olarak (0440) yerleştirir. Denetim geçmezse hiçbir şey değişmez.",
              "set -eu",
              '[ "$(id -u)" = 0 ] || { echo "root olarak çalıştırın: sudo sh $0" >&2; exit 1; }',
+             "PATH=$PATH:/usr/local/sbin:/usr/sbin:/sbin; export PATH  # `su` ile açılan root kabuğunda sbin olmayabilir",
+             'command -v visudo >/dev/null || { echo "sudo paketi gerekir (Debian: apt install sudo)" >&2; exit 1; }',
              'tmp=$(mktemp)', "trap 'rm -f \"$tmp\"' EXIT",
              "cat > \"$tmp\" <<'BELLEK_YETKI_EOF'", sudoers.rstrip("\n"), "BELLEK_YETKI_EOF",
              'visudo -cf "$tmp"']
-    scripts = [(CATALOG[n]["argv"][0], CATALOG[n]["script"]) for n in names if "script" in CATALOG[n]]
+    scripts = [(CATALOG[n]["argv"][0], _betik(n)) for n in names if "script" in CATALOG[n]]
     if scripts:
         parts.append(f"install -d -o root -g root -m 0755 {WRAP_DIR}")
         for path, body in scripts:
             parts += [f"cat > {path}.tmp <<'BELLEK_YETKI_EOF'", body.rstrip("\n"), "BELLEK_YETKI_EOF",
                       f"chown root:root {path}.tmp", f"chmod 0755 {path}.tmp", f"mv -f {path}.tmp {path}"]
+    parts += [k for n in names for k in CATALOG[n].get("kur_ek", ())]
     parts += [f"install -d -o root -g root -m 0755 {WRAP_DIR}",
               f"cat > {DENETIM_PATH}.tmp <<'BELLEK_YETKI_EOF'", _DENETIM.rstrip("\n"), "BELLEK_YETKI_EOF",
               f"chown root:root {DENETIM_PATH}.tmp", f"chmod 0755 {DENETIM_PATH}.tmp", f"mv -f {DENETIM_PATH}.tmp {DENETIM_PATH}",
@@ -502,7 +533,9 @@ def uninstall_script() -> str:
     return "\n".join([
         "#!/bin/sh", "# bellek yetki kaldırma. ÖNCE OKUYUN, sonra: sudo sh <bu dosya>", "set -eu",
         '[ "$(id -u)" = 0 ] || { echo "root olarak çalıştırın: sudo sh $0" >&2; exit 1; }',
-        f"rm -f {SUDOERS_PATH} {POLICY_PATH} {HOOK_PATH}", f"rm -rf {WRAP_DIR}", 'echo "bellek yetki kaldırıldı"']) + "\n"
+        f"rm -f {SUDOERS_PATH} {POLICY_PATH} {HOOK_PATH}", f"rm -rf {WRAP_DIR}",
+        "# Cihaz parola aracısının anahtarları: silinince anahtar kasasındaki mühürlü parolalar bir daha AÇILMAZ (S-210).",
+        f"rm -rf {_cihazaraci().DIZIN}", 'echo "bellek yetki kaldırıldı"']) + "\n"
 
 
 def write_script(text: str, out: Path) -> tuple[Path, str]:
@@ -526,9 +559,10 @@ def plan_install(names: list[str] | None, user: str, out: Path, stamp: str = "",
         # paket resmi depodan kurulunca eylem kullanılabilir olur.
         missing = [n for n in chosen if not available(n) and not CATALOG[n].get("paket")]
         if missing:
-            raise YetkiError(f"bu sistemde çalıştırılamaz (komut yok): {', '.join(missing)}")
+            raise YetkiError(". ".join([f"bu sistemde çalıştırılamaz (komut yok): {', '.join(missing)}",
+                                        *(CATALOG[n]["needs_ipucu"] for n in missing if "needs_ipucu" in CATALOG[n])]))
     else:
-        chosen = [n for n in CATALOG if available(n)]
+        chosen = [n for n in CATALOG if available(n) and not CATALOG[n].get("istege_bagli")]
     path, digest = write_script(install_script(chosen, user, stamp, onay), out)
     _save_enabled(chosen)
     return {"eylemler": chosen, "betik": str(path), "sha256": digest, "onay": onay}
@@ -858,6 +892,8 @@ def run(name: str, vault: Path | None, now: str, neden: str | None = None, timeo
     kullanıcıya sorar (`ask_user`). Onay, ret ve çalıştırma denetim satırı yazar."""
     if name not in CATALOG:
         raise YetkiError(f"katalogda yok: {name} (bilinenler: {', '.join(CATALOG)})")
+    if CATALOG[name].get("ic"):
+        raise YetkiError("bu ad doğrudan çalıştırılmaz: bellek yetki calistir <işlem> --cihaz <cihaz adı> --neden \"…\"")
     if name not in enabled():
         raise YetkiError(f"etkin değil: {name}. Kullanıcı `bellek yetki kur {name}` ile etkinleştirip betiği "
                          "sudo ile çalıştırmalı.")
@@ -1297,7 +1333,7 @@ def check(script: str | None, allowed: list[str] | None = None,
         if [x for x in rest if not _YONLENDIRME.fullmatch(x)] == ["true"] and len(rest) < len(c[1:]):
             continue
         n = _match(c, allowed)
-        if n and direct_ok:
+        if n and direct_ok and not CATALOG[n].get("ic"):
             matched.append(n)
         elif n:
             direct = True

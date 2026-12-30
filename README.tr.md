@@ -141,6 +141,7 @@ Tam liste: [bilinen sınırlar](docs/limitations.tr.md).
 | Başka cihazdaki ajana iş vermek | [docs/kutu.tr.md](docs/kutu.tr.md) |
 | Onay düzeyleri, otonom mod ve Telegram | [docs/uzak-onay.tr.md](docs/uzak-onay.tr.md) |
 | Dar sudo yetkisi | [docs/sudo.tr.md](docs/sudo.tr.md) |
+| Öteki cihazların parolası | [docs/device-passwords.tr.md](docs/device-passwords.tr.md) |
 | GitHub yedeği ve birden çok cihaz | [docs/github-backup.tr.md](docs/github-backup.tr.md) |
 | Ajan ayrıntıları, ortak MCP ve skill'ler | [docs/hosts.tr.md](docs/hosts.tr.md) |
 | Vektör araması | [docs/vector-search.tr.md](docs/vector-search.tr.md) |

@@ -260,7 +260,15 @@ class SecretCommit(VcsCase):
         self.assertNotIn(".env", tracked(self.root))
         with mock.patch.object(cli.context, "_interactive_human", return_value=False), \
                 mock.patch.object(cli.context, "_agent_env", return_value=False), \
-                mock.patch.object(cli.context, "_agent_ancestor", return_value=None):
+                mock.patch.object(cli.context, "_agent_ancestor", return_value=None), \
+                mock.patch("bellek.uzakonay._ilk_ad_alani") as ilk:
+            # Ad alanı testi koşan ortamın özelliğidir (kapsayıcı, bwrap): iki durum da açıkça kurulur. Gerçek ölçüm:
+            # tests/test_uzak_onay_guven.py. Yalıtılmış ad alanında root'a ait onay ayarı gizlenmiş olabilir -> RET.
+            ilk.return_value = False
+            self.assertEqual(run_cli("commit", "--onayla", ".env", "--kanal", "telegram", "--kimlik", "42",
+                                     "--vault", str(self.root)), 1)
+            self.assertNotIn(".env", tracked(self.root))
+            ilk.return_value = True
             self.assertEqual(run_cli("commit", "--onayla", ".env", "--kanal", "telegram", "--vault", str(self.root)), 2)
             self.assertEqual(run_cli("commit", "--onayla", ".env", "--kanal", "telegram", "--kimlik", "42",
                                      "--vault", str(self.root)), 0)

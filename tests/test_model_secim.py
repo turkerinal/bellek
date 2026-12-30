@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import time
 from pathlib import Path
 from unittest import mock
@@ -68,6 +69,11 @@ class Taban(VaultCase):
                                          "GIT_CONFIG_GLOBAL": os.devnull}, clear=True)
         e.start()
         self.addCleanup(e.stop)
+        # Test sahte aracı silince makinede kurulu gerçeği (~/.local/bin, /usr/bin) onun yerine geçmesin.
+        ara = shutil.which
+        w = mock.patch("shutil.which", lambda ad, *a, **k: ara(ad, path=str(self.bin)) if ad in T.CLILER else ara(ad, *a, **k))
+        w.start()
+        self.addCleanup(w.stop)
         self.kur(dokum())
 
     def kur(self, d):

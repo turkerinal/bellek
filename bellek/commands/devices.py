@@ -13,7 +13,8 @@ from . import context as ctx
 # Kimlik, kayıt ve rol. Yöneticiyi, modu ve özel kayıt iznini AÇMAK insan onayıdır (etkileşimli terminal + onay
 # penceresi); ajan kendini yönetici yapamaz. Tanıtmak, ad değiştirmek ve özel kaydı KAPATMAK onaysızdır.
 
-_CIHAZ_PIN = ("is izin", "cihaz yonetici-ol", "cihaz ozel ac", "kutu es-ekle", "kutu izin", "kutu proje", "cihaz kur")
+PAROLA_ISLERI = ("parola", "parola-hedef", "parola-uzak", "parola-ekle", "parola-sil", "parola-iptal", "parola-durum", "parola-yedek", "parola-geri")
+_CIHAZ_PIN = ("cihaz parola-iptal", "is izin", "cihaz yonetici-ol", "cihaz ozel ac", "kutu es-ekle", "kutu izin", "kutu proje", "cihaz kur")
 
 
 def _cihaz_onay(root: Path, now: str, baslik: str, metin: str, komut: str, pin: bool = False) -> bool:
@@ -117,6 +118,8 @@ def _cihaz_kur(args, root: Path, now: str) -> int:
 
 def _cihaz_kur_geri(args, root: Path, now: str, hedef: str, kimlik: str) -> int:
     from .. import cihaz, cihazgeri
+    from .device_password import cihaz_cikti
+    ek, parola = "", None
     res = cihazgeri.geri_al(root, hedef, kimlik=kimlik, port=args.port,
                             yaz=lambda s: print(s, file=sys.stderr if args.json else sys.stdout, flush=True),
                             onay=lambda m: _cihaz_onay(root, now, "bellek — yarım cihaz kurulumunu geri alma", m, f"cihaz kur {hedef} --ad {args.ad} --geri-al"))
@@ -129,9 +132,10 @@ def _cihaz_kur_geri(args, root: Path, now: str, hedef: str, kimlik: str) -> int:
         c = cihaz.cikar(root, now, res["cikar"])
         if not c["zaten"]:
             ctx._engine_commit(root, now, f"bellek: yarım kurulan cihaz çıkarıldı ({res['cikar']})", pre, (c["yol"],))
-    ctx._out(args, res, "\n".join(["geri alındı" if res["tamam"] else "onay verilmedi; bir şey değişmedi" if res.get("red") else
-                                    "geri alma eksik kaldı; aynı komut kalanından sürer", *(f"- {x}" for x in res["kalan"])]))
-    return 0 if res["tamam"] else 1
+        ek, parola = cihaz_cikti(root, now, c["kayit"])  # yarım kurulan cihaza parola eklenmiş olabilir
+    ctx._out(args, {**res, "parola": parola}, "\n".join(["geri alındı" if res["tamam"] else "onay verilmedi; bir şey değişmedi" if res.get("red") else
+                                    "geri alma eksik kaldı; aynı komut kalanından sürer", *(f"- {x}" for x in res["kalan"])]) + ek)
+    return 0 if res["tamam"] and (parola is None or parola["tamam"]) else 1
 
 
 def _cihaz_fark(args, root: Path, hedef: str | None) -> int:
@@ -161,6 +165,9 @@ def cmd_cihaz(args) -> int:
         return _cihaz_kur(args, root, now)
     if op == "fark":
         return _cihaz_fark(args, root, deger)
+    if op in PAROLA_ISLERI:
+        from . import device_password
+        return device_password.cmd(args, root, now, _cihaz_onay)
     try:
         if op == "durum":
             d = cihaz.durum(root)
@@ -251,9 +258,11 @@ def cmd_cihaz(args) -> int:
             res = cihaz.cikar(root, now, deger)
             if not res["zaten"]:
                 ctx._engine_commit(root, now, f"bellek: cihaz çıkarıldı ({r.get('ad') or r['id']})", pre, (res["yol"],))
-            ctx._out(args, res, f"cihaz {'zaten ' if res['zaten'] else ''}çıkarıldı: {r.get('ad') or '-'} · {r['id']}"
-                            "\nGitHub belirtecini o cihazda iptal etmeyi unutma.")
-            return 0
+            from .device_password import cihaz_cikti
+            ek, parola = cihaz_cikti(root, now, r)
+            ctx._out(args, {**res, "parola": parola}, f"cihaz {'zaten ' if res['zaten'] else ''}çıkarıldı: {r.get('ad') or '-'} · {r['id']}"
+                            "\nGitHub belirtecini o cihazda iptal etmeyi unutma." + ek)
+            return 0 if parola["tamam"] else 1
         if op == "mod":
             if deger not in cihaz.MODLAR:
                 d = cihaz.ayar(root)

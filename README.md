@@ -139,6 +139,7 @@ Full list: [known limitations](docs/limitations.md).
 | Giving work to an agent on another device | [docs/kutu.md](docs/kutu.md) |
 | Approval levels, autonomous mode and Telegram | [docs/uzak-onay.md](docs/uzak-onay.md) |
 | Narrow sudo permission | [docs/sudo.md](docs/sudo.md) |
+| Passwords of your other devices | [docs/device-passwords.md](docs/device-passwords.md) |
 | GitHub backup and several devices | [docs/github-backup.md](docs/github-backup.md) |
 | Agent details, shared MCP servers and skills | [docs/hosts.md](docs/hosts.md) |
 | Vector search | [docs/vector-search.md](docs/vector-search.md) |

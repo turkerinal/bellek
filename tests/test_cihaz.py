@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from bellek import cihaz, cli, gate, vcs
+from bellek import cihaz, cihazparola, cli, gate, vcs
 
 from .helpers import KANAL_YOK, NOW, VaultCase, draft, onay_taklidi
 
@@ -26,8 +26,12 @@ class CihazCase(VaultCase):
     def setUp(self):
         super().setUp()
         self.cfg = Path(tempfile.mkdtemp(prefix="bellek-cihaz-cfg-"))
-        self._env = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.cfg)})
+        self._env = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.cfg), "XDG_STATE_HOME": str(self.cfg / "durum")})
         self._env.start()
+        # Makinede kurulu gerçek parola aracısı ve gerçek parola listesi testin sonucunu değiştirmez.
+        m = mock.patch.object(cihazparola, "_araci_yolu", return_value=str(self.cfg / "cihaz-araci"))
+        m.start()
+        self.addCleanup(m.stop)
         os.environ.pop("BELLEK_CIHAZ", None)
         vcs._DEVICE = None
 
@@ -347,10 +351,29 @@ class Komut(CihazCase):
         self.assertEqual(rc, 0, err)
         self.assertEqual(cihaz.mod(self.root), "dalli")
 
-    def test_cikar_onay_ister(self):
+    def oteki_cihaz(self):
         self.run_cli("tanit", "--ad", "cihaz-ornek-a")
         other = {"id": "c-bbbbbbbb", "ad": "cihaz-ornek-b", "durum": "etkin"}
         (self.root / "cihazlar" / "c-bbbbbbbb.json").write_text(json.dumps(other), encoding="utf-8", newline="")
+
+    def test_cikar_parola_aracisi_kuruluyken(self):
+        """Aracı kuruluysa parola iptali de istenir; onaysız istenmez, yazılamayan iptal hata koduyla biter."""
+        for yanit, beklenen in (({"durum": "tamam", "adlar": []}, 0), ({"durum": "hata", "ileti": "disk dolu"}, 1)):
+            with self.subTest(yanit=yanit), mock.patch.object(cihazparola, "araci_durumu", return_value="guncel"), \
+                    mock.patch.object(cihazparola, "bagli", return_value={}), \
+                    mock.patch.object(cihazparola, "_araci", return_value=yanit) as araci:
+                self.oteki_cihaz()
+                self.assertEqual(self.run_cli("cikar", "cihaz-ornek-b", human=False, onay=KANAL_YOK)[0], 1)
+                araci.assert_not_called()
+                rc, out, err, _ = self.run_cli("cikar", "cihaz-ornek-b", human=True)
+                self.assertEqual(rc, beklenen, err)
+                self.assertEqual("TAMAMLANMADI" in out + err, bool(beklenen))
+                araci.assert_called_once_with({"islem": "iptal", "ad": "cihaz-ornek-b", "cihaz": "c-bbbbbbbb"})
+                self.assertEqual(cihaz.kayit_oku(self.root, "c-bbbbbbbb")["durum"], "cikarildi")
+
+    def test_cikar_onay_ister(self):
+        self.assertEqual(cihazparola.araci_durumu(), "yok", "makinedeki gerçek aracı görülmez")
+        self.oteki_cihaz()
         rc, _, _, _ = self.run_cli("cikar", "cihaz-ornek-b", human=False, onay=KANAL_YOK)
         self.assertEqual(rc, 1)
         self.assertEqual(cihaz.kayit_oku(self.root, "c-bbbbbbbb")["durum"], "etkin")

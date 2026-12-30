@@ -117,7 +117,8 @@ class Taban(unittest.TestCase):
         self.bin = self.tmp / "bin"
         self.bin.mkdir()
         # PATH'te yalnız sahteler: geliştiricinin gerçek CLI'si çağrılmasın.
-        yol = os.pathsep.join([str(self.bin), "/usr/bin", "/bin"]) if os.name != "nt" else \
+        # /usr/bin da yok: dağıtım paketinden kurulan gerçek `opencode` oradadır ve servisini açıp testi dakikalarca bekletirdi.
+        yol = str(self.bin) if os.name != "nt" else \
             os.pathsep.join([str(self.bin), os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32")])
         e = mock.patch.dict(os.environ, {"PATH": yol, "XDG_STATE_HOME": str(self.tmp / "st"), "CODEX_API_KEY": "gizli",
                                          "XDG_CACHE_HOME": str(self.tmp / "ca"), "SAYAC": str(self.tmp / "sayac"), "KAPANIS": str(self.tmp / "kapanis")})
@@ -133,6 +134,9 @@ class Taban(unittest.TestCase):
 
 
 class Araclar(Taban):
+    def test_makinedeki_gercek_araclar_gorulmez(self):
+        self.assertEqual({c: a["durum"] for c, a in self.tara()["araclar"].items()}, dict.fromkeys(T.CLILER, T.YOK))
+
     def test_claude_modelleri(self):
         a = self.tara("claude", CLAUDE)
         self.assertEqual((a["durum"], a["surum"]), ("hazir", "2.1.358"))

@@ -31,6 +31,8 @@ _KOMUT_DEGIL = ("by following", "extra: an optional")
 # Belgelenmemesi bilinçli olan komut ve eylemler: iç/ileri düzey araçlar ya da eşanlamlılar. Yeni bir komut ya da
 # eylem eklendiğinde ya belgelenir ya da buraya gerekçesiyle eklenir.
 _BELGESIZ_IZINLI = {
+    "cihaz parola-hedef": "Telegram botunun iç ucu (`/cihaz sifre`); elle ve ajan oturumunda çalışmaz",
+    "cihaz parola-uzak": "Telegram botunun iç ucu (`/cihaz sifre`); elle ve ajan oturumunda çalışmaz",
     "init": "setup kasayı kendisi kurar; elle kurulum için",
     "konu": "konu katmanı; ajanın kullandığı iç araç",
     "ortak": "setup/install'ın kurduğu ortak MCP/skill düzeni",

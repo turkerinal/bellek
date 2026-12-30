@@ -105,6 +105,10 @@ class Paket(Ortam):
             acik = uyduonay.acik_anahtar()
         with self.uydu_ayari() as a:
             self.assertEqual((a["cihaz"], a["anahtar"]), (cihaz.kimlik()["id"], acik))
+            with mock.patch.object(uzakonay, "AYAR_YOLU", str(self.root / "yok.json")):
+                self.assertTrue(uyduonay.eslesmeye_bagli())  # `yetki kur` kullanıcıyı uyarır (S-211)
+            with mock.patch.object(uzakonay, "AYAR_YOLU", str(self.root)):
+                self.assertFalse(uyduonay.eslesmeye_bagli())
         with self.uydu_ayari(root_ayari=True) as a:
             self.assertIsNone(a)  # root'un kurduğu ayar varsa güven yalnız oradan
 

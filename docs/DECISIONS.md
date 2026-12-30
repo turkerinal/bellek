@@ -301,6 +301,7 @@ ve yorum sayılmaz (`git commit -m "sudo …"` geçer). Kapı arızası fail-ope
 `sudo -n` kullanır, stdin kapalıdır: şifre istemi asla beklenmez. Her çalıştırma ve kapıdan geçen her sudo `log/`
 satırı bırakır. Etkin liste makineye özeldir (`~/.config/bellek/config.json`): sudoers da makineye özeldir.
 Öldürücü testler: `test_yetki` (şifre besleme dalı kaldırılırsa `Check` ve `HookGate` kırmızı; visudo denetimi).
+*S-210 ile kapsamı daraldı: kural bu cihazın sudo şifresi ve ajan için aynen geçerli; öteki cihazların parolası mühürlü saklanabilir.*
 
 **S-49. Her root işlemi için kullanıcı onayı ve gerekçe (0.9.0).** Kullanıcı önerisi (2026-11-14): yetki verildikten
 sonra her işlemde "şu işlemleri root ile yapacağım, onaylıyor musunuz" sorusu, modelin kendini sorgulaması için de.
@@ -1280,7 +1281,8 @@ yaklaşık yarım saniyede şifrelenir. **Reddedilen seçenekler:** `openssl` (G
 değildir, sürüme göre `cms`/`enc` seçenekleri ve doğrulamalı kip değişir, macOS'ta LibreSSL'dir); `gpg` (Git for
 Windows'ta da var ama anahtarlık ve pinentry cihaza durum ve etkileşim ekler); saf Python AES/ChaCha20 (64 MB için
 dakikalar sürer); yalnız parolalı simetrik şifreleme (her yedek ya parola ya da cihazda gizli anahtar isterdi).
-*Öldürücü:* `tests/test_sifre.py`, `tests/test_cihazyedek.py`. *S-134 ile şifreleme kaldırıldı.*
+*Öldürücü:* `tests/test_sifre.py`, `tests/test_cihazyedek.py`. *S-134 ile şifreleme kaldırıldı; `sifre.py`nin mühür bölümü
+S-210'da başka bir iş için geri geldi.*
 
 **S-134: cihaz parçaları kasada düz durur; parola ve şifreleme yok (2026-12-12, 0.84.0).** Proje sahibi kararı:
 parola gereksiz bir özellik oldu; ayrı yedek istenmiyor, tek uzak depo gizli `bellek-vault` olacak ve hangi cihaza
@@ -2050,3 +2052,110 @@ başlamaz. Kasada `oku` kipinde de kasa yazılabilir bağlanır (kancalar kayıt
 - Yazılabilir proje altındaki bağların sırası üstten alta zorlanır (`_sirala`): sonradan bağlanan üst klasör alttaki salt okunur bağı örterdi.
 - **Kalan:** ağ açık (X11'in soyut soketi dahil); agy girişi ve eski konuşmaları içeriden görünür; SIGKILL sonrası kurtarma çalışmadan önce o klasörde elle kafessiz agy açılırsa dar bir pencere kalır.
 - `bellek/agy_kafes.py` telegram-yonlendirici'de de aynen durur; biri değişince öteki de değişir.
+
+**S-210 — Öteki cihazların parolası anahtar kasasında mühürlü durur; ajan kullanır ama göremez (2026-12-30)**
+
+Proje sahibinin isteği: kendi cihazlarına erişirken parolayı her seferinde yazmamak. Parola işletim sisteminin anahtar kasasında dursun, ajan hiç
+görmesin, geniş ya da geri alınamaz komutta onay istensin, isteğe bağlı şifreli yedek yalnız özel kasaya gitsin.
+
+**"Sudo parolası saklanmaz" kuralı (S-48) nasıl değişti.** Bu cihazın sudo parolası yine SAKLANMAZ; ajanın sudo'ya parola beslemesi yine her zaman RET.
+Yeni olan: öteki cihazların sudo parolası saklanabilir. S-48'in ret gerekçeleri tek tek:
+
+| S-48'in gerekçesi | S-210'daki karşılığı |
+|---|---|
+| Ajanın kullandığı parola modelin bağlamına girer | Ajanın süreci düz parolayı hiç almaz: kasadan mühür okur, root'a ait aracıya mühür verir. Aracı parolayı içeren çıktıyı göstermez |
+| Vault git ile izlenir, yedeklenir, her oturuma girer | Kasaya yalnız kullanıcı açarsa, kurtarma anahtarına mühürlü kopya girer; çözen anahtar hiçbir dosyada yoktur. Adres listesi cihazda kalır |
+| Gizli bilgi taraması bunu engellemek içindir | Tarama aynen sürer; muafiyet eklenmedi |
+| Sınırsız root, istem enjeksiyonunu felakete çevirir | Root sınırsız değildir: aracı yalnız gövdesindeki sabit katalogu çalıştırır; hedef, host anahtarı ve izinli işlemler mührün içindedir |
+
+**Tasarım.** `bellek yetki kur cihaz-araci` (yalnız adı yazılırsa) root'a ait tek dosyayı ve anahtarlarını kurar; sudoers onu argümansız çağırmaya
+izin verir. `bellek cihaz parola-ekle` kullanıcının terminalinde parolayı aracının açık anahtarına mühürler (`sifre.py`: X25519, HKDF, HMAC), Secret
+Service'e ya da KWallet'a koyar. `bellek yetki calistir <işlem> --cihaz <ad>` mührü aracıya standart girdiden verir; aracı parolayı yalnız `ssh`in
+girdisine yazar. Onay S-49'un kanalıdır; geniş işler PIN düzeyidir, otonom modda da sorulur. Yalnız okuyan iki işlem sorulmaz.
+
+**Neden mühür.** Anahtar kasası açıkken aynı kullanıcının her süreci kaydı okuyabilir (`secret-tool lookup`); ajan da o kullanıcıdır. Düz parola
+koymak "ajan görmez" sözünü yalnız kancaya bırakırdı. Mühürle bu sınırı işletim sistemi tutar.
+
+- SSH girişi parolayla değil aracının kendi anahtarıyladır (`restrict`); giriş parolası saklanmaz. `ssh` giriş parolasını girdiden almaz, `sshpass` gerekirdi.
+- `parola-iptal` aracıya kalıcı ret yazdırır: kopyalanmış mühür ve git geçmişindeki yedek de çalışmaz. `cihaz cikar` bunu kendisi yapar.
+- Reddedilen parola yeniden denenmez: hedefteki hesap kilitlenmesin.
+- Yedek S-133'ten farklıdır: orada gizli anahtar parolayla kilitli olarak kasadaydı, burada hiçbir yerde değildir. S-134 cihaz parçaları için geçerlidir.
+- **Reddedilen:** kasaya düz parola; dosyaya sessizce düşmek (kasasız sistem: S-211); hedefi ve izinleri root'a ait listede tutmak (her ekleme sudo isterdi);
+  serbest komut; aracının verilen açık anahtara yeniden mühürlemesi (ajan kendi anahtarını verip parolayı açardı: bu yüzden yedek yalnız eklerken alınır).
+- **Kalan riskler:** [device-passwords.tr.md](device-passwords.tr.md) ve RESIDUAL-RISK DP-1…DP-10. En önemlisi: hedefteki hesaba girebilen biri (o
+  hesaba SSH anahtarı olan ajan dahil) kabuk başlangıç dosyasıyla parolayı yakalayabilir; onay kancadadır, aracı zorlamaz.
+- Testler: `test_cihazaraci`, `test_cihazparola`.
+
+**S-211 — Masaüstü anahtar kasası olmayan sistem: mühür root'un deposunda (2026-12-30)**
+
+- İhtiyaç (kullanıcı): S-210, KWallet olmayan, yalnız Debian minimal kurulu cihazda da çalışsın.
+- Karar: Secret Service ve KWallet yoksa kayıt aracının `kayit/` klasöründe durur (root, 0700/0600). Aracı mührü geri vermez, yalnız özetini
+  söyler; kullanım isteği `kayitli` der, mührü aracı kendisi okur. Masaüstü kasası varsa davranış değişmez ve oradaki kayıt başka yerde aranmaz.
+- Sessiz değildir: ilk kayıtta fark söylenir ve sorulur (oturum parolasıyla kilitli değil, disk şifrelemesi önem kazanır; DP-10).
+- Debian minimal engelleri açık iletiyle söylenir: `openssh-client`, `sudo`, hesabın sudo yetkisi, root olarak çalışan bellek. Kurulum betiği
+  `su` kabuğunda da çalışır (PATH'te sbin olmayabilir). `apt-guncelle` ayar dosyası sorusunda durmaz (var olan dosya korunur) ve kilidi 2 dk bekler.
+- Eşleşmiş cihaz (S-201): root yetkisi kurulunca eşleştirme onayı kapanır (OC-14); `yetki kur` artık bunu ve çözümünü yazar. Parola eklerken
+  eşleşmiş cihazda ayrı hesap önerilir: ajan bellek hesabına zaten girebilir (DP-1).
+- **Reddedilen:** kullanıcının ev dizininde dosya (aynı kullanıcının her süreci mührü kopyalar); `gnome-keyring`i başsız kurmak (açmak için yine
+  parola gerekir); çekirdek anahtarlığı (yeniden başlatınca silinir); TPM'e bağlamak (sanal makinede çoğu kez yok, donanım değişince kayıt açılmaz).
+- Testler: `test_cihazaraci`, `test_cihazparola` (`MasaustuYok`), `test_esleme`. Canlı deneme: iki ayrı Ubuntu 24.04 kökü (`debootstrap
+  --variant=minbase`; masaüstü, D-Bus ve başta sudo yok). Gerçek Debian 13 kurulumunda henüz denenmedi.
+
+**S-212 — Cihaz parolası inceleme düzeltmeleri: yerel liste güvenilir girdi değildir (2026-12-30)**
+
+İnceleme S-210'da beş açığı sahte değerlerle yeniden üretti. Üçünün ortak nedeni: `cihaz-parola.json`u aynı kullanıcının her süreci yazabilir, ama
+kod onu kullanıcının sözü sayıyordu.
+
+- **Yedek anahtarı:** parola sorulduktan sonra listeden yeniden okunuyordu; araya konan anahtara parola mühürleniyordu. Artık kullanıcının onayladığı
+  anahtar `ekle`ye verilir; liste o arada değişmişse hiçbir şey kaydedilmez. Yedek kapalıysa ekranda yazar.
+- **Hedef:** yenilemede kayıttan alınmaz, kullanıcı yazar; kayıttan farklıysa uyarılır.
+- **İzin:** yenileme daraltmayı korur ve ekranda gösterir; genişletmek `--islem hepsi` ister.
+- **Servis:** `servis-yeniden-baslat` durmuş birimi başlatmaz, takma adı kabul etmez; kapatan, uyutan ya da root kabuğu açan birimleri aracı reddeder.
+  PIN düzeyindeki iş tek dokunuşla yapılamasın.
+- **İptal:** dolu liste hatadır, "tamam" denmez; sınırı aşan dosya kırpılıp okunmaz, aracı durur. (Yarım kalan iptalin kayıtta beklemesi S-213 ile kalktı.)
+- Adı değişen cihaz kimliğiyle bulunur; `%` içeren IPv6 adresi `ssh` ayarında kaçışlanır.
+- **Reddedilen:** servis işlemini bütünüyle PIN'e almak (sık ve geri alınır iş); `try-restart` (hata vermiş servisi açmaz, sessizce geçer); listeyi
+  imzalamak (imza anahtarı da aynı kullanıcıda olurdu).
+- Testler: `test_cihazaraci`, `test_cihazparola`. Gerçek cihazda henüz denenmedi.
+
+**S-213 — Geçerli mührü aracı tutar; iptal ve geri yükleme yerel listeye dayanmaz (2026-12-30)**
+
+Bağımsız inceleme S-212'den sonra üç orta açık buldu: ad değişip parola yenilenince `cihaz cikar` kaydı bulamıyordu; iptal edilecek kimlik
+kullanıcının yazılabilir listesinden alınıyordu; `parola-geri` SSH anahtarını ekleyeceği hedefi aynı listeden okuyordu.
+
+- **Karar:** `/etc/bellek-cihaz-araci/gecerli` (root, 0600) her ad için çalışabilen TEK mührün kimliğini ve kasadaki cihaz kimliğini tutar. Mühür
+  önce aracıya tanıtılır (`kaydet`), sonra anahtar kasasına yazılır: dışarı çıkmış her mühür ya geçerlidir ya iptal listesindedir. Önceki mühür
+  aynı kilit altında, yenisi geçerli olmadan iptal edilir; edilemezse yenisi kaydedilmez. S-210'da hedefi root'ta tutmak her ekleme sudo ister diye
+  reddedilmişti; burada root'ta yalnız kimlik durur ve aracı zaten parolasız çağrılır.
+- **Ad değişimi:** yenileme cihaz bağını korur; yeni adla ekleme eski addaki mührü iptal eder; adı başka cihaz almışsa ekleme durur.
+- **Geri yükleme:** hedef, kapı ve SSH kimliği açılan mühürden gelir; kullanıcı hesabı yazar. Giriş parolasını soran `ssh`, `~/.ssh/config` okumaz.
+- **Servis:** toplu güncelleme birimleri ve etkin olmayan `oneshot` işler reddedilir (`apt-daily-upgrade` tek dokunuşla PIN düzeyini aşmasın).
+- **İptal yalnız aracının sözüyle bildirilir:** o adla geçerli kayıt yoksa `parola-iptal` hata verir ve geçerli adları yazar (listede adı
+  değiştirilen kayıt "iptal edildi" dedirtiyordu). `parola-durum` listeyi aracıyla karşılaştırır. İptal listesinin kendisi kilitlenmez; herkes
+  okuduğu için kilidi tutulup iptal bekletilebilirdi, yerine 0600 `kilit` dosyası kullanılır.
+- **Geri yükleme geçerli kaydı düşürmez:** aynı cihazın başka adla geçerli kaydı varsa yedek geri konmaz.
+- **Yarım iş başarı sayılmaz:** listede kaydı olmayan ad silinirken kurulu ama ulaşılamayan anahtar kasası hatadır. Bozuk tek yedek geri
+  yüklemeyi durdurmaz; `eylemler` alanı eksik kayıt reddedilir. `cihaz kur --geri-al` da parolayı iptal eder; `--json` iptal ayrıntısını verir.
+- `cihaz cikar` parola iptali bitmezse 1 döner. Liste ve yedek değerleri ekrana denetim karaktersiz yazılır.
+- **Bedeli:** aynı kullanıcının süreci sahte kayıt tanıtıp gerçeğini iptal ettirebilir (DP-11). Parola açılmaz; yeniden yazmak gerekir.
+- `test_onayla_telegram_kanali` kapsayıcıda düşüyordu: ürün, ilk kullanıcı ad alanı dışında bilerek reddeder. Test artık iki durumu da kurar.
+- Testler: `test_cihazaraci`, `test_cihazparola`. Gerçek cihazda henüz denenmedi.
+
+**S-214 — Parola kaydetmeden önce denenir; giriş numaralı menüden ya da Telegram'dan yapılır (2026-12-30)**
+
+- **Neden:** `parola-ekle` önce kaydedip sonra deniyordu: yanlış parola çalışan eski kaydı iptal ediyordu. Kullanıcı ayrıca uzun komut yazmadan ve
+  telefondan girebilmek istedi.
+- **Akış:** `hazirla` (mühür) → `dene` (aracının `sina` isteği, hiçbir yere yazmaz) → kullanıcı Kaydet der → `kaydet`. Paket düz parola taşımaz.
+- **Yanlış parola sınırı aracıdadır:** hesap (kullanıcı + SSH kimliği) başına 15 dakikada 2. Hak parola gönderilmeden ayrılır, belirsiz sonuç da hak yer,
+  başarı eski yanlışları silmez. Kaydedilmiş ama cihazın henüz kabul etmediği mühür de aynı sayaçtan geçer; yoksa `kaydet` + `calistir` tahmin yolu olurdu.
+  Geçerli kayıt mührün özetine bağlıdır: mührü açık anahtarla herkes üretebildiği için yalnız kimliğe bakmak, bilinen kimlikle sayılmayan tahmin
+  yolu bırakıyordu (bağımsız denetim bulgusu). Kabul edilmiş kayıt sonradan reddedilirse yeniden sayaca girer;
+  hak orada önceden ayrılmaz: uzun işler birbirini engellemesin. Bedeli, parolası değişmiş cihaza eşzamanlı isteklerle aynı eski parolanın
+  ikiden çok gidebilmesidir (tahmin değildir, DP-11).
+  Parola ancak uzak taraf hazır işaretini basınca gönderilir; işaretten sonra kopan bağlantı hak yer. Yoksa araya giren bir aktarıcı yanlış
+  parolada bağlantıyı keserek sınırsız deneyebilirdi (ikinci denetim bulgusu). İşaretten önceki ağ hatası hak yemez.
+  SSH anahtarı eklenirken aynı parolayla yapılan giriş denemesi bu sayaca girmez: ajan onu aracı olmadan da yapabilir, sınırı cihazın SSH'si koyar.
+- **Telegram (kullanıcı kararı):** parola düz iletiyle gelir, bot siler. Daha güvenli yollar (yalnız terminal, uçtan uca şifreli form) sunuldu; kullanıcı
+  kolaylığı seçti, risk DP-14'te açık yazıldı. Bot `parola-uzak` sürecinin girdisine yazar; parola argümana, ortama ya da dosyaya girmez.
+- **Telegram'da dar kapsam:** yeni kayıt yalnız okur, kapsam aracıdaki kayıttan okunur (yerel listeden değil), yedek alınmaz (kurtarma anahtarının izi orada onaylanamaz), SSH kimliği değişmişse akış durur.
+- **Bu cihazın parolası menüde yoktur:** S-48 geçerli; saklamak yeni yetenek getirmez, yalnız sızabilecek bir sır ekler.

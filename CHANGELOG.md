@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.146.0 — 2026-12-30
+
+- **New: passwords of your other devices, usable by the agent but not readable by it.** `bellek cihaz parola-ekle` seals a device's sudo
+  password and keeps it in KWallet or the Secret Service; only a root-owned broker can open it. The agent runs fixed actions with
+  `bellek yetki calistir <action> --cihaz <device> --neden "…"`. Actions that change little ask for one tap, broad or irreversible
+  ones always ask. `parola-sil` and `parola-iptal` remove and revoke; removing a device from the vault, or undoing
+  its unfinished setup, revokes its password too.
+- `bellek cihaz parola` opens a numbered menu: pick a device, add, refresh or revoke. The password is tested before anything is stored, and only your
+  explicit "save" keeps it; a failed test leaves the previous record valid. The root broker allows two wrong `sudo` passwords per account in 15 minutes; a connection
+  lost after the password was sent counts too.
+- With telegram-yonlendirici, `/cihaz sifre` does the same from Telegram. The bot deletes the message, but the password does pass through Telegram;
+  new records added there are read-only.
+- Optional encrypted backup (`bellek cihaz parola-yedek ac`) goes only to the private vault. The recovery key is shown once and stored nowhere.
+- Works without a desktop: where there is no KWallet or Secret Service (for example Debian minimal), the sealed record stays in a folder only
+  root can read, and you are asked first. Missing `openssh-client`, `sudo` or sudo rights are now named with the command that fixes them.
+- `yetki kur` on a paired device now says that installing a root permission switches off the pairing's Telegram approval, and how to keep it.
+- Refreshing a password asks you to retype the account, keeps a narrowed `--islem` list (`--islem hepsi` widens it) and uses only the backup key
+  you confirmed. Service restart refuses stopped services and those that shut the device down. A revocation that could not be written is an error.
+- The root broker keeps the one valid record per device, so revoking works even if the local list was altered and after a device was renamed.
+  `bellek cihaz cikar` exits with 1 when the password could not be revoked. Restoring a backup asks you to type the account before adding a key.
+- Off until you run `bellek yetki kur … cihaz-araci`. The sudo password of this device is still never stored.
+  See [docs/device-passwords.md](docs/device-passwords.md) for the threat model and what it does not protect against.
+
 ## 0.145.0 — 2026-12-30
 
 - **New: `bellek model`.** Delegated and scheduled jobs can now run on a model that fits their difficulty (light, medium, strong) instead of each

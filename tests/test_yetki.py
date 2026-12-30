@@ -86,7 +86,8 @@ class Sudoers(unittest.TestCase):
         self.assertIn('[ "$(id -u)" = 0 ]', s)
 
     def test_no_password_anywhere(self):
-        s = yetki.install_script(ALL, "kullanici")
+        # S-210: tek istisna öteki cihazların aracısıdır; o da parolayı kurulum betiğinde taşımaz (test_cihazaraci).
+        s = yetki.install_script([n for n in ALL if n != "cihaz-araci"], "kullanici")
         for w in ("--stdin", "ASKPASS", "passwd", "PASSWORD"):
             self.assertNotIn(w, s)
         self.assertNotRegex(s, r"sudo\s+-\w*[SA]", "sudo'ya şifre besleme yok (pacman -S sarmalayıcıda, sudo'da değil)")

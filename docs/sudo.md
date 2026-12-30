@@ -3,7 +3,7 @@
 > Back to the [README](../README.md). Türkçesi: aynı adın `.tr.md` dosyası.
 
 So that the agent can do some maintenance tasks (package cache, orphan packages, unused Flatpak runtimes) **without
-asking for a password and without storing a password**. The password is not kept anywhere; the boundary is the operating system's sudoers:
+asking for a password and without storing a password**. This device's password is not kept anywhere; the boundary is the operating system's sudoers:
 
 ```bash
 bellek yetki durum                    # catalog, enabled actions, sudoers permission
@@ -18,3 +18,5 @@ sudoers permits only the **exact** commands in the catalog (no wildcards); the a
 password to sudo (`-S`, `SUDO_ASKPASS`), and rejects sudo outside the allowlist while the permission is enabled. Every run requires a concrete
 justification and the user approves by typing a code in the chat, in their own terminal or on Telegram (shown: action, command, effect, reversibility, justification);
 this setting is in root-owned `/etc/bellek-yetki.json`, the agent cannot turn it off. Rationale: DECISIONS S-48, S-49.
+
+Passwords of your other devices can be stored if you want; the agent uses them without seeing them: [device-passwords.md](device-passwords.md) (S-210).
