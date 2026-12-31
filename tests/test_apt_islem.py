@@ -181,7 +181,7 @@ class Betik(unittest.TestCase):
             b = ca.UZAK[a]["betik"]
             self.assertLess(b.index("umask 077"), b.index("mktemp"))
             son = "--force-confold install" if a == "apt-kur" else "dpkg --remove"
-            self.assertIn("umask 022", b[b.index("plan onaydan sonra"):b.index(son)], "paket betikleri 077 ile çalışmamalı")
+            self.assertIn("umask 022", b[b.index("mktemp"):b.index(son)], "paket betikleri 077 ile çalışmamalı")
 
     def test_only_the_approved_packages_are_removed(self):
         self.sim("Remv arac [1.0]", "Remv baska [2.0]")
@@ -205,6 +205,66 @@ class Betik(unittest.TestCase):
         rc, c = self.calis("apt-yetim-plan")
         self.assertNotEqual(rc, 0)
         self.assertNotIn("OZET", c)
+
+    def test_failed_search_stops_the_cleanup(self):
+        self.sim("Remv arac [1.0]")
+        (self.k / "etc/a.service").write_text("ExecStart=/usr/bin/arac\n", encoding="utf-8", newline="\n")
+        for secenek in ("-anE", "-anF"):
+            with self.subTest(secenek):
+                (self.k / "bin/grep").write_text(f'#!/bin/sh\n[ "$1" != {secenek} ] || exit 2\nexec /usr/bin/grep "$@"\n', encoding="utf-8", newline="\n")
+                (self.k / "bin/grep").chmod(0o755)
+                if secenek == "-anF":
+                    (self.k / "etc/a.service").unlink()
+                rc, c = self.calis("apt-yetim-plan")
+                self.assertNotEqual(rc, 0, c)
+                self.assertNotIn("OZET", c)
+
+    @unittest.skipIf(os.geteuid() == 0, "root her klasöre girer")
+    def test_unreachable_home_is_not_treated_as_clean(self):
+        self.sim("Remv arac [1.0]")
+        ev = self.k / "home/biri"
+        ev.chmod(0)
+        self.addCleanup(ev.chmod, 0o755)
+        rc, c = self.calis("apt-yetim-plan")
+        self.assertEqual((rc, "okunamadı" in c), (3, True), c)
+
+    def test_apt_hooks_of_the_device_run_with_the_normal_umask(self):
+        self.calis("apt-kur-plan", "bubblewrap")
+        self.assertEqual(set((self.k / "umask").read_text(encoding="utf-8").split()), {"0022"})
+
+    def test_merged_usr_path_and_similar_names(self):
+        self.sim("Remv arac [1.0]")
+        (self.k / "bin/dpkg").write_text("#!/bin/sh\nprintf '/usr/bin/python3.1\\n/usr/bin/env\\n'\n", encoding="utf-8", newline="\n")
+        y = self.k / "etc/a.service"
+        y.write_text("ExecStart=/usr/bin/python3x1\n", encoding="utf-8", newline="\n")
+        self.assertEqual(self.calis("apt-yetim-plan")[0], 0)
+        y.write_text("ExecStart=/usr/bin/python3.1\n", encoding="utf-8", newline="\n")
+        self.assertEqual(self.calis("apt-yetim-plan")[0], 3)
+        self.assertIn("s#^/usr/#/#", ca.UZAK["apt-yetim"]["betik"], "/lib/x yazan birim /usr/lib/x paketini kullanır")
+
+    def test_changed_orphan_plan_removes_nothing(self):
+        self.sim("Remv arac [1.0]")
+        o = self.ozet("apt-yetim-plan")
+        for satir in (["Remv arac [1.1]"], ["Remv arac [1.0]", "Remv yeni [1]"]):
+            self.sim(*satir)
+            rc, c = self.calis("apt-yetim", o)
+            self.assertEqual((rc, "plan onaydan sonra değişti" in c), (3, True), c)
+        self.assertEqual(self.yapildi(), "")
+
+    def test_protected_packages_are_marked_and_kept(self):
+        self.sim("Remv arac [1.0]", "Remv fuse3 [3]")
+        (self.k / "sim2").write_text("Remv arac [1.0]\n", encoding="utf-8", newline="\n")
+        (self.k / "bin/apt-mark").write_text('#!/bin/sh\necho "apt-mark $*" >> "$KOK/cagri"\ncp "$KOK/sim2" "$KOK/sim"\n', encoding="utf-8", newline="\n")
+        (self.k / "bin/apt-mark").chmod(0o755)
+        rc, c = self.calis("apt-yetim-plan")
+        self.assertEqual((rc, c.splitlines()[:2]), (0, ["KORUNAN fuse3", "PLAN arac 1.0"]), c)
+        self.sim("Remv arac [1.0]", "Remv fuse3 [3]")
+        rc, son = self.calis("apt-yetim", c.split("OZET ")[1].strip())
+        self.assertEqual(rc, 0, son)
+        cagri = (self.k / "cagri").read_text(encoding="utf-8")
+        self.assertIn("apt-mark manual fuse3\n", cagri)
+        self.assertIn("dpkg -y --remove -- arac\n", cagri)
+        self.assertIn("Korunacak: fuse3", cp.onay_metni("laptop", "apt-yetim", [], "x", cp._plan_coz(c)))
 
     def test_protected_packages_are_never_removed(self):
         self.sim("Remv arac [1.0]", "Remv libfuse2t64 [2.9]")  # sahte apt korumayı uygulamaz: betik yine de durmalı
@@ -296,6 +356,15 @@ class Akis(tc.Taban):
             with self.assertRaises(yetki.YetkiError):
                 cp.calistir(self.root, tc.NOW, "laptop", "apt-yetim", [], self.NEDEN)
         self.assertEqual([g[2] for g in self.gonderilen], ["apt-kur-plan", "apt-kur", "apt-yetim-plan"])
+
+    def test_chat_code_channel_shows_the_whole_plan(self):
+        adlar = [f"paket-{i} 1.0" for i in range(120)]
+        metin = cp.onay_metni("laptop", "apt-kur", ["jq"], self.NEDEN, {"ozet": OZET, "paketler": adlar, "korunan": []})
+        with mock.patch("bellek.ekrankod.genel_ac", return_value="123456"), mock.patch("bellek.uzakonay.etkin", return_value=False), \
+                mock.patch("bellek.ekrankod.dogrula_anahtar", return_value="yok"):
+            with self.assertRaises(yetki.EkranKoduGerekli) as h:
+                yetki._ekran_kodu(self.root, "başlık", metin, "dugme", "claude", "o")
+        self.assertIn(adlar[-1], str(h.exception))
 
 
 if __name__ == "__main__":

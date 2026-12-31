@@ -2173,7 +2173,8 @@ kullanıcının yazılabilir listesinden alınıyordu; `parola-geri` SSH anahtar
 - **Yetim denetimi:** kütüphane adı paket dışı dosyalarda düz metin aranır (`readelf` Debian'da kurulu olmayabilir); fazladan engel güvenli yöndür. Shebang,
   Debian alternatives, bağ olan klasörler ve tam yolla kullanım da aranır. Okunamayan dosya "temiz" sayılmaz, temizlik durur. Denetim dosyaları yalnız root'a açıktır.
 - **Kaldırma:** `autoremove` değil, onaylanan adlarla `dpkg --remove`; kilit beklenmez, böylece onaydan sonra oluşan yetim listeye giremez.
-- **Görülemeyen:** AppImage'ın sıkıştırılmış içindeki kütüphane bağları (bu yüzden `fuse` ailesi korunur), `/opt`un derin klasörleri ve kullanıcının elle çalıştırdığı komutlar.
+- **Görülemeyen:** AppImage'ın sıkıştırılmış içindeki kütüphane bağları (bu yüzden `fuse` ailesi korunur), `/opt`un derin klasörleri 1 MB'tan büyük betikler,
+  600 MB'tan büyük programlar, yalnız `import` ile kullanılan `python3-*` modülleri ve kullanıcının elle çalıştırdığı komutlar.
 - **Deneme:** yalıtılmış Debian 13 kökünde gerçek apt ile: kurma, `trusted=yes` + `Origin: Debian` sahte depo (yok sayıldı), yükseltme gerektiren kurulum (RET), betik ve cron
   kullanımı (RET), değişen plan (RET), temizlik.
 - **Kalan risk:** Debian paketinin kurulum betiği root çalışır ve servis başlatabilir; onay metni bunu söyler.

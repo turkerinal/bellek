@@ -89,6 +89,7 @@ _APT_KUR = r'''A=/usr/share/keyrings/debian-archive-keyring.gpg
 [ "$#" -ge 1 ] && [ "$#" -le __PAKET__ ] || ret "bir ile __PAKET__ arasında paket adı gerekir"
 mkdir -p "$t/lists/partial"
 chmod 711 "$t" "$t/lists"   # apt indirmeyi `_apt` hesabıyla yapar; burada root dosyası yok
+umask 022   # cihazın apt kancaları da olağan izinle çalışsın
 for k in "debian $VERSION_CODENAME" "debian $VERSION_CODENAME-updates" "debian-security $VERSION_CODENAME-security"; do
   echo "deb [signed-by=$A] http://deb.debian.org/$k main non-free-firmware"
 done > "$t/kaynak.list"
@@ -109,8 +110,7 @@ n=$(wc -l < "$t/plan")
 [ "$n" -gt 0 ] || { echo "hepsi zaten kurulu: $*"; exit 0; }
 [ "$n" -le __AZAMI__ ] || ret "işlem çok büyük: $n paket (sınır __AZAMI__)"
 { echo "kur $*"; cat "$t/plan"; } > "$t/ozetlenen"
-''' + _APT_SON + r'''umask 022
-# Kilit beklenmez: beklerken başka bir apt işi planı eskitebilir
+''' + _APT_SON + r'''# Kilit beklenmez: beklerken başka bir apt işi planı eskitebilir
 /usr/bin/apt-get $O $K -y -q -o DPkg::Lock::Timeout=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -- "$@" || ret "apt kurulumu tamamlayamadı (başka bir paket işi sürüyor olabilir)"
 for p in "$@"; do
   case "$(dpkg-query -W -f '${db:Status-Abbrev}' -- "$p" 2>/dev/null)" in *ii*) ;; *) ret "kurulum bitti ama paket kurulu görünmüyor: $p" ;; esac
@@ -157,7 +157,11 @@ echo /root >> "$t/evler0"
 awk -F: '$3 >= 1000 && $3 < 60000 && $6 != "/" { print $6 }' "$t/hesap" >> "$t/evler0"
 sort -u "$t/evler0" > "$t/evler"
 # Dosya listesi; kaldırılacak paketlerin kendi dosyaları çıkarılır. Dosyaya giden bağlar da listelenir (-perm bağda hep geçer).
-bul() { d=$1; shift; [ ! -e "$d" ] || find -H "$d" "$@" 2>> "$t/hata" || true; }
+bul() {
+  d=$1; shift
+  if [ -e "$d" ]; then find -H "$d" "$@" 2>> "$t/hata" || true; return 0; fi
+  stat -L -- "$d" 2>&1 > /dev/null | grep -vE 'No such file or directory$|Not a directory$' >> "$t/hata" || true   # erişilemeyen "yok" değildir
+}
 ayikla() { grep -vxF -f "$t/dosya" "$1" > "$1.son" || [ "$?" -eq 1 ]; tr '\n' '\0' < "$1.son" > "$1"; }
 { echo /opt; echo /usr/local; while IFS= read -r h; do for d in .local/bin .local/lib .local/opt bin opt Applications; do echo "$h/$d"; done; done < "$t/evler"; } > "$t/dizin"
 while IFS= read -r d; do bul "$d" -maxdepth 2 -type l -xtype d; done < "$t/dizin" > "$t/bagli"
@@ -190,9 +194,14 @@ sed 's/^[^:]*://' "$t/kaynak" > "$t/satir"
 bildir() { y=${2%%:*}; [ -z "$y" ] || echo "$1 kullanılıyor: $(sed -n "${y}s/:.*//p" "$t/kaynak")" >> "$t/engel"; }
 while IFS= read -r b; do
   k=$(printf '%s' "$b" | sed 's/[.+]/[&]/g')
-  bildir "$b komutu" "$(grep -anE -m1 "(^|[^A-Za-z0-9._+-])$k([^A-Za-z0-9._+-]|\$)" "$t/satir" || [ "$?" -eq 1 ])"
+  s=$(grep -anE -m1 "(^|[^A-Za-z0-9._+-])$k([^A-Za-z0-9._+-]|\$)" "$t/satir" || [ "$?" -eq 1 ])   # ayrı atama: hata `set -e`ye ulaşsın
+  bildir "$b komutu" "$s"
 done < "$t/bin"
-[ ! -s "$t/yol" ] || bildir "kaldırılacak bir paketin dosyası" "$(grep -anF -m1 -f "$t/yol" "$t/satir" || [ "$?" -eq 1 ])"
+if [ -s "$t/yol" ]; then
+  sed 's#^/usr/#/#' "$t/yol" > "$t/yol2"   # birleşik /usr: `/lib/x` ile `/usr/lib/x` aynı dosyadır
+  s=$(grep -anF -m1 -f "$t/yol2" "$t/satir" || [ "$?" -eq 1 ])
+  bildir "kaldırılacak bir paketin dosyası" "$s"
+fi
 if [ -s "$t/engel" ]; then echo "RET: bağımlılık denetimi geçmedi, hiçbir paket kaldırılmadı:"; head -n 40 "$t/engel" | sed 's/^/  - /'; exit 3; fi
 { echo yetim; cat "$t/plan"; echo korunan; cat "$t/korunan"; } > "$t/ozetlenen"
 [ "$kip" != plan ] || sed 's/^/KORUNAN /' "$t/korunan"
