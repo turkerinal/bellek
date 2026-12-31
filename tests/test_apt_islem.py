@@ -41,7 +41,7 @@ class Betik(unittest.TestCase):
             (self.k / d).mkdir(parents=True)
         for ad, m in (("apt-get", SAHTE_APT), ("apt-mark", SAHTE_APT), ("apt-cache", SAHTE_CACHE), ("dpkg", SAHTE_DPKG),
                       ("dpkg-query", "#!/bin/sh\necho 'ii '\n")):
-            (self.k / "bin" / ad).write_text(m, encoding="utf-8")
+            (self.k / "bin" / ad).write_text(m, encoding="utf-8", newline="\n")
             (self.k / "bin" / ad).chmod(0o755)
         self.surum("debian", "trixie")
         for ad in ("anahtar", "durum"):
@@ -49,10 +49,10 @@ class Betik(unittest.TestCase):
         self.sim("Inst bubblewrap (0.11 Debian:13/stable [amd64])", "Conf bubblewrap (0.11 Debian:13/stable [amd64])")
 
     def surum(self, kimlik, ad):
-        (self.k / "etc/os-release").write_text(f"ID={kimlik}\nVERSION_CODENAME={ad}\n", encoding="utf-8")
+        (self.k / "etc/os-release").write_text(f"ID={kimlik}\nVERSION_CODENAME={ad}\n", encoding="utf-8", newline="\n")
 
     def sim(self, *satir):
-        (self.k / "sim").write_text("\n".join(satir) + "\n", encoding="utf-8")
+        (self.k / "sim").write_text("\n".join(satir) + "\n", encoding="utf-8", newline="\n")
 
     def calis(self, eylem, arg=""):
         k, b = str(self.k), ca.UZAK[eylem]["betik"]
@@ -117,21 +117,21 @@ class Betik(unittest.TestCase):
         for yol, icerik, neden in ((ev, "#!/bin/sh\narac --calis\n", "arac komutu kullanılıyor: .*betik"),
                                    (self.k / "etc/is.service", "[Service]\nExecStart=/usr/bin/arac\n", "arac komutu kullanılıyor"),
                                    (self.k / "opt/program", "\x7fELF\0libarac.so.1\0", "opt/program: kaldırılacak bir kütüphaneyi")):
-            yol.write_text(icerik, encoding="utf-8")
+            yol.write_text(icerik, encoding="utf-8", newline="\n")
             yol.chmod(0o755)
             for eylem, arg in (("apt-yetim-plan", ""), ("apt-yetim", o)):
                 rc, c = self.calis(eylem, arg)
                 self.assertEqual(rc, 3, f"{yol} {eylem}: {c}")
                 self.assertRegex(c, neden)
             yol.unlink()
-        ev.write_text("#!/bin/sh\narac2 baska-arac\n", encoding="utf-8")
+        ev.write_text("#!/bin/sh\narac2 baska-arac\n", encoding="utf-8", newline="\n")
         self.assertEqual(self.calis("apt-yetim-plan")[0], 0, "başka komutun adının parçası engel değildir")
         self.assertEqual(self.yapildi(), "")
         self.assertEqual((self.calis("apt-yetim", o)[0], self.yapildi()), (0, "YAPILDI"))
 
     def test_broken_audit_stops_the_cleanup(self):
         self.sim("Remv arac [1.0]")
-        (self.k / "bin/sed").write_text('#!/bin/sh\ncase "$*" in *games*) exit 1 ;; esac\nexec /usr/bin/sed "$@"\n', encoding="utf-8")
+        (self.k / "bin/sed").write_text('#!/bin/sh\ncase "$*" in *games*) exit 1 ;; esac\nexec /usr/bin/sed "$@"\n', encoding="utf-8", newline="\n")
         (self.k / "bin/sed").chmod(0o755)
         rc, c = self.calis("apt-yetim-plan")
         self.assertNotEqual(rc, 0)
