@@ -110,18 +110,28 @@ SSH kimliğini gösterir, parolayı düz ileti olarak yazarsınız. Bot iletiyi 
 ```bash
 bellek yetki calistir gunluk-hata --cihaz laptop --neden "…"                         # yalnız okur, sorulmaz
 bellek yetki calistir servis-yeniden-baslat ornek.service --cihaz laptop --neden "…" # tek dokunuş
+bellek yetki calistir apt-kur jq tree --cihaz laptop --neden "…"                     # resmi depodan kurar, tek dokunuş
+bellek yetki calistir apt-yetim --cihaz laptop --neden "…"                           # yetim paketler: her zaman onay
 bellek yetki calistir apt-guncelle --cihaz laptop --neden "…"                        # geniş: her zaman onay
 ```
 
 | İşlem | Onay |
 |---|---|
-| `dene`, `gunluk-hata` | sorulmaz: değişiklik yapmaz |
-| `servis-yeniden-baslat`, `apt-temizle`, `pacman-temizle` | tek dokunuş (otonom mod açıksa sorulmaz) |
-| `apt-guncelle`, `pacman-guncelle`, `dnf-guncelle`, `yeniden-baslat`, `kapat` | her zaman, otonom modda da |
+| `dene`, `gunluk-hata`, `apt-kur-plan`, `apt-yetim-plan` | sorulmaz: değişiklik yapmaz |
+| `servis-yeniden-baslat`, `apt-temizle`, `pacman-temizle`, `apt-kur` | tek dokunuş (otonom mod açıksa sorulmaz) |
+| `apt-yetim`, `apt-guncelle`, `pacman-guncelle`, `dnf-guncelle`, `yeniden-baslat`, `kapat` | her zaman, otonom modda da |
 
 Liste sabittir; serbest komut yoktur. `servis-yeniden-baslat` yalnız çalışan ya da hata vermiş servisi, asıl adıyla kabul eder; cihazı kapatan,
 uyutan, root kabuğu açan ya da toplu güncelleme yapan servisleri (`systemd-poweroff`, `debug-shell`, `apt-daily-upgrade` gibi) ve hata vermiş
 tek seferlik işleri (`oneshot`) reddeder. Cihaz parolayı reddederse bir daha denenmez, siz yenileyene kadar durur (hesap kilitlenmesin).
+
+`apt-kur` ve `apt-yetim` yalnız Debian 12 ve 13'te çalışır. Önce plan çıkarılır, onayda paketler tek tek görünür; plan onaydan sonra değişirse
+hiçbir şey yapılmaz.
+
+- `apt-kur` cihazın kendi depo listesine bakmaz: yalnız `deb.debian.org`, Debian'ın arşiv anahtarıyla. Tek seferde en çok 10 ad ve toplam 250 paket;
+  kaldırma ya da yükseltme gerektiren plan reddedilir. Debian, kurulan paketin servisini kendiliğinden başlatabilir.
+- `apt-yetim` ayar dosyalarını bırakır. AppImage'ların, elle kurulmuş programların, servislerin ya da cron işlerinin kullandığı paket varsa hiçbir şey kaldırmaz.
+  `fuse`, `sudo`, `openssh-server` gibi korunan paketler kaldırılmaz, "elle kuruldu" işaretlenir.
 
 ## İsteğe bağlı şifreli yedek
 
@@ -170,7 +180,7 @@ mühürlü bölümünden gösterilir. Çözen anahtar hiçbir dosyaya, kasaya ya
 10. **Telegram'dan girilen parola Telegram'dan ve bot sürecinden de geçer.** Telegram hesabınıza, bot anahtarına ya da botun belleğine erişen biri
     parolayı görebilir. Aynı kullanıcının süreci yerel listeyi değiştirip botun başka bir adres göstermesini de sağlayabilir.
 
-Tam liste: [RESIDUAL-RISK.md](RESIDUAL-RISK.md) DP-1…DP-14. Gerekçe: DECISIONS S-210, S-212, S-213, S-214.
+Tam liste: [RESIDUAL-RISK.md](RESIDUAL-RISK.md) DP-1…DP-15. Gerekçe: DECISIONS S-210, S-212, S-213, S-214, S-215.
 
 **Daha güvenli seçenek:** öteki cihazda da bellek kuruluysa orada `bellek yetki` kurun ve işi `bellek is` ile verin; o zaman hiç parola saklanmaz.
 

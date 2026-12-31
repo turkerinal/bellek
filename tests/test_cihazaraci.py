@@ -83,20 +83,27 @@ class Yuk(unittest.TestCase):
 class Katalog(unittest.TestCase):
     GENIS = ("upgrade", "-Syu", "reboot", "poweroff", "remove", "purge", "dist-upgrade")
 
+    # S-215: paket adı ya da plan özeti alan tek aile; kendi sınırları tests/test_apt_islem.py'dedir
+    APT = {"apt-kur-plan", "apt-kur", "apt-yetim-plan", "apt-yetim"}
+
     def test_broad_or_irreversible_actions_are_pin_level(self):
         for ad, e in ca.UZAK.items():
             self.assertIn(e["duzey"], ("onaysiz", "dugme", "pin"), ad)
-            if any(x in e["betik"] for x in self.GENIS) or e["geri"].startswith("hayır"):
+            if any(x in e["betik"] for x in self.GENIS) and ad not in self.APT or e["geri"].startswith("hayır"):
                 self.assertEqual(e["duzey"], "pin", ad)
             if e["duzey"] == "onaysiz":
                 self.assertTrue(e["geri"].startswith("gerekmez"), f"{ad}: sorulmayan iş değişiklik yapmamalı")
 
     def test_no_free_form_root_code(self):
         for ad, e in ca.UZAK.items():
-            self.assertNotIn("$@", e["betik"], ad)
-            self.assertEqual("$1" in e["betik"], "arg" in e, ad)
+            if ad not in self.APT:
+                self.assertNotIn("$@", e["betik"], ad)
+                self.assertEqual("$1" in e["betik"], "arg" in e, ad)
             for x in ("eval", "tee ", "bash -c", "sh -c", "curl", "wget", "systemctl enable", "systemctl link"):
                 self.assertNotIn(x, e["betik"], ad)
+
+    def test_only_the_apt_family_takes_package_names_or_plans(self):
+        self.assertEqual({a for a, e in ca.UZAK.items() if e.get("arg") == "paket" or "plan" in e or "izin" in e}, self.APT)
 
     def test_arguments(self):
         birim = "ornek@" + "1.service"  # bitişik yazılırsa gizlilik taraması e-posta sanıyor

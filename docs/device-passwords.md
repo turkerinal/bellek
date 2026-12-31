@@ -113,18 +113,28 @@ account and SSH identity, and you type the password as a plain message. The bot 
 ```bash
 bellek yetki calistir gunluk-hata --cihaz laptop --neden "…"                         # read only, not asked
 bellek yetki calistir servis-yeniden-baslat ornek.service --cihaz laptop --neden "…" # one tap
+bellek yetki calistir apt-kur jq tree --cihaz laptop --neden "…"                     # official archive only, one tap
+bellek yetki calistir apt-yetim --cihaz laptop --neden "…"                           # orphaned packages: always asks
 bellek yetki calistir apt-guncelle --cihaz laptop --neden "…"                        # broad: always asks
 ```
 
 | Action | Approval |
 |---|---|
-| `dene`, `gunluk-hata` | not asked: they change nothing |
-| `servis-yeniden-baslat`, `apt-temizle`, `pacman-temizle` | one tap (not asked in autonomous mode) |
-| `apt-guncelle`, `pacman-guncelle`, `dnf-guncelle`, `yeniden-baslat`, `kapat` | always, also in autonomous mode |
+| `dene`, `gunluk-hata`, `apt-kur-plan`, `apt-yetim-plan` | not asked: they change nothing |
+| `servis-yeniden-baslat`, `apt-temizle`, `pacman-temizle`, `apt-kur` | one tap (not asked in autonomous mode) |
+| `apt-yetim`, `apt-guncelle`, `pacman-guncelle`, `dnf-guncelle`, `yeniden-baslat`, `kapat` | always, also in autonomous mode |
 
 The list is fixed; there is no free-form command. `servis-yeniden-baslat` accepts only a running or failed service, by its real name, and refuses
 services that shut down or suspend the device, open a root shell or run a bulk upgrade (such as `systemd-poweroff`, `debug-shell`,
 `apt-daily-upgrade`), as well as failed one-off jobs (`oneshot`). If the device rejects the password it is not tried again until you refresh it (so the account does not lock).
+
+`apt-kur` and `apt-yetim` work on Debian 12 and 13 only. A plan is computed first and the approval lists every package; if the plan changed after the
+approval, nothing is done.
+
+- `apt-kur` does not consult the device's own repository list: only `deb.debian.org` with Debian's archive key. At most 10 names per call and 250 packages in total;
+  a plan that removes or upgrades anything is refused. Debian may start the service of an installed package by itself.
+- `apt-yetim` keeps configuration files. If an AppImage, a program outside the package manager, a service or a cron job uses one of the packages, nothing is removed.
+  Protected packages such as `fuse`, `sudo` and `openssh-server` are not removed but marked as manually installed.
 
 ## Optional encrypted backup
 
@@ -173,7 +183,7 @@ SSH identity are shown from the sealed part of the backup. The key that opens it
 10. **A password entered from Telegram also passes through Telegram and the bot process.** Whoever has access to your Telegram account, the bot token or
     the bot's memory can see it. A process of the same user can also change the local list so that the bot shows another address.
 
-Full list: [RESIDUAL-RISK.md](RESIDUAL-RISK.md) DP-1…DP-14. Rationale: DECISIONS S-210, S-212, S-213, S-214.
+Full list: [RESIDUAL-RISK.md](RESIDUAL-RISK.md) DP-1…DP-15. Rationale: DECISIONS S-210, S-212, S-213, S-214, S-215.
 
 **A safer option:** if bellek is also installed on the other device, set up `bellek yetki` there and hand the task over with `bellek is`; then no password is stored at all.
 

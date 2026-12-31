@@ -280,6 +280,8 @@ class Calistir(Taban):
         for ad, e in ca.UZAK.items():
             if e["duzey"] == "onaysiz":
                 continue
+            if "plan" in e:
+                continue  # önce salt okunur plan gönderir: tests/test_apt_islem.py
             with self.assertRaisesRegex(cp.ParolaHata, "onaylamadı"):
                 self.calis(ad, ["ornek.service"] if "arg" in e else [], onay=False)
             metin, baglam = self.sorulan[-1]
@@ -1111,7 +1113,7 @@ class Komut(Taban):
 
     def test_refused_pin_action_never_reaches_the_broker(self):
         self.ekle()
-        for eylem in [x for x, e in ca.UZAK.items() if e["duzey"] == "pin"]:
+        for eylem in [x for x, e in ca.UZAK.items() if e["duzey"] == "pin" and "plan" not in e]:
             self.istekler.clear()
             with mock.patch("bellek.yetki.ask_consent", return_value=False) as sor, self.assertRaisesRegex(cp.ParolaHata, "onaylamadı"):
                 cp.calistir(self.root, NOW, "laptop", eylem, [], NEDEN)

@@ -2159,3 +2159,19 @@ kullanıcının yazılabilir listesinden alınıyordu; `parola-geri` SSH anahtar
   kolaylığı seçti, risk DP-14'te açık yazıldı. Bot `parola-uzak` sürecinin girdisine yazar; parola argümana, ortama ya da dosyaya girmez.
 - **Telegram'da dar kapsam:** yeni kayıt yalnız okur, kapsam aracıdaki kayıttan okunur (yerel listeden değil), yedek alınmaz (kurtarma anahtarının izi orada onaylanamaz), SSH kimliği değişmişse akış durur.
 - **Bu cihazın parolası menüde yoktur:** S-48 geçerli; saklamak yeni yetenek getirmez, yalnız sızabilecek bir sır ekler.
+
+**S-215 — Debian'da resmi depodan kurma ve yetim temizliği: plan önce, onay plana bağlı (2026-12-31)**
+
+- **İhtiyaç (kullanıcı):** ana cihazdaki `resmi-paket-kur` ve `yetim-paketler` ikinci (Debian) cihazda da aynı onay sınırlarıyla olsun. S-210 "paket adı alan iş yok"
+  diyordu; bu karar onu yalnız `apt-kur` için daraltır.
+- **Neden parola aracısında:** uydu cihaza yerel `sudoers` kurmak oradaki Telegram onayını kapatır (OC-14). Aracı ana cihazdadır, eşleştirmeye dokunmaz.
+- **Resmi depo nasıl zorlanır:** cihazın kaynak listesi hiç okunmaz; geçici liste yalnız `deb.debian.org` + Debian arşiv anahtarıdır. `Origin: Debian` denetimi
+  yetmezdi: üçüncü taraf depo kendini öyle tanıtabilir. `contrib` ve `non-free` yoktur; kurarken dışarıdan dosya indiren paketler oradadır.
+- **Plan:** `…-plan` özet (sha256) basar, asıl işlem o özeti ister ve kendi planını yeniden hesaplar. Kaldırma ya da yükseltme içeren kurulum RET.
+- **Düzey:** kurma tek dokunuş, kaldırma PIN (S-144'teki pacman karşılıkları gibi). Kurulum sınırı 250 paket (pacman 150): Debian paketleri daha küçük parçalı,
+  masaüstüsüz cihazda `ffmpeg` tek başına 170'i aşıyor.
+- **Yetim denetimi:** kütüphane adı paket dışı dosyalarda düz metin aranır (`readelf` Debian'da kurulu olmayabilir); fazladan engel güvenli yöndür. Denetim hata verirse
+  temizlik durur.
+- **Deneme:** yalıtılmış Debian 13 kökünde gerçek apt ile: kurma, `trusted=yes` + `Origin: Debian` sahte depo (yok sayıldı), yükseltme gerektiren kurulum (RET), betik ve cron
+  kullanımı (RET), değişen plan (RET), temizlik.
+- **Kalan risk:** Debian paketinin kurulum betiği root çalışır ve servis başlatabilir; onay metni bunu söyler.

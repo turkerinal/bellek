@@ -291,11 +291,11 @@ def _menu(args, root: Path, now: str, onay) -> int:
     args.op, args.port = "parola-ekle", int(kapi)
     if not args.islem and not kayitli:
         n = _sec("Ajan bu cihazda ne yapabilsin?\n  1) Yalnız okusun (sistem hataları)\n  2) Bakım da yapsın (önbellek temizliği, servis yeniden "
-                 "başlatma; her seferinde onayınızla)\n  3) Hepsi (güncelleme, yeniden başlatma, kapatma; her seferinde PIN'le)\nSeçim: ", 3)
+                 "başlatma, Debian'da resmi depodan paket kurma ve yetim paket temizliği; onayınızla)\n  3) Hepsi (güncelleme, yeniden başlatma, kapatma; her seferinde PIN'le)\nSeçim: ", 3)
         if not n:
             print("vazgeçildi; hiçbir şey kaydedilmedi")
             return 1
-        args.islem = [DAR, [*DAR, "servis-yeniden-baslat", "apt-temizle", "pacman-temizle"], ["hepsi"]][n - 1]
+        args.islem = [DAR, [*DAR, "servis-yeniden-baslat", "apt-temizle", "pacman-temizle", "apt-kur", "apt-yetim"], ["hepsi"]][n - 1]
     return _ekle(args, root, now, onay)
 
 
@@ -524,7 +524,7 @@ def cihaz_cikti(root: Path, now: str, r: dict) -> tuple[str, dict]:
 
 
 def calistir(args, root: Path | None) -> int:
-    """`bellek yetki calistir <işlem> [birim] --cihaz <ad> --neden "…"`."""
+    """`bellek yetki calistir <işlem> [birim | paket …] --cihaz <ad> --neden "…"`."""
     from .. import anahtarkasa, cihazparola as cp
     try:
         r = cp.calistir(root, ctx.utcnow(), args.cihaz, args.eylem[0], args.eylem[1:], args.neden)

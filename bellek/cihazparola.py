@@ -22,6 +22,7 @@ import hashlib
 import json
 import os
 import secrets
+import re
 import subprocess
 import tempfile
 import time
@@ -360,48 +361,82 @@ def cihaz_iptal(root: Path, now: str, kid: str, ad: str) -> dict | None:
 # ---------------------------------------------------------------- çalıştırma
 
 
-def onay_metni(ad: str, eylem: str, arg: list[str], neden: str) -> str:
+def onay_metni(ad: str, eylem: str, arg: list[str], neden: str, plan: dict | None = None) -> str:
     e = cihazaraci.UZAK[eylem]
+    ek = ""
+    if plan:
+        ek = f"\n\n{'Kaldırılacak' if eylem == 'apt-yetim' else 'Kurulacak'} {len(plan['paketler'])} paket: {', '.join(plan['paketler'])}"
+        ek += f"\nKorunacak: {', '.join(plan['korunan'])}" if plan["korunan"] else ""
+        ek += f"\nPlan özeti: {plan['ozet'][:16]} (plan değişirse işlem yapılmaz)"
     return yetki._plain(f"bellek, {ad} cihazında YÖNETİCİ yetkisiyle şu işlemi yapmak istiyor:\n\n"
-                        f"Cihaz: {ad}\nİşlem: {' '.join([eylem, *arg])}\nKomut: {e['betik'].replace('$1', arg[0] if arg else '')}\n"
-                        f"Etkisi: {e['aciklama']}\nGeri alınabilir mi: {e['geri']}\n\nAjanın gerekçesi:\n{neden}\n\n"
+                        f"Cihaz: {ad}\nİşlem: {' '.join([eylem, *arg])}\nKomut: {e.get('komut') or e['betik'].replace('$1', arg[0] if arg else '')}\n"
+                        f"Etkisi: {e['aciklama']}\nGeri alınabilir mi: {e['geri']}{ek}\n\nAjanın gerekçesi:\n{neden}\n\n"
                         + yetki._SORU.format(timeout=yetki.ONAY_TIMEOUT))
 
 
+_PLAN_RE = re.compile(r"(PLAN|KORUNAN) ([a-z0-9][a-z0-9+.:-]{1,120})(?: [A-Za-z0-9.+:~-]{1,120})?")
+
+
+def _plan_coz(cikti: str) -> dict | None:
+    """`…-plan` çıktısı. None: yapılacak iş yok. Tanınmayan plan satırı RET: kullanıcı görmediği paketi onaylamasın."""
+    satir = [s for s in cikti.splitlines() if s.startswith(("PLAN ", "KORUNAN ", "OZET "))]
+    if not satir:
+        return None
+    ozet, m = satir.pop().removeprefix("OZET "), [_PLAN_RE.fullmatch(s) for s in satir]
+    p = {"ozet": ozet, "paketler": [x[2] for x in m if x and x[1] == "PLAN"], "korunan": [x[2] for x in m if x and x[1] == "KORUNAN"]}
+    if not cihazaraci.OZET_RE.fullmatch(ozet) or not all(m) or not p["paketler"]:
+        raise ParolaHata("cihazın bildirdiği plan okunamadı; hiçbir şey yapılmadı")
+    return p
+
+
 def calistir(root: Path | None, now: str, ad: str, eylem: str, arg: list[str], neden: str | None, ask=None) -> dict:
-    """Aracının yanıtı. Parola bu süreçten hiç geçmez: kasadan mühür okunur, aracıya mühür gider."""
+    """Aracının yanıtı. Parola bu süreçten hiç geçmez: kasadan mühür okunur, aracıya mühür gider.
+    Planlı işlemde (`plan`) önce plan alınır, kullanıcı onu görür ve aracıya planın özeti gider (S-215)."""
+    e = cihazaraci.UZAK.get(eylem) or {}
     try:
-        arg = cihazaraci.arg_denetle(eylem, arg)
-    except cihazaraci.AraciHata as e:
-        raise ParolaHata(f"{e} (cihaz işlemleri: {', '.join(cihazaraci.UZAK)})") from None
+        arg = cihazaraci.arg_denetle(e.get("plan", eylem), arg)
+    except cihazaraci.AraciHata as h:
+        raise ParolaHata(f"{h} (cihaz işlemleri: {', '.join(cihazaraci.UZAK)})") from None
     k = _kayit(ad)
     if k.get("red"):
         raise ParolaHata(f"{ad} bu parolayı {goster(k['red'])} tarihinde kabul etmedi; hesap kilitlenmesin diye yeniden denenmez. "
                          f"Kullanıcı kendi terminalinde yeniler: ./bellek cihaz parola-ekle {ad}")
     neden = yetki.check_reason(neden)
-    e, onay = cihazaraci.UZAK[eylem], "gerekmiyor"
+    onay, plan = "gerekmiyor", None
     gorunen = [f"{ad}:{eylem}", *arg]
+    if "plan" in e:
+        r = _gonder(root, now, ad, k, e["plan"], arg, [f"{ad}:{e['plan']}", *arg], "gerekmiyor", neden)
+        plan = _plan_coz(r["cikti"]) if r["durum"] == "tamam" and r.get("rc") == 0 else None
+        if plan is None:  # yapılacak iş yok ya da plan RET: kullanıcıya boşuna sorulmaz
+            return _temiz(r)
     if e["duzey"] != duzey.ONAYSIZ:
         sor = ask or (lambda b, m, **kw: yetki.ask_consent(b, m, root=root, **kw))
-        if not sor(f"bellek — {ad} cihazında yönetici işlemi", onay_metni(ad, eylem, arg, neden),
+        if not sor(f"bellek — {ad} cihazında yönetici işlemi", onay_metni(ad, eylem, arg, neden, plan),
                    baglam={"tur": "yetki", "duzey": e["duzey"], "eylem": f"cihaz:{eylem}", "komut": " ".join(gorunen)}):
             _iz(root, now, eylem, gorunen, None, "reddedildi", neden)
             raise ParolaHata("kullanıcı onaylamadı (ya da süre doldu). Israr etme; gerekirse kullanıcıya nedenini sor.")
         onay = "onaylandi"
+    ek = {"paketler": " ".join(plan["paketler"])} if plan else {}
+    return _temiz(_gonder(root, now, ad, k, eylem, [plan["ozet"], *arg] if plan else arg, gorunen, onay, neden, **ek))
+
+
+def _gonder(root: Path | None, now: str, ad: str, k: dict, eylem: str, arg: list[str], gorunen: list[str], onay: str, neden: str, **ek) -> dict:
     kayit = anahtarkasa.sec(k.get("kasa")).istek(ad)
     r = _araci({"islem": "calistir", "ad": ad, "eylem": eylem, "arg": arg, **kayit}) if kayit else {"durum": "kayit-yok"}
     if r["durum"] == "kayit-yok":
         raise ParolaHata(f"anahtar kasasında {ad} kaydı yok; kullanıcı yeniden ekler: ./bellek cihaz parola-ekle {ad}")
-    _iz(root, now, eylem, gorunen, r.get("rc"), onay, neden, sonuc=r["durum"])
+    _iz(root, now, eylem, gorunen, r.get("rc"), onay, neden, sonuc=r["durum"], **ek)
     if r["durum"] == "parola-red":
         v = liste()
         if ad in v["cihazlar"]:
             v["cihazlar"][ad]["red"] = now
             _liste_yaz(v)
+    return {**r, "cikti": str(r.get("cikti") or "")}
+
+
+def _temiz(r: dict) -> dict:
     from . import secretscan
-    r["cikti"] = secretscan.redact(str(r.get("cikti") or ""), level="tam", replacement="[GİZLİ]")
-    r["ileti"] = goster(r.get("ileti") or "")
-    return r
+    return {**r, "cikti": secretscan.redact(r["cikti"], level="tam", replacement="[GİZLİ]"), "ileti": goster(r.get("ileti") or "")}
 
 
 def _iz(root: Path | None, now: str, eylem: str, argv: list[str], rc, onay: str, neden: str, **ek) -> None:

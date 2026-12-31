@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.147.0 — 2026-12-31
+
+- **New: install packages and clean up orphans on another Debian device.** `bellek yetki calistir apt-kur <package …> --cihaz <device>` installs only
+  from Debian's own signed archive; the device's other repositories are not consulted, and a plan that would remove or upgrade a package is
+  refused. `apt-yetim` removes dependencies nothing needs any more, unless an AppImage, a program outside the package manager, a service or a cron entry
+  still uses them. Both compute a plan first, show it in the approval and stop if the plan changed. Installing is one tap
+  (not asked in autonomous mode), removing always asks, as with the pacman actions of this device.
+- After updating, run `bellek yetki kur … cihaz-araci` once more: the root broker carries the action list. Passwords saved with a narrower `--islem`
+  list do not gain the new actions; those saved with "all" do.
+
 ## 0.146.0 — 2026-12-30
 
 - **New: passwords of your other devices, usable by the agent but not readable by it.** `bellek cihaz parola-ekle` seals a device's sudo

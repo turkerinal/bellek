@@ -59,9 +59,132 @@ YASAK_BIRIM = ("*poweroff*", "*reboot*", "*shutdown*", "*kexec*", "*suspend*", "
                "systemd-exit*", "debug-shell*", "console-shell*", "emergency*", "rescue*", "initrd-*",
                "apt-daily*", "dnf-automatic*", "dnf5-automatic*", "*offline-update*", "system-update*")   # toplu güncelleme PIN işidir
 
+# S-215: Debian'da resmi depodan paket kurma ve yetim temizliği (`yetki.CATALOG`daki pacman eylemlerinin karşılığı). İki adımdır:
+# `…-plan` yalnız hesaplar ve planın özetini basar, asıl işlem o özeti ister; plan bu arada değiştiyse hiçbir şey yapmaz.
+APT_PAKET, APT_KUR_AZAMI, APT_YETIM_AZAMI = 10, 250, 100
+APT_PAKET_RE = re.compile(r"[a-z0-9][a-z0-9+.-]{0,98}[a-z0-9+.]")   # sondaki `-` apt için "kaldır" demektir
+OZET_RE = re.compile(r"[0-9a-f]{64}")
+# Kaldırılırsa paket yöneticisinin göremediği şeyleri kıran paketler (`yetki.YETIM_KORU`nun Debian adları); çalışan çekirdek ayrıca eklenir.
+APT_KORU = ("fuse", "fuse3", "libfuse2", "libfuse2t64", "libfuse3-*", "squashfuse", "libsquashfuse*", "libappimage*", "flatpak",
+            "xdg-desktop-portal*", "pinentry-*", "gnupg", "gpg", "gpg-agent", "sudo", "firmware-*", "openssh-server", "bubblewrap")
+_APT_BAS = r'''set -euf; umask 022; unset APT_CONFIG; export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin DEBIAN_FRONTEND=noninteractive
+ret() { echo "RET: $*"; exit 3; }
+[ -x /usr/bin/apt-get ] && [ -r /etc/os-release ] || ret "bu cihazda apt yok"
+. /etc/os-release
+[ "${ID:-}" = debian ] || ret "bu işlem yalnız Debian içindir (bu cihaz: ${ID:-bilinmiyor})"
+t=$(mktemp -d /var/tmp/bellek-apt.XXXXXX) || ret "geçici dizin açılamadı"
+trap 'rm -rf "$t"' EXIT
+trap 'exit 3' HUP INT TERM
+chmod 755 "$t"
+'''
+_APT_SON = r'''ozet=$(sha256sum < "$t/ozetlenen"); ozet=${ozet%% *}
+if [ "$kip" = plan ]; then sed 's/^/PLAN /' "$t/plan"; echo "OZET $ozet"; exit 0; fi
+[ "$ozet" = "$beklenen" ] || ret "plan onaydan sonra değişti; hiçbir şey yapılmadı, işlemi yeniden isteyin"
+'''
+# Cihazın kendi kaynak listesi KULLANILMAZ: üçüncü taraf depo kendini "Debian" diye tanıtabilir. contrib/non-free yok: kurarken dışarıdan
+# dosya indiren paketler oradadır. Yükseltme ve kaldırma gerektiren plan RET.
+_APT_KUR = r'''case "${VERSION_CODENAME:-}" in bookworm|trixie) ;; *) ret "desteklenmeyen Debian sürümü: ${VERSION_CODENAME:-bilinmiyor}" ;; esac
+A=/usr/share/keyrings/debian-archive-keyring.gpg
+[ -f "$A" ] || ret "Debian arşiv anahtarı yok ($A)"
+[ "$#" -ge 1 ] && [ "$#" -le __PAKET__ ] || ret "bir ile __PAKET__ arasında paket adı gerekir"
+mkdir -p "$t/lists/partial"
+for k in "debian $VERSION_CODENAME" "debian $VERSION_CODENAME-updates" "debian-security $VERSION_CODENAME-security"; do
+  echo "deb [signed-by=$A] http://deb.debian.org/$k main non-free-firmware"
+done > "$t/kaynak.list"
+O="-o Dir::Etc::SourceList=$t/kaynak.list -o Dir::Etc::SourceParts=/dev/null -o Dir::State::Lists=$t/lists/ -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= -o APT::Get::AllowUnauthenticated=false -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowWeakRepositories=false -o Acquire::AllowDowngradeToInsecureRepositories=false -o Acquire::Check-Valid-Until=true -o DPkg::Lock::Timeout=120"
+K="--no-install-recommends --no-install-suggests --no-remove --no-upgrade"
+/usr/bin/apt-get $O -qq --error-on=any update > "$t/gunluk" 2>&1 || ret "Debian deposu okunamadı: $(tail -c 400 "$t/gunluk")"
+for p in "$@"; do
+  a=$(/usr/bin/apt-cache $O policy -- "$p" | sed -n 's/^  Candidate: //p')
+  [ -n "$a" ] && [ "$a" != "(none)" ] || ret "Debian deposunda tam bu adla paket yok (sanal ad, grup ya da başka depo olabilir): $p"
+done
+/usr/bin/apt-get $O $K -s install -- "$@" > "$t/sim" 2>&1 || ret "kurulum planı çıkmadı: $(tail -c 600 "$t/sim")"
+! grep -q '^Remv ' "$t/sim" || ret "bu kurulum paket kaldırırdı: $(sed -n 's/^Remv \([^ ]*\).*/\1/p' "$t/sim" | tr '\n' ' ')"
+! grep -Eq '^Inst [^ ]+ \[' "$t/sim" || ret "bu kurulum kurulu paketleri yükseltirdi (önce apt-guncelle): $(sed -n 's/^Inst \([^ ]*\) \[.*/\1/p' "$t/sim" | tr '\n' ' ')"
+sed -n 's/^Inst \([^ ]*\) (\([^ ]*\) .*/\1 \2/p' "$t/sim" | sort > "$t/plan"
+n=$(wc -l < "$t/plan")
+[ "$n" = "$(grep -c '^Inst ' "$t/sim" || true)" ] || ret "kurulum planı okunamadı"
+[ "$n" -gt 0 ] || { echo "hepsi zaten kurulu: $*"; exit 0; }
+[ "$n" -le __AZAMI__ ] || ret "işlem çok büyük: $n paket (sınır __AZAMI__)"
+{ echo "kur $*"; cat "$t/plan"; } > "$t/ozetlenen"
+''' + _APT_SON + r'''/usr/bin/apt-get $O $K -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -- "$@" || ret "apt kurulumu tamamlayamadı"
+for p in "$@"; do
+  case "$(dpkg-query -W -f '${db:Status-Abbrev}' -- "$p" 2>/dev/null)" in *ii*) ;; *) ret "kurulum bitti ama paket kurulu görünmüyor: $p" ;; esac
+done
+echo "kuruldu ($n paket): $*"
+'''
+# Paket dışı kullanıcıları (AppImage, ~/.local/bin, /opt, systemd/cron/.desktop girdileri) apt göremez: `yetki._DENETIM`in Debian karşılığı.
+# Kütüphane adı dosyada düz metin olarak aranır: `dlopen` edeni de yakalar, fazladan engel güvenli yöndür.
+_APT_YETIM = r'''O="-o APT::AutoRemove::RecommendsImportant=true -o APT::AutoRemove::SuggestsImportant=true -o APT::Get::Purge=false -o DPkg::Lock::Timeout=120"
+koru() { case "$1" in __KORU__) return 0 ;; esac; [ "$1" = "linux-image-$(uname -r)" ]; }
+sim() {
+  /usr/bin/apt-get $O "$@" -s autoremove > "$t/sim" 2>&1 || ret "kaldırma planı çıkmadı: $(tail -c 600 "$t/sim")"
+  ! grep -q '^Inst ' "$t/sim" || ret "temizlik paket kurar ya da yükseltirdi; durduruldu"
+  sed -n 's/^\(Remv\|Purg\) \([^ ]*\) \[\([^]]*\)\].*/\2 \3/p' "$t/sim" | sort -u > "$t/plan"
+  [ "$(wc -l < "$t/plan")" = "$(grep -c '^\(Remv\|Purg\) ' "$t/sim" || true)" ] || ret "kaldırma planı okunamadı"
+}
+sim
+: > "$t/korunan"
+while read -r p v; do if koru "${p%%:*}"; then echo "$p" >> "$t/korunan"; fi; done < "$t/plan"
+if [ -s "$t/korunan" ]; then
+  cp /var/lib/apt/extended_states "$t/durum"
+  /usr/bin/apt-mark -o Dir::State::extended_states="$t/durum" manual $(cat "$t/korunan") > /dev/null || ret "koruma planlanamadı"
+  sim -o Dir::State::extended_states="$t/durum"
+  while read -r p v; do ! koru "${p%%:*}" || ret "korunan paket kaldırılacaktı: $p"; done < "$t/plan"
+fi
+n=$(wc -l < "$t/plan")
+[ "$n" -gt 0 ] || { echo "yetim paket yok"; exit 0; }
+[ "$n" -le __AZAMI__ ] || ret "işlem çok büyük: $n paket (sınır __AZAMI__)"
+: > "$t/engel"
+dpkg -L $(cut -d' ' -f1 "$t/plan") > "$t/dosya" || ret "paket dosyaları okunamadı"
+# Boru yok: `sed` hata verirse `set -e` durdurur, boş liste "engel yok" sayılmaz
+sed -n 's#.*/\([^/]*\.so\(\.[0-9.]*\)\{0,1\}\)$#\1#p' "$t/dosya" > "$t/lib"
+sed -n 's#^\(/usr\)\{0,1\}/\(s\{0,1\}bin\|games\)/\([A-Za-z0-9+._@-]*\)$#\3#p' "$t/dosya" > "$t/bin"
+find /home -mindepth 1 -maxdepth 1 -type d > "$t/evler"; echo /root >> "$t/evler"
+{ echo /opt; echo /usr/local; while IFS= read -r h; do for d in .local/bin .local/lib .local/opt bin opt Applications; do echo "$h/$d"; done; done < "$t/evler"; } > "$t/dizin"
+if [ -s "$t/lib" ]; then
+  while IFS= read -r d; do
+    [ -d "$d" ] || continue
+    find "$d" -maxdepth 6 -type f \( -perm -u+x -o -name '*.so*' \) -size -600M -exec grep -laF -f "$t/lib" -- {} + 2>/dev/null || true
+  done < "$t/dizin" | head -n 20 | sed 's/$/: kaldırılacak bir kütüphaneyi kullanıyor (paket dışı program)/' >> "$t/engel"
+fi
+: > "$t/kaynak"
+while IFS= read -r h; do
+  for d in .local/share/applications .config/autostart .config/systemd/user; do
+    [ ! -d "$h/$d" ] || grep -rHE '^(Exec|TryExec|Exec(Start|Stop|Reload)[A-Za-z]*)=' -- "$h/$d" 2>/dev/null || true
+  done
+  for d in .local/bin bin; do
+    [ ! -d "$h/$d" ] || find "$h/$d" -maxdepth 1 -type f -size -1024k -exec grep -IH '' -- {} + 2>/dev/null || true
+  done
+done < "$t/evler" >> "$t/kaynak"
+for d in /etc/systemd/system /var/spool/cron /etc/crontab /etc/cron.d /etc/rc.local /usr/local/bin /usr/local/sbin; do
+  [ ! -e "$d" ] || grep -rIH '' -- "$d" 2>/dev/null | grep -vE '^[^:]*:[[:space:]]*#' || true
+done >> "$t/kaynak"
+while IFS= read -r b; do
+  k=$(printf '%s' "$b" | sed 's/[.+]/\\&/g')
+  y=$(sed 's/^[^:]*://' "$t/kaynak" | grep -nE -m1 "(^|[^A-Za-z0-9._+-])$k([^A-Za-z0-9._+-]|\$)" | cut -d: -f1 || true)
+  [ -z "$y" ] || echo "$b komutu kullanılıyor: $(sed -n "${y}s/:.*//p" "$t/kaynak")" >> "$t/engel"
+done < "$t/bin"
+if [ -s "$t/engel" ]; then echo "RET: bağımlılık denetimi geçmedi, hiçbir paket kaldırılmadı:"; head -n 40 "$t/engel" | sed 's/^/  - /'; exit 3; fi
+{ echo yetim; cat "$t/plan"; echo korunan; cat "$t/korunan"; } > "$t/ozetlenen"
+[ "$kip" != plan ] || sed 's/^/KORUNAN /' "$t/korunan"
+''' + _APT_SON + r'''cp "$t/plan" "$t/onayli"
+if [ -s "$t/korunan" ]; then /usr/bin/apt-mark manual $(cat "$t/korunan") || ret "korunan paketler işaretlenemedi"; fi
+sim
+cmp -s "$t/plan" "$t/onayli" || ret "plan son anda değişti; hiçbir paket kaldırılmadı"
+/usr/bin/apt-get $O -y -q autoremove || ret "apt temizliği tamamlayamadı"
+echo "kaldırıldı ($n paket)"
+'''
+
+
+def _apt(kip: str, govde: str, azami: int) -> str:
+    bas = 'kip=plan; set -f; set -- $1\n' if kip == "plan" else 'kip=yap; set -f; set -- $1; beklenen=${1:-yok}; [ "$#" -eq 0 ] || shift\n'
+    return (bas + _APT_BAS + govde).replace("__AZAMI__", str(azami)).replace("__PAKET__", str(APT_PAKET)).replace("__KORU__", "|".join(APT_KORU))
+
+
 # Düzey (`duzey.py` adları): dar ve geri alınır iş "dugme", yalnız okuyan "onaysiz", geniş ya da geri alınamaz iş "pin".
-# Betikler sabittir; tek değişken `$1`dir ve yalnız `arg` tanımlı işlemde vardır. Kabuk, düzenleyici, dosya kopyalama ve
-# argümanla paket adı alan iş bilinçli olarak YOK: keyfi root kodu yolu açar.
+# Betikler sabittir; tek değişken `$1`dir ve yalnız `arg` tanımlı işlemde vardır. Kabuk, düzenleyici ve dosya kopyalama
+# bilinçli olarak YOK: keyfi root kodu yolu açar. Paket adı alan tek iş `apt-kur`dur (S-215): yalnız Debian'ın kendi deposu.
 UZAK = {
     "dene": {"betik": "exit 0", "duzey": "onaysiz", "aciklama": "parolanın çalıştığını dener; hiçbir şey değiştirmez",
              "geri": "gerekmez: değişiklik yok"},
@@ -84,6 +207,19 @@ UZAK = {
                               "-o Dpkg::Options::=--force-confold upgrade",
                      "duzey": "pin", "aciklama": "BÜTÜN paketleri günceller (Debian/Ubuntu); değiştirdiğiniz ayar dosyaları korunur",
                      "geri": "hayır: eski sürüme toplu dönüş yok"},
+    "apt-kur-plan": {"betik": _apt("plan", _APT_KUR, APT_KUR_AZAMI), "duzey": "onaysiz", "arg": "paket", "izin": "apt-kur",
+                     "aciklama": "apt-kur ne kurardı, yalnız hesaplar (Debian)", "geri": "gerekmez: hiçbir şey kurulmaz"},
+    "apt-kur": {"betik": _apt("yap", _APT_KUR, APT_KUR_AZAMI), "duzey": "dugme", "arg": "paket", "plan": "apt-kur-plan",
+                "komut": "apt-get install --no-install-recommends --no-remove --no-upgrade (yalnız deb.debian.org, Debian arşiv anahtarıyla)",
+                "aciklama": "YALNIZ Debian'ın resmi, imzalı deposundan adı verilen paketleri kurar; kaldırma ve yükseltme yok. Paketin "
+                            "servisi varsa Debian onu kendiliğinden başlatabilir",
+                "geri": "evet: `apt remove` ile kaldırılır"},
+    "apt-yetim-plan": {"betik": _apt("plan", _APT_YETIM, APT_YETIM_AZAMI), "duzey": "onaysiz", "izin": "apt-yetim",
+                       "aciklama": "apt-yetim ne kaldırırdı, yalnız hesaplar (Debian)", "geri": "gerekmez: hiçbir şey kaldırılmaz"},
+    "apt-yetim": {"betik": _apt("yap", _APT_YETIM, APT_YETIM_AZAMI), "duzey": "pin", "plan": "apt-yetim-plan",
+                  "komut": "apt-get autoremove (ayar dosyaları kalır)",
+                  "aciklama": "artık hiçbir paketin gerektirmediği bağımlılıkları kaldırır (Debian); korunan paketler kaldırılmaz, elle kuruldu işaretlenir",
+                  "geri": "evet: paketler yeniden kurulabilir"},
     "pacman-guncelle": {"betik": "exec /usr/bin/pacman -Syu --noconfirm", "duzey": "pin",
                         "aciklama": "BÜTÜN paketleri günceller (Arch)", "geri": "hayır: anlık görüntü yoksa toplu dönüş yok"},
     "dnf-guncelle": {"betik": "exec /usr/bin/dnf -y upgrade", "duzey": "pin",
@@ -108,6 +244,14 @@ def arg_denetle(eylem: str, arg: list) -> list[str]:
         raise AraciHata("eylem", f"katalogda yok: {str(eylem)[:40]!r}")
     if not isinstance(arg, list) or not all(isinstance(a, str) for a in arg):
         raise AraciHata("eylem", "argüman listesi geçersiz")
+    if "plan" in UZAK[eylem]:  # onaylanan planın özeti, sonra planın kendi argümanları
+        if not arg or not OZET_RE.fullmatch(arg[0]):
+            raise AraciHata("eylem", f"{eylem} onaylanan planın özetini ister")
+        return [arg[0], *arg_denetle(UZAK[eylem]["plan"], arg[1:])]
+    if UZAK[eylem].get("arg") == "paket":
+        if not 1 <= len(arg) <= APT_PAKET or not all(APT_PAKET_RE.fullmatch(a) for a in arg):
+            raise AraciHata("eylem", f"bir ile {APT_PAKET} arasında tam paket adı gerekir (seçenek, sürüm, yol ya da adres olamaz)")
+        return list(dict.fromkeys(arg))
     if UZAK[eylem].get("arg") == "birim":
         if len(arg) != 1 or not BIRIM_RE.fullmatch(arg[0]):
             raise AraciHata("eylem", f"{eylem} tek bir servis adı ister (ör. ornek.service)")
@@ -452,7 +596,7 @@ def uzak_komut(eylem: str, arg: list[str], isaret: str) -> str:
     ic = ('if IFS= read -r p; then p=; printf "\\n%s-sorulmadi\\n" "$0"; fi; printf "\\n%s\\n" "$0"; exec </dev/null; '
           + UZAK[eylem]["betik"])
     dis = 'printf "\\n%s-hazir\\n" "$0"; exec /usr/bin/env LC_ALL=C /usr/bin/sudo -k -S -- /bin/sh -c "$1" "$0" "$2"'
-    return " ".join(["/bin/sh -c", _tek(dis), isaret, _tek(ic), _tek(arg[0] if arg else "")])
+    return " ".join(["/bin/sh -c", _tek(dis), isaret, _tek(ic), _tek(" ".join(arg))])
 
 
 def _yuzde(p: bytes) -> bytes:
@@ -596,7 +740,7 @@ def isle(istek: dict) -> dict:
     kayit, ozet = gecerli().get(ad) or {}, _ozet(muhur)
     if kayit.get("kimlik") != y["kimlik"] or kayit.get("ozet") != ozet:
         raise AraciHata("gecersiz", "bu cihazın geçerli kaydı bu değil; parola yeniden eklenmeli")
-    if y["eylemler"] is not None and eylem not in y["eylemler"] and eylem != "dene":
+    if y["eylemler"] is not None and not {eylem, UZAK[eylem].get("izin")} & set(y["eylemler"]) and eylem != "dene":
         raise AraciHata("eylem", f"{eylem} bu cihaz için izinli değil")
     if kayit.get("denendi") is True:
         r = uzakta(y, eylem, arg)
