@@ -374,7 +374,7 @@ def onay_metni(ad: str, eylem: str, arg: list[str], neden: str, plan: dict | Non
                         + yetki._SORU.format(timeout=yetki.ONAY_TIMEOUT))
 
 
-_PLAN_RE = re.compile(r"(PLAN|KORUNAN) ([a-z0-9][a-z0-9+.:-]{1,120})(?: [A-Za-z0-9.+:~-]{1,120})?")
+_PLAN_RE = re.compile(r"(PLAN|KORUNAN) ([a-z0-9][a-z0-9+.:-]{1,120}(?: [A-Za-z0-9.+:~-]{1,120})?)")
 
 
 def _plan_coz(cikti: str) -> dict | None:
@@ -416,7 +416,7 @@ def calistir(root: Path | None, now: str, ad: str, eylem: str, arg: list[str], n
             _iz(root, now, eylem, gorunen, None, "reddedildi", neden)
             raise ParolaHata("kullanıcı onaylamadı (ya da süre doldu). Israr etme; gerekirse kullanıcıya nedenini sor.")
         onay = "onaylandi"
-    ek = {"paketler": " ".join(plan["paketler"])} if plan else {}
+    ek = {"paketler": ", ".join(plan["paketler"])} if plan else {}
     return _temiz(_gonder(root, now, ad, k, eylem, [plan["ozet"], *arg] if plan else arg, gorunen, onay, neden, **ek))
 
 

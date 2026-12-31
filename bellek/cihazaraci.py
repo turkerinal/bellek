@@ -67,15 +67,16 @@ OZET_RE = re.compile(r"[0-9a-f]{64}")
 # Kaldırılırsa paket yöneticisinin göremediği şeyleri kıran paketler (`yetki.YETIM_KORU`nun Debian adları); çalışan çekirdek ayrıca eklenir.
 APT_KORU = ("fuse", "fuse3", "libfuse2", "libfuse2t64", "libfuse3-*", "squashfuse", "libsquashfuse*", "libappimage*", "flatpak",
             "xdg-desktop-portal*", "pinentry-*", "gnupg", "gpg", "gpg-agent", "sudo", "firmware-*", "openssh-server", "bubblewrap")
-_APT_BAS = r'''set -euf; umask 022; unset APT_CONFIG; export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin DEBIAN_FRONTEND=noninteractive
+# umask 077: denetim root'un dosyalarından satır kopyalar. Paket betikleri çalışmadan hemen önce 022'ye dönülür.
+_APT_BAS = r'''set -euf; umask 077; unset APT_CONFIG; export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin DEBIAN_FRONTEND=noninteractive
 ret() { echo "RET: $*"; exit 3; }
 [ -x /usr/bin/apt-get ] && [ -r /etc/os-release ] || ret "bu cihazda apt yok"
 . /etc/os-release
 [ "${ID:-}" = debian ] || ret "bu işlem yalnız Debian içindir (bu cihaz: ${ID:-bilinmiyor})"
+case "${VERSION_CODENAME:-}" in bookworm|trixie) ;; *) ret "desteklenmeyen Debian sürümü: ${VERSION_CODENAME:-bilinmiyor}" ;; esac
 t=$(mktemp -d /var/tmp/bellek-apt.XXXXXX) || ret "geçici dizin açılamadı"
 trap 'rm -rf "$t"' EXIT
 trap 'exit 3' HUP INT TERM
-chmod 755 "$t"
 '''
 _APT_SON = r'''ozet=$(sha256sum < "$t/ozetlenen"); ozet=${ozet%% *}
 if [ "$kip" = plan ]; then sed 's/^/PLAN /' "$t/plan"; echo "OZET $ozet"; exit 0; fi
@@ -83,11 +84,11 @@ if [ "$kip" = plan ]; then sed 's/^/PLAN /' "$t/plan"; echo "OZET $ozet"; exit 0
 '''
 # Cihazın kendi kaynak listesi KULLANILMAZ: üçüncü taraf depo kendini "Debian" diye tanıtabilir. contrib/non-free yok: kurarken dışarıdan
 # dosya indiren paketler oradadır. Yükseltme ve kaldırma gerektiren plan RET.
-_APT_KUR = r'''case "${VERSION_CODENAME:-}" in bookworm|trixie) ;; *) ret "desteklenmeyen Debian sürümü: ${VERSION_CODENAME:-bilinmiyor}" ;; esac
-A=/usr/share/keyrings/debian-archive-keyring.gpg
+_APT_KUR = r'''A=/usr/share/keyrings/debian-archive-keyring.gpg
 [ -f "$A" ] || ret "Debian arşiv anahtarı yok ($A)"
 [ "$#" -ge 1 ] && [ "$#" -le __PAKET__ ] || ret "bir ile __PAKET__ arasında paket adı gerekir"
 mkdir -p "$t/lists/partial"
+chmod 711 "$t" "$t/lists"   # apt indirmeyi `_apt` hesabıyla yapar; burada root dosyası yok
 for k in "debian $VERSION_CODENAME" "debian $VERSION_CODENAME-updates" "debian-security $VERSION_CODENAME-security"; do
   echo "deb [signed-by=$A] http://deb.debian.org/$k main non-free-firmware"
 done > "$t/kaynak.list"
@@ -95,8 +96,9 @@ O="-o Dir::Etc::SourceList=$t/kaynak.list -o Dir::Etc::SourceParts=/dev/null -o 
 K="--no-install-recommends --no-install-suggests --no-remove --no-upgrade"
 /usr/bin/apt-get $O -qq --error-on=any update > "$t/gunluk" 2>&1 || ret "Debian deposu okunamadı: $(tail -c 400 "$t/gunluk")"
 for p in "$@"; do
-  a=$(/usr/bin/apt-cache $O policy -- "$p" | sed -n 's/^  Candidate: //p')
-  [ -n "$a" ] && [ "$a" != "(none)" ] || ret "Debian deposunda tam bu adla paket yok (sanal ad, grup ya da başka depo olabilir): $p"
+  /usr/bin/apt-cache $O policy -- "$p" > "$t/aday"
+  a=$(sed -n 's/^  Candidate: //p' "$t/aday")
+  [ "$(head -n 1 "$t/aday")" = "$p:" ] && [ -n "$a" ] && [ "$a" != "(none)" ] || ret "Debian deposunda tam bu adla paket yok (sanal ad, grup ya da başka depo olabilir): $p"
 done
 /usr/bin/apt-get $O $K -s install -- "$@" > "$t/sim" 2>&1 || ret "kurulum planı çıkmadı: $(tail -c 600 "$t/sim")"
 ! grep -q '^Remv ' "$t/sim" || ret "bu kurulum paket kaldırırdı: $(sed -n 's/^Remv \([^ ]*\).*/\1/p' "$t/sim" | tr '\n' ' ')"
@@ -107,7 +109,9 @@ n=$(wc -l < "$t/plan")
 [ "$n" -gt 0 ] || { echo "hepsi zaten kurulu: $*"; exit 0; }
 [ "$n" -le __AZAMI__ ] || ret "işlem çok büyük: $n paket (sınır __AZAMI__)"
 { echo "kur $*"; cat "$t/plan"; } > "$t/ozetlenen"
-''' + _APT_SON + r'''/usr/bin/apt-get $O $K -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -- "$@" || ret "apt kurulumu tamamlayamadı"
+''' + _APT_SON + r'''umask 022
+# Kilit beklenmez: beklerken başka bir apt işi planı eskitebilir
+/usr/bin/apt-get $O $K -y -q -o DPkg::Lock::Timeout=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -- "$@" || ret "apt kurulumu tamamlayamadı (başka bir paket işi sürüyor olabilir)"
 for p in "$@"; do
   case "$(dpkg-query -W -f '${db:Status-Abbrev}' -- "$p" 2>/dev/null)" in *ii*) ;; *) ret "kurulum bitti ama paket kurulu görünmüyor: $p" ;; esac
 done
@@ -116,7 +120,7 @@ echo "kuruldu ($n paket): $*"
 # Paket dışı kullanıcıları (AppImage, ~/.local/bin, /opt, systemd/cron/.desktop girdileri) apt göremez: `yetki._DENETIM`in Debian karşılığı.
 # Kütüphane adı dosyada düz metin olarak aranır: `dlopen` edeni de yakalar, fazladan engel güvenli yöndür.
 _APT_YETIM = r'''O="-o APT::AutoRemove::RecommendsImportant=true -o APT::AutoRemove::SuggestsImportant=true -o APT::Get::Purge=false -o DPkg::Lock::Timeout=120"
-koru() { case "$1" in __KORU__) return 0 ;; esac; [ "$1" = "linux-image-$(uname -r)" ]; }
+koru() { case "$1" in __KORU__) return 0 ;; esac; case "$1" in "linux-image-$(uname -r)"|"linux-image-$(uname -r)-unsigned") return 0 ;; esac; return 1; }
 sim() {
   /usr/bin/apt-get $O "$@" -s autoremove > "$t/sim" 2>&1 || ret "kaldırma planı çıkmadı: $(tail -c 600 "$t/sim")"
   ! grep -q '^Inst ' "$t/sim" || ret "temizlik paket kurar ya da yükseltirdi; durduruldu"
@@ -140,39 +144,65 @@ dpkg -L $(cut -d' ' -f1 "$t/plan") > "$t/dosya" || ret "paket dosyaları okunama
 # Boru yok: `sed` hata verirse `set -e` durdurur, boş liste "engel yok" sayılmaz
 sed -n 's#.*/\([^/]*\.so\(\.[0-9.]*\)\{0,1\}\)$#\1#p' "$t/dosya" > "$t/lib"
 sed -n 's#^\(/usr\)\{0,1\}/\(s\{0,1\}bin\|games\)/\([A-Za-z0-9+._@-]*\)$#\3#p' "$t/dosya" > "$t/bin"
-find /home -mindepth 1 -maxdepth 1 -type d > "$t/evler"; echo /root >> "$t/evler"
+# Debian alternatives: `/usr/bin/java` pakete ait değildir, pakete giden bağdır
+find /etc/alternatives -type l -printf '%l %f\n' > "$t/alt"
+awk 'NR==FNR { d[$0]=1; next } ($1 in d) && $2 ~ /^[A-Za-z0-9+._@-]+$/ { print $2 }' "$t/dosya" "$t/alt" >> "$t/bin"
+grep -vE '^/(usr/)?(s?bin|games|share/(doc|man|locale|lintian))/' "$t/dosya" > "$t/yol0" || [ "$?" -eq 1 ]
+while IFS= read -r y; do if [ -f "$y" ]; then printf '%s\n' "$y"; fi; done < "$t/yol0" > "$t/yol"
+# Okuma hatası "temiz" sayılmaz: hepsi `hata`da toplanır ve temizliği durdurur
+: > "$t/hata"
+getent passwd > "$t/hesap"
+[ ! -d /home ] || find -H /home -mindepth 1 -maxdepth 1 -xtype d > "$t/evler0" 2>> "$t/hata" || true
+echo /root >> "$t/evler0"
+awk -F: '$3 >= 1000 && $3 < 60000 && $6 != "/" { print $6 }' "$t/hesap" >> "$t/evler0"
+sort -u "$t/evler0" > "$t/evler"
+# Dosya listesi; kaldırılacak paketlerin kendi dosyaları çıkarılır. Dosyaya giden bağlar da listelenir (-perm bağda hep geçer).
+bul() { d=$1; shift; [ ! -e "$d" ] || find -H "$d" "$@" 2>> "$t/hata" || true; }
+ayikla() { grep -vxF -f "$t/dosya" "$1" > "$1.son" || [ "$?" -eq 1 ]; tr '\n' '\0' < "$1.son" > "$1"; }
 { echo /opt; echo /usr/local; while IFS= read -r h; do for d in .local/bin .local/lib .local/opt bin opt Applications; do echo "$h/$d"; done; done < "$t/evler"; } > "$t/dizin"
+while IFS= read -r d; do bul "$d" -maxdepth 2 -type l -xtype d; done < "$t/dizin" > "$t/bagli"
+cat "$t/bagli" >> "$t/dizin"
 if [ -s "$t/lib" ]; then
-  while IFS= read -r d; do
-    [ -d "$d" ] || continue
-    find "$d" -maxdepth 6 -type f \( -perm -u+x -o -name '*.so*' \) -size -600M -exec grep -laF -f "$t/lib" -- {} + 2>/dev/null || true
-  done < "$t/dizin" | head -n 20 | sed 's/$/: kaldırılacak bir kütüphaneyi kullanıyor (paket dışı program)/' >> "$t/engel"
+  while IFS= read -r d; do bul "$d" -maxdepth 6 \( -type f -o -type l -xtype f \) \( -perm -u+x -o -name '*.so*' \) -size -600M; done < "$t/dizin" > "$t/program"
+  ayikla "$t/program"
+  xargs -0 -r grep -laF -f "$t/lib" -- < "$t/program" > "$t/bulunan" 2>> "$t/hata" || true
+  sed 's/$/: kaldırılacak bir kütüphaneyi kullanıyor (paket dışı program)/' "$t/bulunan" >> "$t/engel"
 fi
-: > "$t/kaynak"
+{
+  for d in /usr/local/bin /usr/local/sbin; do bul "$d" -maxdepth 1 \( -type f -o -type l -xtype f \) -size -1024k; done
+  while IFS= read -r h; do for d in .local/bin bin; do bul "$h/$d" -maxdepth 1 \( -type f -o -type l -xtype f \) -size -1024k; done; done < "$t/evler"
+  bul /opt -maxdepth 4 \( -type f -o -type l -xtype f \) -perm -u+x -size -1024k
+  for d in /etc/systemd/system /var/spool/cron /etc/crontab /etc/cron.d /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly /etc/rc.local; do
+    bul "$d" -maxdepth 4 \( -type f -o -type l -xtype f ! -lname '/usr/lib/systemd/*' ! -lname '/lib/systemd/*' \)
+  done
+} > "$t/betik"
 while IFS= read -r h; do
-  for d in .local/share/applications .config/autostart .config/systemd/user; do
-    [ ! -d "$h/$d" ] || grep -rHE '^(Exec|TryExec|Exec(Start|Stop|Reload)[A-Za-z]*)=' -- "$h/$d" 2>/dev/null || true
-  done
-  for d in .local/bin bin; do
-    [ ! -d "$h/$d" ] || find "$h/$d" -maxdepth 1 -type f -size -1024k -exec grep -IH '' -- {} + 2>/dev/null || true
-  done
-done < "$t/evler" >> "$t/kaynak"
-for d in /etc/systemd/system /var/spool/cron /etc/crontab /etc/cron.d /etc/rc.local /usr/local/bin /usr/local/sbin; do
-  [ ! -e "$d" ] || grep -rIH '' -- "$d" 2>/dev/null | grep -vE '^[^:]*:[[:space:]]*#' || true
-done >> "$t/kaynak"
+  for d in .local/share/applications .config/autostart .config/systemd/user; do bul "$h/$d" -maxdepth 4 \( -type f -o -type l -xtype f \); done
+done < "$t/evler" > "$t/girdi"
+ayikla "$t/betik"; ayikla "$t/girdi"
+# `#!` satırı kalır, yorumlar düşer
+xargs -0 -r grep -IHvE '^[[:space:]]*#([^!]|$)' -- < "$t/betik" > "$t/kaynak" 2>> "$t/hata" || true
+xargs -0 -r grep -IHE '^(Exec|TryExec|Exec(Start|Stop|Reload|Condition)[A-Za-z]*)=' -- < "$t/girdi" >> "$t/kaynak" 2>> "$t/hata" || true
+for d in /usr/local/bin /usr/local/sbin; do bul "$d" -maxdepth 1 -type l -printf '%p:%l\n'; done >> "$t/kaynak"
+while IFS= read -r h; do for d in .local/bin bin; do bul "$h/$d" -maxdepth 1 -type l -printf '%p:%l\n'; done; done < "$t/evler" >> "$t/kaynak"
+[ ! -s "$t/hata" ] || ret "bağımlılık denetimi tamamlanamadı, bazı dosyalar okunamadı; hiçbir paket kaldırılmadı: $(head -c 400 "$t/hata")"
+sed 's/^[^:]*://' "$t/kaynak" > "$t/satir"
+bildir() { y=${2%%:*}; [ -z "$y" ] || echo "$1 kullanılıyor: $(sed -n "${y}s/:.*//p" "$t/kaynak")" >> "$t/engel"; }
 while IFS= read -r b; do
-  k=$(printf '%s' "$b" | sed 's/[.+]/\\&/g')
-  y=$(sed 's/^[^:]*://' "$t/kaynak" | grep -nE -m1 "(^|[^A-Za-z0-9._+-])$k([^A-Za-z0-9._+-]|\$)" | cut -d: -f1 || true)
-  [ -z "$y" ] || echo "$b komutu kullanılıyor: $(sed -n "${y}s/:.*//p" "$t/kaynak")" >> "$t/engel"
+  k=$(printf '%s' "$b" | sed 's/[.+]/[&]/g')
+  bildir "$b komutu" "$(grep -anE -m1 "(^|[^A-Za-z0-9._+-])$k([^A-Za-z0-9._+-]|\$)" "$t/satir" || [ "$?" -eq 1 ])"
 done < "$t/bin"
+[ ! -s "$t/yol" ] || bildir "kaldırılacak bir paketin dosyası" "$(grep -anF -m1 -f "$t/yol" "$t/satir" || [ "$?" -eq 1 ])"
 if [ -s "$t/engel" ]; then echo "RET: bağımlılık denetimi geçmedi, hiçbir paket kaldırılmadı:"; head -n 40 "$t/engel" | sed 's/^/  - /'; exit 3; fi
 { echo yetim; cat "$t/plan"; echo korunan; cat "$t/korunan"; } > "$t/ozetlenen"
 [ "$kip" != plan ] || sed 's/^/KORUNAN /' "$t/korunan"
-''' + _APT_SON + r'''cp "$t/plan" "$t/onayli"
+''' + _APT_SON + r'''umask 022
+cp "$t/plan" "$t/onayli"
 if [ -s "$t/korunan" ]; then /usr/bin/apt-mark manual $(cat "$t/korunan") || ret "korunan paketler işaretlenemedi"; fi
 sim
 cmp -s "$t/plan" "$t/onayli" || ret "plan son anda değişti; hiçbir paket kaldırılmadı"
-/usr/bin/apt-get $O -y -q autoremove || ret "apt temizliği tamamlayamadı"
+# `autoremove` değil: yalnız onaylanan adlar. Biri artık gerekliyse ya da paket kilidi doluysa dpkg reddeder.
+dpkg --remove -- $(cut -d' ' -f1 "$t/plan") || ret "paketlerin hepsi kaldırılamadı (başka bir paket işi sürüyor olabilir)"
 echo "kaldırıldı ($n paket)"
 '''
 
@@ -217,9 +247,9 @@ UZAK = {
     "apt-yetim-plan": {"betik": _apt("plan", _APT_YETIM, APT_YETIM_AZAMI), "duzey": "onaysiz", "izin": "apt-yetim",
                        "aciklama": "apt-yetim ne kaldırırdı, yalnız hesaplar (Debian)", "geri": "gerekmez: hiçbir şey kaldırılmaz"},
     "apt-yetim": {"betik": _apt("yap", _APT_YETIM, APT_YETIM_AZAMI), "duzey": "pin", "plan": "apt-yetim-plan",
-                  "komut": "apt-get autoremove (ayar dosyaları kalır)",
+                  "komut": "dpkg --remove <aşağıdaki paketler> (ayar dosyaları kalır)",
                   "aciklama": "artık hiçbir paketin gerektirmediği bağımlılıkları kaldırır (Debian); korunan paketler kaldırılmaz, elle kuruldu işaretlenir",
-                  "geri": "evet: paketler yeniden kurulabilir"},
+                  "geri": "çoğunlukla: paket hâlâ bir depodaysa yeniden kurulur; elle indirilmiş .deb kurulamayabilir"},
     "pacman-guncelle": {"betik": "exec /usr/bin/pacman -Syu --noconfirm", "duzey": "pin",
                         "aciklama": "BÜTÜN paketleri günceller (Arch)", "geri": "hayır: anlık görüntü yoksa toplu dönüş yok"},
     "dnf-guncelle": {"betik": "exec /usr/bin/dnf -y upgrade", "duzey": "pin",

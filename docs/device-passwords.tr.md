@@ -130,7 +130,8 @@ hiçbir şey yapılmaz.
 
 - `apt-kur` cihazın kendi depo listesine bakmaz: yalnız `deb.debian.org`, Debian'ın arşiv anahtarıyla. Tek seferde en çok 10 ad ve toplam 250 paket;
   kaldırma ya da yükseltme gerektiren plan reddedilir. Debian, kurulan paketin servisini kendiliğinden başlatabilir.
-- `apt-yetim` ayar dosyalarını bırakır. AppImage'ların, elle kurulmuş programların, servislerin ya da cron işlerinin kullandığı paket varsa hiçbir şey kaldırmaz.
+- `apt-yetim` ayar dosyalarını bırakır. AppImage'ların, elle kurulmuş programların, servislerin ya da cron işlerinin kullandığı paket bulunursa hiçbir şey kaldırmaz; bir dosya
+  okunamazsa da durur. Sizin elle çalıştırdığınız komutları ve AppImage'ın sıkıştırılmış içini göremez: listeyi onaylarken okuyun.
   `fuse`, `sudo`, `openssh-server` gibi korunan paketler kaldırılmaz, "elle kuruldu" işaretlenir.
 
 ## İsteğe bağlı şifreli yedek

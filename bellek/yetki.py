@@ -832,7 +832,8 @@ def _ekran_kodu(root, baslik: str, metin: str, seviye: str, host: str, oturum: s
         except OSError:
             pass
     ozet = " ".join(metin.split())
-    ozet = ozet if len(ozet) <= 600 else ozet[:599] + "…"
+    # Plan listesi (S-215) kesilmez: kullanıcı görmediği paketi onaylamasın
+    ozet = ozet if len(ozet) <= 600 or "\nPlan özeti: " in metin else ozet[:599] + "…"
     raise EkranKoduGerekli(
         f"kullanıcı onayı gerekiyor. Onay kodu: {kod}. " + ekrankod.bekleme_yonergesi(
             kod, f"what is asked ({baslik} — {ozet})", uzakonay.etkin(),

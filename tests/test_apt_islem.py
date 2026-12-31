@@ -20,6 +20,7 @@ OZET = "a" * 64
 PLAN = f"PLAN bubblewrap 0.11.0-2\nPLAN libcap2 1:2.75-10+b1\nOZET {OZET}\n"
 SAHTE_APT = r'''#!/bin/sh
 echo "$0 $*" >> "$KOK/cagri"
+for y in "$KOK"/tmp/*; do stat -c '%a' "$y" >> "$KOK/izin"; umask >> "$KOK/umask"; done
 case " $* " in *" update "*) exit 0 ;; *" -s "*) cat "$KOK/sim" ;; *) echo YAPILDI ;; esac
 '''
 SAHTE_CACHE = r'''#!/bin/sh
@@ -27,7 +28,8 @@ for p; do :; done
 [ "$p" = yok ] || printf '%s:\n  Installed: (none)\n  Candidate: 1.0\n' "$p"
 '''
 SAHTE_DPKG = r'''#!/bin/sh
-printf '/usr/bin/arac\n/usr/lib/x86_64-linux-gnu/libarac.so.1\n'
+[ "$1" != --remove ] || { echo "dpkg -y $*" >> "$KOK/cagri"; exit 0; }
+printf '/usr/bin/arac\n/usr/lib/x86_64-linux-gnu/libarac.so.1\n%s/usr/lib/arac/cekirdek\n%s/etc/kendi.service\n' "$KOK" "$KOK"
 '''
 
 
@@ -37,13 +39,14 @@ class Betik(unittest.TestCase):
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
         self.k = Path(t.name)
-        for d in ("home/biri/.local/bin", "root", "opt", "etc", "bin", "tmp", "local"):
+        for d in ("home/biri/.local/bin", "root", "opt", "etc/alternatives", "bin", "tmp", "local", "usr/lib/arac", "dis"):
             (self.k / d).mkdir(parents=True)
         for ad, m in (("apt-get", SAHTE_APT), ("apt-mark", SAHTE_APT), ("apt-cache", SAHTE_CACHE), ("dpkg", SAHTE_DPKG),
                       ("dpkg-query", "#!/bin/sh\necho 'ii '\n")):
             (self.k / "bin" / ad).write_text(m, encoding="utf-8", newline="\n")
             (self.k / "bin" / ad).chmod(0o755)
         self.surum("debian", "trixie")
+        (self.k / "usr/lib/arac/cekirdek").touch()
         for ad in ("anahtar", "durum"):
             (self.k / ad).touch()
         self.sim("Inst bubblewrap (0.11 Debian:13/stable [amd64])", "Conf bubblewrap (0.11 Debian:13/stable [amd64])")
@@ -58,10 +61,13 @@ class Betik(unittest.TestCase):
         k, b = str(self.k), ca.UZAK[eylem]["betik"]
         for eski, yeni in (("/usr/share/keyrings/debian-archive-keyring.gpg", f"{k}/anahtar"), ("/var/lib/apt/extended_states", f"{k}/durum"),
                            ("/etc/os-release", f"{k}/etc/os-release"), ("/var/tmp/", f"{k}/tmp/"), ("/usr/bin/apt-", f"{k}/bin/apt-"),
-                           ("PATH=/usr/sbin", f"PATH={k}/bin:/usr/sbin"), ("find /home", f"find {k}/home"), ("echo /root", f"echo {k}/root"),
+                           ("PATH=/usr/sbin", f"PATH={k}/bin:/usr/sbin"), ("find -H /home", f"find -H {k}/home"), ("find /home", f"find {k}/home"), ("getent passwd", "true"),
+                           ("/etc/alternatives", f"{k}/etc/alternatives"), ("echo /root", f"echo {k}/root"),
                            ("echo /opt; echo /usr/local;", f"echo {k}/opt;"), ("/etc/systemd/system /var/spool/cron", f"{k}/etc"),
-                           ("/etc/crontab /etc/cron.d /etc/rc.local /usr/local/bin /usr/local/sbin", f"{k}/local")):
-            self.assertTrue(eski in b or "kur" in eylem or "keyrings" in eski, eski)
+                           ("/etc/crontab /etc/cron.d /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly /etc/rc.local", ""),
+                           ("/usr/local/bin /usr/local/sbin", f"{k}/local"), ("bul /opt", f"bul {k}/opt")):
+            if "yetim" in eylem and "keyrings" not in eski and eski != "find /home":
+                self.assertIn(eski, b, "sahte kök gerçek dosyalara bakmasın")
             b = b.replace(eski, yeni)
         r = subprocess.run(["/bin/sh", "-c", b, "x", arg], capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL,
                            env={"KOK": k, "PATH": "/usr/bin:/bin"}, timeout=60)
@@ -129,6 +135,69 @@ class Betik(unittest.TestCase):
         self.assertEqual(self.yapildi(), "")
         self.assertEqual((self.calis("apt-yetim", o)[0], self.yapildi()), (0, "YAPILDI"))
 
+    def test_audit_sees_indirect_use(self):
+        self.sim("Remv arac [1.0]")
+        def yaz(yol, icerik):
+            (self.k / yol).write_text(icerik, encoding="utf-8", newline="\n")
+            (self.k / yol).chmod(0o755)
+        def bag(yol, hedef):
+            (self.k / yol).symlink_to(hedef)
+        k = self.k
+        durumlar = {
+            "shebang": lambda: yaz("local/rapor", "#!/usr/bin/arac -f\n"),
+            "alternatives": lambda: (bag("etc/alternatives/takma", k / "usr/lib/arac/cekirdek"), yaz("etc/a.service", "ExecStart=/usr/bin/takma -x\n")),
+            "tam yol": lambda: yaz("etc/a.service", f"ExecStart={k}/usr/lib/arac/cekirdek\n"),
+            "bağ olan klasör": lambda: (yaz("dis/b", "#!/bin/sh\narac\n"), bag("home/biri/bin", k / "dis")),
+            "opt altında bağ": lambda: (yaz("dis/p", "\x7fELF\0libarac.so.1\0"), bag("opt/uyg", k / "dis")),
+            "komuta bağ": lambda: bag("local/kisa", "/usr/bin/arac"),
+            "opt betiği": lambda: yaz("opt/calis", "#!/bin/sh\nexec arac\n"),
+        }
+        for ad, kur in durumlar.items():
+            with self.subTest(ad):
+                kur()
+                rc, c = self.calis("apt-yetim-plan")
+                self.assertEqual((rc, "bağımlılık denetimi geçmedi" in c), (3, True), c)
+            for y in ("etc/alternatives/takma", "etc/a.service", "home/biri/bin", "dis/b", "dis/p", "opt/uyg", "local/rapor", "local/kisa", "opt/calis"):
+                (k / y).unlink(missing_ok=True)
+        yaz("etc/kendi.service", "ExecStart=/usr/bin/arac\n")
+        yaz("local/yorum", "#!/bin/sh\n# arac eskiden kullanılırdı\n")
+        self.assertEqual(self.calis("apt-yetim-plan")[0], 0, "kaldırılacak paketin kendi dosyası ve yorum satırı engel değildir")
+
+    @unittest.skipIf(os.geteuid() == 0, "root her dosyayı okur")
+    def test_unreadable_file_is_not_treated_as_clean(self):
+        self.sim("Remv arac [1.0]")
+        y = self.k / "local/gizli"
+        y.touch()
+        y.chmod(0)
+        rc, c = self.calis("apt-yetim-plan")
+        self.assertEqual((rc, "okunamadı" in c), (3, True), c)
+
+    def test_audit_copies_are_private_and_packages_get_a_normal_umask(self):
+        self.sim("Remv arac [1.0]")
+        self.calis("apt-yetim", self.ozet("apt-yetim-plan"))
+        self.assertEqual(set((self.k / "izin").read_text(encoding="utf-8").split()), {"700"})
+        self.assertEqual(set((self.k / "umask").read_text(encoding="utf-8").split()[:1]), {"0077"})
+        for a in ("apt-kur", "apt-yetim"):
+            b = ca.UZAK[a]["betik"]
+            self.assertLess(b.index("umask 077"), b.index("mktemp"))
+            son = "--force-confold install" if a == "apt-kur" else "dpkg --remove"
+            self.assertIn("umask 022", b[b.index("plan onaydan sonra"):b.index(son)], "paket betikleri 077 ile çalışmamalı")
+
+    def test_only_the_approved_packages_are_removed(self):
+        self.sim("Remv arac [1.0]", "Remv baska [2.0]")
+        self.assertEqual(self.calis("apt-yetim", self.ozet("apt-yetim-plan"))[0], 0)
+        self.assertIn("dpkg -y --remove -- arac baska\n", (self.k / "cagri").read_text(encoding="utf-8"))
+        self.assertIn("DPkg::Lock::Timeout=0", ca.UZAK["apt-kur"]["betik"], "kurarken kilit beklenmez: beklerken plan eskir")
+
+    def test_cleanup_only_on_supported_releases(self):
+        self.sim("Remv arac [1.0]")
+        self.surum("debian", "bullseye")
+        self.assertIn("desteklenmeyen", self.calis("apt-yetim-plan")[1])
+
+    def test_scripts_survive_a_fish_login_shell(self):
+        for a, e in ca.UZAK.items():
+            self.assertNotIn("\\\\", e["betik"], f"{a}: fish tek tırnak içinde çift ters bölüyü teke indirir")
+
     def test_broken_audit_stops_the_cleanup(self):
         self.sim("Remv arac [1.0]")
         (self.k / "bin/sed").write_text('#!/bin/sh\ncase "$*" in *games*) exit 1 ;; esac\nexec /usr/bin/sed "$@"\n', encoding="utf-8", newline="\n")
@@ -191,7 +260,7 @@ class Akis(tc.Taban):
     def test_approval_shows_the_plan_and_binds_to_it(self):
         self.assertEqual(self.calis("apt-kur", ["bubblewrap"])["durum"], "tamam")
         metin, baglam = self.sorulan[0]
-        for s in ("Kurulacak 2 paket: bubblewrap, libcap2", OZET[:16], "deb.debian.org"):
+        for s in ("Kurulacak 2 paket: bubblewrap 0.11.0-2, libcap2 1:2.75-10+b1", OZET[:16], "deb.debian.org"):
             self.assertIn(s, metin)
         self.assertNotIn("mktemp", metin, "betiğin tamamı onay metnine yazılmaz")
         self.assertEqual(baglam["duzey"], "dugme")

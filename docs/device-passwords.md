@@ -133,7 +133,8 @@ approval, nothing is done.
 
 - `apt-kur` does not consult the device's own repository list: only `deb.debian.org` with Debian's archive key. At most 10 names per call and 250 packages in total;
   a plan that removes or upgrades anything is refused. Debian may start the service of an installed package by itself.
-- `apt-yetim` keeps configuration files. If an AppImage, a program outside the package manager, a service or a cron job uses one of the packages, nothing is removed.
+- `apt-yetim` keeps configuration files. If an AppImage, a program outside the package manager, a service or a cron job is found to use one of the packages, nothing is removed; the same if a
+  file cannot be read. It cannot see commands you type yourself or the compressed inside of an AppImage: read the list when approving.
   Protected packages such as `fuse`, `sudo` and `openssh-server` are not removed but marked as manually installed.
 
 ## Optional encrypted backup
